@@ -466,6 +466,8 @@ impl Cx<'_> {
     }
 
     pub fn update_layout(&self) {
+        // (Roblox's own GUI as it is drawn, so that its buttons take the input where they are: chrome.rs)
+        crate::engine::chrome::prepare(self.engine);
         super::layout::update_all(self.engine);
     }
 }
@@ -1301,6 +1303,7 @@ fn release_sink(cx: &Cx, button: f64, sink: InstanceId, current: Option<&Press>,
         if activates {
             let count = activation_count(cx, sink);
             cx.fire(sink, n.Activated, vec![Value::Instance(object), Value::Number(count)]);
+            crate::engine::chrome::activated(cx.engine, sink);
         }
     } else {
         if clicked {
@@ -1556,6 +1559,10 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         }
         if repeat {
             return Ok(());
+        }
+        // (Tab shows and hides Roblox's player list, as a client's core scripts bind it: its press is processed)
+        if code_name == "Tab" && !typing {
+            used = crate::engine::chrome::tab_pressed(cx.engine) || used;
         }
         cx.i.keys_down.borrow_mut().push((code, object));
         // Measured (a connected gamepad's button in a client): Position (0, 0, 1) and Delta (0, 0, 1) going

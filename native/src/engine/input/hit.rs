@@ -48,6 +48,10 @@ pub struct Entry {
     pub clip: Option<[f64; 4]>,
     pub culled: bool,
     pub groups: Option<Rc<Vec<Group>>>,
+    /// The corner radius its hit area is rounded by (GUI px; 0: square). Only Roblox's own GUI's objects take it
+    /// (chrome.rs): a 0.747 client rounds every GuiObject's hit area by its UICorner, which the game's GUI does not
+    /// follow here yet
+    pub round: f64,
 }
 
 const IDENTITY: Transform = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -113,6 +117,8 @@ struct Collect<'a> {
     sequence: u32,
     /// AutomaticSize.None
     auto_none: Option<u32>,
+    /// Whether the objects' UICorners round their hit areas (Roblox's own GUI)
+    rounded: bool,
 }
 
 /// What a node's children inherit besides the matrix and clip: whether a ScrollingFrame above is scrolled away
@@ -148,6 +154,18 @@ impl Collect<'_> {
             let class = Some(self.state.dom.at(child).class);
             [c.UIListLayout, c.UIGridLayout, c.UIPageLayout, c.UITableLayout].iter().any(|layout| layout.is_some() && *layout == class)
         })
+    }
+
+    /// The radius a UICorner child gives `id`'s corners: its TopLeftRadius' scale of the shorter side plus its offset, at
+    /// most half the shorter side (0 without one)
+    fn corner_radius(&self, id: InstanceId, w: f64, h: f64) -> f64 {
+        let (Some(corner), Some(name)) = (self.input.reflection.class_id("UICorner"), self.input.reflection.name_id("TopLeftRadius")) else { return 0.0 };
+        let Some(child) = self.state.dom.find_child_of_class(id, corner) else { return 0.0 };
+        let short = w.min(h);
+        match self.state.dom.raw_get(child, name) {
+            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64).clamp(0.0, short / 2.0),
+            _ => 0.0,
+        }
     }
 
     /// A TextLabel, TextButton or TextBox: culled by its centre, it keeps itself (measured, as it draws)
@@ -196,6 +214,7 @@ impl Collect<'_> {
                 clip: node_clip,
                 culled: rotation_culled || (auto && !self.is_text(child)) || (inherit.culled_parent && !child_rotated),
                 groups: groups.clone(),
+                round: if self.rounded { self.corner_radius(child, record.w, record.h) } else { 0.0 },
             };
             let culled = rotation_culled;
             let child_inherit = Inherit {
@@ -380,6 +399,7 @@ impl Input {
                 result.push(id);
             }
         }
+        let chrome = crate::engine::chrome::input_roots(engine);
         let order = |id: InstanceId| state.dom.raw_get(id, self.n.DisplayOrder).and_then(Value::as_number).unwrap_or(0.0);
         let layers = engine.gui().layer_order.borrow();
         result.sort_by(|&a, &b| {
@@ -390,6 +410,8 @@ impl Input {
                 layers.hit_of(a).cmp(&layers.hit_of(b)).then_with(|| state.dom.at(a).serial.cmp(&state.dom.at(b).serial))
             }
         });
+        // (Roblox's own GUI over all of them, in the CoreGui pass, as it is drawn: chrome.rs)
+        result.extend(chrome);
         result
     }
 
@@ -430,6 +452,7 @@ impl Input {
                 rotation_clipping: engine.options.clips_descendants_supports_rotation,
                 sequence: 0,
                 auto_none: engine.reflection.enum_item("AutomaticSize", "None"),
+                rounded: crate::engine::chrome::is_root(engine, root),
             };
             let mut tree = Item { entry: None, z: 0.0, sequence: 0, group: false, children: Vec::new() };
             collect.visit(root, &mut tree, &mut out, None, None, None, Inherit::default());
@@ -515,5 +538,14 @@ pub fn contains(entry: &Entry, x: f64, y: f64) -> bool {
     }
     let (lx, ly) = to_local(&entry.matrix, x, y);
     let r = entry.rect;
-    lx >= r[0] - EPSILON && ly >= r[1] - EPSILON && lx <= r[0] + r[2] + EPSILON && ly <= r[1] + r[3] + EPSILON
+    let inside = lx >= r[0] - EPSILON && ly >= r[1] - EPSILON && lx <= r[0] + r[2] + EPSILON && ly <= r[1] + r[3] + EPSILON;
+    if !inside || entry.round <= 0.0 {
+        return inside;
+    }
+    // (a rounded corner: outside the circle of the corner it is in; measured, a 0.747 client: a 44 px round button
+    // misses at (6, 6) from its corner and takes (10, 10), one of radius 8 misses at (1, 1) and takes (3, 3))
+    let radius = entry.round;
+    let cx = lx.clamp(r[0] + radius, r[0] + r[2] - radius);
+    let cy = ly.clamp(r[1] + radius, r[1] + r[3] - radius);
+    (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy) <= radius * radius + EPSILON
 }

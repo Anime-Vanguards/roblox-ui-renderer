@@ -430,7 +430,7 @@ impl Layout {
             viewport_width: options.profile.device.viewport().0,
             viewport_height: options.profile.device.viewport().1,
             top_inset: options.profile.device.topbar_inset(),
-            topbar_start: super::chrome::band_start(options, true),
+            topbar_start: super::chrome::band_start(options, super::chrome::ON_STEPS[super::chrome::ON_STEPS.len() - 1]),
             clips_descendants_supports_rotation: options.clips_descendants_supports_rotation,
             generation: 1,
             clock: 0,

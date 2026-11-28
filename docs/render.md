@@ -109,8 +109,8 @@ and draws none; so does a play run with `--topbar-inset 0` (a client without the
 |---|---|---|
 | Menu button | a dark disc 44 x 44 at (16, 12) with the Roblox logo | always, but not on a gamepad (`--device gamepad`) |
 | Unibar | a dark pill at (68, 12), 44 tall: 96 wide with the menu and chat buttons, 52 with the menu button alone | always, but not on a gamepad; chat's button while chat is enabled |
-| Player list | 62 px down at the right edge less 170: the local player's `DisplayName`, and with leaderstats a title row and up to four stat columns | desktop only (`--device desktop`, the default) |
-| Health bar | 125 x 20 at the right edge less 141, 24 px down, filled to the local character's health share in green, yellow or red | while the `Humanoid` of `Players.LocalPlayer.Character` is below its `MaxHealth` |
+| Player list | 62 px down at the right edge less 170: every player's `DisplayName` (a run has others when a loopback run's `--server-harness` joins them), their teams' headers, and with leaderstats a title row and up to four stat columns; at most 304 px of rows show, the rest scrolls | desktop only (`--device desktop`, the default), until Tab or its x button hides it |
+| Health bar | 125 x 20 at the right edge less 141, 24 px down, filled to the local character's health share in green, yellow or red | while the `Humanoid` of `Players.LocalPlayer.Character` (the last one's while `Character` is nil) is below its `MaxHealth` |
 | Flash of a hit | a red vignette over the whole screen for about 0.65 s | when that `Humanoid` loses at least 5 % of its `MaxHealth` at once |
 
 A game changes them the way it does in a client:
@@ -121,7 +121,9 @@ A game changes them the way it does in a client:
 - `StarterGui:SetCore("TopbarEnabled", false)` hides the player list and nothing else: a current client keeps its top
   bar, and `GuiService:GetGuiInset()` still reads 58.
 - Leaderstats are the `IntValue`, `NumberValue`, `StringValue` and `BoolValue` children of an instance named
-  `leaderstats` in the local player. Each adds a 77 px column, four at most; numbers read as the client writes them
+  `leaderstats` in a player. Each name adds a 77 px column, four at most, with `-` for the players without it. Their
+  order is a client's: it depends on the names the run has shown before, and an `IsPrimary` or `Priority` child moves a
+  stat to the front. Rows sort by the first column when it holds numbers, highest first, then by name; numbers read as the client writes them
   (`1,234`, `12.3K` for a fractional value past a thousand, `1.2M`, `1B`), booleans as `1` and `0`.
 - What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes, the player list
   sliding in when it is shown again, the flash fading in and out.
@@ -129,8 +131,11 @@ A game changes them the way it does in a client:
   pass). A `ScreenGui` with `ScreenInsets` `CoreUISafeInsets` (the default) is laid out below the 58 px inset.
 
 Roblox's GUI is two `ScreenGui`s outside the game's DataModel, `TopBarApp` and `PlayerList`, listed last in `scene.json`
-(`inspect tree` shows them). Game scripts cannot find them, as in a client, and they take no input: in a client the
-game's GUI under the menu button gets no hover or click there, and a click opens Roblox's menu; `rur` draws neither.
+(`inspect tree` shows them). Game scripts cannot find them, as in a client. Its buttons (the menu button, the Unibar's
+items, the player list's rows and x button) take the mouse as a client's do: the game's GUI under them gets no hover,
+press or click, `UserInputService` reports a press there as processed, and the button lights up. The menu and Unibar
+buttons are round. The x button and Tab hide the player list, and Tab shows it again. What else a click there opens
+(Roblox's menu, the chat window, a player's menu) is not drawn.
 Their icons and names are text in Roblox's BuilderIcons and BuilderSans fonts, and the health bar and the flash are
 images, all read from your Roblox install at run time (as other `rbxasset://` content is); `rur` ships none of them.
 Without an install the dark shapes are drawn and the icons, names and images are not. Not drawn either: a touch
