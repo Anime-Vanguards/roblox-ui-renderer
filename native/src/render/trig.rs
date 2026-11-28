@@ -27,7 +27,8 @@ pub fn sin(x: f64) -> f64 {
         return kernel_sin(x, 0.0, false);
     }
     if ix >= 0x7ff00000 {
-        return x - x;
+        // (inf or NaN: NaN, x - x as written)
+        return x + -x;
     }
     let (n, y) = rem_pio2(x);
     match n & 3 {
@@ -44,7 +45,8 @@ pub fn cos(x: f64) -> f64 {
         return kernel_cos(x, 0.0);
     }
     if ix >= 0x7ff00000 {
-        return x - x;
+        // (inf or NaN: NaN, x - x as written)
+        return x + -x;
     }
     let (n, y) = rem_pio2(x);
     match n & 3 {
@@ -121,7 +123,8 @@ fn rem_pio2(x: f64) -> (i32, [f64; 2]) {
         0x4041475C, 0x4042106C, 0x4042D97C, 0x4043A28C, 0x40446B9C, 0x404534AC, 0x4045FDBB,
         0x4046C6CB, 0x40478FDB, 0x404858EB, 0x404921FB,
     ];
-    const INVPIO2: f64 = 6.36619772367581382433e-01;
+    // (6.36619772367581382433e-01, the same double)
+    const INVPIO2: f64 = std::f64::consts::FRAC_2_PI;
     const P1: f64 = 1.57079632673412561417e+00;
     const P1T: f64 = 6.07710050650619224932e-11;
     const P2: f64 = 6.07710050630396597660e-11;
