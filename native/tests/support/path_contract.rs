@@ -274,7 +274,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Engine,
         "src/launch.rs",
         "pub fn accept(",
-        0xe96b996470a1e74f,
+        0x2c016210d2cbb5dd,
     ),
     (
         Crate::Engine,
@@ -545,6 +545,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--glyph-scale",
     "--headless",
     "--help",
+    "--identity",
     "--idle",
     "--isolated",
     "--jobs",
