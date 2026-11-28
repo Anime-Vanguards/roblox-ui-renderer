@@ -58,6 +58,7 @@ Pass a Rojo project file via `--rojo <file.project.json>` or `--project <file.pr
 - `$className` nodes without `$path` create empty instances of that class; `{ "optional": ... }` paths are skipped if absent.
 - A `$path` to another `*.project.json` makes the node that project's tree, as Rojo builds it: its class and children, then the node's own children (a node's own `$className` replaces only a `Folder` root). The tree's root works the same way, so a root that is a `$path` to a `DataModel` project, with more services beside it, is a `DataModel` tree. Chains of project files are followed; a cycle is refused with its files named.
 - Non-`DataModel` trees (plugins or models) mount under `ReplicatedStorage/<project name>` (override with `--rojo-at Service/Name`).
+- Children come in the order `rojo build` makes them, which is the order `GetChildren` returns: a folder's entries by file name, and a project node's own children by name after what its `$path` makes, both compared byte by byte (capital letters before lower case, `10` before `9`). Layout roots that share a folder list it as one listing of all their entries.
 
 Add extra mounts with repeatable `--mount Service/Name=<dir|file>` (applied after project mounts). When `--rojo` or `--mount` is passed without `--roots`, default project roots are not mounted. Each run logs what it mounted:
 

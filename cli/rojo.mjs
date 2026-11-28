@@ -68,6 +68,12 @@ const MAX_PROJECT_NESTING = 32;
 // A JSON object: not an array or null
 const isObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
+// Rojo's order of a project node's children (its ProjectNode keeps them in a BTreeMap; the engine's rojo.rs Node::children):
+// by name, byte by byte in UTF-8, which is code point order: `10` before `9`, capitals before `_` before lower case, U+FF61
+// before U+1F600. (JavaScript's own string order compares UTF-16 units, which puts U+1F600 first, and an object lists
+// integer-like keys first.)
+const byName = ([a], [b]) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+
 // `file` relative to `dir` when it is inside it (the engine's rojo.rs shown)
 function shown(file, dir) {
 	const relative = path.relative(dir, file);
@@ -92,7 +98,7 @@ function readProject(file) {
 	}
 }
 
-// [{ kind: "mount" | "instance", path: "Service/Name", value }] for a project file
+// [{ kind: "mount" | "instance", path: "Service/Name", value }] for a project file, in the order Rojo builds its tree
 // (`onPath(source)` sees every $path before it is checked: --git-ref extracts it there; `quiet` leaves out the
 // warnings for $paths that don't exist)
 //
@@ -106,7 +112,7 @@ export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
 	const files = [{ file, real: identity(file) }];
 	// Node `name` (its `$path`s relative to `base`) as Rojo builds it (snapshot_project_node in Rojo's
 	// src/snapshot_middleware/project.rs): a `$path` to another project file makes the node that project's tree, and
-	// the node's own children follow its children
+	// the node's own children follow its children, by name (byName)
 	const build = (node, name, base) => {
 		const built = { className: typeof node.$className === "string" ? node.$className : undefined, source: null, children: [] };
 		const optional = isObject(node.$path);
@@ -125,10 +131,8 @@ export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
 				built.source = { kind: "found", path: source };
 			}
 		}
-		for (const [childName, child] of Object.entries(node)) {
-			if (childName.startsWith("$") || !isObject(child)) continue;
-			built.children.push([childName, build(child, childName, base)]);
-		}
+		const own = Object.entries(node).filter(([childName, child]) => !childName.startsWith("$") && isObject(child));
+		for (const [childName, child] of own.sort(byName)) built.children.push([childName, build(child, childName, base)]);
 		return built;
 	};
 	// The tree of project file `source`, which a `$path` names; nothing for a file without a tree. A file already

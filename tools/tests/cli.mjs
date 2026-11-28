@@ -108,9 +108,10 @@ end
 
 	assert.deepEqual(rojoMounts(path.join(dir, "plugin.project.json")), [{ kind: "mount", path: "ReplicatedStorage/MyPlugin", value: path.join(dir, "src") }]);
 	assert.deepEqual(rojoMounts(path.join(dir, "plugin.project.json"), { at: "ServerStorage/P" })[0].path, "ServerStorage/P");
+	// (a node's children come by name, as Rojo builds the tree, whatever the file's order)
 	assert.deepEqual(rojoMounts(path.join(dir, "game.project.json")), [
-		{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(dir, "src") },
 		{ kind: "instance", path: "ReplicatedStorage/Packages", value: "Folder" },
+		{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(dir, "src") },
 		{ kind: "instance", path: "StarterGui/Hud", value: "ScreenGui" },
 	]);
 
@@ -127,8 +128,8 @@ end
 	writeProject("world/workspace.project.json", { $className: "Workspace", Map: { $path: "map" } });
 	writeProject("game.project.json", { $path: "default.project.json", Workspace: { $path: "world/workspace.project.json" } });
 	assert.deepEqual(rojoMounts(path.join(nested, "game.project.json")), [
-		{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") },
 		{ kind: "instance", path: "ReplicatedStorage/Remotes", value: "Folder" },
+		{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") },
 		{ kind: "mount", path: "ServerScriptService/Server", value: path.join(nested, "src", "server") },
 		{ kind: "mount", path: "Workspace/Map", value: path.join(nested, "world", "map") },
 	]);
@@ -151,6 +152,13 @@ end
 		{ kind: "instance", path: "ReplicatedStorage/Kit/Handle", value: "Part" },
 		{ kind: "instance", path: "ReplicatedStorage/Tool", value: "Tool" },
 	]);
+	// Rojo's order of a node's children: by name, byte by byte in UTF-8 (code points), services too, whatever the file's
+	// order; JavaScript's own order (integer-like keys first, UTF-16 units) is not it
+	const folder = { $className: "Folder" };
+	writeProject("order.project.json", { $className: "DataModel", Workspace: { Map: folder },
+		ReplicatedStorage: { zNode: folder, "\u{1F600}": folder, _n: folder, "\uFF61": folder, ANode: folder, 9: folder, 10: folder } });
+	assert.deepEqual(rojoMounts(path.join(nested, "order.project.json")).map(mount => mount.path),
+		["10", "9", "ANode", "_n", "zNode", "\uFF61", "\u{1F600}"].map(name => `ReplicatedStorage/${name}`).concat("Workspace/Map"));
 	// Refused: a child beside a DataModel root's $path that is no service, any other mix of classes, a cycle
 	writeProject("lower.project.json", { $path: "default.project.json", lower: {} });
 	writeProject("clash.project.json", { $className: "DataModel", ReplicatedStorage: { Kit: { $className: "Model", $path: "tool.project.json" } } });
@@ -193,7 +201,7 @@ end
 		const engine = await ensureEngine();
 		const example = path.join(root, "examples", "rojo-wally", "default.project.json");
 		const projects = [[path.join(dir, "plugin.project.json")], [path.join(dir, "plugin.project.json"), "ServerStorage/P"], [path.join(dir, "game.project.json")], [example],
-			...["game", "full", "chain", "classes"].map(name => [path.join(nested, `${name}.project.json`)])];
+			...["game", "full", "chain", "classes", "order"].map(name => [path.join(nested, `${name}.project.json`)])];
 		for (const [file, at] of projects) {
 			const result = spawnSync(engine, ["rojo-mounts", file, ...(at ? ["--rojo-at", at] : [])], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 0, result.stderr);
