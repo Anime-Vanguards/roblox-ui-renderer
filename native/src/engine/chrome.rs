@@ -24,19 +24,24 @@
 //!     down, 165 wide, boxes of (18, 18, 21) at BackgroundTransparency 0.3: an 18 px top with 7 px corners holding the "x"
 //!     button, the players' rows ([`list_rows`]: 40 px, a DisplayName in BuilderSans 15 at x 40, 24 px team headers; 304 px
 //!     of them show, the rest scrolls), a 7 px bottom with 7 px corners. With leaderstats (an instance named `leaderstats`
-//!     in a player holding IntValues, NumberValues, StringValues or BoolValues) 77 px wider a stat, four at most, with a
+//!     in a player holding IntValues, NumberValues, IntConstrainedValues, DoubleConstrainedValues, StringValues or
+//!     BoolValues) 77 px wider a stat, four at most, with a
 //!     20 px title row ("People" and the stats' names in BuilderSans Medium 12 of (188, 190, 200)) and each value centred in
 //!     a 64 px column ([`stat_text`], [`StatTable`]). The x button and Tab hide and show it ([`SLIDE_OUT`]).
 //!     SetCoreGuiEnabled PlayerList (or All) false and SetCore("TopbarEnabled", false) hide it at once;
-//!     shown again its first frame holds its top 24 px alone (two frames after TopbarEnabled), and SetCoreGuiEnabled
-//!     slides it in from 28 px right ([`SLIDE`]); TopbarEnabled shows it in place.
+//!     shown again SetCoreGuiEnabled slides it in from a sixth of its width right ([`SLIDE`]), its first frame its top alone
+//!     (24 px, 44 with the title row); TopbarEnabled shows it in place, its first two frames its top alone.
 //!   - The health bar (every device): while the local character's Humanoid (the last character's while Character is
 //!     nil: [`followed_humanoid`]) has less than its MaxHealth (whatever its HealthDisplayType), rbxasset://textures/ui/TopBar/HealthBarBaseTV.png 125 x 20 at the right edge less
 //!     141, 24 down, under HealthBarTV.png filled to the health's share in the health's colour ([`health_colour`]), both
-//!     sliced (8, 8, 9, 9). SetCoreGuiEnabled Health (or All) false hides it.
+//!     sliced (8, 8, 9, 9). SetCoreGuiEnabled Health (or All) false hides it and the flash.
 //!   - The flash of a hit: a drop of the local character's Health of at least [`HURT_DROP`] of its MaxHealth shows
 //!     rbxasset://textures/ui/TopBar/HurtOverlayAsset.png over the whole screen in (187, 0, 4), over the top bar
-//!     ([`hurt_transparency`]); with Health off there is none.
+//!     ([`hurt_transparency`]); with Health off there is none, and a drop since the health it last showed flashes as it
+//!     comes back. A new Character with that much less health flashes too.
+//!   - When a call shows: one made in PreAnimation, PreSimulation or PostSimulation in the frame those draw, one made in a
+//!     Heartbeat handler or after a task.wait a frame later (the Unibar, the list's way back, the bar and the flash). Turning
+//!     the list off shows in the call's frame either way.
 //!   - The menu button and the Unibar stay whatever a script turns off (All included); SetCore("TopbarEnabled", false)
 //!     hides the player list alone.
 
@@ -69,11 +74,13 @@ pub const ON_STEPS: &[f64] = &[
     120.0, 145.0, 148.0, 155.0, 158.0, 160.0, 161.0, 162.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0,
     163.0, 163.0, 164.0,
 ];
-/// The player list's offset to the right, GUI px, the frames after it was shown again (hidden in the call's frame)
-pub const SLIDE: &[f64] = &[28.0, 19.0, 12.0, 7.0, 4.0, 2.0, 1.0, 1.0, 0.0];
-/// Its offset to the right as the dismiss button or Tab hides it (the frame of the event first: two frames in place),
-/// then it is gone (two sessions alike, captures and the list's AbsolutePosition each Heartbeat from the key's event)
-pub const SLIDE_OUT: &[f64] = &[0.0, 0.0, 31.0, 79.0, 118.0, 144.0, 161.0];
+/// The player list's offset to the right as it is shown again, a share of its width (166 px and 77 a stat), from its first
+/// shown frame, then in place: rounded they are the drawn left edges of lists without stats and with one, two and three
+/// (28, 40, 53 and 66 px in the first frame; every frame of two sessions on the sim's frame clock)
+pub const SLIDE: &[f64] = &[0.1662, 0.1137, 0.0710, 0.0419, 0.0237, 0.0126, 0.0070, 0.0042, 0.0025];
+/// Its offset to the right as the dismiss button or Tab hides it, a share of its width (the frame of the event first: two
+/// frames in place), then it is gone (31, 79, 118, 144 and 161 px without stats, 59, 152, 227, 278 and 310 with two)
+pub const SLIDE_OUT: &[f64] = &[0.0, 0.0, 0.185, 0.475, 0.7094, 0.8688, 0.9688];
 /// The least drop of Health, a share of MaxHealth, that flashes (5 of 100 and 10 of 200 do, 4 of 100 and 9 of 200 do
 /// not; two sessions alike)
 pub const HURT_DROP: f64 = 0.05;
@@ -94,25 +101,65 @@ const HURT_IMAGE: &str = "rbxasset://textures/ui/TopBar/HurtOverlayAsset.png";
 struct Switch {
     on: bool,
     since: Option<u64>,
+    /// What it was before its last change
+    was: bool,
 }
 
 impl Default for Switch {
     fn default() -> Self {
-        Switch { on: true, since: None }
+        Switch { on: true, since: None, was: true }
     }
 }
 
 impl Switch {
-    fn set(&mut self, on: bool, frame: u64) {
+    /// Turned `on` or off in `frame`, as of frame `from`
+    fn set(&mut self, on: bool, from: u64, frame: u64) {
         if self.on != on {
+            // (a change that has not shown yet is undone)
+            if self.since.is_none_or(|since| since < frame) {
+                self.was = self.on;
+            }
             self.on = on;
-            self.since = (frame > 0).then_some(frame);
+            self.since = (frame > 0).then_some(from);
         }
     }
 
     /// Frames since the last change (None: settled from the start)
     fn age(&self, frame: u64) -> Option<u64> {
         self.since.map(|since| frame.saturating_sub(since))
+    }
+
+    /// Whether it is on in `frame`: a change shows after the frame it counts from
+    fn shows(&self, frame: u64) -> bool {
+        if self.since.is_some_and(|since| since >= frame) { self.was } else { self.on }
+    }
+}
+
+/// A layer that follows its button's GuiState a frame late: the menu button's, the x button's and one of a row's two (drawn
+/// frames of two sessions on the sim's frame clock; the Unibar's items and a row's other layer change in the event's frame)
+#[derive(Clone, Copy)]
+struct Lagged {
+    layer: &'static str,
+    /// The GuiState now, and the frame it changed in
+    state: &'static str,
+    since: u64,
+}
+
+impl Default for Lagged {
+    fn default() -> Self {
+        Lagged { layer: "Idle", state: "Idle", since: 0 }
+    }
+}
+
+impl Lagged {
+    /// Its button's GuiState became `state` in `frame`
+    fn follow(&mut self, state: &'static str, frame: u64) {
+        self.layer = self.at(frame);
+        (self.state, self.since) = (state, frame);
+    }
+
+    fn at(&self, frame: u64) -> &'static str {
+        if frame > self.since { self.state } else { self.layer }
     }
 }
 
@@ -130,18 +177,31 @@ pub struct Chrome {
     player_list: Cell<Switch>,
     health: Cell<Switch>,
     topbar: Cell<Switch>,
-    /// Whether this frame is past its simulation step: its task.wait resumptions and Heartbeat handlers run (a call that
-    /// turns chat off or on there moves the Unibar a frame later)
+    /// Whether this frame is past its simulation step: its task.wait resumptions and Heartbeat handlers run (a call there
+    /// shows a frame later)
     late: Cell<bool>,
+    /// The buttons with a [`Lagged`] layer, and the last frame one moves in
+    lagged: RefCell<FxHashMap<InstanceId, Lagged>>,
+    settling: Cell<u64>,
     /// The player list the user hides and shows (its dismiss button, Tab)
     user_list: Cell<Switch>,
-    /// Each Humanoid's Health at its last change (a drop is measured from it) and its last hit
-    humanoids: RefCell<FxHashMap<InstanceId, (f64, Option<Hit>)>>,
+    /// The followed Humanoid's Health as the health bar last saw it (with Health off it sees nothing): a drop is measured
+    /// from it. None until a Humanoid is followed
+    seen: Cell<Option<f64>>,
+    /// The last hit
+    hit: Cell<Option<Hit>>,
     /// The client's table of stat names ([`StatTable`])
     stats: RefCell<StatTable<InstanceId>>,
     /// The character and Humanoid the health bar follows ([`followed_humanoid`])
     followed: Cell<Followed>,
     tree: RefCell<Option<Tree>>,
+}
+
+impl Chrome {
+    /// The state of `button`'s layer that follows its GuiState a frame late ([`Lagged`])
+    fn late_layer(&self, button: InstanceId, frame: u64) -> &'static str {
+        self.lagged.borrow_mut().entry(button).or_default().at(frame)
+    }
 }
 
 /// The health bar's Humanoid: the character it was found in, and the share last shown
@@ -283,6 +343,23 @@ pub fn install(engine: &Rc<Engine>) {
             }
         }));
     }
+    // (the layers that follow their button's GuiState a frame late)
+    if let Some(gui_state) = reflection.name_id("GuiState") {
+        let weak: Weak<Engine> = Rc::downgrade(engine);
+        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state: &mut State, id, name| {
+            if name != gui_state {
+                return;
+            }
+            let Some(engine) = weak.upgrade() else { return };
+            let chrome = &engine.gui().chrome;
+            let Ok(mut lagged) = chrome.lagged.try_borrow_mut() else { return };
+            if let Some(button) = lagged.get_mut(&id) {
+                let frame = state.sched.frame;
+                button.follow(layer(&engine, state, id), frame);
+                chrome.settling.set(frame + 1);
+            }
+        }));
+    }
     let (Some(starter), Some(set_enabled), Some(get_enabled), Some(set_core)) = (
         reflection.class_id("StarterGui"),
         reflection.name_id("SetCoreGuiEnabled"),
@@ -308,11 +385,19 @@ pub fn install(engine: &Rc<Engine>) {
                         let asked = Args::new(mlua::MultiValue::from_vec(vec![this, enum_item_value(lua, engine, item)?]));
                         let on = !matches!(call(&previous_get, lua, engine, id, &asked)?.front(), Some(mlua::Value::Boolean(false)));
                         let mut value = switch.get();
-                        // (chat: from PreAnimation, PreSimulation or PostSimulation it starts to move the next frame, from a
-                        // Heartbeat handler or after a task.wait one frame later; two sessions alike)
-                        let late = name == "Chat" && frame > 0 && chrome.late.get();
-                        value.set(on, if late { frame + 1 } else { frame });
+                        let late = frame > 0 && chrome.late.get();
+                        // (what it counts from: a call in PreAnimation, PreSimulation or PostSimulation shows in the frame those
+                        // draw, one in a Heartbeat handler or after a task.wait a frame later; two sessions alike. A list turned
+                        // off goes at once)
+                        let from = if late { frame + 1 } else { frame };
+                        let turned_on = on && !value.on;
+                        value.set(on, from, frame);
                         switch.set(value);
+                        if name == "Health" && turned_on && frame > 0 {
+                            // (what the bar shows as it comes back is a hit when it dropped that much since it last showed)
+                            let state = engine.state.borrow();
+                            see(chrome, &state, &engine.reflection, from + 1, true);
+                        }
                     }
                     // (the band a TopbarSafeInsets ScreenGui is laid out in follows the Unibar: unchanged in the call's frame,
                     // except before the first frame, where the change is settled at once)
@@ -328,9 +413,10 @@ pub fn install(engine: &Rc<Engine>) {
                 if !engine.options.server() && name.as_deref() == Some("TopbarEnabled") {
                     let on = !matches!(args.0.get(2), Some(mlua::Value::Boolean(false)) | Some(mlua::Value::Nil) | None);
                     let frame = engine.state.borrow().sched.frame;
-                    let mut value = engine.gui().chrome.topbar.get();
-                    value.set(on, frame);
-                    engine.gui().chrome.topbar.set(value);
+                    let chrome = &engine.gui().chrome;
+                    let mut value = chrome.topbar.get();
+                    value.set(on, if frame > 0 && chrome.late.get() { frame + 1 } else { frame }, frame);
+                    chrome.topbar.set(value);
                 }
                 Ok(result)
             }));
@@ -352,7 +438,10 @@ pub fn install(engine: &Rc<Engine>) {
             }
             if let Some(Value::Instance(model)) = state.dom.raw_get(id, character).cloned() {
                 if state.dom.get(model).is_some() {
-                    follow(&engine.gui().chrome, state, model, humanoid);
+                    let chrome = &engine.gui().chrome;
+                    follow(chrome, state, model, humanoid);
+                    let frame = state.sched.frame + 1;
+                    see(chrome, state, &engine.reflection, frame, chrome.health.get().shows(frame));
                 }
             }
         }));
@@ -366,6 +455,8 @@ pub fn install(engine: &Rc<Engine>) {
             let followed = chrome.followed.get();
             if followed.humanoid.is_none() && followed.character.is_some() && followed.character == new {
                 chrome.followed.set(Followed { humanoid: Some(id), ..followed });
+                let frame = state.sched.frame + 1;
+                see(chrome, state, &engine.reflection, frame, chrome.health.get().shows(frame));
             }
         }));
     }
@@ -375,22 +466,28 @@ pub fn install(engine: &Rc<Engine>) {
             return;
         }
         let Some(engine) = weak.upgrade() else { return };
-        if !shown(&engine) {
-            return;
+        let chrome = &engine.gui().chrome;
+        if shown(&engine) && chrome.followed.get().humanoid == Some(id) {
+            let frame = state.sched.frame + 1;
+            see(chrome, state, &engine.reflection, frame, chrome.health.get().shows(frame));
         }
-        let number = |property| state.dom.raw_get(id, property).and_then(Value::as_number);
-        let (now, max) = (number(health).unwrap_or(100.0), number(max_health).unwrap_or(100.0));
-        let Ok(mut humanoids) = engine.gui().chrome.humanoids.try_borrow_mut() else { return };
-        let (before, hit) = humanoids.get(&id).copied().unwrap_or((max, None));
-        let frame = state.sched.frame;
-        let hit = if before - now >= HURT_DROP * max - 1e-9 && before > now {
-            let from = hit.map_or(1.0, |hit| hurt_transparency(hit, frame, state.sched.frame_duration).unwrap_or(1.0));
-            Some(Hit { frame, from })
-        } else {
-            hit
-        };
-        humanoids.insert(id, (now, hit));
     }));
+}
+
+/// The health bar sees the followed Humanoid's Health (`showing`: with Health off it sees nothing): a drop of at least
+/// [`HURT_DROP`] of its MaxHealth since it last saw one, of this Humanoid or an earlier one, is a hit whose flash starts in
+/// frame `from` (the frame that draws what a script did), a run's first one a frame earlier (as a client's first is)
+fn see(chrome: &Chrome, state: &State, reflection: &super::Reflection, from: u64, showing: bool) {
+    let Some(humanoid) = chrome.followed.get().humanoid.filter(|&id| showing && state.dom.get(id).is_some()) else { return };
+    let number = |name: &str| reflection.name_id(name).and_then(|id| state.dom.raw_get(humanoid, id)).and_then(Value::as_number);
+    let (now, max) = (number("Health").unwrap_or(100.0), number("MaxHealth").unwrap_or(100.0));
+    if let Some(before) = chrome.seen.replace(Some(now)) {
+        if before - now >= HURT_DROP * max - 1e-9 && before > now {
+            let left = chrome.hit.get().and_then(|hit| hurt_transparency(hit, state.sched.frame, state.sched.frame_duration));
+            let first = chrome.hit.get().is_none();
+            chrome.hit.set(Some(Hit { frame: from - u64::from(first), from: left.unwrap_or(1.0) }));
+        }
+    }
 }
 
 fn call(method: &Method, lua: &mlua::Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> Ret {
@@ -469,7 +566,7 @@ pub fn tab_pressed(engine: &Engine) -> bool {
 fn toggle_list(engine: &Engine, on: bool) {
     let frame = engine.state.borrow().sched.frame;
     let mut switch = engine.gui().chrome.user_list.get();
-    switch.set(on, frame);
+    switch.set(on, frame, frame);
     engine.gui().chrome.user_list.set(switch);
 }
 
@@ -487,13 +584,15 @@ pub fn animating(engine: &Engine) -> bool {
     let within = |switch: Switch, frames: usize| switch.age(frame).is_some_and(|age| (age as usize) <= frames);
     if within(chrome.chat.get(), ON_STEPS.len().max(OFF_STEPS.len()))
         || within(chrome.player_list.get(), SLIDE.len() + 1)
-        || within(chrome.topbar.get(), SLIDE.len() + 1)
+        || within(chrome.topbar.get(), 3)
         || within(chrome.user_list.get(), SLIDE.len().max(SLIDE_OUT.len()) + 1)
     {
         return true;
     }
-    let Ok(humanoids) = chrome.humanoids.try_borrow() else { return true };
-    humanoids.values().any(|&(_, hit)| hit.is_some_and(|hit| hurt_transparency(hit, frame.saturating_sub(1), frame_duration).is_some()))
+    if within(chrome.health.get(), 2) || frame <= chrome.settling.get() {
+        return true;
+    }
+    chrome.hit.get().is_some_and(|hit| hurt_transparency(hit, frame.saturating_sub(1), frame_duration).is_some())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -516,8 +615,8 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     let (touch, gamepad) = (kind.touch(), kind == DeviceKind::Gamepad);
     // The menu button and the Unibar: chat's glyph and the pill's width
     w.set(tree.menu, "Visible", Value::Bool(!gamepad));
-    // (AutoButtonColor tints the disc; a layer over it and its glyph lights both)
-    let menu_state = layer(engine, &engine.state.borrow(), tree.menu);
+    // (AutoButtonColor tints the disc; a layer over it and its glyph lights both, a frame late)
+    let menu_state = chrome.late_layer(tree.menu, frame);
     w.set(tree.menu_hover, "BackgroundTransparency", Value::Number(match menu_state {
         "Press" => 0.88,
         "Hover" => 0.92,
@@ -541,7 +640,7 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
         let state = layer(engine, &engine.state.borrow(), *hit);
         w.set(*disc, "BackgroundTransparency", Value::Number(if state == "Idle" { 1.0 } else { 0.92 }));
     }
-    let dismiss = layer(engine, &engine.state.borrow(), tree.dismiss);
+    let dismiss = chrome.late_layer(tree.dismiss, frame);
     w.set(tree.dismiss_hover, "BackgroundTransparency", Value::Number(if dismiss == "Hover" { 0.92 } else { 1.0 }));
     // (chat's glyph is bold while its window shows: closed from the start on a touch screen under 700 x 500)
     let (width, height) = engine.options.profile.device.viewport();
@@ -549,45 +648,43 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     w.set(tree.chat_icon, "FontFace", Builder { engine }.font(ICONS, if closed { "Regular" } else { "Bold" }));
     // The player list
     let (list, topbar) = (chrome.player_list.get(), chrome.topbar.get());
-    // (shown the frame after a switch turned it on, its first frame only its top 24 px (TopbarEnabled: two frames);
-    // SetCoreGuiEnabled and the dismiss button's or Tab's toggle slide it in, TopbarEnabled shows it in place; the
-    // toggle hides it sliding out to the right)
+    // (shown the frame after a switch turned it on; SetCoreGuiEnabled and the dismiss button's or Tab's toggle slide it in, the
+    // first frame its top alone, TopbarEnabled shows it in place, two frames its top alone; the toggle hides it sliding out to
+    // the right)
     let user = chrome.user_list.get();
+    // (the dismiss button and Tab show it a frame later than SetCoreGuiEnabled does)
+    let latest = match (list.age(frame), user.age(frame).map(|age| age.saturating_sub(1))) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
     let slide = if touch || gamepad || !list.on || !topbar.on {
         None
     } else if !user.on {
-        user.age(frame).and_then(|age| SLIDE_OUT.get(age as usize).map(|&offset| (offset, false)))
+        user.age(frame).and_then(|age| SLIDE_OUT.get(age as usize).copied())
     } else {
-        let offset = |age: Option<u64>| match age {
-            Some(0) => None,
-            Some(age) => Some((SLIDE[(age as usize - 1).min(SLIDE.len() - 1)], age == 1)),
-            None => Some((0.0, false)),
-        };
-        // (the dismiss button and Tab show it a frame later than SetCoreGuiEnabled does)
-        let latest = match (list.age(frame), user.age(frame).map(|age| age.saturating_sub(1))) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        match (offset(latest), topbar.age(frame)) {
-            (None, _) | (_, Some(0)) => None,
-            (Some((offset, _)), Some(1 | 2)) => Some((offset, true)),
-            (shown, _) => shown,
+        match (latest, topbar.age(frame)) {
+            (Some(0), _) | (_, Some(0)) => None,
+            (Some(age), _) => Some(SLIDE.get(age as usize - 1).copied().unwrap_or(0.0)),
+            (None, _) => Some(0.0),
         }
     };
+    let top_only = user.on && (latest == Some(1) || matches!(topbar.age(frame), Some(1 | 2)));
     w.set(tree.list, "Enabled", Value::Bool(slide.is_some()));
-    if let Some((offset, first)) = slide {
+    if let Some(share) = slide {
         w.set(tree.holder, "ClipsDescendants", Value::Bool(true));
         let stats = leaderstats(engine, chrome);
         let n = stats.len() as f64;
         let (width, header) = (165.0 + 77.0 * n, 150.0 + 11.0 * n);
+        let offset = (share * (width + 1.0)).round();
         let content = list_rows(engine, chrome, &stats);
         // (the body: at most 304 px of rows show; the rest scrolls)
         let rows_height = content.iter().map(|row| row.height()).sum::<f64>();
-        let shown_height = rows_height.min(LIST_HEIGHT);
+        // (its top alone: no rows, the bottom right under the top and the title row)
+        let shown_height = if top_only { 0.0 } else { rows_height.min(LIST_HEIGHT) };
         let body = if stats.is_empty() { 18.0 } else { 38.0 };
         let total = body + shown_height + 7.0;
         w.set(tree.holder, "Position", udim2(1.0, -4.0 - 166.0 - 77.0 * n + offset, 0.0, 62.0));
-        w.set(tree.holder, "Size", udim2(0.0, width, 0.0, if first { 24.0 } else { total }));
+        w.set(tree.holder, "Size", udim2(0.0, width, 0.0, total));
         w.set(tree.title, "Visible", Value::Bool(!stats.is_empty()));
         w.set(tree.body, "Position", udim2(0.0, 0.0, 0.0, body));
         w.set(tree.body, "Size", udim2(0.0, width, 0.0, shown_height));
@@ -613,17 +710,16 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
         draw_rows(engine, chrome, tree, &content, &stats, header);
     }
     // The health bar and the flash of a hit
-    let health = chrome.health.get();
+    let showing = chrome.health.get().shows(frame);
     let humanoid = followed_humanoid(engine, chrome);
-    let share = if health.on { humanoid.and_then(|humanoid| hurt_share(engine, chrome, humanoid)) } else { None };
+    let share = if showing { humanoid.and_then(|humanoid| hurt_share(engine, chrome, humanoid)) } else { None };
     w.set(tree.health, "Visible", Value::Bool(share.is_some()));
     if let Some(share) = share {
         w.set(tree.fill, "Size", Value::UDim2(dom::UDim2::new(dom::UDim::new(share, 0), dom::UDim::new(1.0, 0))));
         let (r, g, b) = health_colour(share);
         w.set(tree.fill, "ImageColor3", Value::Color3(dom::Color3::new(r, g, b)));
     }
-    let hit = humanoid.filter(|_| health.on).and_then(|humanoid| chrome.humanoids.borrow().get(&humanoid).and_then(|&(_, hit)| hit));
-    let flash = hit.and_then(|hit| hurt_transparency(hit, frame, frame_duration));
+    let flash = chrome.hit.get().filter(|_| showing && humanoid.is_some()).and_then(|hit| hurt_transparency(hit, frame, frame_duration));
     w.set(tree.hurt, "Visible", Value::Bool(flash.is_some()));
     if let Some(transparency) = flash {
         w.set(tree.hurt, "ImageTransparency", Value::Number(transparency));
@@ -660,7 +756,12 @@ fn followed_humanoid(engine: &Engine, chrome: &Chrome) -> Option<InstanceId> {
         _ => None,
     };
     if let Some(character) = current {
+        let before = chrome.followed.get().humanoid;
         follow(chrome, &state, character, reflection.class_id("Humanoid")?);
+        if chrome.followed.get().humanoid != before {
+            let frame = state.sched.frame;
+            see(chrome, &state, reflection, frame.max(1), chrome.health.get().shows(frame));
+        }
     }
     chrome.followed.get().humanoid
 }
@@ -721,8 +822,25 @@ pub fn health_colour(share: f32) -> (f32, f32, f32) {
     (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
 }
 
-/// The stat classes the list shows (an ObjectValue or a Color3Value gives no column)
-const STAT_CLASSES: [&str; 4] = ["IntValue", "NumberValue", "StringValue", "BoolValue"];
+/// The stat classes the list shows (no other ValueBase gives a column: an ObjectValue, a Color3Value, a BrickColorValue, a
+/// Vector3Value, a CFrameValue, a RayValue and a BinaryStringValue were tried)
+const STAT_CLASSES: [&str; 6] = ["IntValue", "NumberValue", "IntConstrainedValue", "DoubleConstrainedValue", "StringValue", "BoolValue"];
+
+/// A stat's number (None for a stat that holds none). A constrained value is within its limits, as a client's Value reads
+/// (the engine keeps what a script wrote)
+fn stat_number(state: &State, reflection: &super::Reflection, stat: InstanceId) -> Option<f64> {
+    let class = reflection.class(state.dom.at(stat).class).name.as_ref();
+    if !matches!(class, "IntValue" | "NumberValue" | "IntConstrainedValue" | "DoubleConstrainedValue") {
+        return None;
+    }
+    let number = |name: &str| reflection.name_id(name).and_then(|id| state.dom.raw_get(stat, id)).and_then(Value::as_number);
+    let value = number("Value").unwrap_or(0.0);
+    if !class.ends_with("ConstrainedValue") {
+        return Some(value);
+    }
+    let value = number("MaxValue").map_or(value, |max| value.min(max));
+    Some(number("MinValue").map_or(value, |min| value.max(min)))
+}
 
 /// The players' stats the list knows of now, in the order a client meets them: each player in Players' order, its
 /// `leaderstats` child's values in child order (with their names now)
@@ -774,9 +892,10 @@ fn stat_priority(state: &State, reflection: &super::Reflection, stat: InstanceId
 /// A stat value's text as the list writes it ([`stat_text`])
 fn stat_value_text(state: &State, reflection: &super::Reflection, stat: InstanceId) -> String {
     let value = reflection.name_id("Value").and_then(|id| state.dom.raw_get(stat, id));
+    if let Some(number) = stat_number(state, reflection, stat) {
+        return stat_text(number);
+    }
     match (reflection.class(state.dom.at(stat).class).name.as_ref(), value) {
-        ("IntValue" | "NumberValue", Some(Value::Number(n))) => stat_text(*n),
-        ("IntValue" | "NumberValue", _) => stat_text(0.0),
         ("StringValue", Some(Value::String(text))) => text.to_str_lossy().into_owned(),
         ("StringValue", _) => String::new(),
         ("BoolValue", Some(Value::Bool(true))) => "1".into(),
@@ -942,11 +1061,7 @@ fn list_rows(engine: &Engine, chrome: &Chrome, stats: &[Stat]) -> Vec<ListRow> {
         let table = chrome.stats.borrow();
         let value = |player: InstanceId| {
             let stat = table.live.iter().find(|(id, held)| *held == first.name && stat_owner(&state, *id) == Some(player))?.0;
-            match (reflection.class(state.dom.at(stat).class).name.as_ref(), reflection.name_id("Value").and_then(|prop| state.dom.raw_get(stat, prop))) {
-                ("IntValue" | "NumberValue", Some(Value::Number(n))) => Some(*n),
-                ("IntValue" | "NumberValue", _) => Some(0.0),
-                _ => None,
-            }
+            stat_number(&state, reflection, stat)
         };
         let key = |player: InstanceId| value(player).unwrap_or(f64::NEG_INFINITY);
         named.sort_by(|a, b| key(b.0).partial_cmp(&key(a.0)).unwrap_or(std::cmp::Ordering::Equal));
@@ -1020,7 +1135,10 @@ fn draw_rows(engine: &Engine, chrome: &Chrome, tree: &Tree, content: &[ListRow],
     let mut rows = tree.rows.borrow_mut();
     while rows.players.len() < players {
         match b.player_row(tree.scroll, rows.players.len(), tree.headers.len()) {
-            Some(row) => rows.players.push(row),
+            Some(row) => {
+                chrome.lagged.borrow_mut().insert(row.hit, Lagged::default());
+                rows.players.push(row);
+            }
             None => return,
         }
     }
@@ -1056,14 +1174,16 @@ fn draw_rows(engine: &Engine, chrome: &Chrome, tree: &Tree, content: &[ListRow],
                 w.set(entry.name, "TextColor3", colour(text));
                 w.set(entry.name, "FontFace", b.font(SANS, if *local { "Medium" } else { "Regular" }));
                 let state = engine.state.borrow();
-                let shown = layer(engine, &state, entry.hit);
+                let (frame, now) = (state.sched.frame, layer(engine, &state, entry.hit));
                 drop(state);
-                let (hover, press) = (0.85, 0.69);
-                w.set(entry.hit, "BackgroundTransparency", Value::Number(match shown {
+                // (two layers of the same colour, one of them a frame late: 0.85 together hovered, 0.69 pressed)
+                let late = chrome.late_layer(entry.hit, frame);
+                let share = |state: &str, hover: f64, press: f64| match state {
                     "Press" => press,
                     "Hover" => hover,
                     _ => 1.0,
-                }));
+                };
+                w.set(entry.hit, "BackgroundTransparency", Value::Number(share(now, 0.923, 0.881) * share(late, 0.923, 0.78)));
                 for (index, cell) in entry.cells.iter().enumerate() {
                     let stat = stats.get(index);
                     w.set(*cell, "Visible", Value::Bool(stat.is_some()));
@@ -1675,6 +1795,173 @@ mod run_tests {
         }
     }
 
+    /// A play run of `body` (a fixture's, run once; `at(n, f)` calls f in the n-th `signal` of the run, frame n - 1) at frame
+    /// `frame`, 1280 x 720
+    fn played(name: &str, signal: &str, body: &str, frame: u32) -> Json {
+        let source = format!(
+            r##"return function(Target)
+	local Players, RunService, StarterGui = game:GetService("Players"), game:GetService("RunService"), game:GetService("StarterGui")
+	local Me = Players.LocalPlayer
+	local function rig(health)
+		local model = Instance.new("Model")
+		local humanoid = Instance.new("Humanoid")
+		humanoid.Health = health
+		humanoid.Parent = model
+		model.Parent = workspace
+		return model, humanoid
+	end
+	local function stat(class, name, value)
+		local folder = Me:FindFirstChild("leaderstats")
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = "leaderstats"
+			folder.Parent = Me
+		end
+		local v = Instance.new(class)
+		v.Name = name
+		v.Value = value
+		v.Parent = folder
+		return v
+	end
+	local function core(name, on)
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType[name], on)
+	end
+	local steps, n = {{}}, 0
+	local function at(frame, f)
+		steps[frame] = f
+	end
+	{body}
+	RunService.{signal}:Connect(function()
+		n += 1
+		if steps[n] then
+			steps[n]()
+		end
+	end)
+	return function() end
+end
+"##
+        );
+        let dir = std::env::temp_dir().join(format!("rur-chrome-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("{name}-{signal}.luau"));
+        std::fs::write(&file, source).unwrap();
+        let repo = crate::engine::default_repo();
+        let list: Vec<String> = vec![
+            "--repo".into(), repo.to_string_lossy().into_owned(),
+            "--roots".into(), repo.join("tools/tests/oracle-root").to_string_lossy().into_owned(),
+            "--fixture".into(), file.to_string_lossy().into_owned(),
+            "--viewport".into(), "1280x720".into(), "--time".into(), format!("{}", f64::from(frame) / 60.0), "--no-snapshots".into(),
+            "--mode".into(), "play".into(),
+        ];
+        crate::engine::cli::run_once(&crate::engine::cli::parse(&list).unwrap()).unwrap().scene
+    }
+
+    /// The player list's left edge (None while it is hidden)
+    fn list_left(scene: &Json) -> Option<f64> {
+        visible(scene, "PlayerList").then(|| rect(scene, "PlayerList.Children")[0]).filter(|_| visible(scene, "PlayerList.Children"))
+    }
+
+    /// The flash's ImageTransparency (None without one)
+    fn flash(scene: &Json) -> Option<f64> {
+        node(scene, "TopBarApp.HurtOverlay").filter(|node| node["visible"] != false).and_then(|node| node["image"]["transparency"].as_f64())
+    }
+
+    /// SetCoreGuiEnabled PlayerList on again slides the list in by its width, a frame after a Heartbeat handler's call and in
+    /// the frame of a PreSimulation handler's (every frame of two sessions on the sim's frame clock), the first frame its top
+    /// alone (most of the calls on the client's own clock); SetCore TopbarEnabled shows its top alone for two frames
+    #[test]
+    fn the_player_list_comes_back_as_in_a_client() {
+        let stats = ["", "stat(\"IntValue\", \"Coins\", 1)", "stat(\"IntValue\", \"Coins\", 1) stat(\"StringValue\", \"Rank\", \"Gold\")"];
+        // (the drawn left edges from the first shown frame on)
+        let lefts: [&[f64]; 3] = [
+            &[1138.0, 1129.0, 1122.0, 1117.0, 1114.0, 1112.0, 1111.0, 1111.0, 1110.0],
+            &[1073.0, 1061.0, 1050.0, 1043.0, 1039.0, 1036.0, 1035.0, 1034.0, 1034.0, 1033.0],
+            &[1009.0, 992.0, 979.0, 969.0, 964.0, 960.0, 958.0, 957.0, 957.0, 956.0],
+        ];
+        for (stats, lefts) in stats.iter().zip(lefts) {
+            let body = format!("{stats}\n\tat(20, function() core(\"PlayerList\", false) end)\n\tat(30, function() core(\"PlayerList\", true) end)");
+            for (signal, first) in [("Heartbeat", 31), ("PreSimulation", 30)] {
+                let name = format!("list-{}", lefts.len() + lefts[0] as usize);
+                assert_eq!(list_left(&played(&name, signal, &body, first - 1)), None, "{signal}");
+                for (index, &left) in lefts.iter().enumerate() {
+                    let scene = played(&name, signal, &body, first + index as u32);
+                    assert_eq!(list_left(&scene), Some(left), "{signal}, frame {index}");
+                    // (its first frame its top alone)
+                    let tall = rect(&scene, "PlayerList.Children")[3];
+                    assert_eq!(tall == if stats.is_empty() { 25.0 } else { 45.0 }, index == 0, "{signal}, frame {index}: {tall}");
+                }
+            }
+            let height = if stats.is_empty() { 25.0 } else { 45.0 };
+            let body = format!("{stats}\n\tat(20, function() StarterGui:SetCore(\"TopbarEnabled\", false) end)\n\tat(30, function() StarterGui:SetCore(\"TopbarEnabled\", true) end)");
+            for (signal, first) in [("Heartbeat", 31), ("PreSimulation", 30)] {
+                let name = format!("top-{height}-{}", lefts[0]);
+                let tops: Vec<Option<f64>> = (0..4).map(|index| {
+                    let scene = played(&name, signal, &body, first - 1 + index);
+                    list_left(&scene).map(|_| rect(&scene, "PlayerList.Children")[3])
+                }).collect();
+                let whole = tops[3].unwrap();
+                assert_eq!(tops, [None, Some(height), Some(height), Some(whole)], "{signal}");
+                assert!(whole > height + 10.0);
+            }
+        }
+    }
+
+    /// Drops of Health while the Health core GUI is off flash as it comes back, if it is that much less than it last showed
+    /// (40 of 100 does, 3 does not, one healed again does not, a new Character's does); a call in a Heartbeat handler shows
+    /// from the next frame, one in PreSimulation in its own; a flash goes on behind it; a new Character with less health
+    /// flashes (frames of two sessions on the sim's frame clock)
+    #[test]
+    fn drops_while_health_is_off_flash_as_it_comes_back() {
+        let run = |signal: &str, name: &str, off: &str, frame: u32| {
+            // (the first hit of a run, over by then: its flash is a frame ahead of later ones)
+            let body = format!(
+                "local model, hum = rig(100)\n\tMe.Character = model\n\tat(2, function() hum.Health = 90 end)\n\tat(80, function() core(\"Health\", false) end)\n\tat(85, function() {off} end)\n\tat(95, function() core(\"Health\", true) end)"
+            );
+            played(name, signal, &body, frame)
+        };
+        for (signal, first) in [("Heartbeat", 96), ("PreSimulation", 95)] {
+            let hidden = run(signal, "drop", "hum.Health = 50", first - 1);
+            assert!(!visible(&hidden, "TopBarApp.HealthBar") && flash(&hidden).is_none(), "{signal}");
+            let shown = run(signal, "drop", "hum.Health = 50", first);
+            assert!(visible(&shown, "TopBarApp.HealthBar"), "{signal}");
+            // (from transparency 1 in its first frame to 0 in a tenth of a second)
+            for (frames, transparency) in [(1, 5.0 / 6.0), (3, 0.5), (5, 1.0 / 6.0)] {
+                let now = flash(&run(signal, "drop", "hum.Health = 50", first + frames)).expect("a flash");
+                assert!((now - transparency).abs() < 1e-3, "{signal}, {frames}: {now}");
+            }
+        }
+        for (name, off, flashes) in [
+            ("small", "hum.Health = 87", false),
+            ("healed", "hum.Health = 50 hum.Health = 90", false),
+            ("new", "model:Destroy() Me.Character = (rig(50))", true),
+        ] {
+            assert_eq!(flash(&run("Heartbeat", name, off, 100)).is_some(), flashes, "{name}");
+        }
+        // the bar and the flash go a frame after a Heartbeat handler's call, and the flash goes on meanwhile
+        let body = "local model, hum = rig(100)\n\tMe.Character = model\n\tat(20, function() hum.Health = 60 end)\n\tat(25, function() core(\"Health\", false) end)\n\tat(35, function() core(\"Health\", true) end)";
+        let seen: Vec<Option<f64>> = [25, 26, 35, 36].map(|frame| flash(&played("behind", "Heartbeat", body, frame))).to_vec();
+        assert!(seen[0].is_some() && seen[1].is_none() && seen[2].is_none(), "{seen:?}");
+        // (17 frames into the run's first hit)
+        assert!((seen[3].unwrap() - (17.0 / 60.0 - 2.0 / 15.0) / 0.5).abs() < 1e-3, "{seen:?}");
+        // a new Character with less health, the GUI on
+        let body = "local model = rig(80)\n\tMe.Character = model\n\tat(20, function() model:Destroy() Me.Character = (rig(25)) end)";
+        assert!(flash(&played("character", "Heartbeat", body, 22)).is_some());
+        let body = "local model = rig(20)\n\tMe.Character = model\n\tat(20, function() model:Destroy() Me.Character = (rig(80)) end)";
+        assert!(flash(&played("healthier", "Heartbeat", body, 22)).is_none());
+    }
+
+    /// IntConstrainedValue and DoubleConstrainedValue stats give columns as IntValues and NumberValues do, and sort the rows
+    #[test]
+    fn constrained_values_are_stats() {
+        let body = "for _, c in { { \"IntConstrainedValue\", \"Gems\", 1500 }, { \"DoubleConstrainedValue\", \"Share\", 0.3333 } } do\n\t\tlocal v = stat(c[1], c[2], 0)\n\t\tv.MaxValue = 1000\n\t\tv.Value = c[3]\n\tend";
+        let scene = played("constrained", "Heartbeat", body, 30);
+        let mut columns: Vec<(String, String)> = (0..2)
+            .map(|index| (text(&scene, &format!("PlayerList.Children.TitleBar.stat_{index}")), text(&scene, &format!("PlayerList.Children.ScrollingFrameClippingFrame.ScrollingFrame.PlayerEntry_0.PlayerStatDisplay_{index}"))))
+            .collect();
+        columns.sort();
+        assert_eq!(columns, [("Gems".to_string(), "1,000".to_string()), ("Share".to_string(), "0.3333".to_string())]);
+    }
+
     /// SetCoreGuiEnabled Chat and PlayerList false: one button in the Unibar, no list; GuiService's inset stays 58
     #[test]
     fn the_game_turns_pieces_off() {
@@ -1740,6 +2027,40 @@ mod run_tests {
             assert!(!visible(&run(hide), "PlayerList"), "{hide}");
         }
         assert!(visible(&menu, "PlayerList"));
+    }
+
+    /// A hover's and a press's first frame: the menu button's and the x button's layer and one of a row's two come a frame later
+    /// than the event, the Unibar's items' and a row's other with it (frames of two sessions on the sim's frame clock)
+    #[test]
+    fn highlights_follow_their_buttons_frame_by_frame() {
+        // (the transparency of `path` in the frame before the mouse is on (x, y), the first it is and the next; with `press` in
+        // a press's first frame there and the next)
+        let at = |path: &str, x: f64, y: f64, press: bool| -> Vec<f64> {
+            let actions = format!(
+                r#"[{{"t":0.1,"type":"move","x":640,"y":400}},{{"t":{},"type":"move","x":{x},"y":{y}}}{}]"#,
+                60.5 / 60.0,
+                if press { format!(r#",{{"t":{},"type":"down","button":1,"x":{x},"y":{y}}}"#, 99.5 / 60.0) } else { String::new() },
+            );
+            // (a capture runs later actions too: no frame before the press)
+            let frames: &[u32] = if press { &[100, 101] } else { &[61, 62, 63] };
+            frames
+                .iter()
+                .map(|&frame| {
+                    let time = format!("{}", f64::from(frame) / 60.0);
+                    let scene = scene("chrome-input.luau", &["--mode", "play", "--time", &time, "--actions", &actions]);
+                    // (a layer at 1 may not be exported at all)
+                    let shown = node(&scene, path).and_then(|node| node["bg"]["transparency"].as_f64()).unwrap_or(1.0);
+                    (shown * 1000.0).round() / 1000.0
+                })
+                .collect()
+        };
+        assert_eq!(at("TopBarApp.MenuIcon.StateOverlayRound", 38.0, 34.0, false), [1.0, 1.0, 0.92], "the menu button");
+        assert_eq!(at("TopBarApp.MenuIcon.StateOverlayRound", 38.0, 34.0, true), [0.92, 0.88], "the menu button pressed");
+        assert_eq!(at("TopBarApp.Unibar.IconHitArea_nine_dot.Hover", 94.0, 34.0, false), [1.0, 0.92, 0.92], "a Unibar item");
+        let row = "PlayerList.Children.ScrollingFrameClippingFrame.ScrollingFrame.PlayerEntry_0";
+        assert_eq!(at(row, 800.0, 100.0, false), [1.0, 0.923, 0.852], "a row");
+        assert_eq!(at(row, 800.0, 100.0, true), [0.813, 0.687], "a row pressed");
+        assert_eq!(at("PlayerList.Children.TopRoundedRect.DismissIconFrame.DismissButton.Hover", 741.0, 73.0, false), [1.0, 1.0, 0.92], "the x button");
     }
 
     /// A touch device shows no player list (and closes chat's window on a small screen: chat's glyph regular); a gamepad

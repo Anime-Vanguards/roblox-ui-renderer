@@ -111,22 +111,23 @@ and draws none; so does a play run with `--topbar-inset 0` (a client without the
 | Unibar | a dark pill at (68, 12), 44 tall: 96 wide with the menu and chat buttons, 52 with the menu button alone | always, but not on a gamepad; chat's button while chat is enabled |
 | Player list | 62 px down at the right edge less 170: every player's `DisplayName` (a run has others when a loopback run's `--server-harness` joins them), their teams' headers, and with leaderstats a title row and up to four stat columns; at most 304 px of rows show, the rest scrolls | desktop only (`--device desktop`, the default), until Tab or its x button hides it |
 | Health bar | 125 x 20 at the right edge less 141, 24 px down, filled to the local character's health share in green, yellow or red | while the `Humanoid` of `Players.LocalPlayer.Character` (the last one's while `Character` is nil) is below its `MaxHealth` |
-| Flash of a hit | a red vignette over the whole screen for about 0.65 s | when that `Humanoid` loses at least 5 % of its `MaxHealth` at once |
+| Flash of a hit | a red vignette over the whole screen for about 0.65 s | when that `Humanoid` loses at least 5 % of its `MaxHealth` at once, or a new character has that much less health |
 
 A game changes them the way it does in a client:
 
 - `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)` takes chat's button out of the Unibar, `PlayerList` hides
   the player list, `Health` the health bar and the flash, and `All` all three. The menu button and the Unibar always
-  stay, as in a client.
+  stay, as in a client. Health lost while `Health` is off flashes as it comes back.
 - `StarterGui:SetCore("TopbarEnabled", false)` hides the player list and nothing else: a current client keeps its top
   bar, and `GuiService:GetGuiInset()` still reads 58.
-- Leaderstats are the `IntValue`, `NumberValue`, `StringValue` and `BoolValue` children of an instance named
-  `leaderstats` in a player. Each name adds a 77 px column, four at most, with `-` for the players without it. Their
+- Leaderstats are the `IntValue`, `NumberValue`, `IntConstrainedValue`, `DoubleConstrainedValue`, `StringValue` and
+  `BoolValue` children of an instance named `leaderstats` in a player. Each name adds a 77 px column, four at most, with `-` for the players without it. Their
   order is a client's: it depends on the names the run has shown before, and an `IsPrimary` or `Priority` child moves a
   stat to the front. Rows sort by the first column when it holds numbers, highest first, then by name; numbers read as the client writes them
   (`1,234`, `12.3K` for a fractional value past a thousand, `1.2M`, `1B`), booleans as `1` and `0`.
 - What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes, the player list
-  sliding in when it is shown again, the flash fading in and out.
+  sliding in by its width when it is shown again, the flash fading in and out, the buttons' highlights. A call in a
+  `Heartbeat` handler or after a `task.wait` shows from the next frame, as in a client; one in `PreSimulation` in its own.
 - `ScreenGui`s of the game draw under all of it, whatever their `DisplayOrder` (Roblox draws its own GUI in the `CoreGui`
   pass). A `ScreenGui` with `ScreenInsets` `CoreUISafeInsets` (the default) is laid out below the 58 px inset.
 
