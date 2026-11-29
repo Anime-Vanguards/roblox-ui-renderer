@@ -93,17 +93,31 @@ impl Cells {
         ((y / self.height).floor() as i32).clamp(0, 3)
     }
 
-    /// Whether `entry` is in the cell of (x, y)
-    pub fn holds(&self, entry: &Entry, x: f64, y: f64) -> bool {
+    /// The left, top, right and bottom of the rect around `entry`'s turned rect
+    fn bounds(entry: &Entry) -> [f64; 4] {
         let r = &entry.rect;
         let corners = [(r[0], r[1]), (r[0] + r[2], r[1]), (r[0], r[1] + r[3]), (r[0] + r[2], r[1] + r[3])];
         let m = entry.matrix.unwrap_or(IDENTITY);
         let turned = corners.map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
         let edge = |pick: fn(f64, f64) -> f64, axis: fn(&(f64, f64)) -> f64| turned.iter().map(axis).fold(axis(&turned[0]), pick);
         // (a turned corner's rounding error is no edge)
-        let (left, right) = (edge(f64::min, |p| p.0) + EPSILON, edge(f64::max, |p| p.0) + EPSILON);
-        let (top, bottom) = (edge(f64::min, |p| p.1) + EPSILON, edge(f64::max, |p| p.1) + EPSILON);
-        (self.column(left)..=self.column(right)).contains(&self.column(x)) && (self.row(top)..=self.row(bottom)).contains(&self.row(y))
+        [edge(f64::min, |p| p.0) + EPSILON, edge(f64::min, |p| p.1) + EPSILON, edge(f64::max, |p| p.0) + EPSILON, edge(f64::max, |p| p.1) + EPSILON]
+    }
+
+    /// Whether `entry` is in no cell: culled, or wholly outside a CanvasGroup it is drawn in (measured, T2)
+    pub fn unplaced(entry: &Entry) -> bool {
+        let Some(groups) = entry.groups.as_ref().filter(|_| !entry.culled) else { return entry.culled };
+        let [left, top, right, bottom] = Self::bounds(entry);
+        let outside = |g: &[f64; 4]| right < g[0] || left > g[0] + g[2] || bottom < g[1] || top > g[1] + g[3];
+        groups.iter().any(|group| group.culled || group.rect.as_ref().is_some_and(outside))
+    }
+
+    /// Whether `entry` is in the cell of (x, y)
+    pub fn holds(&self, entry: &Entry, x: f64, y: f64) -> bool {
+        let [left, top, right, bottom] = Self::bounds(entry);
+        (self.column(left)..=self.column(right)).contains(&self.column(x))
+            && (self.row(top)..=self.row(bottom)).contains(&self.row(y))
+            && !Self::unplaced(entry)
     }
 }
 
@@ -606,7 +620,7 @@ impl Input {
                 area: entry.area,
                 shape,
                 rect: special && in_rect(entry, x, y),
-                asked: entry.area == Area::Scroller && !entry.culled && cells.holds(entry, x, y),
+                asked: entry.area == Area::Scroller && cells.holds(entry, x, y),
                 open: special && !cut_off(entry, x, y),
             };
             (under.shape || (entry.area != Area::Shape && !entry.culled)).then_some(under)

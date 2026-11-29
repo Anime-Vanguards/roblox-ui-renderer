@@ -4,12 +4,13 @@
 //! Measured (tools/interaction/experiments/drag.mjs, drag2.mjs, drag3.mjs):
 //!   - Draggable (Active = true, Draggable = true): pressing it fires DragBegin(Position) before
 //!     InputBegan; every move sets Position = start Position + (mouse - press point) in offset;
-//!     releasing fires DragStopped(x, y) before InputEnded. Works in edit mode.
+//!     releasing fires DragStopped(x, y) before InputEnded. Works in edit mode. Every Draggable object a
+//!     press reaches is dragged; a dragged button is clicked but not activated (0.747 client, T2).
 //!   - UIDragDetector does nothing in Studio edit mode, which is where UI Labs stories run. In play
 //!     mode, measured in a 0.747 client (mouse input through VirtualInputManager, notes/interaction.md
-//!     "Dragging"): the detector's parent takes a left press like a button (DragStart(position) before
-//!     the objects' InputBegan, gameProcessed true; a GuiButton parent is then neither clicked nor
-//!     activated); every move fires DragContinue(position) and translates by the whole mouse delta from
+//!     "Dragging"): the detector's parent takes a left press like a button, whatever it is (DragStart(position)
+//!     before the objects' InputBegan, gameProcessed true; a GuiButton parent is no button to the mouse:
+//!     no MouseButton1Down, click or activation); every move fires DragContinue(position) and translates by the whole mouse delta from
 //!     the press (no threshold): TranslatePlane, TranslateLine along DragAxis, ResponseStyle Offset /
 //!     Scale (of the parent's size) / CustomOffset / CustomScale (DragUDim2 only), Min/MaxDragTranslation,
 //!     BoundingUI, the parent's UIScale; Rotate turns the parent by the angle the mouse swept about its
@@ -18,7 +19,7 @@
 use mlua::prelude::*;
 use rbx_dom_weak::types as dom;
 
-use super::{Cx, clamp, vector2};
+use super::{Cx, clamp, vector2, walk::Ranks};
 use crate::engine::{InstanceId, value::Value};
 
 #[derive(Clone, Copy, Debug)]
@@ -29,48 +30,114 @@ pub struct Active {
     start_y: f64,
     start_position: dom::UDim2,
     start_rotation: f64,
+    /// Where the target was when the drag began: its parent, and the instance its ancestors end in
+    home: (Option<InstanceId>, InstanceId),
+    /// Where the mouse last dragged it
+    last: (f64, f64),
 }
 
 fn udim2_of(value: Option<Value>) -> dom::UDim2 {
     value.and_then(|v| v.as_udim2()).unwrap_or(dom::UDim2::new(dom::UDim::new(0.0, 0), dom::UDim::new(0.0, 0)))
 }
 
-/// Whether `id` has an enabled UIDragDetector (in play mode it takes a left press as a button does, and
-/// makes the press and its release processed: measured).
+/// Whether `id` has an enabled UIDragDetector that takes input (none does in edit mode). Such an object counts as Active for
+/// the mouse, whatever its Active is, and is no GuiButton or TextBox to it (measured, T2).
 pub(crate) fn has_detector(cx: &Cx, id: InstanceId) -> bool {
-    first_detector(cx, id).is_some()
+    !cx.engine.options.edit_mode() && first_detector(cx, id).is_some()
 }
 
 fn first_detector(cx: &Cx, id: InstanceId) -> Option<InstanceId> {
-    let children = cx.engine.state.borrow().dom.get(id)?.children.to_vec();
-    children
-        .into_iter()
-        .find(|&child| cx.class_name_is(child, cx.i.c.UIDragDetector) && !cx.is_false(child, cx.i.n.Enabled))
+    let class = cx.i.c.UIDragDetector?;
+    let detectors: Vec<InstanceId> = {
+        let state = cx.engine.state.borrow();
+        let children = &state.dom.get(id)?.children;
+        children.iter().copied().filter(|&child| state.dom.get(child).is_some_and(|instance| instance.class == class)).collect()
+    };
+    detectors.into_iter().find(|&detector| !cx.is_false(detector, cx.i.n.Enabled))
 }
 
-/// A left press over `receivers` (topmost first). True when a drag started. `edit_mode`:
-/// UIDragDetectors are inert (measured).
-pub(crate) fn press(cx: &Cx, receivers: &[InstanceId], x: f64, y: f64, edit_mode: bool) -> bool {
-    let n = &cx.i.n;
-    for &id in receivers {
-        if cx.is_true(id, n.Draggable) && cx.is_true(id, n.Active) {
-            let start = cx.get(id, n.Position);
-            let start_position = udim2_of(start.clone());
-            *cx.i.drag.borrow_mut() = Some(Active { target: id, detector: None, start_x: x, start_y: y, start_position, start_rotation: 0.0 });
-            cx.fire(id, n.DragBegin, vec![start.unwrap_or(Value::Nil)]);
-            return true;
-        }
-        if !edit_mode {
-            if let Some(detector) = first_detector(cx, id) {
-                let start_position = udim2_of(cx.get(id, n.Position));
-                let start_rotation = cx.number(id, n.Rotation).unwrap_or(0.0);
-                *cx.i.drag.borrow_mut() = Some(Active { target: id, detector: Some(detector), start_x: x, start_y: y, start_position, start_rotation });
-                cx.fire(detector, n.DragStart, vec![vector2(x, y)]);
-                return true;
-            }
-        }
+/// The parent of `id` and the instance its ancestors end in
+fn home(cx: &Cx, id: InstanceId) -> (Option<InstanceId>, InstanceId) {
+    let state = cx.engine.state.borrow();
+    let parent = |id: InstanceId| state.dom.get(id).and_then(|instance| instance.parent);
+    let mut top = id;
+    while let Some(up) = parent(top) {
+        top = up;
     }
-    false
+    (parent(id), top)
+}
+
+fn draggable(cx: &Cx, id: InstanceId) -> bool {
+    cx.is_true(id, cx.i.n.Draggable) && cx.is_true(id, cx.i.n.Active)
+}
+
+fn begin(cx: &Cx, id: InstanceId, x: f64, y: f64) {
+    let start = cx.get(id, cx.i.n.Position);
+    let start_position = udim2_of(start.clone());
+    cx.i.drag.borrow_mut().push(Active { target: id, detector: None, start_x: x, start_y: y, start_position, start_rotation: 0.0, home: home(cx, id), last: (x, y) });
+    cx.fire(id, cx.i.n.DragBegin, vec![start.unwrap_or(Value::Nil)]);
+}
+
+/// A left press that `id` gets: a Draggable object begins a drag (each one the press reaches does), but one that has a
+/// UIDragDetector, which takes it (measured, T2).
+pub(crate) fn press(cx: &Cx, id: InstanceId, x: f64, y: f64) {
+    if draggable(cx, id) && !has_detector(cx, id) {
+        begin(cx, id, x, y);
+    }
+}
+
+/// The press's sink has a UIDragDetector: its drag begins. False without one
+pub(crate) fn start(cx: &Cx, id: InstanceId, x: f64, y: f64) -> bool {
+    let Some(detector) = first_detector(cx, id).filter(|_| !cx.engine.options.edit_mode()) else { return false };
+    let start_position = udim2_of(cx.get(id, cx.i.n.Position));
+    let start_rotation = cx.number(id, cx.i.n.Rotation).unwrap_or(0.0);
+    *cx.i.detecting.borrow_mut() = Some(Active { target: id, detector: Some(detector), start_x: x, start_y: y, start_position, start_rotation, home: home(cx, id), last: (x, y) });
+    cx.fire(detector, cx.i.n.DragStart, vec![vector2(x, y)]);
+    true
+}
+
+/// Whether a finger that comes down on `id` drags it
+pub(crate) fn drags(cx: &Cx, id: InstanceId) -> bool {
+    has_detector(cx, id) || draggable(cx, id)
+}
+
+/// A finger's drag of `id` ([`drags`]) begins
+pub(crate) fn touch(cx: &Cx, id: InstanceId, x: f64, y: f64) {
+    if !start(cx, id, x, y) {
+        begin(cx, id, x, y);
+    }
+}
+
+/// The Draggable objects that are dragged
+pub(crate) fn dragged(cx: &Cx) -> Vec<InstanceId> {
+    cx.i.drag.borrow().iter().map(|active| active.target).collect()
+}
+
+/// The object a UIDragDetector drags and the rank of its ScreenGui. None while that is off or not displayed: its drag then
+/// hears no move, and not the release (measured, T2)
+pub(crate) fn detected(cx: &Cx, ranks: &Ranks) -> Option<(InstanceId, usize)> {
+    let target = cx.i.detecting.borrow().as_ref()?.target;
+    let rank = ranks.of(cx, target)?;
+    let root = cx.i.find_root(&cx.engine.state.borrow(), target);
+    (!cx.is_false(root, cx.i.n.Enabled)).then_some((target, rank))
+}
+
+/// Ends a UIDragDetector's drag at (x, y) that cannot go on (measured, T2): the detector was disabled or left its object, the
+/// object was hidden or given another parent, or left the DataModel with an ancestor. (A client fires DragEnd as it happens;
+/// here it comes with the next frame or input. An ancestor hidden, or a property of the detector changed, ends nothing.)
+pub(crate) fn settle(cx: &Cx, x: f64, y: f64) {
+    let Some(active) = *cx.i.detecting.borrow() else { return };
+    let n = &cx.i.n;
+    let Some(detector) = active.detector.filter(|&detector| cx.alive(detector) && cx.alive(active.target)) else {
+        *cx.i.detecting.borrow_mut() = None;
+        return;
+    };
+    let kept = cx.engine.state.borrow().dom.get(detector).is_some_and(|instance| instance.parent == Some(active.target));
+    if kept && !cx.is_false(detector, n.Enabled) && !cx.is_false(active.target, n.Visible) && home(cx, active.target) == active.home {
+        return;
+    }
+    *cx.i.detecting.borrow_mut() = None;
+    cx.fire(detector, n.DragEnd, vec![vector2(x, y)]);
 }
 
 /// Clamps an offset translation so the dragged object stays inside `bounding` (logical px).
@@ -100,20 +167,25 @@ fn set_position(cx: &Cx, id: InstanceId, scale_x: f64, offset_x: f64, scale_y: f
     cx.assign(id, "Position", value)
 }
 
-pub(crate) fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
-    let Some(active) = *cx.i.drag.borrow() else { return Ok(()) };
-    if !cx.alive(active.target) {
-        *cx.i.drag.borrow_mut() = None;
-        return Ok(());
-    }
+/// A move of the Draggable object `id`
+pub(crate) fn move_to(cx: &Cx, id: InstanceId, x: f64, y: f64) -> LuaResult<()> {
+    let Some(active) = cx.i.drag.borrow().iter().find(|active| active.target == id).copied().filter(|_| cx.alive(id)) else { return Ok(()) };
+    let start = active.start_position;
+    let (dx, dy) = (x - active.start_x, y - active.start_y);
+    set_position(cx, active.target, start.x.scale as f64, start.x.offset as f64 + dx, start.y.scale as f64, start.y.offset as f64 + dy)
+}
+
+/// A move of the UIDragDetector's drag ([`settle`] first)
+pub(crate) fn detect(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
+    let Some(active) = *cx.i.detecting.borrow() else { return Ok(()) };
+    // (a move to where the mouse is drags nothing: measured, T2)
+    let Some(detector) = active.detector.filter(|_| active.last != (x, y)) else { return Ok(()) };
+    *cx.i.detecting.borrow_mut() = Some(Active { last: (x, y), ..active });
     let n = &cx.i.n;
     let (mut dx, mut dy) = (x - active.start_x, y - active.start_y);
     let start = active.start_position;
     let (sx_scale, sx_offset) = (start.x.scale as f64, start.x.offset as f64);
     let (sy_scale, sy_offset) = (start.y.scale as f64, start.y.offset as f64);
-    let Some(detector) = active.detector else {
-        return set_position(cx, active.target, sx_scale, sx_offset + dx, sy_scale, sy_offset + dy);
-    };
 
     let style = cx.enum_name(detector, n.DragStyle);
     if style == "TranslateLine" {
@@ -218,10 +290,19 @@ pub(crate) fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     Ok(())
 }
 
-pub(crate) fn release(cx: &Cx, x: f64, y: f64) {
-    let Some(active) = cx.i.drag.borrow_mut().take() else { return };
-    match active.detector {
-        None => cx.fire(active.target, cx.i.n.DragStopped, vec![Value::Number(x), Value::Number(y)]),
-        Some(detector) => cx.fire(detector, cx.i.n.DragEnd, vec![vector2(x, y)]),
+/// The Draggable objects' drags end, the bottommost first (measured, T2). Returns what they were
+pub(crate) fn release(cx: &Cx, x: f64, y: f64) -> Vec<InstanceId> {
+    let drags = std::mem::take(&mut *cx.i.drag.borrow_mut());
+    for active in drags.iter().rev().filter(|active| cx.alive(active.target)) {
+        cx.fire(active.target, cx.i.n.DragStopped, vec![Value::Number(x), Value::Number(y)]);
+    }
+    drags.into_iter().map(|active| active.target).collect()
+}
+
+/// The UIDragDetector's drag ends: with DragEnd if it hears the release ([`detected`])
+pub(crate) fn release_detected(cx: &Cx, heard: bool, x: f64, y: f64) {
+    let detected = cx.i.detecting.borrow_mut().take();
+    if let Some(detector) = detected.and_then(|active| active.detector).filter(|_| heard) {
+        cx.fire(detector, cx.i.n.DragEnd, vec![vector2(x, y)]);
     }
 }

@@ -5162,6 +5162,28 @@ fn the_wheel_over_stacks_matches_a_client() {
     stacked_cases(&["wheel1", "wheel2", "wheel4", "wheel5"]);
 }
 
+/// A UIDragDetector's drag (T2): which objects the mouse meets as it moves and jumps (those of its cell before the object moved,
+/// as they lie after), what they get, what the drag keeps from the other ScreenGuis, the release and what the press lay over; its
+/// object as an Active one that is no button or TextBox; what is above and below it, the drag styles, what ends a drag; random
+/// stacks.
+#[test]
+fn detector_drags_meet_the_mouse_as_in_a_client() {
+    stacked_cases(&["jump1", "jump2", "jump3", "jumpr2"]);
+}
+
+/// Draggable objects under the mouse (T2): each in its turn, several under one press, not activated; a focused TextBox (asked
+/// first, what is below it entered alone) and TextBoxes over buttons, the second button over them; random stacks.
+#[test]
+fn draggable_objects_and_text_boxes_meet_the_mouse_as_in_a_client() {
+    stacked_cases(&["jump4", "jump5", "jump6", "jumpd2"]);
+}
+
+/// A finger's drags (T2): a UIDragDetector's and Draggable objects', by steps and jumps, and what is above and below them.
+#[test]
+fn drags_by_a_finger_meet_what_is_under_it_as_in_a_client() {
+    stacked_cases(&["jump_touch", "jump6_touch"]);
+}
+
 /// Every case of the file STACKED_CASES names (stacked-input.json's form): for cases kept out of the repository
 #[test]
 #[ignore = "needs STACKED_CASES"]

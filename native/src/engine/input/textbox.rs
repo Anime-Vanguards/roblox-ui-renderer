@@ -62,6 +62,8 @@ pub struct Click {
 #[derive(Default)]
 pub struct TextState {
     pub(crate) focused: Cell<Option<InstanceId>>,
+    /// The focused box has the mouse: no move has missed it since it was focused, or since one came to it
+    pub(crate) holds_mouse: Cell<bool>,
     blink_start: Cell<f64>,
     last_blink_visible: Cell<Option<bool>>,
     clipboard: RefCell<Vec<u8>>,
@@ -638,6 +640,7 @@ pub(crate) fn focus(cx: &Cx, id: InstanceId, capture: bool, input_object: Option
     }
     let n = &cx.i.n;
     cx.i.text.focused.set(Some(id));
+    cx.i.text.holds_mouse.set(true);
     cx.i.text.last_blink_visible.set(None);
     cx.fire(id, n.Focused, Vec::new());
     if let Some(uis) = cx.service("UserInputService") {
