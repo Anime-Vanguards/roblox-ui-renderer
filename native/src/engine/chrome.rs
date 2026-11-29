@@ -71,8 +71,8 @@ pub const UNIBAR_EDGE: f64 = 164.0;
 const CHAT_WIDTH: f64 = 44.0;
 /// What the Unibar's right edge still has to go of those 44 px, the frames after a call turning chat off or on (the call's
 /// own frame first; [`UNIBAR_SLOWER`] a frame after these): calls in between add up, the edge is where the sum cuts down to
-/// a whole px. Fitted on a 0.747 client's Unibar frame by frame: every width of 164 trains of 1 to 6 calls (7,818 frames,
-/// two sessions, on the sim's frame clock and the client's own).
+/// a whole px. Fitted on a 0.747 client's Unibar frame by frame: every width of 96 trains of 2 to 6 calls (10,184 frames, two
+/// sessions on the sim's frame clock, 24 trains on the client's own too).
 const UNIBAR_LEFT: [f64; 13] = [CHAT_WIDTH, 18.836, 15.157, 8.643, 5.879, 3.647, 2.341, 1.51, 0.992, 0.639, 0.357, 0.299, 0.232];
 const UNIBAR_SLOWER: f64 = 0.64;
 /// ... and where it rests
@@ -1828,7 +1828,7 @@ mod tests {
         assert!((hurt_transparency(again, 23, 1.0 / 60.0).unwrap() - 1.0 / 60.0).abs() < 1e-9);
     }
 
-    /// Every width of the Unibar a 0.747 client drew in trains of 1 to 6 calls turning chat off and on (data/studio/
+    /// Every width of the Unibar a 0.747 client drew in trains of 2 to 6 calls turning chat off and on (data/studio/
     /// topbar-motion.json: the calls' frames, and the width read each Heartbeat from the frame before the first; the calls
     /// were made in a Heartbeat handler, so a call in frame n counts from frame n + 1)
     #[test]
