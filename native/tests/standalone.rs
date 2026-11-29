@@ -2796,22 +2796,33 @@ fn installed_service_rejects_unusable_paths_before_work() {
             "env": {"RUR_ROBLOX_CONTENT": install.cache.join("content")},
             "sequence": {"frames": 1, "png": false, "video": false, "scenes": true},
         });
-        // A value that is not a string is a missing `out`, any other unusable one a bad `out`
-        for value in unusable_path_values() {
-            let mut body = valid.clone();
-            body["out"] = value.clone();
-            let (status, answer) = service_request(port, "POST", endpoint, &body);
-            assert!(status >= 400, "{endpoint}: {status} {answer}");
-            let error = if value.is_string() {
-                "out needs a nonempty value"
-            } else {
-                "out is required"
-            };
-            assert_eq!(answer["error"], error, "{endpoint}: {value}: {answer}");
+        // A render may ask for its pixels and no files; it names an output folder all the same
+        let mut bodies = vec![valid.clone()];
+        if endpoint == "/render" {
+            let mut unwritten = valid.clone();
+            unwritten["png"] = Value::Bool(true);
+            unwritten["pixels"] = Value::String("rgba".into());
+            unwritten["files"] = Value::Bool(false);
+            bodies.push(unwritten);
         }
-        let mut missing = valid.clone();
-        missing.as_object_mut().unwrap().remove("out");
-        assert_service_refuses(port, endpoint, &missing, "out is required");
+        for valid in bodies {
+            // A value that is not a string is a missing `out`, any other unusable one a bad `out`
+            for value in unusable_path_values() {
+                let mut body = valid.clone();
+                body["out"] = value.clone();
+                let (status, answer) = service_request(port, "POST", endpoint, &body);
+                assert!(status >= 400, "{endpoint}: {status} {answer}");
+                let error = if value.is_string() {
+                    "out needs a nonempty value"
+                } else {
+                    "out is required"
+                };
+                assert_eq!(answer["error"], error, "{endpoint}: {value}: {answer}");
+            }
+            let mut missing = valid.clone();
+            missing.as_object_mut().unwrap().remove("out");
+            assert_service_refuses(port, endpoint, &missing, "out is required");
+        }
 
         for flag in path_contract::path_flags() {
             for arguments in incomplete_options(flag) {
@@ -2847,6 +2858,98 @@ fn installed_service_rejects_unusable_paths_before_work() {
     // Only the executable is beside the executable: no state or log was written there
     let beside_executable = std::fs::read_dir(install.exe.parent().unwrap()).unwrap();
     assert_eq!(beside_executable.count(), 1);
+}
+
+/// A render request sets the request-scoped variables for its own run and no others: a name that
+/// would choose a state directory or a file the engine writes is refused before work, and the next
+/// request has the service's own environment again (the path contract lists the variables). This
+/// needs no GPU.
+#[test]
+#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+fn installed_service_requests_set_only_their_own_variables() {
+    let install = Installation::new("service-request-variables");
+    let cwd = install.dir.join("cwd");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let story = install.project.join("player.story.luau");
+    std::fs::write(
+        &story,
+        "return function(target) local f=Instance.new('Frame'); f.Name='Is'..game:GetService('Players').LocalPlayer.DisplayName; f.Parent=target end",
+    )
+    .unwrap();
+    let port = free_port();
+    let _service = Service(
+        install
+            .command()
+            .current_dir(&cwd)
+            .args(["serve", "--port", &port.to_string(), "--idle", "120"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn_locked()
+            .unwrap(),
+    );
+    get_stories(port);
+    let body = |out: &Path, variable: Option<(&str, &Path)>| {
+        let mut env = serde_json::json!({"RUR_ROBLOX_CONTENT": install.cache.join("content")});
+        if let Some((name, value)) = variable {
+            env[name] = serde_json::json!(value);
+        }
+        serde_json::json!({
+            "argv": ["--project", install.project, "--story", story, "--mode", "play", "--time", "0", "--viewport", "32x32"],
+            "out": out, "png": false, "offline": true, "env": env,
+        })
+    };
+
+    // Only the process can have these: an engine's output, a cache, a project or a checkout
+    let elsewhere = install.dir.join("elsewhere");
+    let refused = install.dir.join("refused");
+    for name in [
+        "RUR_STATE_DIR",
+        "RUR_CACHE_DIR",
+        "RUR_REPO",
+        "RUR_PROJECT",
+        "RUR_ASSET_REPO",
+        "RUR_FONT_ROOT",
+        "RUR_ENGINE_DUMP",
+        "RUR_LUAU_PROFILE",
+    ] {
+        let body = body(&refused, Some((name, &elsewhere)));
+        let (status, answer) = service_request(port, "POST", "/render", &body);
+        assert_eq!(status, 409, "{name}: {answer}");
+        assert_eq!(answer["envMismatch"], true, "{name}: {answer}");
+    }
+    // (a sequence takes no variables of its own)
+    let display = Some(("RUR_PLAYER_DISPLAY", Path::new("Someone")));
+    let mut sequence = body(&refused, display);
+    sequence["sequence"] =
+        serde_json::json!({"frames": 1, "png": false, "video": false, "scenes": true});
+    assert_eq!(service_request(port, "POST", "/sequence", &sequence).0, 409);
+    assert!(!elsewhere.exists() && !refused.exists());
+    let health = service_request(port, "GET", "/health", &serde_json::Value::Null).1;
+    assert_eq!(health["renders"], 0);
+
+    // A request's own variables are its own: the player it names, and a clock that is not there,
+    // which is read and not made
+    let name_in = |out: &str, variable| {
+        let out = install.dir.join(out);
+        post(port, "render", &body(&out, variable));
+        let scene: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("scene.json")).unwrap()).unwrap();
+        assert_eq!(scene["status"], "ok", "{scene}");
+        let name = |node: &serde_json::Value| {
+            let (_, name) = node["path"].as_str()?.rsplit_once(".Is")?;
+            Some(name.to_string())
+        };
+        let nodes = scene["nodes"].as_array().unwrap();
+        nodes.iter().find_map(name).unwrap()
+    };
+    let own = name_in("own", None);
+    assert_ne!(own, "Someone");
+    assert_eq!(name_in("named", display), "Someone");
+    let clock = Some(("RUR_CLOCK", elsewhere.as_path()));
+    assert_eq!(name_in("clock", clock), own);
+    assert_eq!(name_in("again", None), own);
+    assert!(!elsewhere.exists());
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
 }
 
 /// One request to the render service: its endpoint, the place whose story it names, that story

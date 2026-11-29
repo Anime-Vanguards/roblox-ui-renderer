@@ -1138,7 +1138,7 @@ pub fn run_once(args: &Args) -> Result<SceneOutput, String> {
 }
 
 /// Fast pure-Rust path for static `--model` renders in edit mode at `--time 0` with empty roots and
-/// no scripts, mounts, snapshots, controls, actions, plugin, or special engine hooks: builds the
+/// no scripts, mounts, snapshots, controls, actions, plugin, profile, or special engine hooks: builds the
 /// DataModel, standard services, `RURStory`/`StoryTarget`, loads the `.rbxm`/`.rbxmx`, runs layout
 /// and exports the scene without creating a Luau VM. Returns `Ok(None)` whenever any option requires
 /// the full Luau VM path so callers fall back seamlessly.
@@ -1160,6 +1160,8 @@ pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<Scene
         || std::env::var_os("RUR_ENGINE_DUMP").is_some()
         || std::env::var_os("RUR_LUAU_PROFILE").is_some()
         || std::env::var_os("RUR_ENGINE_TIMINGS").is_some()
+        // (`--profile` / REE_PROFILE: the profile's files are read from the VM)
+        || super::profiler::active()
     {
         return Ok(None);
     }
@@ -3310,6 +3312,11 @@ end
             assert_eq!(fast.lines, full.lines);
             assert_eq!(fast.frames, full.frames);
             assert_eq!(strip_timings(fast.scene), strip_timings(full.scene), "mismatch for {extra:?}");
+            // A profiled run goes through the VM: that is where its profile's files come from
+            let kinds = crate::engine::profiler::Kinds::parse("work").unwrap();
+            let session = crate::engine::profiler::Session::begin(crate::engine::profiler::Config::new(kinds, dir.join("profile")));
+            assert!(try_run_static_model(&args, true).unwrap().is_none(), "a profiled run needs the VM");
+            drop(session);
         }
 
         let _ = std::fs::remove_dir_all(dir);

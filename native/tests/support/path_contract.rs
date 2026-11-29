@@ -283,12 +283,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     ),
     // `rur-native render --worker` (a flag) reads its renders from stdin, each the words of a render's command
     // line: story_render.rs `worker` checks them with `validate_arguments` before any of it runs, as startup
-    // checks a render's own, and has no positionals either
+    // checks a render's own, and has no positionals either. A render's own command line always writes its output
+    // folder (`write_outputs` with `write_files` true); only a service request can leave it unwritten (`files`)
     (
         Crate::Native,
         "src/story_render.rs",
         "pub fn cli(",
-        0x728732b61f3c5d37,
+        0x448031f23299a947,
     ),
     (
         Crate::Native,
@@ -748,9 +749,12 @@ struct FieldReads {
     /// The text before a field's name: `input["` for `input["out"]`.
     readers: &'static [&'static str],
     /// Fields that are not paths. `argv` is checked as command-line options, `env` is applied by
-    /// the startup and child-process defaults, and `sequence` holds only numbers and flags. A batch
-    /// job's `digest` holds the golden check's folder names and placeholder texts, which rewrite the
-    /// strings of the job's scene and are never opened (engine/golden.rs), and its `timeout` is seconds.
+    /// the startup and child-process defaults (and, for a render request, its request-scoped variables
+    /// by the thread that renders: `a_render_request_sets_only_reviewed_variables`), and `sequence` holds
+    /// only numbers and flags. `files` is a flag: `false` beside `pixels` leaves the request's `out`, which
+    /// is required and checked all the same, unwritten. A batch job's `digest` holds the golden check's
+    /// folder names and placeholder texts, which rewrite the strings of the job's scene and are never
+    /// opened (engine/golden.rs), and its `timeout` is seconds.
     non_paths: &'static [&'static str],
 }
 
@@ -765,6 +769,7 @@ const FIELD_READS: &[FieldReads] = &[
             "offline",
             "placeholders",
             "pixels",
+            "files",
             "sequence",
             "collect",
         ],
@@ -938,4 +943,48 @@ fn every_request_field_has_a_path_classification() {
             "/shutdown"
         ])
     );
+}
+
+/// The names in the list `declaration` of `source` (`const NAMES: [&str; 2] = ["A", "B"];`, in Rust or JavaScript).
+fn name_list<'a>(source: &'a str, declaration: &str) -> Vec<&'a str> {
+    let list = source.split_once(declaration).unwrap_or_else(|| panic!("missing list: {declaration}")).1;
+    quoted(list.split_once("];").unwrap().0).collect()
+}
+
+/// A render request's `env` may differ from the service's only in variables this crate can hold for the thread that
+/// renders (engine/env.rs). Any other name, a state directory or an output file of the engine's (`RUR_ENGINE_DUMP`,
+/// `RUR_LUAU_PROFILE`) among them, is refused before work (409). Two of the reviewed ones name a file, which is read and never
+/// written: `RUR_CLOCK` (a recorded clock) and `RUR_ORDER` (a sibling order), both as the process's own are: an empty one is
+/// unset, and one that cannot be read is reported and leaves the run as without it.
+#[test]
+fn a_render_request_sets_only_reviewed_variables() {
+    const REVIEWED: &[&str] = &[
+        "RUR_CLOCK",
+        "RUR_LAYOUT_STATS",
+        "RUR_ORDER",
+        "RUR_PLAYER",
+        "RUR_PLAYER_DISPLAY",
+        "RUR_PLAYER_ID",
+        "RUR_ROTATION_CLIPPING",
+        "RUR_VERBOSE",
+    ];
+    let service = include_str!("../../src/serve.rs");
+    assert_eq!(name_list(service, "const REQUEST_SCOPED_ENV:"), REVIEWED, "classify a request's new variable");
+    // The request is refused unless the variables that differ are all of that list
+    let request = parser_body(service, "fn render(self: &Arc<Self>");
+    assert!(request.contains(".all(|key| REQUEST_SCOPED_ENV.contains(&key.as_str()));"));
+    assert!(request.contains("if !only_scoped {"));
+    // and the service asks whether this thread can have their values
+    assert!(request.contains("if !job_env.unmet().is_empty() {"));
+    // Each is one that a thread can have, not one the process alone has
+    let env = include_str!("../../src/engine/env.rs");
+    let held: Vec<&str> = [name_list(env, "pub const JOB_SCOPED: &[&str] = &["), name_list(env, "pub const GIVEN: &[&str] = &[")].concat();
+    for name in REVIEWED {
+        assert!(held.contains(name), "src/engine/env.rs cannot hold {name} for a thread");
+    }
+    // A sequence takes none of them: its environment is the service's, or it is refused
+    assert!(parser_body(service, "fn sequence(self: &Arc<Self>").contains("if env != self.env {"));
+    // The Node CLI starts the service without them (cli/client.mjs), so that one request's are not every request's
+    let client = include_str!("../../../cli/client.mjs");
+    assert_eq!(name_list(client, "const REQUEST_SCOPED_ENV = ["), REVIEWED);
 }

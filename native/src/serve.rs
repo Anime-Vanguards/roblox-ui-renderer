@@ -29,7 +29,9 @@
 //!                                 With `pixels: "rgba"` the frame comes back in the answer instead of
 //!                                 render.png: one JSON line { result (+ width, height, pixels, summary) },
 //!                                 a newline, then width x height straight-alpha RGBA8 rows, the pixels
-//!                                 render.png would hold (Content-Type application/x-rur-pixels)
+//!                                 render.png would hold (Content-Type application/x-rur-pixels); with
+//!                                 `files: false` too, nothing is written into `out` (required all the same),
+//!                                 unless `placeholders` are drawn
 //!   POST /sequence                { argv, out, offline, env, sequence: { from, to | frames | duration,
 //!                                 fps, crop, pad, png, scenes, video } } -> { result }: the story captured
 //!                                 frame by frame at exact moments (sequence.rs), mounted once
@@ -38,8 +40,10 @@
 //!
 //! Every answer carries root and stateDir (the client uses a service only for its own checkout and
 //! state dir). Requests need an `X-RUR: 1` header and a local Host. A render whose engine environment
-//! (RUR_CLOCK, RUR_ORDER, RUR_PLAYER... as `env`) differs from the service's is refused with 409 and
-//! runs in a process of its own instead. The service exits --idle seconds after its last render: other requests
+//! (as `env`) differs from the service's only in [`REQUEST_SCOPED_ENV`] (RUR_CLOCK, RUR_ORDER, RUR_PLAYER...)
+//! runs with its own values in a VM of its own; one that differs in any other variable, or a sequence that
+//! differs at all, is refused with 409 and runs in a process of its own instead. The files RUR_CLOCK and
+//! RUR_ORDER name are read, never written. The service exits --idle seconds after its last render: other requests
 //! (health checks, ror's keep-alive pings) do not keep it up.
 use std::{
     collections::BTreeMap,
@@ -162,7 +166,7 @@ impl Standby {
 }
 
 /// Environment variables the engine reads: a render with other values than the service's own runs
-/// elsewhere (cli/client.mjs sends them)
+/// elsewhere, unless only [`REQUEST_SCOPED_ENV`] differ (cli/client.mjs sends them)
 pub const ENGINE_ENV: [&str; 21] = [
     "RUR_CAMERA",
     "RUR_CLOCK",
@@ -189,6 +193,7 @@ pub const ENGINE_ENV: [&str; 21] = [
 
 /// Engine environment variables that only affect a single engine run (not the service's shared glyph
 /// or asset caches) and that `engine::env` can apply per-thread when unset in the service's process.
+/// None names a file that is written (tests/support/path_contract.rs lists them).
 const REQUEST_SCOPED_ENV: [&str; 8] = [
     "RUR_CLOCK",
     "RUR_LAYOUT_STATS",

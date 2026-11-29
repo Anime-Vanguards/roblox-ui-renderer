@@ -65,4 +65,4 @@ Binds to `127.0.0.1` only on a deterministic port derived from checkout + state 
 | `GET /memory[?collect=1]` | — | Process memory breakdown |
 | `POST /shutdown` | — | Stops the service |
 
-`argv` holds engine CLI arguments (`cli/rur.mjs runtimeArgs`). If a request's engine environment (`RUR_CLOCK`, `RUR_ORDER`, `RUR_PLAYER`, etc.) differs from the running service, it returns `HTTP 409` and the client falls back to a one-shot process.
+`argv` holds engine CLI arguments (`cli/rur.mjs runtimeArgs`) and `env` the client's engine environment. A `/render` request may set `RUR_CLOCK`, `RUR_ORDER`, `RUR_PLAYER`, `RUR_PLAYER_ID`, `RUR_PLAYER_DISPLAY`, `RUR_ROTATION_CLIPPING`, `RUR_LAYOUT_STATS` and `RUR_VERBOSE` for itself where the service has none of them: it runs in a fresh VM with its own values. If any other variable differs from the running service's, or any at all for `/sequence`, the service returns `HTTP 409` and the client falls back to a one-shot process. With `"pixels": "rgba"` and `"files": false` (and no `placeholders`) a render writes nothing into `out`, which it must still name.
