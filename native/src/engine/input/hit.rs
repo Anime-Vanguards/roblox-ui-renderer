@@ -63,9 +63,48 @@ pub struct Under {
     pub shape: bool,
     /// ... in its unturned rect (a TextBox or ScrollingFrame)
     pub rect: bool,
-    /// A ScrollingFrame that keeps the movement of a press here from what is below it (mod.rs `move_to`): an unturned one by
-    /// its rect, clipped or not (a turned one: by its shape; a client's rule for it is not known)
-    pub near: bool,
+    /// A ScrollingFrame that hears of the mouse here, under it or not, clipped or not: its rect meets the point's cell
+    /// ([`Cells`])
+    pub asked: bool,
+    /// The point is within its clip (a TextBox or ScrollingFrame)
+    pub open: bool,
+}
+
+/// The cells a client asks objects about the mouse in (measured, T1): a quarter of the view each way, an object in every cell
+/// the rect around its turned rect meets, its right and bottom edges included. Who the mouse is on is then asked by shapes,
+/// but a ScrollingFrame with the left button held and a Draggable object follow the mouse anywhere in their cells.
+#[derive(Clone, Copy)]
+pub struct Cells {
+    width: f64,
+    height: f64,
+}
+
+impl Cells {
+    pub fn new(engine: &Engine) -> Cells {
+        let (width, height) = engine.options.profile.device.viewport();
+        Cells { width: width / 4.0, height: height / 4.0 }
+    }
+
+    fn column(&self, x: f64) -> i32 {
+        ((x / self.width).floor() as i32).clamp(0, 3)
+    }
+
+    fn row(&self, y: f64) -> i32 {
+        ((y / self.height).floor() as i32).clamp(0, 3)
+    }
+
+    /// Whether `entry` is in the cell of (x, y)
+    pub fn holds(&self, entry: &Entry, x: f64, y: f64) -> bool {
+        let r = &entry.rect;
+        let corners = [(r[0], r[1]), (r[0] + r[2], r[1]), (r[0], r[1] + r[3]), (r[0] + r[2], r[1] + r[3])];
+        let m = entry.matrix.unwrap_or(IDENTITY);
+        let turned = corners.map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+        let edge = |pick: fn(f64, f64) -> f64, axis: fn(&(f64, f64)) -> f64| turned.iter().map(axis).fold(axis(&turned[0]), pick);
+        // (a turned corner's rounding error is no edge)
+        let (left, right) = (edge(f64::min, |p| p.0) + EPSILON, edge(f64::max, |p| p.0) + EPSILON);
+        let (top, bottom) = (edge(f64::min, |p| p.1) + EPSILON, edge(f64::max, |p| p.1) + EPSILON);
+        (self.column(left)..=self.column(right)).contains(&self.column(x)) && (self.row(top)..=self.row(bottom)).contains(&self.row(y))
+    }
 }
 
 /// One GuiObject of the draw order.
@@ -558,6 +597,7 @@ impl Input {
 
     /// The interactable GuiObjects whose shape holds the screen point, and every TextBox and ScrollingFrame, topmost first
     pub fn under(&self, engine: &Engine, x: f64, y: f64) -> Vec<Under> {
+        let cells = Cells::new(engine);
         self.query(engine, x, y, |entry| {
             let shape = contains(entry, x, y);
             let special = entry.area != Area::Shape;
@@ -566,7 +606,8 @@ impl Input {
                 area: entry.area,
                 shape,
                 rect: special && in_rect(entry, x, y),
-                near: entry.area == Area::Scroller && (shape || (entry.matrix.is_none() && !entry.culled && within(&entry.flat, x, y))),
+                asked: entry.area == Area::Scroller && !entry.culled && cells.holds(entry, x, y),
+                open: special && !cut_off(entry, x, y),
             };
             (under.shape || (entry.area != Area::Shape && !entry.culled)).then_some(under)
         })

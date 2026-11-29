@@ -107,7 +107,7 @@ fn hooks(lua: &Lua, engine: &Rc<Engine>, env: &LuaTable) -> LuaResult<()> {
             ids.push(id_of(&value?)?);
         }
         let taker = taker.map(|t| json!(t));
-        let (taken, _) = scrolling::route(&Cx { lua, engine, i: input }, &ids, notches, shift.unwrap_or(false), taker.as_ref());
+        let (taken, ..) = scrolling::route(&Cx { lua, engine, i: input }, &ids, notches, shift.unwrap_or(false), taker.as_ref());
         match taken {
             Some(id) => instance_value(lua, engine, id),
             None => Ok(LuaValue::Nil),
@@ -5032,6 +5032,10 @@ end
 /// the client's line by line: the first difference, with the lines around it, is the error.
 fn stacked_case(name: &str) -> Result<(), String> {
     let data: Json = serde_json::from_str(include_str!("../../../../data/studio/stacked-input.json")).expect("stacked-input.json");
+    stacked_case_of(&data, name)
+}
+
+fn stacked_case_of(data: &Json, name: &str) -> Result<(), String> {
     let case = &data[name];
     let device = (case["device"] == "touch").then_some(roblox_engine_emulator::client_profile::DeviceKind::Touch);
     let (lua, engine) = start_with(800.0, 600.0, "play", device);
@@ -5140,6 +5144,35 @@ fn more_stacks_match_a_client() {
 #[test]
 fn rounded_objects_take_the_mouse_as_a_client_does() {
     stacked_cases(&["round_mouse", "round2_mouse", "round3_mouse", "round4_mouse", "round5_mouse", "round6_mouse", "round7_mouse"]);
+}
+
+/// A left press a ScrollingFrame heard and holds (T1): where it keeps the movement (the cells of its rect, from its top to its
+/// canvas's height below it, while it can scroll down), what it keeps it from (entered and left alone in its ScreenGui,
+/// nothing below that), which frames do, several frames, what is above them, MouseMoved and gameProcessed; a frame whose
+/// thumb was held once; a thumb dragged past the ends of its track; Draggable objects; random stacks.
+#[test]
+fn held_frames_keep_the_movement_as_a_client_does() {
+    stacked_cases(&["held1", "held2", "held4", "held5", "held6", "held7", "held8", "held9", "held10"]);
+}
+
+/// The wheel over stacks (T1): ScreenGui by ScreenGui, what is below the frame that takes it joins silently and leaves so;
+/// designed stacks and random ones.
+#[test]
+fn the_wheel_over_stacks_matches_a_client() {
+    stacked_cases(&["wheel1", "wheel2", "wheel4", "wheel5"]);
+}
+
+/// Every case of the file STACKED_CASES names (stacked-input.json's form): for cases kept out of the repository
+#[test]
+#[ignore = "needs STACKED_CASES"]
+fn stacked_cases_of_a_file() {
+    let text = std::fs::read_to_string(std::env::var("STACKED_CASES").expect("STACKED_CASES")).expect("the file");
+    let data: Json = serde_json::from_str(&text).expect("JSON");
+    let names: Vec<&String> = data.as_object().unwrap().keys().filter(|name| !name.starts_with('_')).collect();
+    let failures: Vec<String> = names.iter().filter_map(|name| stacked_case_of(&data, name).err()).collect();
+    assert!(failures.is_empty(), "{}", failures.join("
+
+"));
 }
 
 /// The D-pad over 84 random buttons without and with UICorners (UDim 1, 0), every button and direction (336 presses, two

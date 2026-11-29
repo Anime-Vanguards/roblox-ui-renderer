@@ -725,7 +725,7 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
             textbox::unfocus(cx, focused, false, Some(object), true);
         }
     }
-    let mut press = Press { button, sink, clickable: true, receivers: receivers.clone(), dragged: false, captor: None };
+    let mut press = Press { button, sink, clickable: true, receivers: receivers.clone(), dragged: false };
     let mut grabbed = false;
     let mut detector = false;
     if cx.i.touches.holder.get().is_none() {
@@ -975,12 +975,6 @@ struct Geometry {
     window: (f64, f64),
     allow: (bool, bool),
     elastic: bool,
-}
-
-/// Whether `frame` can scroll: a canvas larger than its window on an axis its ScrollingDirection allows
-pub(crate) fn can_scroll(cx: &Cx, frame: InstanceId) -> bool {
-    let g = geometry(cx, frame);
-    g.allow.0 || g.allow.1
 }
 
 fn geometry(cx: &Cx, frame: InstanceId) -> Geometry {

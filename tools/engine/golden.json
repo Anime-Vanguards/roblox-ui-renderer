@@ -1577,7 +1577,7 @@
 			"status": "ok"
 		},
 		"fast/live/input/60hz-input-probe": {
-			"digest": "425e9225189d7d74f2d89397e3b9c223c55ea7cfb718be54ef4581a52219a6f4",
+			"digest": "d9d872b8e71c41c60e032dbfcf8649a24ebaca7aa0ca74b6ada215a6e5b572c9",
 			"status": "live"
 		},
 		"fast/live/interaction-textbox/120hz-click": {
@@ -4389,15 +4389,15 @@
 			"status": "ok"
 		},
 		"live/input/120hz-input-probe": {
-			"digest": "6f701e829f00bad119fc1fc8ba834303d79ccd1b9524c03ffb2ebad2fa2927a2",
+			"digest": "93f3a157eb97f3740e52edbb1c27e49086c33bdb8c88280106dd477651a8a707",
 			"status": "live"
 		},
 		"live/input/144hz-input-probe": {
-			"digest": "856a4e0c2ce329197af02693fa8f67a0f01add6a6d886b13822ca2375baa62dd",
+			"digest": "8454109c7386ce7e8ff41752d76fb2f6c04f0a2a5cf9f97c1e9c3a96cdbc6f8f",
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
-			"digest": "b8b084d980afa9963393bcb36923b0a5aca7b6377dddc7d3a85a554b28595a71",
+			"digest": "36fc036ad4d7e72d1ec074b685dc2238a7c718ca7e32b7a6eb48434069b63d89",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-click": {
@@ -4429,7 +4429,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-click": {
-			"digest": "5cd0968a3d1243d9e23c7bb2c723adec0aee94bc076df7fa4c315e616f9aef42",
+			"digest": "eedf3013a6a848b750683235795da92fa89e1b6bdfb41eb0c3d6921e5a37c233",
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-default": {
@@ -4437,7 +4437,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/144hz-click": {
-			"digest": "db5fd3db26264f2e6da8f12fcf38d7fc68a98bc08f1dc638b417c4d7714e0ab6",
+			"digest": "f492dc727e473594d137eae38724fc5896e661acdda9466b0e4e90ddf628c856",
 			"status": "live"
 		},
 		"live/interaction-scroll/144hz-default": {
@@ -4445,7 +4445,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-click": {
-			"digest": "800bf3bff64a3e1d3af33897548da151838ff90cf8038948d3ca161406379b3f",
+			"digest": "544c1f2a3fa752e39a6272b9963cec0b7a6d54c0390a4c45e0309cb6d468cfae",
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-default": {
@@ -4629,7 +4629,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-29T03:16:54.675Z",
+	"recorded": "2026-11-29T08:54:49.904Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

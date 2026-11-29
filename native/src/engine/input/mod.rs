@@ -163,8 +163,6 @@ struct Press {
     receivers: Vec<InstanceId>,
     /// A UIDragDetector of the sink took the press: the button is neither clicked nor activated (measured)
     dragged: bool,
-    /// The ScrollingFrame that keeps the movement while the press is held (move_to)
-    captor: Option<InstanceId>,
 }
 
 /// Activated's clickCount (measured, clicks2.mjs): consecutive activations of a button less than
@@ -231,6 +229,9 @@ pub struct Input {
     /// Objects a mouse release ended on that the press had not reached: Idle while hovered until the cursor leaves or
     /// enters them or a press reaches them (measured, P6d)
     released_idle: RefCell<FxHashSet<InstanceId>>,
+    /// Hovered objects the cursor came to below a ScrollingFrame that keeps the movement: Idle until the cursor leaves them,
+    /// or a press they got ends on them (measured, T1)
+    below_held: RefCell<FxHashSet<InstanceId>>,
     /// --device touch: the fingers that are down and the ScrollingFrames coasting after a drag (touch.rs)
     pub(crate) touches: touch::Touch,
     /// Presses by button number (ascending, like the Luau array)
@@ -241,6 +242,10 @@ pub struct Input {
     /// Objects a focused TextBox above them took the movement from: no InputEnded if the cursor leaves them before they got
     /// InputChanged again (measured, OT3)
     skipped: RefCell<FxHashSet<InstanceId>>,
+    /// The ScrollingFrames that heard a left press and no release since: one may keep the movement (move_to; measured, T1)
+    heard: RefCell<Vec<InstanceId>>,
+    /// A frame kept the last movement from what is below it
+    kept: Cell<bool>,
     /// Buttons whose MouseButton1Down had no MouseButton1Up yet: the next release on one activates it, whatever press it
     /// ends (measured, OT3)
     armed: RefCell<FxHashSet<InstanceId>>,
@@ -263,9 +268,11 @@ pub struct Input {
     /// both true until then, as a client does)
     navigation_enabled: Cell<bool>,
     auto_select_enabled: Cell<bool>,
-    /// Objects that "have" the wheel input
-    wheel_set: RefCell<FxHashSet<InstanceId>>,
-    wheel_list: RefCell<Vec<InstanceId>>,
+    /// Objects that have the wheel input, in the order they got it
+    wheeled: RefCell<Vec<InstanceId>>,
+    /// Those of them that were below the frame that took the last wheel over them: no InputEnded when a wheel comes to their
+    /// ScreenGui without them, unless one gave them InputChanged since (measured, T1)
+    wheel_skipped: RefCell<FxHashSet<InstanceId>>,
     hit_dirty: Cell<bool>,
     hit_order: RefCell<Option<Rc<Vec<hit::Entry>>>>,
     /// The previous Hit.At query (draw order, point): the Luau same-point cache's hit counter
@@ -495,11 +502,14 @@ impl Input {
             hovered_set: RefCell::default(),
             stale: RefCell::default(),
             released_idle: RefCell::default(),
+            below_held: RefCell::default(),
             touches: touch::Touch::default(),
             presses: RefCell::default(),
             last_activation: RefCell::default(),
             dropped: RefCell::default(),
             skipped: RefCell::default(),
+            heard: RefCell::default(),
+            kept: Cell::new(false),
             armed: RefCell::default(),
             made: RefCell::default(),
             objects: RefCell::default(),
@@ -512,8 +522,8 @@ impl Input {
             key_pressed: Cell::new(None),
             navigation_enabled: Cell::new(true),
             auto_select_enabled: Cell::new(true),
-            wheel_set: RefCell::default(),
-            wheel_list: RefCell::default(),
+            wheeled: RefCell::default(),
+            wheel_skipped: RefCell::default(),
             hit_dirty: Cell::new(true),
             hit_order: RefCell::new(None),
             hit_last: RefCell::new(None),
@@ -641,7 +651,7 @@ impl Input {
     /// on it, else Idle; a release that ended on it without its press leaves it Idle (`released_idle`), and so does one
     /// in a ScreenGui the movement no longer reaches (`stale`) once an event reaches it
     fn mouse_state(&self, id: InstanceId) -> &'static str {
-        let hovered = self.hovered_set.borrow().contains(&id) && !self.stale.borrow().contains(&id) && !self.released_idle.borrow().contains(&id);
+        let hovered = self.hovered_set.borrow().contains(&id) && ![&self.stale, &self.released_idle, &self.below_held].iter().any(|set| set.borrow().contains(&id));
         if hovered && self.pressed_by(id) {
             "Press"
         } else if hovered || self.selected.get() == Some(id) {
@@ -877,6 +887,79 @@ fn set_position(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
 /// InputChanged on those already hovered, MouseLeave + InputEnded on those left, MouseEnter + InputBegan on those
 /// entered (topmost first; an Active object keeps nothing from the objects below it in its ScreenGui). What the cursor
 /// hovers in lower ScreenGuis stays hovered, with its GuiState. Then UserInputService.
+/// Whether the mouse stops at `id`: it is Active (a ScrollingFrame only with ScrollingEnabled: measured, T1)
+fn sinks_mouse(cx: &Cx, id: InstanceId) -> bool {
+    cx.is_true(id, cx.i.n.Active) && !(cx.class_name_is(id, cx.i.c.ScrollingFrame) && cx.is_false(id, cx.i.n.ScrollingEnabled))
+}
+
+/// What a mouse movement to a point meets
+struct Met {
+    /// The objects whose shapes hold it, and every ScrollingFrame, topmost first
+    all: Vec<Under>,
+    /// The objects whose shapes hold it
+    list: Vec<InstanceId>,
+    /// The TextBoxes of `list` whose Active does not count (it does only in their unturned rects, measured OT3)
+    unsinking: Vec<InstanceId>,
+}
+
+/// The ScrollingFrame that keeps a move from what is below it: its ScreenGui's rank, and what is drawn below it there
+struct Keeper {
+    frame: InstanceId,
+    rank: Option<usize>,
+    below: FxHashSet<InstanceId>,
+}
+
+impl Met {
+    fn at(cx: &Cx, x: f64, y: f64) -> Met {
+        let all = cx.under(x, y, |u| u.area == Area::Scroller);
+        let list = all.iter().filter(|u| u.shape).map(|u| u.id).collect();
+        let unsinking = all.iter().filter(|u| u.shape && u.area == Area::TextBox && !u.rect).map(|u| u.id).collect();
+        Met { all, list, unsinking }
+    }
+
+    /// Which of them the movement reaches, as if no frame kept it
+    fn walk(&self, cx: &Cx, ranks: &walk::Ranks) -> walk::Walk {
+        walk::walk_past(cx, ranks, &self.list, &[], &|o| sinks_mouse(cx, o) && !self.unsinking.contains(&o), None, false)
+    }
+
+    /// The topmost of the frames that `heard` the held left press and keep the move, if it comes to it
+    fn keeper(&self, cx: &Cx, ranks: &walk::Ranks, heard: &[InstanceId], x: f64, y: f64) -> Option<Keeper> {
+        let frame = self.all.iter().find(|u| u.asked && heard.contains(&u.id) && scrolling::keeps(cx, u.id, x, y))?.id;
+        let rank = ranks.of(cx, frame);
+        if !self.walk(cx, ranks).handles(rank) {
+            return None;
+        }
+        let order = cx.i.draw_order(cx.engine);
+        let place = order.iter().position(|entry| entry.id == frame)?;
+        let below = order[..place].iter().map(|entry| entry.id).filter(|&id| ranks.of(cx, id) == rank).collect();
+        Some(Keeper { frame, rank, below })
+    }
+
+    /// Which of them the movement reaches: down to the keeper's ScreenGui, what is below the keeper there only entered and left
+    fn reach(&self, cx: &Cx, ranks: &walk::Ranks, keeper: &Option<Keeper>) -> walk::Walk {
+        let mut reach = self.walk(cx, ranks);
+        if let Some(keeper) = keeper {
+            reach.groups.retain(|(rank, _)| match (*rank, keeper.rank) {
+                (Some(rank), Some(floor)) => rank >= floor,
+                _ => true,
+            });
+            reach.floor = keeper.rank;
+            reach.sunk.extend(keeper.below.iter().copied());
+        }
+        reach
+    }
+
+    /// Whether the move comes to `id` (a Draggable object): it is in the point's cell, in a ScreenGui the move is handed to,
+    /// not below the keeper
+    fn asks(&self, cx: &Cx, ranks: &walk::Ranks, keeper: &Option<Keeper>, id: InstanceId, x: f64, y: f64) -> bool {
+        let order = cx.i.draw_order(cx.engine);
+        let cells = hit::Cells::new(cx.engine);
+        order.iter().any(|entry| entry.id == id && cells.holds(entry, x, y))
+            && self.reach(cx, ranks, keeper).handles(ranks.of(cx, id))
+            && keeper.as_ref().is_none_or(|keeper| !keeper.below.contains(&id))
+    }
+}
+
 fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     let n = &cx.i.n;
     let movement = cx.input_object("MouseMovement", "MouseMovement");
@@ -896,49 +979,68 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     cx.set_input(movement, if first { "Begin" } else { "Change" }, vector3(x, y - cx.inset(), 0.0), Some(vector3(dx, dy, 0.0)));
     // Measured (a 0.747 client, P6e): a drag (Draggable or UIDragDetector) moves its object before the move's events
     let primary = cx.i.presses.borrow().iter().any(|(key, _)| *key == 1.0);
-    if primary {
+    let draggable = cx.i.drag.borrow().as_ref().filter(|active| primary && active.detector.is_none()).map(|active| active.target);
+    if primary && draggable.is_none() {
         drag::move_to(cx, x, y)?;
     }
 
-    let under = cx.under(x, y, |_| false);
-    // (a TextBox's Active counts only in its unturned rect, measured OT3)
-    let unsinking: Vec<InstanceId> = under.iter().filter(|u| u.area == Area::TextBox && !u.rect).map(|u| u.id).collect();
-    let is_active = |o: InstanceId| cx.is_true(o, cx.i.n.Active) && !unsinking.contains(&o);
-    let list: Vec<InstanceId> = under.iter().map(|u| u.id).collect();
-    let now: FxHashSet<InstanceId> = list.iter().copied().collect();
+    let mut met = Met::at(cx, x, y);
     let position = || vec![Value::Number(x), Value::Number(y)];
-    // Measured (P6d, OT3): while a press on a ScrollingFrame that can scroll is held, the movement is that frame's and what is
-    // drawn above it: they get InputChanged, MouseLeave and MouseEnter as ever but no MouseMoved, and the objects below it
-    // keep their hover (the canvas does not move). While the press holds its thumb, and ever after one did, the movement of a
-    // press on that frame reaches nothing.
-    let captor = cx.i.presses.borrow().iter().find(|(key, _)| *key == 1.0).and_then(|(_, press)| press.captor).filter(|&o| cx.alive(o));
-    let held = primary && (scrolling::grabbed(cx).is_some() || captor.is_some_and(|frame| scrolling::thumbed(cx, frame)));
-    if !held {
-        let above: Option<FxHashSet<InstanceId>> = captor.map(|frame| {
-            let order = cx.i.draw_order(cx.engine);
-            let from = order.iter().position(|entry| entry.id == frame).unwrap_or(0);
-            order[from..].iter().map(|entry| entry.id).collect()
-        });
-        let moves = |id: &InstanceId| above.as_ref().is_none_or(|above| above.contains(id));
-        let ranks = walk::Ranks::new(cx);
-        let met: Vec<InstanceId> = list.iter().copied().filter(|id| moves(id)).collect();
-        let reach = walk::walk_past(cx, &ranks, &met, &[], &is_active, None, false);
+    // Measured (P6d, OT3, T1): a ScrollingFrame that heard a left press and no release since keeps the movement where it keeps
+    // a press (scrolling::keeps): a frame whose thumb a press ever held wherever the mouse is, from everything; another in the
+    // cells of its rect (hit.rs Cells) from what is below it, in lower ScreenGuis altogether, while what is above it meets
+    // the mouse as ever and it fires no MouseMoved itself. What is below it in its ScreenGui is entered and left (MouseEnter
+    // and MouseLeave alone) but gets no Input* event and shows no GuiState, and the canvas does not move.
+    let heard: Vec<InstanceId> = cx.i.heard.borrow().clone();
+    let ranks = walk::Ranks::new(cx);
+    let mut kept = false;
+    // (a frame whose thumb was held once is asked first, and again in its place: it fires MouseMoved twice)
+    for u in met.all.iter().filter(|u| scrolling::thumbed(cx, u.id)) {
+        let held = heard.contains(&u.id);
+        let keeps = held && scrolling::keeps(cx, u.id, x, y);
+        if held && scrolling::grabbed(cx) == Some(u.id) {
+            scrolling::drag_thumb(cx, x, y)?;
+        }
+        if keeps {
+            kept = true;
+            break;
+        }
+        if u.shape && met.walk(cx, &ranks).handles(ranks.of(cx, u.id)) {
+            cx.fire(u.id, n.MouseMoved, position());
+        }
+    }
+    let swallowed = kept;
+    cx.i.kept.set(kept);
+    if !swallowed {
+        let keeper = met.keeper(cx, &ranks, &heard, x, y);
+        kept = keeper.is_some();
+        cx.i.kept.set(kept);
+        // Measured (T1): a Draggable object follows a move that comes to it: in its cells, in a ScreenGui the move is handed
+        // to, not below a frame that keeps it; in its ScreenGui's turn, before that ScreenGui's events
+        let dragged = draggable.filter(|&target| cx.alive(target) && met.asks(cx, &ranks, &keeper, target, x, y)).map(|target| (target, ranks.of(cx, target)));
+        let mut reach = met.reach(cx, &ranks, &keeper);
         let previous = cx.i.hovered.borrow().clone();
-        let hovered: Vec<(InstanceId, Option<usize>)> = previous.iter().filter(|&o| moves(o)).map(|&o| (o, ranks.of(cx, o))).collect();
+        let hovered: Vec<(InstanceId, Option<usize>)> = previous.iter().map(|&o| (o, ranks.of(cx, o))).collect();
         // Measured (P6d): while a press that began on a TextBox is held and the cursor is on that TextBox, it gets MouseMoved
         // twice and the objects below it in its ScreenGui get neither MouseMoved nor InputChanged
         let selecting = cx.i.presses.borrow().iter().find(|(key, _)| *key == 1.0).and_then(|(_, press)| press.sink).filter(|&sink| cx.is(sink, cx.i.c.TextBox));
         // (and a focused TextBox under the cursor, held or not: measured OT3)
-        let focused = textbox::focused_box(cx).filter(|o| !unsinking.contains(o));
+        let focused = textbox::focused_box(cx).filter(|&o| !met.unsinking.contains(&o));
         let detector_drag = cx.i.drag.borrow().as_ref().is_some_and(|active| active.detector.is_some());
-        for rank in walk::visit_order(&reach, &hovered) {
+        let visited: Vec<(InstanceId, Option<usize>)> = hovered.iter().copied().chain(dragged).collect();
+        for rank in walk::visit_order(&reach, &visited) {
+            if dragged.is_some_and(|(_, r)| r == rank) {
+                drag::move_to(cx, x, y)?;
+                met = Met::at(cx, x, y);
+                reach = met.reach(cx, &ranks, &keeper);
+            }
             let here = reach.group(rank).to_vec();
             let before: Vec<InstanceId> = hovered.iter().filter(|(_, r)| *r == rank).map(|(o, _)| *o).collect();
             let cut = selecting.or(focused).and_then(|text_box| here.iter().position(|&o| o == text_box));
             let below = |index: usize| cut.is_some_and(|c| index > c);
             if !before.is_empty() || !here.is_empty() {
                 for (index, &id) in here.iter().enumerate() {
-                    if !below(index) && captor.is_none() {
+                    if !below(index) && !reach.is_sunk(id) && keeper.as_ref().is_none_or(|keeper| keeper.frame != id) {
                         cx.fire(id, n.MouseMoved, position());
                     }
                     if cut == Some(index) && selecting.is_some() {
@@ -949,7 +1051,7 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
                     if before.contains(&id) {
                         // (while the detector drags; after it, the objects it took the movement from get InputChanged again
                         // but no InputEnded when the cursor leaves them, measured P6e)
-                        if below(index) {
+                        if below(index) || reach.is_sunk(id) {
                             cx.i.skipped.borrow_mut().insert(id);
                         } else if !(detector_drag && cx.i.dropped.borrow().contains(&id)) {
                             cx.i.skipped.borrow_mut().remove(&id);
@@ -965,6 +1067,7 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
                         cx.i.hovered_set.borrow_mut().remove(&id);
                         cx.i.stale.borrow_mut().remove(&id);
                         cx.i.released_idle.borrow_mut().remove(&id);
+                        cx.i.below_held.borrow_mut().remove(&id);
                         cx.i.touch(id);
                         let dropped = cx.i.dropped.borrow_mut().remove(&id) | cx.i.skipped.borrow_mut().remove(&id);
                         if cx.alive(id) {
@@ -979,7 +1082,19 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
                 for &id in &here {
                     if !before.contains(&id) {
                         cx.i.hovered_set.borrow_mut().insert(id);
+                        if reach.is_sunk(id) {
+                            // (Idle until a press it got ends or the cursor leaves it, and a held press clicks it no more:
+                            // measured, T1)
+                            cx.i.below_held.borrow_mut().insert(id);
+                            cx.i.skipped.borrow_mut().insert(id);
+                            for (_, press) in cx.i.presses.borrow_mut().iter_mut().filter(|(_, press)| press.button == Some(id)) {
+                                press.clickable = false;
+                            }
+                            cx.fire(id, n.MouseEnter, position());
+                            continue;
+                        }
                         cx.i.released_idle.borrow_mut().remove(&id);
+                        cx.i.below_held.borrow_mut().remove(&id);
                         cx.i.touch(id);
                         cx.fire(id, n.MouseEnter, position());
                         cx.fire(id, n.InputBegan, vec![Value::Instance(movement)]);
@@ -988,16 +1103,19 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
                 }
             }
         }
-        let mut kept = reach.objects();
-        for &(id, rank) in &hovered {
-            if !reach.handles(rank) {
+        // (what an Active object above keeps the movement from turns stale, what a frame keeps it from does not)
+        let unkept = met.walk(cx, &ranks);
+        let mut over = reach.objects();
+        for &(id, rank) in hovered.iter().filter(|&&(_, rank)| !reach.handles(rank)) {
+            if !unkept.handles(rank) {
                 cx.i.stale.borrow_mut().insert(id);
-                kept.push(id);
             }
+            over.push(id);
         }
-        kept.extend(previous.iter().copied().filter(|id| !moves(id)));
-        *cx.i.hovered.borrow_mut() = kept;
+        *cx.i.hovered.borrow_mut() = over;
     }
+    let Met { list, unsinking, .. } = met;
+    let now: FxHashSet<InstanceId> = list.iter().copied().collect();
 
     // (measured, a 0.747 client, P6d: a press whose cursor leaves the button and comes back still clicks it; Studio
     // cancelled the click)
@@ -1009,10 +1127,10 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
 
     if primary {
         textbox::drag(cx, x, y)?;
-        scrolling::drag(cx, x, y)?;
     }
 
-    let active = list.iter().any(|&id| is_active(id));
+    // (a move a frame keeps is processed, measured T1)
+    let active = kept || list.iter().any(|&id| sinks_mouse(cx, id) && !unsinking.contains(&id));
     cx.set_last_input_type("MouseMovement");
     cx.fire_uis(if first { n.InputBegan } else { n.InputChanged }, vec![Value::Instance(movement), Value::Bool(active)]);
     cx.fire_legacy("Move", Vec::new())
@@ -1067,6 +1185,7 @@ fn leave(cx: &Cx) -> LuaResult<()> {
     for id in hovered {
         cx.i.hovered_set.borrow_mut().remove(&id);
         cx.i.released_idle.borrow_mut().remove(&id);
+        cx.i.below_held.borrow_mut().remove(&id);
         cx.i.touch(id);
         if cx.alive(id) {
             cx.fire(id, n.MouseLeave, vec![Value::Number(mouse.x), Value::Number(mouse.y)]);
@@ -1149,14 +1268,14 @@ struct Reach {
     walk: walk::Walk,
     /// Per group of the walk, how many of its objects are above the sink or the sink itself
     ends: Vec<usize>,
-    /// The ScrollingFrames it meets above the sink or as the sink (Under::near), topmost first
+    /// The ScrollingFrames that hear it, above the sink or as the sink (Under::asked), topmost first
     scrollers: Vec<InstanceId>,
 }
 
 /// The objects a press or release of `button` meets at (x, y): by their shapes, and for the left button the TextBoxes by
 /// their rects and the ScrollingFrames of `bars` (a thumb under the point)
 fn press_list(cx: &Cx, button: f64, x: f64, y: f64, bar: impl Fn(InstanceId) -> bool) -> Vec<Under> {
-    cx.under(x, y, |u| button == 1.0 && if u.area == Area::TextBox { u.rect } else { u.near || bar(u.id) })
+    cx.under(x, y, |u| button == 1.0 && if u.area == Area::TextBox { u.rect } else { u.asked || bar(u.id) })
 }
 
 /// A mouse button's press or release, ScreenGui by ScreenGui from the top (measured in a 0.747 client, P6d): in each the
@@ -1191,10 +1310,10 @@ fn press_reach(cx: &Cx, ranks: &walk::Ranks, list: &[Under], button: f64, bars: 
         let end = found.map_or(objects.len(), |index| index + 1);
         out.receivers.extend(objects[..end].iter().copied().filter(|&o| shaped(o)));
         out.ends.push(objects[..end].iter().filter(|&&o| shaped(o)).count());
-        out.scrollers.extend(objects[..end].iter().copied().filter(|&o| of(o).is_some_and(|u| u.near)));
+        out.scrollers.extend(objects[..end].iter().copied().filter(|&o| of(o).is_some_and(|u| u.asked)));
         // (the middle button passes an inactive button: only an Active object stops it, measured P6e)
         let stops = found.is_some()
-            || objects.iter().any(|&o| shaped(o) && cx.is_true(o, cx.i.n.Active) && !(button == 1.0 && cx.is(o, cx.i.c.TextBox)));
+            || objects.iter().any(|&o| shaped(o) && sinks_mouse(cx, o) && !(button == 1.0 && cx.is(o, cx.i.c.TextBox)));
         if let Some(index) = found {
             out.sink = Some(objects[index]);
         }
@@ -1210,7 +1329,7 @@ fn press_reach(cx: &Cx, ranks: &walk::Ranks, list: &[Under], button: f64, bars: 
 /// Whether an Active object under a press or release of `button` processes it (a TextBox's left button goes by its rect
 /// instead: its sink)
 fn active_under(cx: &Cx, list: &[InstanceId], button: f64) -> bool {
-    list.iter().any(|&id| cx.is_true(id, cx.i.n.Active) && !(button == 1.0 && cx.is(id, cx.i.c.TextBox)))
+    list.iter().any(|&id| sinks_mouse(cx, id) && !(button == 1.0 && cx.is(id, cx.i.c.TextBox)))
 }
 
 /// The press's sink takes it: MouseButton1Down / 2Down on a GuiButton (buttons 1 and 2), focus and the caret on a TextBox
@@ -1234,6 +1353,12 @@ fn press_sink(cx: &Cx, button: f64, sink: InstanceId, x: f64, y: f64, object: In
     Ok(())
 }
 
+/// The ScrollingFrame whose thumb a press holds, where it keeps a left press or release at (x, y) from the objects below it: in
+/// its cells, along its bar, where nothing clips it
+fn held_thumb(cx: &Cx, button: f64, under: &[Under], x: f64, y: f64) -> Option<InstanceId> {
+    scrolling::grabbed(cx).filter(|&frame| button == 1.0 && scrolling::along_bar(cx, frame, x, y) && under.iter().any(|u| u.id == frame && u.asked && u.open))
+}
+
 fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     ensure_at(cx, x, y)?;
     cx.i.clicked_this_frame.set(true);
@@ -1247,16 +1372,31 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     let bars: Vec<InstanceId> = under.iter().filter(|u| u.area == Area::Scroller && button == 1.0 && scrolling::on_thumb(cx, u.id, x, y)).map(|u| u.id).collect();
     let list: Vec<InstanceId> = under.iter().filter(|u| u.shape).map(|u| u.id).collect();
     let ranks = walk::Ranks::new(cx);
-    let Reach { receivers, sink, walk: reach, scrollers, .. } = press_reach(cx, &ranks, &under, button, &bars);
-    let captor = scrollers.into_iter().find(|&o| button == 1.0 && touch::can_scroll(cx, o));
+    // (a thumb an earlier press still holds, its release unheard, follows the press and keeps it: measured, T1)
+    let held = held_thumb(cx, button, &under, x, y);
+    if held.is_some() {
+        scrolling::drag_thumb(cx, x, y)?;
+    }
+    let stops: Vec<InstanceId> = bars.iter().copied().chain(held).collect();
+    let Reach { receivers, sink, walk: reach, scrollers, .. } = press_reach(cx, &ranks, &under, button, &stops);
+    if button == 1.0 {
+        let mut heard = cx.i.heard.borrow_mut();
+        heard.retain(|&id| cx.alive(id) && !scrollers.contains(&id));
+        heard.extend(scrollers);
+    }
     let processed = active_under(cx, &list, button) || sink.is_some() || detector_under(cx, &list);
     for &id in &receivers {
         cx.i.released_idle.borrow_mut().remove(&id);
+        cx.i.below_held.borrow_mut().remove(&id);
+        // (Press on what is under it, whatever a frame kept from it: measured, T1)
+        if cx.i.kept.get() {
+            cx.i.hovered_set.borrow_mut().insert(id);
+        }
     }
     {
         let mut presses = cx.i.presses.borrow_mut();
         presses.retain(|(key, _)| *key != button);
-        presses.push((button, Press { button: None, sink, clickable: false, receivers: receivers.clone(), dragged: false, captor }));
+        presses.push((button, Press { button: None, sink, clickable: false, receivers: receivers.clone(), dragged: false }));
         presses.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     }
 
@@ -1404,13 +1544,11 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
         let index = presses.iter().position(|(key, _)| *key == button);
         index.map(|index| presses.remove(index).1)
     };
-    let grabbed = scrolling::grabbed(cx).filter(|_| button == 1.0);
     if button == 1.0 {
         // Measured: a drag selection in a TextBox ends at the release point even when the moves of
         // the drag had not been applied yet (one-frame drag)
         textbox::drag(cx, x, y)?;
         textbox::release(cx);
-        scrolling::release(cx);
         // Measured: DragStopped(x, y) fires before the button events and InputEnded
         drag::release(cx, x, y);
     }
@@ -1420,9 +1558,17 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     // The release reaches the ScreenGuis down to the first with a GuiButton / TextBox or an Active object under the
     // cursor, as the press does (press_reach). Its sink: the first GuiButton / TextBox there, but a TextBox above the
     // button the press took lets that button have the release (measured, P6d); a ScrollingFrame whose thumb the press
-    // grabbed keeps the release from the objects below it (measured, OT3).
-    let held = grabbed.filter(|frame| list.contains(frame));
-    let Reach { sink: first_sink, walk: reach, ends, .. } = press_reach(cx, &ranks, &under, button, held.as_slice());
+    // grabbed keeps the release from the objects below it (measured, OT3), in its cells along its bar where nothing clips it (T1).
+    let held = held_thumb(cx, button, &under, x, y);
+    let Reach { sink: first_sink, walk: reach, ends, scrollers, .. } = press_reach(cx, &ranks, &under, button, held.as_slice());
+    if button == 1.0 {
+        // Measured (T1): a ScrollingFrame the release does not come to (outside its cells, on a button above it, in a
+        // ScreenGui below an Active object) goes on keeping the movement, and its thumb following the mouse
+        cx.i.heard.borrow_mut().retain(|id| !scrollers.contains(id));
+        if scrolling::grabbed(cx).is_some_and(|frame| scrollers.contains(&frame)) {
+            scrolling::release(cx);
+        }
+    }
     let reached = reach.objects();
     let pressed = current.as_ref().and_then(|c| c.button).filter(|b| reached.contains(b));
     let sink = match pressed {
@@ -1444,26 +1590,61 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
             ranks_to_visit.push(rank);
         }
     }
+    // (a TextBox takes a press by its rect without being a receiver)
+    let press_rank = current.as_ref().and_then(|c| c.sink).map(|s| ranks.of(cx, s));
     for rank in ranks_to_visit {
         if let (Some(sink), true) = (sink, sink_rank == Some(rank)) {
             release_sink(cx, button, sink, current.as_ref(), x, y, object);
         }
         let theirs: Vec<InstanceId> = receivers.iter().filter(|(_, r)| *r == rank).map(|(o, _)| *o).collect();
-        if !theirs.is_empty() {
+        let pressed_there = !theirs.is_empty();
+        if pressed_there {
             for id in theirs {
+                // (Hover by what is under the release, whatever a frame kept from it: measured, T1)
+                cx.i.released_idle.borrow_mut().remove(&id);
+                cx.i.below_held.borrow_mut().remove(&id);
+                if list.contains(&id) {
+                    cx.i.stale.borrow_mut().remove(&id);
+                }
+                if cx.i.kept.get() {
+                    if list.contains(&id) {
+                        cx.i.hovered_set.borrow_mut().insert(id);
+                    } else {
+                        cx.i.hovered_set.borrow_mut().remove(&id);
+                    }
+                }
                 cx.i.touch(id);
                 if cx.alive(id) {
                     cx.fire(id, n.InputEnded, vec![Value::Instance(object)]);
                 }
                 cx.flush_one(id);
             }
-        } else {
-            let here = reach.group(rank);
-            let end = reach.groups.iter().position(|(r, _)| *r == rank).map_or(0, |index| ends[index]);
+            // (an earlier release's Idle ends on what else is under the cursor there: measured, T1)
+            for &id in reach.group(rank) {
+                if cx.i.released_idle.borrow_mut().remove(&id) {
+                    cx.flush_one(id);
+                }
+            }
+        }
+        let here = reach.group(rank);
+        let end = reach.groups.iter().position(|(r, _)| *r == rank).map_or(0, |index| ends[index]);
+        if !pressed_there {
             for &id in &here[..end] {
                 cx.i.released_idle.borrow_mut().insert(id);
                 cx.i.touch(id);
                 cx.fire(id, n.InputEnded, vec![Value::Instance(object)]);
+                cx.flush_one(id);
+            }
+        }
+        // (below the sink: what the cursor came to below a held frame shows Hover from then on where the press reached, what it
+        // hovers shows Idle where it did not: measured, T1)
+        for &id in &here[end..] {
+            if pressed_there {
+                if cx.i.below_held.borrow_mut().remove(&id) {
+                    cx.flush_one(id);
+                }
+            } else if press_rank != Some(rank) {
+                cx.i.released_idle.borrow_mut().insert(id);
                 cx.flush_one(id);
             }
         }
@@ -1496,13 +1677,15 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
 
 // Mouse wheel
 
-/// Measured (wheel.mjs replayed in Studio, keys-wheel.mjs): the wheel goes to the topmost
-/// ScrollingFrame under the cursor that can still move (frames at the end of their range fire a
-/// MouseWheel event of their own and pass it on). The objects under the cursor down to that frame
+/// Measured (wheel.mjs replayed in Studio, keys-wheel.mjs; a 0.747 client, T1): the wheel goes to the topmost
+/// ScrollingFrame under the cursor with ScrollingEnabled; where it cannot move (the end of its range,
+/// nothing to scroll) to the nearest ScrollingFrame around it that can (it fires a
+/// MouseWheel event of its own and passes it on), else to nothing. The objects under the cursor down to that frame
 /// are the receivers: they fire MouseWheelForward / Backward (once per whole notch;
-/// ScrollingEnabled = false frames excepted), then get InputChanged(wheel) if they already had the
-/// wheel input, objects that had it and are no longer under the cursor get InputEnded(wheel), and
-/// receivers new to it get InputBegan(wheel); then UserInputService.InputChanged(wheel, processed).
+/// ScrollingEnabled = false frames excepted), then, ScreenGui by ScreenGui, get InputChanged(wheel) if
+/// they already had the wheel input, objects that had it and are no longer under the cursor get
+/// InputEnded(wheel), and receivers new to it get InputBegan(wheel); then
+/// UserInputService.InputChanged(wheel, processed).
 fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
     let (x, y) = screen_point(cx, event);
     ensure_at(cx, x, y)?;
@@ -1520,68 +1703,82 @@ fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
     // A ScrollingFrame is under the wheel by its unturned, unrounded rect (measured, OT3; `met`): where its shape does not
     // hold the point it scrolls and fires MouseWheelForward / Backward but no Input* event
     let under = cx.under(x, y, |u| u.area == Area::Scroller && u.rect);
-    let met: Vec<InstanceId> = under.iter().map(|u| u.id).collect();
     let list: Vec<InstanceId> = under.iter().filter(|u| u.shape).map(|u| u.id).collect();
+    // (the ScreenGuis below one with an Active object under the cursor get nothing of it, nor scroll: measured, OT3, T1)
+    let ranks = walk::Ranks::new(cx);
+    let mut reach = walk::walk_past(cx, &ranks, &list, &[], &|o| sinks_mouse(cx, o), None, false);
+    let met: Vec<InstanceId> = under.iter().map(|u| u.id).filter(|&id| reach.handles(ranks.of(cx, id))).collect();
     let shift = modifiers(cx, event).shift;
-    let (taker, failed) = scrolling::route(cx, &met, notches, shift, event.get("presentationTaker"));
+    let (taker, failed, tried) = scrolling::route(cx, &met, notches, shift, event.get("presentationTaker"));
     let event_name = if notches > 0.0 { n.MouseWheelForward } else { n.MouseWheelBackward };
     let repeats = (notches.abs() + 0.5).floor().max(1.0) as usize;
 
-    let wheeled: Vec<InstanceId> = met[..met.iter().position(|&id| Some(id) == taker).map_or(met.len(), |index| index + 1)].to_vec();
-    // (the ScreenGuis below one with an Active object under the cursor, or with the frame that takes it, get nothing of it:
-    // measured, OT3)
-    let ranks = walk::Ranks::new(cx);
-    let reach = walk::walk(cx, &ranks, &list, None, false);
-    let floor = taker.map(|id| ranks.of(cx, id));
-    let reached = |id: &InstanceId| {
-        let rank = ranks.of(cx, *id);
-        reach.handles(rank) && floor.is_none_or(|floor| rank >= floor)
-    };
-    let receivers: Vec<InstanceId> = wheeled.iter().copied().filter(|id| list.contains(id) && reached(id)).collect();
-    for &id in &failed {
-        cx.fire(id, event_name, vec![Value::Number(x), Value::Number(y)]);
+    // (one that nothing took stops at the ScrollingFrame that could not scroll all the same, at the end of its range or with
+    // nothing to scroll: measured, T1)
+    let stop = taker.or(tried);
+    let wheeled: Vec<InstanceId> = met[..met.iter().position(|&id| Some(id) == stop).map_or(met.len(), |index| index + 1)].to_vec();
+    if let Some(floor) = stop.map(|id| ranks.of(cx, id)) {
+        reach.groups.retain(|(rank, _)| match (*rank, floor) {
+            (Some(rank), Some(floor)) => rank >= floor,
+            _ => true,
+        });
+        reach.floor = floor;
+        // (the ScreenGuis below that of the frame that takes it get nothing of it: measured, OT3; what is below the frame in its
+        // ScreenGui gets none of it either, and has it from then on: measured, T1)
+        reach.sunk.extend(list.iter().copied().filter(|id| !wheeled.contains(id)));
     }
-    for _ in 0..repeats {
-        for &id in &wheeled {
-            if !(cx.class_name_is(id, cx.i.c.ScrollingFrame) && cx.is_false(id, n.ScrollingEnabled)) {
-                cx.fire(id, event_name, vec![Value::Number(x), Value::Number(y)]);
+    // ScreenGui by ScreenGui (measured, T1): MouseWheelForward / Backward, InputChanged on what has it, InputEnded on what is not
+    // under the cursor any more, InputBegan on what is new to it; the ScreenGuis it does not reach keep what they have
+    let turning: Vec<(InstanceId, Option<usize>)> = wheeled.iter().map(|&id| (id, ranks.of(cx, id))).collect();
+    let order = cx.i.draw_order(cx.engine);
+    let mut had: Vec<(InstanceId, Option<usize>)> = cx.i.wheeled.borrow().iter().map(|&id| (id, ranks.of(cx, id))).collect();
+    had.sort_by_key(|&(id, _)| std::cmp::Reverse(order.iter().position(|entry| entry.id == id)));
+    let has = |id: InstanceId| had.iter().any(|&(o, _)| o == id);
+    let visited: Vec<(InstanceId, Option<usize>)> = had.iter().chain(&turning).copied().collect();
+    for rank in walk::visit_order(&reach, &visited) {
+        let here = reach.group(rank).to_vec();
+        let theirs = || turning.iter().filter(|&&(_, r)| r == rank).map(|&(id, _)| id);
+        for id in theirs().filter(|id| failed.contains(id)) {
+            cx.fire(id, event_name, vec![Value::Number(x), Value::Number(y)]);
+        }
+        for _ in 0..repeats {
+            for id in theirs() {
+                if !(cx.class_name_is(id, cx.i.c.ScrollingFrame) && cx.is_false(id, n.ScrollingEnabled)) {
+                    cx.fire(id, event_name, vec![Value::Number(x), Value::Number(y)]);
+                }
+            }
+        }
+        for &id in here.iter().filter(|&&id| has(id)) {
+            if reach.is_sunk(id) {
+                cx.i.wheel_skipped.borrow_mut().insert(id);
+            } else {
+                cx.i.wheel_skipped.borrow_mut().remove(&id);
+                cx.fire(id, n.InputChanged, vec![Value::Instance(object)]);
+            }
+        }
+        for &(id, r) in &had {
+            if r == rank && !here.contains(&id) {
+                cx.i.wheeled.borrow_mut().retain(|&o| o != id);
+                if !cx.i.wheel_skipped.borrow_mut().remove(&id) && cx.alive(id) {
+                    cx.fire(id, n.InputEnded, vec![Value::Instance(object)]);
+                }
+            }
+        }
+        for &id in here.iter().filter(|&&id| !has(id)) {
+            cx.i.wheeled.borrow_mut().push(id);
+            if reach.is_sunk(id) {
+                cx.i.wheel_skipped.borrow_mut().insert(id);
+            } else {
+                cx.fire(id, n.InputBegan, vec![Value::Instance(object)]);
             }
         }
     }
-
-    let under: FxHashSet<InstanceId> = list.iter().copied().collect();
-    for &id in &receivers {
-        if cx.i.wheel_set.borrow().contains(&id) {
-            cx.fire(id, n.InputChanged, vec![Value::Instance(object)]);
-        }
-    }
-    let previous = cx.i.wheel_list.borrow().clone();
-    for id in previous {
-        if cx.i.wheel_set.borrow().contains(&id) && !under.contains(&id) {
-            cx.i.wheel_set.borrow_mut().remove(&id);
-            if cx.alive(id) {
-                cx.fire(id, n.InputEnded, vec![Value::Instance(object)]);
-            }
-        }
-    }
-    for &id in &receivers {
-        if !cx.i.wheel_set.borrow().contains(&id) {
-            cx.fire(id, n.InputBegan, vec![Value::Instance(object)]);
-        }
-    }
-    {
-        let mut set = cx.i.wheel_set.borrow_mut();
-        for &id in list.iter().filter(|id| reached(id)) {
-            set.insert(id);
-        }
-    }
-    *cx.i.wheel_list.borrow_mut() = list.clone();
 
     cx.set_last_input_type("MouseWheel");
     // Measured (a 0.747 client, notes/interaction.md "Mouse wheel"): processed when an Active object or a
     // ScrollingFrame with ScrollingEnabled is under the cursor, whether or not anything scrolled (a frame with
     // nothing to scroll or at the end of its range counts, Active or not; ScrollingEnabled = false does not)
-    let processed = taker.is_some() || cx.any_active(&list) || cx.scroller_under(&met);
+    let processed = list.iter().any(|&id| sinks_mouse(cx, id)) || cx.scroller_under(&met);
     cx.fire_uis(n.InputChanged, vec![Value::Instance(object), Value::Bool(processed)]);
     cx.fire_legacy(if notches > 0.0 { "WheelForward" } else { "WheelBackward" }, Vec::new())
 }
@@ -2017,7 +2214,8 @@ impl Input {
     fn sync_pins(&self, engine: &Engine) {
         let mut held: FxHashSet<InstanceId> = FxHashSet::default();
         held.extend(self.hovered.borrow().iter().copied());
-        held.extend(self.wheel_list.borrow().iter().copied());
+        held.extend(self.wheeled.borrow().iter().copied());
+        held.extend(self.heard.borrow().iter().copied());
         for (_, press) in self.presses.borrow().iter() {
             held.extend(press.button);
             held.extend(press.sink);

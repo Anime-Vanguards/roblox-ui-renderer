@@ -94,14 +94,9 @@ impl Walk {
     }
 }
 
-/// The walk for a finger (`in_gui`: objects below a sinker of its ScreenGui are sunk) or the mouse's movement (not)
-pub(crate) fn walk(cx: &Cx, ranks: &Ranks, list: &[InstanceId], holder: Option<Holder>, in_gui: bool) -> Walk {
-    walk_past(cx, ranks, list, &[], &|o| cx.is_true(o, cx.i.n.Active), holder, in_gui)
-}
-
-/// [`walk`] with what counts as Active (`active`), where `list` holds the ScrollingFrames of `ghosts` too, whose rects hold
-/// the point but not their shapes (hit.rs): they get nothing and sink nothing but as the holder, whose place in the list
-/// they keep
+/// The walk for a finger (`in_gui`: objects below a sinker of its ScreenGui are sunk) or the mouse (not), `active` what counts
+/// as Active, where `list` holds the ScrollingFrames of `ghosts` too, whose rects hold the point but not their shapes (hit.rs):
+/// they get nothing and sink nothing but as the holder, whose place in the list they keep
 pub(crate) fn walk_past(
     cx: &Cx,
     ranks: &Ranks,

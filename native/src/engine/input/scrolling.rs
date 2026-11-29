@@ -75,13 +75,15 @@ pub struct Grab {
     vertical: bool,
     start_mouse: f64,
     start_canvas: f64,
+    /// Where the mouse was when it last moved the thumb
+    last_mouse: f64,
     ratio: f64,
 }
 
 #[derive(Default)]
 pub struct Scroll {
-    /// The ScrollingFrames whose thumb a press held at some time
-    thumbed: RefCell<FxHashSet<InstanceId>>,
+    /// The ScrollingFrames whose thumb a press held at some time, and whether the last one was the vertical bar's
+    thumbed: RefCell<FxHashMap<InstanceId, bool>>,
     /// Active smooth scrolls per ScrollingFrame (insertion order)
     motions: RefCell<Vec<(InstanceId, Motion)>>,
     enabled: Cell<bool>,
@@ -749,9 +751,9 @@ fn wheel_axis(cx: &Cx, id: InstanceId, max_x: f64, max_y: f64, shift: bool) -> O
 
 /// Scrolling.Route: offers a vertical wheel of `notches` (+ = away from the user = up, `shift` =
 /// LeftShift or RightShift held) to the ScrollingFrames of `list` (topmost first). Returns the
-/// frame that took it and the frames tried along the ancestor chain that could not scroll and
-/// passed it on (they fire a MouseWheel event of their own, measured).
-pub(crate) fn route(cx: &Cx, list: &[InstanceId], notches: f64, shift: bool, taker: Option<&Json>) -> (Option<InstanceId>, Vec<InstanceId>) {
+/// frame that took it, the frames tried that could not scroll and passed it on to a ScrollingFrame
+/// around them (they fire a MouseWheel event of their own, measured), and the last frame tried.
+pub(crate) fn route(cx: &Cx, list: &[InstanceId], notches: f64, shift: bool, taker: Option<&Json>) -> (Option<InstanceId>, Vec<InstanceId>, Option<InstanceId>) {
     let scroll = &cx.i.scroll;
     scroll.init();
     let mut preferred = None;
@@ -773,21 +775,19 @@ pub(crate) fn route(cx: &Cx, list: &[InstanceId], notches: f64, shift: bool, tak
         if !is_frame || cx.is_false(id, cx.i.n.ScrollingEnabled) {
             continue;
         }
-        // Once a ScrollingFrame has been tried and failed, only its ancestor ScrollingFrames can
-        // take the passed-on wheel; unrelated siblings behind it do not (measured, Studio 0.747).
+        // Once a ScrollingFrame has been tried and failed (one with nothing to scroll too: measured, a 0.747 client, T1), only its
+        // ancestor ScrollingFrames can take the passed-on wheel; unrelated siblings behind it do not (measured, Studio 0.747).
         if let Some(prev) = tried {
             if !is_ancestor(cx.engine, id, prev) {
                 continue;
             }
+            failed.push(prev);
         }
         let (max_x, max_y) = range(cx, id);
-        if max_x <= 0.0 && max_y <= 0.0 {
-            continue;
-        }
         // The browser already accumulated this notch; its selected recipient remains valid when
         // that new target reaches the boundary.
         if Some(id) == preferred {
-            return (Some(id), failed);
+            return (Some(id), failed, Some(id));
         }
         if let Some(vertical) = wheel_axis(cx, id, max_x, max_y, shift) {
             let max = if vertical { max_y } else { max_x };
@@ -810,18 +810,17 @@ pub(crate) fn route(cx: &Cx, list: &[InstanceId], notches: f64, shift: bool, tak
                     }
                     scroll.set_motion(id, motion);
                 }
-                return (Some(id), failed);
+                return (Some(id), failed, Some(id));
             }
             if preferred.is_some() && (clamped - target).abs() > 1e-6 {
                 continue;
             }
         }
-        // Cannot scroll on this frame: fire its own MouseWheel event and pass the wheel up only
-        // to ancestor ScrollingFrames (not unrelated siblings behind it; measured, Studio 0.747).
+        // Cannot scroll on this frame: pass the wheel up only to ancestor ScrollingFrames (not unrelated siblings behind it;
+        // measured, Studio 0.747), firing its own MouseWheel event once more when there is one (measured, T1).
         tried = Some(id);
-        failed.push(id);
     }
-    (None, failed)
+    (None, failed, tried)
 }
 
 /// Studio rounds each operation to float32; regrouping this closed form changes the trajectory.
@@ -993,12 +992,14 @@ pub(crate) fn press(cx: &Cx, thumbs: &[InstanceId], list: &[InstanceId], x: f64,
         if let (true, Thumb::Axis(vertical, ratio)) = (cx.is_scroller(id), thumb_at(cx, id, x, y)) {
             let position = cx.vector2(id, cx.i.n.CanvasPosition);
             stop(cx, id);
-            cx.i.scroll.thumbed.borrow_mut().insert(id);
+            cx.i.scroll.thumbed.borrow_mut().insert(id, vertical);
+            let start_mouse = if vertical { y } else { x };
             *cx.i.scroll.grabbed.borrow_mut() = Some(Grab {
                 target: id,
                 vertical,
-                start_mouse: if vertical { y } else { x },
+                start_mouse,
                 start_canvas: if vertical { position.1 } else { position.0 },
+                last_mouse: start_mouse,
                 ratio,
             });
             return true;
@@ -1009,7 +1010,7 @@ pub(crate) fn press(cx: &Cx, thumbs: &[InstanceId], list: &[InstanceId], x: f64,
 
 /// Whether a press ever held `id`'s thumb
 pub(crate) fn thumbed(cx: &Cx, id: InstanceId) -> bool {
-    cx.i.scroll.thumbed.borrow().contains(&id)
+    cx.i.scroll.thumbed.borrow().contains_key(&id)
 }
 
 /// The ScrollingFrame whose thumb a press holds
@@ -1017,7 +1018,61 @@ pub(crate) fn grabbed(cx: &Cx) -> Option<InstanceId> {
     cx.i.scroll.grabbed.borrow().map(|grab| grab.target)
 }
 
-/// Scrolling.Drag
+/// Where `id`'s canvas reaches from the frame's start along `vertical`'s axis: whether (x, y) is in it
+fn along(cx: &Cx, id: InstanceId, vertical: bool, x: f64, y: f64) -> bool {
+    let Some((left, top)) = cx.record(id, crate::engine::layout::absolute_position) else { return false };
+    let canvas = cx.vector2(id, cx.i.n.AbsoluteCanvasSize);
+    if vertical { y >= top && y <= top + canvas.1 } else { x >= left && x <= left + canvas.0 }
+}
+
+/// Whether (x, y) is along the bar of the thumb a press holds of `id`
+pub(crate) fn along_bar(cx: &Cx, id: InstanceId, x: f64, y: f64) -> bool {
+    let vertical = cx.i.scroll.thumbed.borrow().get(&id).copied().unwrap_or(true);
+    along(cx, id, vertical, x, y)
+}
+
+/// Whether a left press `id` heard keeps a move to (x, y) from what is below the frame, as far as its place and canvas go
+/// (measured in a 0.747 client, T1): from the frame's top to its canvas's height below it, while the canvas can scroll
+/// further down (by the horizontal axis once the last thumb a press held was the horizontal bar's); ScrollingDirection,
+/// Active and the thumb's thickness do not count
+pub(crate) fn keeps(cx: &Cx, id: InstanceId, x: f64, y: f64) -> bool {
+    if !cx.is_scroller(id) {
+        return false;
+    }
+    let vertical = cx.i.scroll.thumbed.borrow().get(&id).copied().unwrap_or(true);
+    let (max, position) = (range(cx, id), cx.vector2(id, cx.i.n.CanvasPosition));
+    let left = if vertical { max.1 - position.1 } else { max.0 - position.0 };
+    left > 1e-3 && along(cx, id, vertical, x, y)
+}
+
+/// The mouse at (x, y) moves the thumb it holds (measured in a 0.747 client, T1): by the mouse's way since it last did, the
+/// canvas clamped at each step, and not while the mouse is before the frame's start or past its canvas's length
+pub(crate) fn drag_thumb(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
+    let Some(grab) = *cx.i.scroll.grabbed.borrow() else { return Ok(()) };
+    if !cx.alive(grab.target) {
+        *cx.i.scroll.grabbed.borrow_mut() = None;
+        return Ok(());
+    }
+    if !along(cx, grab.target, grab.vertical, x, y) {
+        return Ok(());
+    }
+    let mouse = if grab.vertical { y } else { x };
+    if let Some(grab) = cx.i.scroll.grabbed.borrow_mut().as_mut() {
+        grab.last_mouse = mouse;
+    }
+    let (max_x, max_y) = range(cx, grab.target);
+    let position = cx.vector2(grab.target, cx.i.n.CanvasPosition);
+    let delta = (mouse - grab.last_mouse) * grab.ratio;
+    let next = if grab.vertical {
+        vector2(position.0, clamp(position.1 + delta, 0.0, max_y))
+    } else {
+        vector2(clamp(position.0 + delta, 0.0, max_x), position.1)
+    };
+    let value = cx.to_lua(&next)?;
+    cx.assign(grab.target, "CanvasPosition", value)
+}
+
+/// A finger moves the thumb it holds (Scrolling.Drag)
 pub(crate) fn drag(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     let Some(grab) = *cx.i.scroll.grabbed.borrow() else { return Ok(()) };
     if !cx.alive(grab.target) {
