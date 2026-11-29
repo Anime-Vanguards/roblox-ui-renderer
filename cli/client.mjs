@@ -34,10 +34,15 @@ const PORT_SPAN = 400;
 const CANDIDATES = 4;
 
 // Environment variables the engine reads (native/src/serve.rs ENGINE_ENV): a render whose values
-// differ from the service's runs in a process of its own
+// differ from the service's runs in a process of its own unless they are request-scoped below.
 export const ENGINE_ENV = ["RUR_CAMERA", "RUR_CLOCK", "RUR_ENGINE_DUMP", "RUR_ENGINE_TIMINGS", "RUR_EPOCH", "RUR_FONT_ROOT", "RUR_HINTED_MAX_SIZE", "RUR_LAYOUT_STATS", "RUR_LUAU_PROFILE",
 	"RUR_NATIVE_ASSET_MB", "RUR_ORDER", "RUR_PLACE_ID", "RUR_PLAYER", "RUR_PLAYER_DISPLAY", "RUR_PLAYER_ID", "RUR_PROFILE_CALLBACKS", "RUR_REAL_CLOCK", "RUR_ROBLOX_CONTENT",
 	"RUR_ROTATION_CLIPPING", "RUR_TEXT_SUBPIXEL", "RUR_VERBOSE"];
+
+// Variables serve.rs applies per request when unset in the service process: stripped from the
+// detached service's own env so a one-off request (e.g. RUR_PLAYER_DISPLAY) never locks out later
+// requests with the default environment.
+const REQUEST_SCOPED_ENV = ["RUR_CLOCK", "RUR_LAYOUT_STATS", "RUR_ORDER", "RUR_PLAYER", "RUR_PLAYER_DISPLAY", "RUR_PLAYER_ID", "RUR_ROTATION_CLIPPING", "RUR_VERBOSE"];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -120,8 +125,10 @@ export async function probe(port, timeoutMs = 2000) {
 // Starts a detached service on `port` and waits until it answers
 async function start(env, port, timeoutMs = 30000) {
 	const engine = await ensureEngine();
+	const serveEnv = { ...env };
+	for (const name of REQUEST_SCOPED_ENV) delete serveEnv[name];
 	const child = spawn(engine, ["serve", "--repo", ROOT, "--port", String(port), "--code", codeStamp()], {
-		cwd: ROOT, env: { ...env }, detached: true, stdio: "ignore", windowsHide: true,
+		cwd: ROOT, env: serveEnv, detached: true, stdio: "ignore", windowsHide: true,
 	});
 	child.on("error", () => {});
 	child.unref();

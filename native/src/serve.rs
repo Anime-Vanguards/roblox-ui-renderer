@@ -187,6 +187,19 @@ pub const ENGINE_ENV: [&str; 21] = [
     "RUR_VERBOSE",
 ];
 
+/// Engine environment variables that only affect a single engine run (not the service's shared glyph
+/// or asset caches) and that `engine::env` can apply per-thread when unset in the service's process.
+const REQUEST_SCOPED_ENV: [&str; 8] = [
+    "RUR_CLOCK",
+    "RUR_LAYOUT_STATS",
+    "RUR_ORDER",
+    "RUR_PLAYER",
+    "RUR_PLAYER_DISPLAY",
+    "RUR_PLAYER_ID",
+    "RUR_ROTATION_CLIPPING",
+    "RUR_VERBOSE",
+];
+
 /// Standby VMs kept (one per startup configuration, least recently used out): each holds an engine with
 /// its place and project loaded, a few hundred MB, so one (the last configuration rendered) is kept
 const MAX_STANDBYS: usize = 1;
@@ -630,9 +643,23 @@ impl Service {
             .as_object()
             .map(|env| env.iter().filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string()))).filter(|(_, value)| !value.is_empty()).collect())
             .unwrap_or_default();
-        if env != self.env {
-            return Ok(Err(format!("the render's engine environment {env:?} is not the service's {:?}", self.env)));
-        }
+        let scoped_env = if env != self.env {
+            let only_scoped = env
+                .keys()
+                .chain(self.env.keys())
+                .filter(|key| env.get(*key) != self.env.get(*key))
+                .all(|key| REQUEST_SCOPED_ENV.contains(&key.as_str()));
+            if !only_scoped {
+                return Ok(Err(format!("the render's engine environment {env:?} is not the service's {:?}", self.env)));
+            }
+            let job_env = crate::engine::env::JobEnv::for_service_request(&env, &ENGINE_ENV);
+            if !job_env.unmet().is_empty() {
+                return Ok(Err(format!("the render's engine environment {env:?} is not the service's {:?}", self.env)));
+            }
+            Some(Arc::new(job_env))
+        } else {
+            None
+        };
         let argv: Vec<String> = input["argv"].as_array().ok_or("argv must be a list")?.iter().map(|arg| arg.as_str().unwrap_or_default().to_string()).collect();
         let mut args = crate::engine::cli::parse(&argv)?;
         let out = PathBuf::from(crate::paths::request_path(input, "out")?);
@@ -645,61 +672,76 @@ impl Service {
                 Some("rgba") => true,
                 Some(other) => return Err(format!("pixels: unknown format {other:?} (rgba)")),
             },
+            no_files: input["files"].as_bool() == Some(false),
         };
+        let write_files = !(options.pixels && options.no_files && !options.placeholders);
         args.offline |= options.offline;
         let started = Instant::now();
         let mut check_ms = None;
         let run_started = Instant::now();
-        // The run: the kept run of this story gone on to this moment (no mount), else a standby's VM
-        // (its sources checked while it runs), else a fresh one; the run is kept for a later moment
-        let (output, keep, how) = match self.resume(&args) {
-            Some((output, keep, from, checks)) => (Ok(output), keep, format!("kept run from {from:.4} s, checks {:.1} ms", checks.as_secs_f64() * 1000.0)),
-            None => {
-                let key = startup_key(&args);
-                let taken = {
-                    let mut standbys = self.standbys.lock().unwrap();
-                    standbys.iter().position(|entry| entry.key == key).map(|index| standbys.remove(index))
-                };
-                self.replace_standby(&args);
-                let how = if taken.is_some() { "standby" } else { "fresh VM" };
-                let (output, keep) = match taken {
-                    Some(entry) => {
-                        let sources = entry.args.clone();
-                        let repo = self.repo.clone();
-                        let state_dir = self.state_dir.clone();
-                        let check = thread::spawn(move || {
-                            let started = Instant::now();
-                            (fingerprint(&repo, &state_dir, &sources), started.elapsed())
-                        });
-                        // A standby's project listing (whose stamps the kept module sources are checked against) is
-                        // as old as the standby: a module edited since would still match its old stamp, so the
-                        // kept copies of changed files go before the run requires them
-                        crate::engine::lua::modules::forget_stale_modules();
-                        let ran = entry.standby.run(args.clone());
-                        let (current, took) = check.join().unwrap_or((0, Duration::ZERO));
-                        check_ms = Some(took.as_secs_f64() * 1000.0);
-                        if current == entry.fingerprint {
-                            match ran {
-                                Ok((output, kept)) => (Ok(output), kept.map(|(standby, reached)| KeptRun::new(standby, &args, entry.args, entry.fingerprint, reached, entry.seen))),
+        let _env_scope = scoped_env.as_ref().map(|job_env| crate::engine::env::enter(job_env.clone()));
+        // The run: a request-scoped env runs in its own fresh VM without touching shared standbys;
+        // a static `--model` at t=0 with empty roots runs directly in Rust without spawning a VM or
+        // standby; otherwise the kept run, a standby VM, or a fresh VM.
+        let (output, keep, how) = if scoped_env.is_some() {
+            let output = match crate::engine::cli::try_run_static_model(&args, write_files) {
+                Ok(Some(output)) => Ok(output),
+                Ok(None) => run_once(&args),
+                Err(error) => Err(error),
+            };
+            (output, None, "scoped env".to_string())
+        } else if let Some(static_result) = crate::engine::cli::try_run_static_model(&args, write_files).transpose() {
+            (static_result, None, "static model".to_string())
+        } else {
+            match self.resume(&args) {
+                Some((output, keep, from, checks)) => (Ok(output), keep, format!("kept run from {from:.4} s, checks {:.1} ms", checks.as_secs_f64() * 1000.0)),
+                None => {
+                    let key = startup_key(&args);
+                    let taken = {
+                        let mut standbys = self.standbys.lock().unwrap();
+                        standbys.iter().position(|entry| entry.key == key).map(|index| standbys.remove(index))
+                    };
+                    self.replace_standby(&args);
+                    let how = if taken.is_some() { "standby" } else { "fresh VM" };
+                    let (output, keep) = match taken {
+                        Some(entry) => {
+                            let sources = entry.args.clone();
+                            let repo = self.repo.clone();
+                            let state_dir = self.state_dir.clone();
+                            let check = thread::spawn(move || {
+                                let started = Instant::now();
+                                (fingerprint(&repo, &state_dir, &sources), started.elapsed())
+                            });
+                            // A standby's project listing (whose stamps the kept module sources are checked against) is
+                            // as old as the standby: a module edited since would still match its old stamp, so the
+                            // kept copies of changed files go before the run requires them
+                            crate::engine::lua::modules::forget_stale_modules();
+                            let ran = entry.standby.run(args.clone());
+                            let (current, took) = check.join().unwrap_or((0, Duration::ZERO));
+                            check_ms = Some(took.as_secs_f64() * 1000.0);
+                            if current == entry.fingerprint {
+                                match ran {
+                                    Ok((output, kept)) => (Ok(output), kept.map(|(standby, reached)| KeptRun::new(standby, &args, entry.args, entry.fingerprint, reached, entry.seen))),
+                                    Err(error) => (Err(error), None),
+                                }
+                            } else {
+                                self.log("sources changed since the standby loaded: running in a fresh VM");
+                                (run_once(&args), None)
+                            }
+                        }
+                        None => {
+                            // On a thread of its own, as a standby's, so that its run can be kept; what it reads at
+                            // load is fingerprinted first
+                            let seen = project_changes(&args);
+                            let fingerprint = fingerprint(&self.repo, &self.state_dir, &args);
+                            match Standby::start(&args).and_then(|standby| standby.run(args.clone())) {
+                                Ok((output, kept)) => (Ok(output), kept.map(|(standby, reached)| KeptRun::new(standby, &args, args.clone(), fingerprint, reached, seen))),
                                 Err(error) => (Err(error), None),
                             }
-                        } else {
-                            self.log("sources changed since the standby loaded: running in a fresh VM");
-                            (run_once(&args), None)
                         }
-                    }
-                    None => {
-                        // On a thread of its own, as a standby's, so that its run can be kept; what it reads at
-                        // load is fingerprinted first
-                        let seen = project_changes(&args);
-                        let fingerprint = fingerprint(&self.repo, &self.state_dir, &args);
-                        match Standby::start(&args).and_then(|standby| standby.run(args.clone())) {
-                            Ok((output, kept)) => (Ok(output), kept.map(|(standby, reached)| KeptRun::new(standby, &args, args.clone(), fingerprint, reached, seen))),
-                            Err(error) => (Err(error), None),
-                        }
-                    }
-                };
-                (output, keep, how.to_string())
+                    };
+                    (output, keep, how.to_string())
+                }
             }
         };
         let runtime_ms = run_started.elapsed().as_secs_f64() * 1000.0;
@@ -1118,6 +1160,114 @@ mod tests {
         assert_eq!(starts.load(Ordering::Acquire), 1);
         let log = std::fs::read_to_string(dir.join("state/serve.log")).unwrap();
         assert!(log.contains("GPU start failed: test GPU start failed"), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Static `--model` renders with `pixels: "rgba"` and `files: false` return byte-identical RGBA
+    /// pixels without writing anything into `out`, and request-scoped `RUR_PLAYER_DISPLAY` runs
+    /// cleanly without returning 409 or poisoning subsequent default-env renders.
+    #[test]
+    fn static_model_no_files_and_scoped_env_work_without_poisoning() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, UDim, UDim2}};
+
+        let repo = crate::engine::default_repo();
+        let dir = std::env::temp_dir().join(format!(
+            "rur-serve-static-scoped-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let empty = dir.join("empty-root");
+        std::fs::create_dir_all(&empty).unwrap();
+
+        let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+        let screen = dom.insert(
+            dom.root_ref(),
+            InstanceBuilder::new("ScreenGui").with_name("G").with_property("IgnoreGuiInset", true),
+        );
+        let frame = dom.insert(
+            screen,
+            InstanceBuilder::new("Frame")
+                .with_name("Box")
+                .with_property("Position", UDim2::new(UDim::new(0.0, 4), UDim::new(0.0, 4)))
+                .with_property("Size", UDim2::new(UDim::new(0.0, 56), UDim::new(0.0, 24)))
+                .with_property("BackgroundColor3", Color3::new(0.15, 0.55, 0.85))
+                .with_property("BorderSizePixel", 0i32),
+        );
+        dom.insert(
+            frame,
+            InstanceBuilder::new("TextLabel")
+                .with_name("Lbl")
+                .with_property("Size", UDim2::new(UDim::new(1.0, 0), UDim::new(1.0, 0)))
+                .with_property("BackgroundTransparency", 1.0f32)
+                .with_property("Text", "Hi")
+                .with_property("TextSize", 14.0f32)
+                .with_property("TextColor3", Color3::new(1.0, 1.0, 1.0)),
+        );
+        let model = dir.join("m.rbxm");
+        let mut bytes = Vec::new();
+        rbx_binary::to_writer(&mut bytes, &dom, &[screen]).unwrap();
+        std::fs::write(&model, bytes).unwrap();
+
+        let service = Arc::new(Service::new(repo.clone(), dir.join("state"), 0, String::new()));
+
+        let argv = json!([
+            "--roots", empty, "--model", model,
+            "--viewport", "64x32", "--scale", "1.5", "--glyph-scale", "1",
+            "--time", "0", "--background", "transparent", "--no-snapshots",
+        ]);
+        let out_files = dir.join("with-files");
+        let out_nofiles = dir.join("no-files");
+
+        let (res_files, px_files) = service
+            .render(&json!({ "argv": argv, "out": out_files, "png": true, "pixels": "rgba", "files": true, "offline": true, "env": service.env }))
+            .unwrap()
+            .unwrap();
+        let (res_nofiles, px_nofiles) = service
+            .render(&json!({ "argv": argv, "out": out_nofiles, "png": true, "pixels": "rgba", "files": false, "offline": true, "env": service.env }))
+            .unwrap()
+            .unwrap();
+
+        let px_files = px_files.expect("pixels with files");
+        let px_nofiles = px_nofiles.expect("pixels without files");
+        assert_eq!((px_files.width, px_files.height), (px_nofiles.width, px_nofiles.height));
+        assert_eq!(px_files.rgba, px_nofiles.rgba, "files: false pixels must be bit-identical to files: true");
+        assert_eq!(res_nofiles["summary"]["glyphScale"], json!(1));
+        assert_eq!(res_files["summary"]["glyphScale"], json!(1));
+        assert!(out_files.join("scene.json").is_file());
+        assert!(!out_nofiles.exists(), "files: false must not create output directory or files");
+        let log = std::fs::read_to_string(dir.join("state/serve.log")).unwrap();
+        assert!(log.contains("(static model,"), "expected static model fast path in serve.log: {log}");
+
+        // Request-scoped RUR_PLAYER_DISPLAY must run without 409 (when unset in the service's env)
+        // and leave subsequent default-env requests working.
+        if !service.env.contains_key("RUR_PLAYER_DISPLAY") {
+            let mut scoped_env = service.env.clone();
+            scoped_env.insert("RUR_PLAYER_DISPLAY".into(), "ScopedDisplayName".into());
+            let fixture = dir.join("player.luau");
+            std::fs::write(
+                &fixture,
+                "return function(Target) local p = game:GetService('Players').LocalPlayer; local l = Instance.new('TextLabel'); l.Text = p and p.DisplayName or 'none'; l.Size = UDim2.fromOffset(60, 20); l.Parent = Target end",
+            )
+            .unwrap();
+            let scoped_res = service
+                .render(&json!({
+                    "argv": ["--roots", empty, "--fixture", fixture, "--mode", "play", "--viewport", "64x32", "--time", "0", "--no-snapshots"],
+                    "out": dir.join("scoped"), "png": false, "offline": true, "env": scoped_env,
+                }))
+                .unwrap()
+                .expect("RUR_PLAYER_DISPLAY must be accepted as request-scoped without 409");
+            assert_eq!(scoped_res.0["status"], "ok");
+            let scene_text = std::fs::read_to_string(dir.join("scoped/scene.json")).unwrap();
+            assert!(scene_text.contains("ScopedDisplayName"), "expected scoped display name in scene");
+            // Non-scoped env variable (RUR_EPOCH) must still be refused with 409.
+            let mut bad_env = service.env.clone();
+            bad_env.insert("RUR_EPOCH".into(), "999999".into());
+            let refused = service
+                .render(&json!({ "argv": argv, "out": dir.join("refused"), "png": false, "offline": true, "env": bad_env }))
+                .unwrap();
+            assert!(refused.is_err(), "non-scoped RUR_EPOCH must still return 409 env mismatch");
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

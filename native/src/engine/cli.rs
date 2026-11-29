@@ -1131,7 +1131,200 @@ impl SceneOutput {
 /// A one-shot run in a VM of its own: the engine and the project of `args`, the story, virtual time,
 /// layout and export (what `rur-native engine --out` does, without writing anything).
 pub fn run_once(args: &Args) -> Result<SceneOutput, String> {
+    if let Some(output) = try_run_static_model(args, true)? {
+        return Ok(output);
+    }
     run_once_with(args, |_| {})
+}
+
+/// Fast pure-Rust path for static `--model` renders in edit mode at `--time 0` with empty roots and
+/// no scripts, mounts, snapshots, controls, actions, plugin, or special engine hooks: builds the
+/// DataModel, standard services, `RURStory`/`StoryTarget`, loads the `.rbxm`/`.rbxmx`, runs layout
+/// and exports the scene without creating a Luau VM. Returns `Ok(None)` whenever any option requires
+/// the full Luau VM path so callers fall back seamlessly.
+pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<SceneOutput>, String> {
+    if args.model.is_none()
+        || args.story.is_some()
+        || args.module.is_some()
+        || args.fixture.is_some()
+        || args.actions.is_some()
+        || args.controls.is_some()
+        || args.plugin.is_some()
+        || args.all_layers
+        || args.session
+        || !args.loads.is_empty()
+        || args.server_harness.is_some()
+        || args.latency.is_some()
+        || args.time != Some(0.0)
+        || !super::env::var("RUR_ORDER").as_deref().unwrap_or("").is_empty()
+        || std::env::var_os("RUR_ENGINE_DUMP").is_some()
+        || std::env::var_os("RUR_LUAU_PROFILE").is_some()
+        || std::env::var_os("RUR_ENGINE_TIMINGS").is_some()
+    {
+        return Ok(None);
+    }
+    let started = Instant::now();
+    let prepared = prepare(args)?;
+    let target = prepared.target;
+    if !prepared.options.edit_mode()
+        || !matches!(prepared.options.run_context, super::RunContext::Client | super::RunContext::Edit)
+        || !prepared.mounts.is_empty()
+        || !args.snapshots.is_empty()
+        || prepared.snapshot_dir.is_some()
+        || prepared.options.profile.game.streaming_target_radius.is_some()
+        || (args.margin > 0.0 && (target.0.fract() != 0.0 || target.1.fract() != 0.0))
+    {
+        return Ok(None);
+    }
+    let empty_roots = prepared.roots.iter().all(|root| std::fs::read_dir(root).ok().and_then(|mut entries| entries.next()).is_none());
+    if !empty_roots
+        || project::project_setting(&prepared.roots, "clientGui").is_some()
+        || project::project_setting(&prepared.roots, "use2022Materials").is_some()
+        || project::project_setting(&prepared.roots, "modelAssets").is_some()
+        || project::find_hierarchy_snapshot(&prepared.roots).is_some()
+        || !project::data_roots(&prepared.roots).is_empty()
+    {
+        return Ok(None);
+    }
+
+    let engine = super::new_engine(prepared.options)?;
+    let result = (|| -> Result<SceneOutput, String> {
+        super::derived::install(&engine);
+        super::services::install_gui_behaviors(&engine);
+        for layer in engine.layers() {
+            layer.install(&engine);
+            engine.clear_member_cache();
+        }
+
+        let reflection = engine.reflection.clone();
+        let class = |name: &str| reflection.class_id(name).ok_or_else(|| format!("missing class {name}"));
+        let game = super::instance::create_named(&mut engine.state.borrow_mut(), &reflection, class("DataModel")?, &engine.options.place_name);
+        engine.state.borrow_mut().collection.game = Some(game);
+        let workspace = super::services::get_service(&engine, game, "Workspace").map_err(|_| "Workspace".to_string())?;
+        {
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            let camera = super::instance::create_named(&mut state, &reflection, class("Camera")?, "Camera");
+            super::instance::set_parent(&mut state, &reflection, &hooks, camera, Some(workspace)).map_err(|e| e.message)?;
+            super::instance::raw_set_silent(&mut state, &reflection, workspace, super::K::CurrentCamera as super::NameId, super::Value::Instance(camera));
+        }
+        let players = super::services::get_service(&engine, game, "Players").map_err(|_| "Players".to_string())?;
+        if engine.options.local_player {
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            let player = super::instance::create_named(&mut state, &reflection, class("Player")?, engine.options.profile.identity.name());
+            for name in ["PlayerScripts", "Backpack"] {
+                let child = super::instance::create_named(&mut state, &reflection, class(name)?, name);
+                super::instance::set_parent(&mut state, &reflection, &hooks, child, Some(player)).map_err(|e| e.message)?;
+            }
+            super::instance::set_parent(&mut state, &reflection, &hooks, player, Some(players)).map_err(|e| e.message)?;
+        }
+        const START_SERVICES: &[&str] = &[
+            "ReplicatedStorage",
+            "ReplicatedFirst",
+            "StarterGui",
+            "StarterPlayer",
+            "Lighting",
+            "CoreGui",
+            "RunService",
+            "TweenService",
+            "UserInputService",
+            "GuiService",
+            "TextService",
+            "HttpService",
+            "SoundService",
+            "CollectionService",
+        ];
+        let mut container = None;
+        for name in START_SERVICES {
+            let service = super::services::get_service(&engine, game, name).map_err(|_| format!("service {name}"))?;
+            if *name == "CoreGui" {
+                container = Some(service);
+            }
+        }
+        let container = container.ok_or_else(|| "CoreGui".to_string())?;
+        let mount_time = started.elapsed().as_secs_f64();
+
+        super::GuiEngine::gui(&*engine).draw_scale.set(draw_scale(args));
+        let story_start = Instant::now();
+        let set_prop = |id: super::InstanceId, prop: &str, value: super::Value| -> Result<(), String> {
+            let name = reflection.name_id(prop).ok_or_else(|| format!("missing property {prop}"))?;
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            super::instance::raw_set(&mut state, &reflection, &hooks, id, name, value);
+            Ok(())
+        };
+        let set_parent = |child: super::InstanceId, parent: Option<super::InstanceId>| -> Result<(), String> {
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            super::instance::set_parent(&mut state, &reflection, &hooks, child, parent).map_err(|e| e.message)
+        };
+        let gui_id = super::instance::create_named(&mut engine.state.borrow_mut(), &reflection, class("ScreenGui")?, "RURStory");
+        set_prop(gui_id, "IgnoreGuiInset", super::Value::Bool(true))?;
+        if let Some(sibling) = reflection.enum_item("ZIndexBehavior", "Sibling") {
+            set_prop(gui_id, "ZIndexBehavior", super::Value::EnumItem(sibling))?;
+        }
+        set_prop(gui_id, "ResetOnSpawn", super::Value::Bool(false))?;
+
+        let target_id = super::instance::create_named(&mut engine.state.borrow_mut(), &reflection, class("Frame")?, "StoryTarget");
+        let target_size = if args.margin > 0.0 {
+            rbx_dom_weak::types::UDim2::new(rbx_dom_weak::types::UDim::new(0.0, target.0 as i32), rbx_dom_weak::types::UDim::new(0.0, target.1 as i32))
+        } else {
+            rbx_dom_weak::types::UDim2::new(rbx_dom_weak::types::UDim::new(1.0, 0), rbx_dom_weak::types::UDim::new(1.0, 0))
+        };
+        let margin = args.margin as i32;
+        set_prop(target_id, "Size", super::Value::UDim2(target_size))?;
+        set_prop(
+            target_id,
+            "Position",
+            super::Value::UDim2(rbx_dom_weak::types::UDim2::new(rbx_dom_weak::types::UDim::new(0.0, margin), rbx_dom_weak::types::UDim::new(0.0, margin))),
+        )?;
+        set_prop(target_id, "BackgroundTransparency", super::Value::Number(1.0))?;
+        set_prop(target_id, "BorderSizePixel", super::Value::Number(0.0))?;
+        set_parent(target_id, Some(gui_id))?;
+        set_parent(gui_id, Some(container))?;
+
+        let mut roots = vec![gui_id];
+        engine.state.borrow_mut().sched.begin_mount();
+        let source = source_of(args).expect("model checked above");
+        let model_roots = project::load_model(&engine, std::path::Path::new(&source.path)).map_err(|e| format!("{}: {e}", source.path))?;
+        let layer_collector = reflection.class_id("LayerCollector");
+        let gui_object = reflection.class_id("GuiObject");
+        let folder = reflection.class_id("Folder");
+        for root in model_roots {
+            let root_class = engine.state.borrow().dom.at(root).class;
+            let info = reflection.class(root_class);
+            if layer_collector.is_some_and(|c| info.is_a(c)) {
+                let _ = set_parent(root, Some(container));
+                roots.push(root);
+            } else if gui_object.is_some_and(|c| info.is_a(c)) || Some(root_class) == folder {
+                let _ = set_parent(root, Some(target_id));
+            }
+        }
+        let story_time = story_start.elapsed().as_secs_f64();
+        let exec_start = Instant::now();
+        let sources = crate::hints::Sources::new(&prepared.roots, &prepared.mounts);
+        scene_output_core(
+            &engine,
+            args,
+            &roots,
+            "ok",
+            None,
+            Some(&source),
+            None,
+            mount_time,
+            story_time,
+            started,
+            None,
+            None,
+            None,
+            &sources,
+            exec_start,
+            need_text,
+        )
+    })();
+    engine.teardown();
+    result.map(Some)
 }
 
 /// A one-shot run with the final layout-pass counters and live-DOM hidden-in-shown accounting (`rur cost`).
@@ -1979,12 +2172,51 @@ fn scene_output(
     exec_start: Instant,
     text: bool,
 ) -> Result<SceneOutput, String> {
+    scene_output_core(
+        engine,
+        args,
+        &mounted.roots,
+        &mounted.status,
+        mounted.failure.as_deref(),
+        source,
+        project.hierarchy.as_deref(),
+        project.mount_time,
+        mounted.story_time,
+        project.started,
+        mounted.order.as_ref(),
+        mounted.wait_cause.as_ref(),
+        mounted.source.as_deref(),
+        &project.sources,
+        exec_start,
+        text,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scene_output_core(
+    engine: &Rc<Engine>,
+    args: &Args,
+    roots: &[super::InstanceId],
+    status: &str,
+    failure: Option<&str>,
+    source: Option<&story::Source>,
+    hierarchy: Option<&str>,
+    mount_time: f64,
+    story_time: f64,
+    started: Instant,
+    order: Option<&Json>,
+    wait_cause: Option<&crate::hints::WaitCause>,
+    story_source: Option<&std::path::Path>,
+    sources: &crate::hints::Sources,
+    exec_start: Instant,
+    text: bool,
+) -> Result<SceneOutput, String> {
     let run_time = args.time.unwrap_or(1.0);
     let background = args.background.unwrap_or([0.18, 0.18, 0.18]);
 
     // main.luau: Layout.Invalidate() then Layout.UpdateAll(Game) (a full pass) before the export
     super::layout::invalidate(engine);
-    let records = story::layout(engine, &mounted.roots);
+    let records = story::layout(engine, roots);
     let exec_time = exec_start.elapsed().as_secs_f64();
 
     let mut extra = Map::new();
@@ -2007,13 +2239,16 @@ fn scene_output(
     // A transparent run's scene has none: the frame is cleared to alpha 0 (render/scene_draw.rs)
     let background = if args.transparent { Json::Null } else { Json::Array(background.iter().map(|v| export::number(*v)).collect()) };
     extra.insert("background".into(), background);
-    extra.insert("status".into(), json!(mounted.status));
-    if let Some(failure) = &mounted.failure {
+    extra.insert("status".into(), json!(status));
+    if let Some(failure) = failure {
         extra.insert("failure".into(), json!(failure));
     }
     let export_start = Instant::now();
-    extra.insert("diagnostics".into(), story::diagnostics(engine, project, mounted, exec_time));
-    let mut scene = export::build(engine, &mounted.roots, &records, extra);
+    extra.insert(
+        "diagnostics".into(),
+        story::diagnostics_fields(engine, hierarchy, mount_time, story_time, started, exec_time, order, status, failure, wait_cause, story_source, sources),
+    );
+    let mut scene = export::build(engine, roots, &records, extra);
     if let Some(timings) = scene.pointer_mut("/diagnostics/timings").and_then(Json::as_object_mut) {
         timings.insert("export".into(), export::number(export_start.elapsed().as_secs_f64()));
     }
@@ -2023,7 +2258,7 @@ fn scene_output(
         let state = engine.state.borrow();
         (state.output.entries.len(), state.sched.frame, state.sched.now, 1.0 / state.sched.frame_duration)
     };
-    let status = mounted.status.clone();
+    let status = status.to_string();
     // serde_json::Map is backed by BTreeMap (no preserve_order), so every object's keys are already sorted.
     // (`text` false: a caller that may not need the text writes it itself, a batch job answered with the scene's digest)
     let text = if text { serde_json::to_string(&scene).map_err(|e| e.to_string())? } else { String::new() };
@@ -2989,5 +3224,94 @@ end
         synthetic.save(&args).unwrap();
         assert_eq!(std::fs::read_to_string(&empty_text_out).unwrap(), r#"{"status":"ok"}"#);
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// Static `--model` fast path without a Luau VM must produce the exact same scene JSON (nodes,
+    /// IDs, layers, viewport, props, diagnostics apart from timings) as the full Luau VM path.
+    #[test]
+    fn static_model_fast_path_matches_full_lua_run() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, Enum, UDim, UDim2}};
+
+        let dir = std::env::temp_dir().join(format!(
+            "rur-static-model-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let empty = dir.join("empty-root");
+        std::fs::create_dir_all(&empty).unwrap();
+
+        let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+        let screen = dom.insert(
+            dom.root_ref(),
+            InstanceBuilder::new("ScreenGui")
+                .with_name("AtlasGui0")
+                .with_property("IgnoreGuiInset", true)
+                .with_property("ResetOnSpawn", false)
+                .with_property("DisplayOrder", 2i32)
+                .with_property("ZIndexBehavior", Enum::from_u32(1)),
+        );
+        let frame = dom.insert(
+            screen,
+            InstanceBuilder::new("Frame")
+                .with_name("Card")
+                .with_property("Position", UDim2::new(UDim::new(0.0, 12), UDim::new(0.0, 8)))
+                .with_property("Size", UDim2::new(UDim::new(0.0, 180), UDim::new(0.0, 72)))
+                .with_property("BackgroundColor3", Color3::new(0.2, 0.4, 0.8))
+                .with_property("BorderSizePixel", 0i32),
+        );
+        dom.insert(frame, InstanceBuilder::new("UICorner").with_property("CornerRadius", UDim::new(0.0, 8)));
+        dom.insert(
+            frame,
+            InstanceBuilder::new("TextLabel")
+                .with_name("Title")
+                .with_property("Size", UDim2::new(UDim::new(1.0, 0), UDim::new(1.0, 0)))
+                .with_property("BackgroundTransparency", 1.0f32)
+                .with_property("Text", "Hello 123")
+                .with_property("TextSize", 20.0f32)
+                .with_property("TextColor3", Color3::new(1.0, 1.0, 1.0)),
+        );
+        let loose = dom.insert(
+            dom.root_ref(),
+            InstanceBuilder::new("Frame")
+                .with_name("DirectChild")
+                .with_property("Size", UDim2::new(UDim::new(0.5, 0), UDim::new(0.5, 0)))
+                .with_property("BackgroundColor3", Color3::new(0.8, 0.2, 0.2)),
+        );
+        let model_path = dir.join("atlas.rbxm");
+        let mut bytes = Vec::new();
+        rbx_binary::to_writer(&mut bytes, &dom, &[screen, loose]).unwrap();
+        std::fs::write(&model_path, bytes).unwrap();
+
+        let repo = crate::engine::default_repo();
+        let strip_timings = |mut scene: Json| {
+            if let Some(diag) = scene.get_mut("diagnostics").and_then(Json::as_object_mut) {
+                diag.remove("timings");
+            }
+            scene
+        };
+
+        let cases: &[&[&str]] = &[
+            &["--viewport", "431x687", "--scale", "1.5", "--glyph-scale", "1", "--background", "transparent", "--time", "0"],
+            &["--viewport", "430x686", "--scale", "2", "--margin", "8", "--background", "10,20,30", "--time", "0"],
+        ];
+        for extra in cases {
+            let mut argv = vec![
+                "--repo".to_string(), repo.to_string_lossy().into_owned(),
+                "--roots".to_string(), empty.to_string_lossy().into_owned(),
+                "--model".to_string(), model_path.to_string_lossy().into_owned(),
+                "--no-snapshots".to_string(),
+            ];
+            argv.extend(extra.iter().map(|s| s.to_string()));
+            let args = parse(&argv).unwrap();
+            let fast = try_run_static_model(&args, true).unwrap().expect("static model fast path must activate");
+            let full = run_once_with(&args, |_| {}).unwrap();
+            assert_eq!(fast.status, full.status);
+            assert_eq!(fast.nodes, full.nodes);
+            assert_eq!(fast.lines, full.lines);
+            assert_eq!(fast.frames, full.frames);
+            assert_eq!(strip_timings(fast.scene), strip_timings(full.scene), "mismatch for {extra:?}");
+        }
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

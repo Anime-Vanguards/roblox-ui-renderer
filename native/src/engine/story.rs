@@ -1138,6 +1138,37 @@ pub fn apply_order(lua: &Lua, engine: &Rc<Engine>, story: &mut Story) {
 /// use, the order replay and timings (seconds: project load, story require + mount, frame loop
 /// + layout, total).
 pub fn diagnostics(engine: &Rc<Engine>, project: &Project, story: &Story, run_time: f64) -> Json {
+    diagnostics_fields(
+        engine,
+        project.hierarchy.as_deref(),
+        project.mount_time,
+        story.story_time,
+        project.started,
+        run_time,
+        story.order.as_ref(),
+        &story.status,
+        story.failure.as_deref(),
+        story.wait_cause.as_ref(),
+        story.source.as_deref(),
+        &project.sources,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn diagnostics_fields(
+    engine: &Rc<Engine>,
+    hierarchy: Option<&str>,
+    mount_time: f64,
+    story_time: f64,
+    started: Instant,
+    run_time: f64,
+    order: Option<&Json>,
+    status: &str,
+    failure: Option<&str>,
+    wait_cause: Option<&crate::hints::WaitCause>,
+    source: Option<&Path>,
+    sources: &crate::hints::Sources,
+) -> Json {
     let state = engine.state.borrow();
     let output: Vec<Json> = state
         .output
@@ -1159,7 +1190,7 @@ pub fn diagnostics(engine: &Rc<Engine>, project: &Project, story: &Story, run_ti
     let unemulated: Vec<Json> = missing.iter().map(|(member, count)| json!({ "member": member, "count": count })).collect();
     let project_state = &state.project;
     let mut studio = Map::new();
-    if let Some(hierarchy) = &project.hierarchy {
+    if let Some(hierarchy) = hierarchy {
         studio.insert("hierarchy".into(), json!(hierarchy));
     }
     studio.insert("count".into(), json!(project_state.studio_only_count));
@@ -1176,10 +1207,10 @@ pub fn diagnostics(engine: &Rc<Engine>, project: &Project, story: &Story, run_ti
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     let mut timings = Map::new();
-    timings.insert("mount".into(), json!(project.mount_time));
-    timings.insert("story".into(), json!(story.story_time));
+    timings.insert("mount".into(), json!(mount_time));
+    timings.insert("story".into(), json!(story_time));
     timings.insert("run".into(), json!(run_time));
-    timings.insert("total".into(), json!(project.started.elapsed().as_secs_f64()));
+    timings.insert("total".into(), json!(started.elapsed().as_secs_f64()));
     let mut result = Map::new();
     result.insert("output".into(), Json::Array(output));
     result.insert("unemulated".into(), Json::Array(unemulated));
@@ -1191,7 +1222,7 @@ pub fn diagnostics(engine: &Rc<Engine>, project: &Project, story: &Story, run_ti
     if !unavailable.is_empty() {
         result.insert("unavailableFonts".into(), Json::Array(unavailable));
     }
-    if let Some(order) = &story.order {
+    if let Some(order) = order {
         result.insert("order".into(), order.clone());
     }
     // A failure that reads an instance nothing mounted (a Packages folder), or a mount that still waits: the cause rur
@@ -1204,15 +1235,12 @@ pub fn diagnostics(engine: &Rc<Engine>, project: &Project, story: &Story, run_ti
         .filter(|entry| entry.kind == "warn")
         .map(|entry| entry.message.as_str())
         .collect();
-    let wait_cause = crate::hints::parse_wait_cause(&warnings, None).or_else(|| story.wait_cause.clone());
-    let source = story.source.as_deref();
-    let hint = story
-        .failure
-        .as_deref()
+    let wait_cause = crate::hints::parse_wait_cause(&warnings, None).or_else(|| wait_cause.cloned());
+    let hint = failure
         .into_iter()
         .chain(errors)
-        .find_map(|message| crate::hints::missing_child_hint(message, &project.sources, source))
-        .or_else(|| (story.status == "yielded").then(|| crate::hints::waiting_hint(&project.sources, source, wait_cause.as_ref())).flatten());
+        .find_map(|message| crate::hints::missing_child_hint(message, sources, source))
+        .or_else(|| (status == "yielded").then(|| crate::hints::waiting_hint(sources, source, wait_cause.as_ref())).flatten());
     if let Some(hint) = hint {
         result.insert("hint".into(), Json::String(hint));
     }

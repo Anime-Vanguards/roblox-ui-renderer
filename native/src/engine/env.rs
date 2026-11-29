@@ -60,6 +60,20 @@ impl JobEnv {
         JobEnv { variables }
     }
 
+    /// A render service request's `RUR_*` environment: every non-engine `RUR_*` variable from the
+    /// service's own process (such as `RUR_STATE_DIR`) plus the request's `ENGINE_ENV` values.
+    pub fn for_service_request(request: &BTreeMap<String, String>, engine_env: &[&str]) -> JobEnv {
+        let mut variables: BTreeMap<String, String> = std::env::vars()
+            .filter(|(name, value)| name.starts_with("RUR_") && !value.is_empty() && !engine_env.contains(&name.as_str()))
+            .collect();
+        for (name, value) in request {
+            if name.starts_with("RUR_") && !value.is_empty() {
+                variables.insert(name.clone(), value.clone());
+            }
+        }
+        JobEnv { variables }
+    }
+
     pub fn get(&self, name: &str) -> Option<&str> {
         self.variables.get(name).map(String::as_str)
     }

@@ -40,6 +40,9 @@ pub struct RenderOptions {
     /// Draw, but hand the frame back as straight-alpha RGBA (the render service's `pixels: "rgba"`)
     /// instead of encoding render.png
     pub pixels: bool,
+    /// Skip writing output directory files (scene.json, dependencies.json, glyphs.png/json, assets/,
+    /// manifest.json) when returning RGBA pixels directly without placeholders
+    pub no_files: bool,
 }
 
 /// A frame as straight-alpha RGBA8 rows (render.png's pixels)
@@ -203,7 +206,8 @@ impl StoryRenderer {
         fonts_changed: impl FnMut(),
     ) -> Result<(Value, Option<Pixels>)> {
         self.placeholders = options.placeholders;
-        let (mut result, scene, images, _) = self.write_outputs(args, out, options.offline, true, first, fonts_changed)?;
+        let write_files = !(options.pixels && options.no_files && !options.placeholders);
+        let (mut result, scene, images, _) = self.write_outputs(args, out, options.offline, true, write_files, first, fonts_changed)?;
         let mut pixels = None;
         if options.pixels {
             result["summary"] = pixels_summary(&scene, &images);
@@ -218,25 +222,36 @@ impl StoryRenderer {
 
     /// Everything but render.png: the run, scene.json, dependencies.json, the glyph atlas, the
     /// images and manifest.json. Returns the result and the scene. `runs`: false for a saved scene
-    /// (`first` returns it; nothing runs again and there is no dependencies.json).
+    /// (`first` returns it; nothing runs again and there is no dependencies.json). `write_files`:
+    /// false skips all output-directory writes and hands the in-memory atlas and resolved source
+    /// image paths straight to `draw_png` (`pixels: "rgba"`, `files: false`).
+    #[allow(clippy::too_many_arguments)]
     fn write_outputs(
         &mut self,
         args: &Args,
         out: &Path,
         offline: bool,
         runs: bool,
+        write_files: bool,
         first: impl FnOnce(&Args) -> Result<SceneOutput, String>,
         mut fonts_changed: impl FnMut(),
     ) -> Result<(Value, Value, Map<String, Value>, (u64, f64, f64))> {
-        std::fs::create_dir_all(out).with_context(|| format!("Creating {}", out.display()))?;
+        if write_files {
+            std::fs::create_dir_all(out).with_context(|| format!("Creating {}", out.display()))?;
+        }
         self.written = None;
         self.resolver.set_offline(offline);
         let mut args = args.clone();
         args.offline |= offline;
-        args.dump_scene = Some(out.join("scene.json").to_string_lossy().into_owned());
-        if runs {
-            args.dependencies = Some(out.join("dependencies.json").to_string_lossy().into_owned());
-            let _ = std::fs::remove_file(out.join("scene.json"));
+        if write_files {
+            args.dump_scene = Some(out.join("scene.json").to_string_lossy().into_owned());
+            if runs {
+                args.dependencies = Some(out.join("dependencies.json").to_string_lossy().into_owned());
+                let _ = std::fs::remove_file(out.join("scene.json"));
+            }
+        } else {
+            args.dump_scene = None;
+            args.dependencies = None;
         }
         let mut phases = Map::new();
         let mut clock = Instant::now();
@@ -262,7 +277,9 @@ impl StoryRenderer {
             fonts_changed();
             output = crate::engine::cli::run_once(&args).map_err(|error| anyhow!("runtime failed: {error}"))?;
         }
-        output.save(&args).map_err(|error| anyhow!(error))?;
+        if write_files {
+            output.save(&args).map_err(|error| anyhow!(error))?;
+        }
         phase("runtime", &mut phases);
 
         // Glyph atlas: every glyph variant the scene draws (glyphs.rs)
@@ -272,28 +289,55 @@ impl StoryRenderer {
         let entries = crate::glyphs::atlas_entries(&output.scene);
         let page = if entries.is_empty() { None } else { Some(self.glyphs.as_mut().unwrap().build_atlas(&entries)?) };
         phase("glyphs", &mut phases);
-        // (glyphs.png and glyphs.json are written while the images are resolved)
-        let (atlas, images) = thread::scope(|scope| -> Result<(Value, Map<String, Value>)> {
-            let writing = page.as_ref().map(|page| scope.spawn(|| crate::glyphs::write_atlas(page, &out.join("glyphs.png"), &out.join("glyphs.json"))));
-            let images = self.link_images(&output.scene, out);
-            let atlas = match writing {
-                Some(writing) => writing.join().map_err(|_| anyhow!("writing the glyph atlas panicked"))??,
-                None => Value::Null,
+        let (atlas_value, images) = if write_files {
+            // (glyphs.png and glyphs.json are written while the images are resolved)
+            let (atlas, images) = thread::scope(|scope| -> Result<(Value, Map<String, Value>)> {
+                let writing = page.as_ref().map(|page| scope.spawn(|| crate::glyphs::write_atlas(page, &out.join("glyphs.png"), &out.join("glyphs.json"))));
+                let images = self.link_images(&output.scene, out);
+                let atlas = match writing {
+                    Some(writing) => writing.join().map_err(|_| anyhow!("writing the glyph atlas panicked"))??,
+                    None => Value::Null,
+                };
+                Ok((atlas, images?))
+            })?;
+            let manifest = json!({"images": images, "atlas": atlas, "reference": null});
+            std::fs::write(out.join("manifest.json"), pretty(&manifest))?;
+            let Value::Object(mut manifest) = manifest else { unreachable!() };
+            let images = match manifest.remove("images") {
+                Some(Value::Object(images)) => images,
+                _ => Map::new(),
             };
-            Ok((atlas, images?))
-        })?;
-        let manifest = json!({"images": images, "atlas": atlas, "reference": null});
-        std::fs::write(out.join("manifest.json"), pretty(&manifest))?;
+            (manifest.remove("atlas"), images)
+        } else {
+            let images = self.resolve_images(&output.scene);
+            let atlas = page.as_ref().map(crate::glyphs::Atlas::manifest);
+            (atlas, images)
+        };
         phase("images", &mut phases);
         let result = json!({"status": output.status, "nodes": output.nodes, "phases": phases, "renderErrors": []});
-        let Value::Object(mut manifest) = manifest else { unreachable!() };
-        let images = match manifest.remove("images") {
-            Some(Value::Object(images)) => images,
-            _ => Map::new(),
-        };
-        let atlas = page.and_then(|page| Some((manifest.remove("atlas")?, page)));
+        let atlas = page.and_then(|page| Some((atlas_value?, page)));
         self.written = Some((out.to_path_buf(), crate::assets::SavedManifest { images: images.clone(), atlas }));
         Ok((result, output.scene, images, (output.frames, output.seconds, output.fps)))
+    }
+
+    /// Resolves the scene's images without writing or linking files into `out`, returning absolute
+    /// file paths for `AssetStore::load_saved_manifest` when `files: false`.
+    fn resolve_images(&mut self, scene: &Value) -> Map<String, Value> {
+        let uris: Vec<String> = scene["images"].as_array().into_iter().flatten().filter_map(|uri| uri.as_str().map(str::to_string)).collect();
+        let mut images = Map::new();
+        if !uris.is_empty() {
+            for (uri, resolution) in self.resolver.resolve_scene(scene, &uris) {
+                let entry = match resolution {
+                    Ok(file) => {
+                        let absolute = std::path::absolute(&file).unwrap_or(file);
+                        json!({"src": absolute.to_string_lossy()})
+                    }
+                    Err(error) => json!({"error": error}),
+                };
+                images.insert(uri, entry);
+            }
+        }
+        images
     }
 
     /// The scene's images resolved and linked into `out`/assets (link_or_copy; a stale entry, e.g. a refetched asset
@@ -438,6 +482,8 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
     json!({
         "status": scene["status"],
         "transparent": scene.get("background").is_some_and(Value::is_null),
+        "glyphScale": scene["viewport"]["glyphScale"],
+        "roblox": scene["layers"].as_array().is_some_and(|layers| layers.iter().any(|layer| layer["roblox"] == true)),
         "missingImages": missing_images,
         "missingFonts": missing_fonts,
         "scriptErrors": script_errors,
@@ -849,8 +895,8 @@ fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32,
     }
     let started = Instant::now();
     let result = match &saved {
-        Some(file) => saved_scene(Path::new(file)).map_err(|error| anyhow!(error)).and_then(|output| renderer.write_outputs(&args, &out, options.offline, false, move |_| Ok(output), || {})),
-        None => renderer.write_outputs(&args, &out, options.offline, true, crate::engine::cli::run_once, || {}),
+        Some(file) => saved_scene(Path::new(file)).map_err(|error| anyhow!(error)).and_then(|output| renderer.write_outputs(&args, &out, options.offline, false, true, move |_| Ok(output), || {})),
+        None => renderer.write_outputs(&args, &out, options.offline, true, true, crate::engine::cli::run_once, || {}),
     };
     let result = result.map(|(mut result, scene, _, _)| {
         for (print, text) in problem_lines(&scene, &printed, source_file(&args).as_deref().map(Path::new)) {
@@ -943,11 +989,12 @@ pub fn cli(argv: &[String]) -> i32 {
     let mut clock = (0, 0.0, 0.0);
     let result = match &saved {
         // --scene <scene.json>: draw a saved (possibly hand-edited) scene, nothing runs
-        Some(file) => saved_scene(Path::new(file)).map_err(|error| anyhow!(error)).and_then(|output| renderer.write_outputs(&args, &out, options.offline, false, move |_| Ok(output), || {})),
+        Some(file) => saved_scene(Path::new(file)).map_err(|error| anyhow!(error)).and_then(|output| renderer.write_outputs(&args, &out, options.offline, false, true, move |_| Ok(output), || {})),
         None => renderer.write_outputs(
             &args,
             &out,
             options.offline,
+            true,
             true,
             crate::engine::cli::run_once,
             || restart_profile(&mut session, profile.as_ref()),
