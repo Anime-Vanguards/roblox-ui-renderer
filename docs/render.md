@@ -117,7 +117,8 @@ A game changes them the way it does in a client:
 
 - `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)` takes chat's button out of the Unibar, `PlayerList` hides
   the player list, `Health` the health bar and the flash, and `All` all three. The menu button and the Unibar always
-  stay, as in a client. Health lost while `Health` is off flashes as it comes back.
+  stay, as in a client. Health lost while `Health` is off flashes as it comes back. Of several chat calls in one frame the
+  first that changes it shows, as in a client.
 - `StarterGui:SetCore("TopbarEnabled", false)` hides the player list and nothing else: a current client keeps its top
   bar, and `GuiService:GetGuiInset()` still reads 58.
 - Leaderstats are the `IntValue`, `NumberValue`, `IntConstrainedValue`, `DoubleConstrainedValue`, `StringValue` and
@@ -125,8 +126,9 @@ A game changes them the way it does in a client:
   order is a client's: it depends on the names the run has shown before, and an `IsPrimary` or `Priority` child moves a
   stat to the front. Rows sort by the first column when it holds numbers, highest first, then by name; numbers read as the client writes them
   (`1,234`, `12.3K` for a fractional value past a thousand, `1.2M`, `1B`), booleans as `1` and `0`.
-- What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes, the player list
-  sliding in by its width when it is shown again, the flash fading in and out, the buttons' highlights. A call in a
+- What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes (from where it is when
+  chat changes again), the player list sliding in by its width when it is shown again, the flash fading in and out (a further
+  hit does not restart it while it fades in), the buttons' highlights. A call in a
   `Heartbeat` handler or after a `task.wait` shows from the next frame, as in a client; one in `PreSimulation` in its own.
 - `ScreenGui`s of the game draw under all of it, whatever their `DisplayOrder` (Roblox draws its own GUI in the `CoreGui`
   pass). A `ScreenGui` with `ScreenInsets` `CoreUISafeInsets` (the default) is laid out below the 58 px inset.

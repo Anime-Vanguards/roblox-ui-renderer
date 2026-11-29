@@ -18,8 +18,9 @@
 //!   - The Unibar (not on a gamepad): a pill of the same colour at (68, 12), 44 tall, 96 wide holding the
 //!     "three-bars-horizontal" glyph (a 36 x 36 box at x 8) and chat's "speech-bubble-align-center" (at x 52: bold while
 //!     chat's window shows, regular where it starts closed, a touch screen under 700 x 500); with
-//!     chat off (SetCoreGuiEnabled Chat or All false) 52 wide with the first alone. Its right edge steps to the new width
-//!     over the frames after the call ([`OFF_STEPS`], [`ON_STEPS`]); chat's glyph goes or comes the frame after it.
+//!     chat off (SetCoreGuiEnabled Chat or All false) 52 wide with the first alone. Its right edge moves to the new width
+//!     over the frames after the call ([`UNIBAR_LEFT`]), from where an earlier call had it; chat's glyph goes or comes the
+//!     frame after it.
 //!   - The player list (desktop only: a touch device or a gamepad shows none): at the screen's right edge less 170, 62
 //!     down, 165 wide, boxes of (18, 18, 21) at BackgroundTransparency 0.3: an 18 px top with 7 px corners holding the "x"
 //!     button, the players' rows ([`list_rows`]: 40 px, a DisplayName in BuilderSans 15 at x 40, 24 px team headers; 304 px
@@ -38,7 +39,8 @@
 //!   - The flash of a hit: a drop of the local character's Health of at least [`HURT_DROP`] of its MaxHealth shows
 //!     rbxasset://textures/ui/TopBar/HurtOverlayAsset.png over the whole screen in (187, 0, 4), over the top bar
 //!     ([`hurt_transparency`]); with Health off there is none, and a drop since the health it last showed flashes as it
-//!     comes back. A new Character with that much less health flashes too.
+//!     comes back. A new Character with that much less health flashes too. A drop while an earlier one's flash comes up
+//!     changes nothing; one while it is at its fullest keeps it there, one while it fades starts again from where it is.
 //!   - When a call shows: one made in PreAnimation, PreSimulation or PostSimulation in the frame those draw, one made in a
 //!     Heartbeat handler or after a task.wait a frame later (the Unibar, the list's way back, the bar and the flash). Turning
 //!     the list off shows in the call's frame either way.
@@ -63,17 +65,20 @@ use super::{
     value::{FontValue, Str, Value},
 };
 
-/// The Unibar's right edge, GUI px, the frames after a call turning chat off (the call's own frame first): measured on
-/// rendered captures in two sessions, alike once aligned on the call. A TopbarSafeInsets ScreenGui's band starts there
-/// in the same frame (its frame's AbsolutePosition read each Heartbeat and its drawn edge: OT2).
-pub const OFF_STEPS: &[f64] = &[164.0, 138.0, 135.0, 128.0, 125.0, 123.0, 122.0, 121.0, 120.0];
-/// ... and turning it on (from the call's frame; 164 from the 23rd frame on). The chat glyph shows from the second frame
-/// at its settled place, past the pill's round end while the pill is still narrower (145 and 148: OT2 read the pill's
-/// top and bottom rows and the band, where OT1 had read 140 in the glyph's row)
-pub const ON_STEPS: &[f64] = &[
-    120.0, 145.0, 148.0, 155.0, 158.0, 160.0, 161.0, 162.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0,
-    163.0, 163.0, 164.0,
-];
+/// The Unibar's right edge with chat (a TopbarSafeInsets ScreenGui's band starts there), GUI px
+pub const UNIBAR_EDGE: f64 = 164.0;
+/// How far chat's glyph widens it
+const CHAT_WIDTH: f64 = 44.0;
+/// What the Unibar's right edge still has to go of those 44 px, the frames after a call turning chat off or on (the call's
+/// own frame first; [`UNIBAR_SLOWER`] a frame after these): calls in between add up, the edge is where the sum cuts down to
+/// a whole px. Fitted on a 0.747 client's Unibar frame by frame: every width of 164 trains of 1 to 6 calls (7,818 frames,
+/// two sessions, on the sim's frame clock and the client's own).
+const UNIBAR_LEFT: [f64; 13] = [CHAT_WIDTH, 18.836, 15.157, 8.643, 5.879, 3.647, 2.341, 1.51, 0.992, 0.639, 0.357, 0.299, 0.232];
+const UNIBAR_SLOWER: f64 = 0.64;
+/// ... and where it rests
+const UNIBAR_REST: f64 = 0.0027;
+/// The frames after a call the Unibar moves in, at most
+const UNIBAR_FRAMES: u64 = 23;
 /// The player list's offset to the right as it is shown again, a share of its width (166 px and 77 a stat), from its first
 /// shown frame, then in place: rounded they are the drawn left edges of lists without stats and with one, two and three
 /// (28, 40, 53 and 66 px in the first frame; every frame of two sessions on the sim's frame clock)
@@ -135,6 +140,71 @@ impl Switch {
     }
 }
 
+/// Where the Unibar is on its way after calls turning chat off and on
+struct Unibar {
+    /// The calls it still moves after: the frame each counts from, and whether it turned chat on
+    calls: RefCell<Vec<(u64, bool)>>,
+    /// Counts the windows calls fall in: from PreAnimation to the next frame's PreRender handlers
+    window: Cell<u64>,
+    /// The window of the last call that changed what StarterGui says, and what that is
+    said: Cell<(u64, bool)>,
+}
+
+impl Default for Unibar {
+    fn default() -> Self {
+        Unibar { calls: RefCell::default(), window: Cell::new(1), said: Cell::new((0, true)) }
+    }
+}
+
+impl Unibar {
+    /// Whether a call after which StarterGui says `on` shows. The first that changes it does, what later ones in the same window
+    /// change does not show (measured, T1: off and on in one handler leaves chat's glyph away while GetCoreGuiEnabled reads
+    /// true, until a call in another frame changes it again; 22 cases in two sessions)
+    fn takes(&self, on: bool) -> bool {
+        let (window, said) = self.said.get();
+        if on == said {
+            return false;
+        }
+        self.said.set((self.window.get(), on));
+        window != self.window.get()
+    }
+
+    /// Chat turned on or off as of frame `from` (a second call there, from the next window, takes the first one back)
+    fn turn(&self, on: bool, from: u64) {
+        let mut calls = self.calls.borrow_mut();
+        if calls.last().is_some_and(|&(frame, _)| frame == from) {
+            calls.pop();
+            return;
+        }
+        if left(&calls, from).abs() <= UNIBAR_REST {
+            calls.clear();
+        }
+        calls.push((from, on));
+    }
+
+    /// Whether chat's glyph shows in `frame`, chat being `on`: each call's comes or goes the frame after the one it counts from
+    fn glyph(&self, on: bool, frame: u64) -> bool {
+        let calls = self.calls.borrow();
+        calls.iter().rev().find(|&&(from, _)| from < frame).map(|&(_, on)| on).or_else(|| calls.first().map(|&(_, on)| !on)).unwrap_or(on)
+    }
+
+    /// Its right edge in `frame`, chat being `on`, GUI px
+    fn edge(&self, on: bool, frame: u64) -> f64 {
+        let left = left(&self.calls.borrow(), frame);
+        let settled = if on { UNIBAR_EDGE } else { UNIBAR_EDGE - CHAT_WIDTH };
+        if left.abs() <= UNIBAR_REST { settled } else { (settled + left).floor() }
+    }
+}
+
+/// How far `calls` have the Unibar's edge from where it settles, in `frame`
+fn left(calls: &[(u64, bool)], frame: u64) -> f64 {
+    let after = |age: usize| match UNIBAR_LEFT.get(age) {
+        Some(&left) => left,
+        None => UNIBAR_LEFT[UNIBAR_LEFT.len() - 1] * UNIBAR_SLOWER.powi((age - UNIBAR_LEFT.len()) as i32 + 1),
+    };
+    calls.iter().map(|&(from, on)| if on { -1.0 } else { 1.0 } * after(frame.saturating_sub(from) as usize)).sum()
+}
+
 /// A layer that follows its button's GuiState a frame late: the menu button's, the x button's and one of a row's two (drawn
 /// frames of two sessions on the sim's frame clock; the Unibar's items and a row's other layer change in the event's frame)
 #[derive(Clone, Copy)]
@@ -163,7 +233,8 @@ impl Lagged {
     }
 }
 
-/// A hit's flash: the frame of the drop and the overlay's transparency then (1, or what an earlier flash left)
+/// A hit's flash: the frame of the drop and the overlay's transparency then (1, or what an earlier flash left: 0 at its
+/// fullest)
 #[derive(Clone, Copy)]
 struct Hit {
     frame: u64,
@@ -174,6 +245,7 @@ struct Hit {
 #[derive(Default)]
 pub struct Chrome {
     chat: Cell<Switch>,
+    unibar: Unibar,
     player_list: Cell<Switch>,
     health: Cell<Switch>,
     topbar: Cell<Switch>,
@@ -194,6 +266,8 @@ pub struct Chrome {
     stats: RefCell<StatTable<InstanceId>>,
     /// The character and Humanoid the health bar follows ([`followed_humanoid`])
     followed: Cell<Followed>,
+    /// The frame the instances were last set to
+    drawn: Cell<u64>,
     tree: RefCell<Option<Tree>>,
 }
 
@@ -272,7 +346,7 @@ fn shows(options: &Options) -> bool {
 
 /// Where the top bar's band right of Roblox's buttons starts (GuiService.TopbarInset's Min.X, where a TopbarSafeInsets
 /// ScreenGui is laid out) when the Unibar's right edge is at `edge`: there (164, 120 with chat off), 0 on a gamepad (no
-/// buttons); None without the bar. After chat changes it moves with the Unibar, frame by frame ([`unibar_edge`]).
+/// buttons); None without the bar. After chat changes it moves with the Unibar, frame by frame ([`Unibar`]).
 pub fn band_start(options: &Options, edge: f64) -> Option<f64> {
     if !shows(options) {
         None
@@ -283,19 +357,11 @@ pub fn band_start(options: &Options, edge: f64) -> Option<f64> {
     }
 }
 
-/// The Unibar's right edge in `frame` ([`OFF_STEPS`], [`ON_STEPS`] from the frame of chat's last change)
-fn unibar_edge(chat: Switch, frame: u64) -> f64 {
-    let steps = if chat.on { ON_STEPS } else { OFF_STEPS };
-    match chat.age(frame) {
-        Some(age) => steps[(age as usize).min(steps.len() - 1)],
-        None => steps[steps.len() - 1],
-    }
-}
-
 /// Lays TopbarSafeInsets ScreenGuis out in this frame's band (at a frame's start, and after a SetCoreGuiEnabled call)
 fn sync_band(engine: &Engine) {
     let frame = engine.state.borrow().sched.frame;
-    let start = band_start(&engine.options, unibar_edge(engine.gui().chrome.chat.get(), frame));
+    let chrome = &engine.gui().chrome;
+    let start = band_start(&engine.options, chrome.unibar.edge(chrome.chat.get().on, frame));
     if let Ok(mut guard) = engine.layout().try_borrow_mut() {
         if let Some(layout) = guard.as_mut().filter(|layout| layout.topbar_start != start) {
             layout.topbar_start = start;
@@ -323,6 +389,14 @@ pub fn install(engine: &Rc<Engine>) {
         Phase::Simulation,
         Rc::new(|_, engine, _| {
             engine.gui().chrome.late.set(true);
+            Ok(())
+        }),
+    );
+    engine.state.borrow_mut().sched.add_hook(
+        Phase::Render,
+        Rc::new(|_, engine, _| {
+            let window = &engine.gui().chrome.unibar.window;
+            window.set(window.get() + 1);
             Ok(())
         }),
     );
@@ -391,6 +465,16 @@ pub fn install(engine: &Rc<Engine>) {
                         // off goes at once)
                         let from = if late { frame + 1 } else { frame };
                         let turned_on = on && !value.on;
+                        if name == "Chat" {
+                            if frame == 0 {
+                                // (the client's core scripts find it so)
+                                chrome.unibar.said.set((0, on));
+                            } else if !chrome.unibar.takes(on) {
+                                continue;
+                            } else if on != value.on {
+                                chrome.unibar.turn(on, from);
+                            }
+                        }
                         value.set(on, from, frame);
                         switch.set(value);
                         if name == "Health" && turned_on && frame > 0 {
@@ -476,16 +560,23 @@ pub fn install(engine: &Rc<Engine>) {
 
 /// The health bar sees the followed Humanoid's Health (`showing`: with Health off it sees nothing): a drop of at least
 /// [`HURT_DROP`] of its MaxHealth since it last saw one, of this Humanoid or an earlier one, is a hit whose flash starts in
-/// frame `from` (the frame that draws what a script did), a run's first one a frame earlier (as a client's first is)
+/// frame `from` (the frame that draws what a script did), a run's first one a frame earlier (as a client's first is). One while
+/// an earlier one's flash comes up is no hit (measured frame by frame, T1: 42 second hits 1 to 42 frames after a first, and 21
+/// trains of 4 to 14, two sessions)
 fn see(chrome: &Chrome, state: &State, reflection: &super::Reflection, from: u64, showing: bool) {
     let Some(humanoid) = chrome.followed.get().humanoid.filter(|&id| showing && state.dom.get(id).is_some()) else { return };
     let number = |name: &str| reflection.name_id(name).and_then(|id| state.dom.raw_get(humanoid, id)).and_then(Value::as_number);
     let (now, max) = (number("Health").unwrap_or(100.0), number("MaxHealth").unwrap_or(100.0));
     if let Some(before) = chrome.seen.replace(Some(now)) {
         if before - now >= HURT_DROP * max - 1e-9 && before > now {
-            let left = chrome.hit.get().and_then(|hit| hurt_transparency(hit, state.sched.frame, state.sched.frame_duration));
-            let first = chrome.hit.get().is_none();
-            chrome.hit.set(Some(Hit { frame: from - u64::from(first), from: left.unwrap_or(1.0) }));
+            let duration = state.sched.frame_duration;
+            let last = chrome.hit.get();
+            let before = from.saturating_sub(1);
+            if last.is_some_and(|hit| hurt_comes_up(hit, before, duration)) {
+                return;
+            }
+            let left = last.and_then(|hit| hurt_transparency(hit, before, duration));
+            chrome.hit.set(Some(Hit { frame: from - u64::from(last.is_none()), from: left.unwrap_or(1.0) }));
         }
     }
 }
@@ -570,29 +661,25 @@ fn toggle_list(engine: &Engine, on: bool) {
     engine.gui().chrome.user_list.set(switch);
 }
 
-/// Whether the GUI moves this frame on its own (the Unibar or the player list moving, a flash showing; their last frame
-/// included): a session exports such a frame though nothing of the game's changed
+/// Whether the GUI may have moved on its own since it was last drawn (the Unibar or the player list moving, a switch turned,
+/// a flash showing; their last frame included): a session exports such a frame though nothing of the game's changed
 pub fn animating(engine: &Engine) -> bool {
     if !shown(engine) {
         return false;
     }
     let chrome = &engine.gui().chrome;
-    let (frame, frame_duration) = {
-        let state = engine.state.borrow();
-        (state.sched.frame, state.sched.frame_duration)
-    };
-    let within = |switch: Switch, frames: usize| switch.age(frame).is_some_and(|age| (age as usize) <= frames);
-    if within(chrome.chat.get(), ON_STEPS.len().max(OFF_STEPS.len()))
-        || within(chrome.player_list.get(), SLIDE.len() + 1)
-        || within(chrome.topbar.get(), 3)
-        || within(chrome.user_list.get(), SLIDE.len().max(SLIDE_OUT.len()) + 1)
-    {
-        return true;
-    }
-    if within(chrome.health.get(), 2) || frame <= chrome.settling.get() {
-        return true;
-    }
-    chrome.hit.get().is_some_and(|hit| hurt_transparency(hit, frame.saturating_sub(1), frame_duration).is_some())
+    let frame_duration = engine.state.borrow().sched.frame_duration;
+    // (since the frame the picture is of: one that stands for several frames, as at a low frame rate, holds every change
+    // between two of them)
+    let drawn = chrome.drawn.get();
+    let moved = |switch: Switch, frames: u64| switch.since.is_some_and(|since| since + frames >= drawn);
+    moved(chrome.chat.get(), UNIBAR_FRAMES)
+        || moved(chrome.player_list.get(), SLIDE.len() as u64 + 1)
+        || moved(chrome.topbar.get(), 3)
+        || moved(chrome.user_list.get(), SLIDE.len().max(SLIDE_OUT.len()) as u64 + 1)
+        || moved(chrome.health.get(), 2)
+        || drawn <= chrome.settling.get()
+        || chrome.hit.get().is_some_and(|hit| hurt_transparency(hit, drawn, frame_duration).is_some())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -610,6 +697,7 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
         let state = engine.state.borrow();
         (state.sched.frame, state.sched.frame_duration)
     };
+    chrome.drawn.set(frame);
     let w = Writer { engine };
     let kind = engine.options.profile.device.kind();
     let (touch, gamepad) = (kind.touch(), kind == DeviceKind::Gamepad);
@@ -624,15 +712,8 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     }));
     w.set(tree.unibar, "Visible", Value::Bool(!gamepad));
     let chat = chrome.chat.get();
-    let steps = if chat.on { ON_STEPS } else { OFF_STEPS };
-    let edge = match chat.age(frame) {
-        Some(age) => steps[(age as usize).min(steps.len() - 1)],
-        None => steps[steps.len() - 1],
-    };
-    let glyph = match chat.age(frame) {
-        Some(0) => !chat.on,
-        _ => chat.on,
-    };
+    let edge = chrome.unibar.edge(chat.on, frame);
+    let glyph = chrome.unibar.glyph(chat.on, frame);
     w.set(tree.unibar, "Size", udim2(0.0, edge - 68.0, 0.0, 44.0));
     w.set(tree.chat_icon, "Visible", Value::Bool(glyph));
     for (index, (hit, disc)) in tree.items.iter().enumerate() {
@@ -726,18 +807,32 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     }
 }
 
-/// The flash's ImageTransparency `frame` frames into a hit (None once it is over): from where it was to 0 over 0.1 s,
-/// held two frames more (to 2/15 s), then back to 1 over 0.5 s, linearly (rendered captures frame by frame: two
+/// How long a flash comes up
+const HURT_RISE: f64 = 0.1;
+
+/// The seconds from a hit's frame to `frame`
+fn hurt_time(hit: Hit, frame: u64, frame_duration: f64) -> f64 {
+    frame.saturating_sub(hit.frame) as f64 * if frame_duration > 0.0 { frame_duration } else { 1.0 / 60.0 }
+}
+
+/// Whether a hit's flash comes up in `frame`
+fn hurt_comes_up(hit: Hit, frame: u64, frame_duration: f64) -> bool {
+    hit.from > 0.0 && hurt_time(hit, frame, frame_duration) < HURT_RISE - 1e-9
+}
+
+/// The flash's ImageTransparency in `frame` (None once it is over): from where it was to 0 over 0.1 s, held two frames more (to
+/// 2/15 s; a hit at the fullest holds it one), then back to 1 over 0.5 s, linearly (rendered captures frame by frame: two
 /// sessions identical, and a second hit during the first's fade starting from where that left it)
 fn hurt_transparency(hit: Hit, frame: u64, frame_duration: f64) -> Option<f64> {
     const HELD: f64 = 2.0 / 15.0;
-    let t = frame.saturating_sub(hit.frame) as f64 * if frame_duration > 0.0 { frame_duration } else { 1.0 / 60.0 };
-    if t < 0.1 {
-        Some(hit.from * (1.0 - t / 0.1))
-    } else if t < HELD {
+    let t = hurt_time(hit, frame, frame_duration);
+    let held = if hit.from > 0.0 { HELD } else { 1.0 / 60.0 };
+    if hurt_comes_up(hit, frame, frame_duration) {
+        Some(hit.from * (1.0 - t / HURT_RISE))
+    } else if t < held {
         Some(0.0)
-    } else if t < HELD + 0.5 - 1e-9 {
-        Some((t - HELD) / 0.5)
+    } else if t < held + 0.5 - 1e-9 {
+        Some((t - held) / 0.5)
     } else {
         None
     }
@@ -1732,6 +1827,91 @@ mod tests {
         let again = Hit { frame: 20, from: 1.0 / 30.0 };
         assert!((hurt_transparency(again, 23, 1.0 / 60.0).unwrap() - 1.0 / 60.0).abs() < 1e-9);
     }
+
+    /// Every width of the Unibar a 0.747 client drew in trains of 1 to 6 calls turning chat off and on (data/studio/
+    /// topbar-motion.json: the calls' frames, and the width read each Heartbeat from the frame before the first; the calls
+    /// were made in a Heartbeat handler, so a call in frame n counts from frame n + 1)
+    #[test]
+    fn the_unibar_follows_calls_in_between_as_a_client_does() {
+        let data: serde_json::Value = serde_json::from_str(include_str!("../../../data/studio/topbar-motion.json")).expect("topbar-motion.json");
+        let (mut frames, mut wrong) = (0, Vec::new());
+        for train in data["chat"].as_array().unwrap() {
+            let mut on = train["on"] == true;
+            let unibar = Unibar::default();
+            let calls: Vec<u64> = train["calls"].as_array().unwrap().iter().map(|call| call.as_u64().unwrap()).collect();
+            for (frame, width) in train["widths"].as_array().unwrap().iter().enumerate() {
+                // (a call made in frame n shows from n + 1 on: the widths before it are read in n)
+                let frame = frame as u64;
+                if calls.iter().any(|&call| call + 1 == frame) {
+                    on = !on;
+                    unibar.turn(on, frame);
+                }
+                frames += 1;
+                if unibar.edge(on, frame) - 68.0 != width.as_f64().unwrap() {
+                    wrong.push((train["calls"].to_string(), frame, unibar.edge(on, frame) - 68.0, width.as_f64().unwrap()));
+                }
+            }
+        }
+        assert!(frames > 2000, "{frames}");
+        assert!(wrong.is_empty(), "{} of {frames}: {wrong:?}", wrong.len());
+    }
+
+    /// Of the calls in one window the first that changes what StarterGui says shows (a 0.747 client: off and on in a handler
+    /// leaves chat off, on and off leaves it on); one from a Heartbeat handler and one in the next frame's simulation step
+    /// leave the Unibar where it is
+    #[test]
+    fn calls_in_one_frame_show_as_in_a_client() {
+        let unibar = Unibar::default();
+        let takes = |calls: &[bool]| -> Vec<bool> {
+            unibar.window.set(unibar.window.get() + 1);
+            calls.iter().map(|&on| unibar.takes(on)).collect()
+        };
+        assert_eq!(takes(&[false, true]), [true, false]);
+        assert_eq!(takes(&[true, false, true]), [false, true, false]);
+        assert_eq!(takes(&[false, false, true]), [true, false, false]);
+        assert_eq!(takes(&[false]), [true]);
+        unibar.turn(false, 10);
+        unibar.turn(true, 10);
+        assert_eq!(unibar.edge(true, 11), 164.0);
+        unibar.turn(false, 20);
+        assert_eq!((unibar.edge(false, 20), unibar.edge(false, 21), unibar.edge(false, 60)), (164.0, 138.0, 120.0));
+        // (chat's glyph goes and comes the frame after each)
+        unibar.turn(true, 70);
+        unibar.turn(false, 71);
+        assert_eq!([69, 70, 71, 72, 73].map(|frame| unibar.glyph(false, frame)), [false, false, true, false, false]);
+    }
+
+    /// The flash of every train of hits a 0.747 client showed (data/studio/topbar-motion.json: the frames of the hits, made in a
+    /// Heartbeat handler, and the overlay's ImageTransparency read each Heartbeat from the first hit's): hits while it comes up
+    /// change nothing, at its fullest they hold it, in its fade they start it again
+    #[test]
+    fn hits_during_a_flash_show_as_in_a_client() {
+        let data: serde_json::Value = serde_json::from_str(include_str!("../../../data/studio/topbar-motion.json")).expect("topbar-motion.json");
+        let duration = 1.0 / 60.0;
+        let (mut frames, mut wrong) = (0, Vec::new());
+        for train in data["hits"].as_array().unwrap() {
+            let hits: Vec<u64> = train["hits"].as_array().unwrap().iter().map(|hit| hit.as_u64().unwrap()).collect();
+            // (an earlier flash, over: the session's first is a frame ahead)
+            let mut hit = Some(Hit { frame: 0, from: 1.0 });
+            let start = 1000;
+            for (frame, read) in train["transparency"].as_array().unwrap().iter().enumerate() {
+                let frame = start + frame as u64;
+                if hits.iter().any(|&at| start + at + 1 == frame) {
+                    let last = hit.unwrap();
+                    if !hurt_comes_up(last, frame - 1, duration) {
+                        hit = Some(Hit { frame, from: hurt_transparency(last, frame - 1, duration).unwrap_or(1.0) });
+                    }
+                }
+                frames += 1;
+                let shown = hurt_transparency(hit.unwrap(), frame, duration).unwrap_or(1.0);
+                if (shown - read.as_f64().unwrap()).abs() > 1e-4 {
+                    wrong.push((train["hits"].to_string(), frame - start, shown, read.as_f64().unwrap()));
+                }
+            }
+        }
+        assert!(frames > 2000, "{frames}");
+        assert!(wrong.is_empty(), "{} of {frames}: {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+    }
 }
 
 #[cfg(test)]
@@ -1984,11 +2164,17 @@ end
             let node = run["nodes"].as_array().unwrap().iter().find(|node| node["name"] == name).unwrap();
             node["props"]["text"].as_str().unwrap().split(' ').skip(1).map(|value| value.parse().unwrap()).collect()
         };
+        // (the Unibar's right edge, the frames after a call, the call's own first)
+        const OFF: &[f64] = &[164.0, 138.0, 135.0, 128.0, 125.0, 123.0, 122.0, 121.0, 120.0];
+        const ON: &[f64] = &[
+            120.0, 145.0, 148.0, 155.0, 158.0, 160.0, 161.0, 162.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0, 163.0,
+            163.0, 163.0, 163.0, 164.0,
+        ];
         for (name, steps, settled, held) in [
-            ("PreSimulationOff", super::OFF_STEPS, 120.0, 0),
-            ("PreSimulationOn", super::ON_STEPS, 164.0, 0),
-            ("HeartbeatOff", super::OFF_STEPS, 120.0, 1),
-            ("HeartbeatOn", super::ON_STEPS, 164.0, 1),
+            ("PreSimulationOff", OFF, 120.0, 0),
+            ("PreSimulationOn", ON, 164.0, 0),
+            ("HeartbeatOff", OFF, 120.0, 1),
+            ("HeartbeatOn", ON, 164.0, 1),
         ] {
             let seen = read(name);
             assert!(seen[..held].iter().all(|&edge| edge == steps[0]), "{name} {seen:?}");
