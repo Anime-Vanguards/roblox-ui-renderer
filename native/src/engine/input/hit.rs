@@ -6,6 +6,12 @@
 //! Measured in Studio (notes/interaction.md): every GuiObject under the cursor takes part (occluded
 //! ones too), whatever its Active / transparency; Interactable = false objects get no input.
 //!
+//! The shape of an object is its turned rect (the same one for a negative size), rounded by its first UICorner child
+//! (the four corner radii, each at most half the shorter side; a UIStroke adds nothing, a parent's corner rounds nothing
+//! of its children): the closed circle of each corner, measured point by point in a 0.747 client
+//! (data/studio/hit-shapes.json). A ScrollingFrame's is also within its unturned rect. A mouse press on a TextBox and the
+//! wheel, the scroll bar and a finger's drag of a ScrollingFrame go by its unturned rect instead ([`Area`]).
+//!
 //! Culled objects take no part (measured in a 0.747 client, GetGuiObjectsAtPosition and mouse input
 //! agree; notes/interaction.md "Hit-test geometry"): a turned object whose unturned rect lies wholly
 //! outside its clip, and an AutomaticSize object whose centre is not strictly inside its clip (turned
@@ -22,36 +28,62 @@ use std::rc::Rc;
 
 use crate::engine::GuiEngine;
 use crate::engine::{
-    Engine, InstanceId, State,
+    ClassId, Engine, InstanceId, NameId, Reflection, State,
     layout::{Layout, Record, Transform, absolute_position, record::{compose, rotation_about}},
     value::Value,
 };
 
 use super::Input;
 
-/// A CanvasGroup the entry is drawn in: its rect, matrix and whether it is culled.
+/// A CanvasGroup the entry is drawn in: its rect, and whether it is culled. A turned one cuts nothing off its descendants
+/// (None; measured in a 0.747 client, OT3, though it draws them in its turned rect alone).
 #[derive(Clone, Debug)]
 pub struct Group {
-    pub rect: [f64; 4],
-    pub matrix: Option<Transform>,
+    pub rect: Option<[f64; 4]>,
     pub culled: bool,
+}
+
+/// What an object's unturned, unrounded rect is for, besides its shape
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Area {
+    /// Nothing: its shape is all an input meets
+    Shape,
+    /// A TextBox: the mouse's left button takes focus by the rect alone
+    TextBox,
+    /// A ScrollingFrame: the wheel, the bar and a finger's drag meet the rect; its shape is within it
+    Scroller,
+}
+
+/// An object an input may meet at a point ([`Input::under`])
+#[derive(Clone, Copy, Debug)]
+pub struct Under {
+    pub id: InstanceId,
+    pub area: Area,
+    /// The point is in its shape
+    pub shape: bool,
+    /// ... in its unturned rect (a TextBox or ScrollingFrame)
+    pub rect: bool,
+    /// A ScrollingFrame that keeps the movement of a press here from what is below it (mod.rs `move_to`): an unturned one by
+    /// its rect, clipped or not (a turned one: by its shape; a client's rule for it is not known)
+    pub near: bool,
 }
 
 /// One GuiObject of the draw order.
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub id: InstanceId,
-    /// The record's X, Y, W, H
+    /// The record's X, Y, W, H (a negative size the other way round)
     pub rect: [f64; 4],
+    /// The same at its AbsolutePosition, unturned
+    pub flat: [f64; 4],
+    pub area: Area,
     /// None = identity
     pub matrix: Option<Transform>,
     pub clip: Option<[f64; 4]>,
     pub culled: bool,
     pub groups: Option<Rc<Vec<Group>>>,
-    /// The corner radius its hit area is rounded by (GUI px; 0: square). Only Roblox's own GUI's objects take it
-    /// (chrome.rs): a 0.747 client rounds every GuiObject's hit area by its UICorner, which the game's GUI does not
-    /// follow here yet
-    pub round: f64,
+    /// The radii its UICorner rounds its shape by, GUI px: top left, top right, bottom right, bottom left
+    pub corners: [f64; 4],
 }
 
 const IDENTITY: Transform = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -67,12 +99,17 @@ pub fn to_local(m: &Option<Transform>, x: f64, y: f64) -> (f64, f64) {
     ((m[3] * dx - m[2] * dy) / determinant, (-m[1] * dx + m[0] * dy) / determinant)
 }
 
+/// A rect of a negative width or height the other way round (a 0.747 client hits and clips by it)
+fn upright(x: f64, y: f64, w: f64, h: f64) -> [f64; 4] {
+    [if w < 0.0 { x + w } else { x }, if h < 0.0 { y + h } else { y }, w.abs(), h.abs()]
+}
+
 /// Clipping.Rect(Record, true)
 fn clip_rect(record: &Record) -> [f64; 4] {
     let (x, y) = absolute_position(record);
     match record.window {
         Some(window) => [x + window.x - record.x, y + window.y - record.y, window.w, window.h],
-        None => [x, y, record.w, record.h],
+        None => upright(x, y, record.w, record.h),
     }
 }
 
@@ -108,6 +145,23 @@ struct Item {
     children: Vec<Item>,
 }
 
+/// UICorner's class and its radii's names, top left, top right, bottom right, bottom left
+#[derive(Clone, Copy)]
+struct Corner {
+    class: ClassId,
+    radii: [NameId; 4],
+}
+
+impl Corner {
+    fn new(reflection: &Reflection) -> Option<Corner> {
+        let name = |name| reflection.name_id(name);
+        Some(Corner {
+            class: reflection.class_id("UICorner")?,
+            radii: [name("TopLeftRadius")?, name("TopRightRadius")?, name("BottomRightRadius")?, name("BottomLeftRadius")?],
+        })
+    }
+}
+
 struct Collect<'a> {
     input: &'a Input,
     state: &'a State,
@@ -117,8 +171,7 @@ struct Collect<'a> {
     sequence: u32,
     /// AutomaticSize.None
     auto_none: Option<u32>,
-    /// Whether the objects' UICorners round their hit areas (Roblox's own GUI)
-    rounded: bool,
+    corner: Option<Corner>,
 }
 
 /// What a node's children inherit besides the matrix and clip: whether a ScrollingFrame above is scrolled away
@@ -156,15 +209,26 @@ impl Collect<'_> {
         })
     }
 
-    /// The radius a UICorner child gives `id`'s corners: its TopLeftRadius' scale of the shorter side plus its offset, at
-    /// most half the shorter side (0 without one)
-    fn corner_radius(&self, id: InstanceId, w: f64, h: f64) -> f64 {
-        let (Some(corner), Some(name)) = (self.input.reflection.class_id("UICorner"), self.input.reflection.name_id("TopLeftRadius")) else { return 0.0 };
-        let Some(child) = self.state.dom.find_child_of_class(id, corner) else { return 0.0 };
-        let short = w.min(h);
-        match self.state.dom.raw_get(child, name) {
-            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64).clamp(0.0, short / 2.0),
+    /// The radii `id`'s first UICorner child gives its corners: each corner's scale of the shorter side plus its offset
+    /// (scaled by the UIScales above), at most half the shorter side (0 without one)
+    fn corners(&self, id: InstanceId, record: &Record) -> [f64; 4] {
+        let Some(corner) = self.corner else { return [0.0; 4] };
+        let Some(child) = self.state.dom.find_child_of_class(id, corner.class) else { return [0.0; 4] };
+        let short = record.w.abs().min(record.h.abs());
+        corner.radii.map(|name| match self.state.dom.raw_get(child, name) {
+            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * record.scale).clamp(0.0, short / 2.0),
             _ => 0.0,
+        })
+    }
+
+    fn area(&self, id: InstanceId) -> Area {
+        let class = self.state.dom.at(id).class;
+        if self.input.class_is(class, self.input.c.TextBox) {
+            Area::TextBox
+        } else if Some(class) == self.input.c.ScrollingFrame {
+            Area::Scroller
+        } else {
+            Area::Shape
         }
     }
 
@@ -209,12 +273,17 @@ impl Collect<'_> {
             let auto = !inherit.scrolled && auto_culled(self.input, self.state, self.auto_none, child, record, node_clip);
             let entry = Entry {
                 id: child,
-                rect: [record.x, record.y, record.w, record.h],
+                rect: upright(record.x, record.y, record.w, record.h),
+                flat: {
+                    let (x, y) = absolute_position(record);
+                    upright(x, y, record.w, record.h)
+                },
+                area: self.area(child),
                 matrix: child_matrix,
                 clip: node_clip,
                 culled: rotation_culled || (auto && !self.is_text(child)) || (inherit.culled_parent && !child_rotated),
                 groups: groups.clone(),
-                round: if self.rounded { self.corner_radius(child, record.w, record.h) } else { 0.0 },
+                corners: self.corners(child, record),
             };
             let culled = rotation_culled;
             let child_inherit = Inherit {
@@ -242,7 +311,7 @@ impl Collect<'_> {
             }
             let child_groups = if is_group {
                 let mut list = groups.as_ref().map(|g| (**g).clone()).unwrap_or_default();
-                list.push(Group { rect: [record.x, record.y, record.w, record.h], matrix: child_matrix, culled });
+                list.push(Group { rect: (!child_rotated).then(|| upright(record.x, record.y, record.w, record.h)), culled });
                 Some(Rc::new(list))
             } else {
                 groups.clone()
@@ -452,7 +521,7 @@ impl Input {
                 rotation_clipping: engine.options.clips_descendants_supports_rotation,
                 sequence: 0,
                 auto_none: engine.reflection.enum_item("AutomaticSize", "None"),
-                rounded: crate::engine::chrome::is_root(engine, root),
+                corner: Corner::new(&engine.reflection),
             };
             let mut tree = Item { entry: None, z: 0.0, sequence: 0, group: false, children: Vec::new() };
             collect.visit(root, &mut tree, &mut out, None, None, None, Inherit::default());
@@ -483,10 +552,31 @@ impl Input {
     }
 
     /// Hit.At: the interactable GuiObjects under the screen point, topmost first.
+    pub fn hit_at(&self, engine: &Engine, x: f64, y: f64) -> Vec<InstanceId> {
+        self.query(engine, x, y, |entry| contains(entry, x, y).then_some(entry.id))
+    }
+
+    /// The interactable GuiObjects whose shape holds the screen point, and every TextBox and ScrollingFrame, topmost first
+    pub fn under(&self, engine: &Engine, x: f64, y: f64) -> Vec<Under> {
+        self.query(engine, x, y, |entry| {
+            let shape = contains(entry, x, y);
+            let special = entry.area != Area::Shape;
+            let under = Under {
+                id: entry.id,
+                area: entry.area,
+                shape,
+                rect: special && in_rect(entry, x, y),
+                near: entry.area == Area::Scroller && (shape || (entry.matrix.is_none() && !entry.culled && within(&entry.flat, x, y))),
+            };
+            (under.shape || (entry.area != Area::Shape && !entry.culled)).then_some(under)
+        })
+    }
+
+    /// What `pick` takes of the interactable entries, topmost first.
     /// Profile: the "hitTesting" bucket (draw order included), hitQueries, hitEntries, and
     /// hitQueryHits for a repeated query (same draw order and point), which the Luau runtime answers
     /// from its same-point cache (this port recomputes it; the result is the same).
-    pub fn hit_at(&self, engine: &Engine, x: f64, y: f64) -> Vec<InstanceId> {
+    fn query<R>(&self, engine: &Engine, x: f64, y: f64, pick: impl Fn(&Entry) -> Option<R>) -> Vec<R> {
         crate::engine::profile::enter("hitTesting");
         crate::engine::profile::count("hitQueries", 1);
         let order = self.draw_order(engine);
@@ -501,8 +591,7 @@ impl Input {
             }
         }
         let state = engine.state.borrow();
-        let result =
-            order.iter().rev().filter(|entry| contains(entry, x, y) && self.interactable(&state, entry.id)).map(|entry| entry.id).collect();
+        let result = order.iter().rev().filter_map(|entry| pick(entry).filter(|_| self.interactable(&state, entry.id))).collect();
         crate::engine::profile::leave();
         result
     }
@@ -511,41 +600,52 @@ impl Input {
 /// Measured (probes/hit-geometry.luau, 5009 points): rects and clips are closed on all four edges.
 const EPSILON: f64 = 1e-6;
 
-/// Hit.Contains: inside the entry's (rotated) rect and its clip.
-pub fn contains(entry: &Entry, x: f64, y: f64) -> bool {
+/// Whether (x, y) is cut off from the entry: culled, outside a CanvasGroup it is drawn in, or outside its clip
+fn cut_off(entry: &Entry, x: f64, y: f64) -> bool {
     if entry.culled {
-        return false;
+        return true;
     }
     if let Some(groups) = &entry.groups {
         for group in groups.iter() {
-            if group.culled {
-                return false;
-            }
-            let (gx, gy) = to_local(&group.matrix, x, y);
-            let r = group.rect;
-            if gx < r[0] - EPSILON || gy < r[1] - EPSILON || gx > r[0] + r[2] + EPSILON || gy > r[1] + r[3] + EPSILON {
-                return false;
+            if group.culled || group.rect.is_some_and(|rect| !within(&rect, x, y)) {
+                return true;
             }
         }
     }
-    if let Some(clip) = entry.clip {
-        if clip[2] <= 0.0 || clip[3] <= 0.0 {
-            return false;
-        }
-        if x < clip[0] - EPSILON || y < clip[1] - EPSILON || x > clip[0] + clip[2] + EPSILON || y > clip[1] + clip[3] + EPSILON {
-            return false;
-        }
-    }
+    entry.clip.is_some_and(|clip| clip[2] <= 0.0 || clip[3] <= 0.0 || !within(&clip, x, y))
+}
+
+fn within(r: &[f64; 4], x: f64, y: f64) -> bool {
+    x >= r[0] - EPSILON && y >= r[1] - EPSILON && x <= r[0] + r[2] + EPSILON && y <= r[1] + r[3] + EPSILON
+}
+
+/// Hit.Contains: inside the entry's shape (its turned, rounded rect) and its clip.
+pub fn contains(entry: &Entry, x: f64, y: f64) -> bool {
+    !cut_off(entry, x, y) && (entry.area != Area::Scroller || entry.matrix.is_none() || within(&entry.flat, x, y)) && in_shape(entry, x, y)
+}
+
+/// Inside the entry's turned, rounded rect
+fn in_shape(entry: &Entry, x: f64, y: f64) -> bool {
     let (lx, ly) = to_local(&entry.matrix, x, y);
-    let r = entry.rect;
-    let inside = lx >= r[0] - EPSILON && ly >= r[1] - EPSILON && lx <= r[0] + r[2] + EPSILON && ly <= r[1] + r[3] + EPSILON;
-    if !inside || entry.round <= 0.0 {
-        return inside;
+    let r = &entry.rect;
+    if !within(r, lx, ly) {
+        return false;
     }
-    // (a rounded corner: outside the circle of the corner it is in; measured, a 0.747 client: a 44 px round button
-    // misses at (6, 6) from its corner and takes (10, 10), one of radius 8 misses at (1, 1) and takes (3, 3))
-    let radius = entry.round;
-    let cx = lx.clamp(r[0] + radius, r[0] + r[2] - radius);
-    let cy = ly.clamp(r[1] + radius, r[1] + r[3] - radius);
-    (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy) <= radius * radius + EPSILON
+    // (the corner's circle where the point is in its square; at most one is, the radii being at most half a side)
+    let right = lx > r[0] + r[2] / 2.0;
+    let below = ly > r[1] + r[3] / 2.0;
+    let radius = entry.corners[match (right, below) {
+        (false, false) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+        (false, true) => 3,
+    }];
+    let dx = if right { lx - (r[0] + r[2] - radius) } else { r[0] + radius - lx };
+    let dy = if below { ly - (r[1] + r[3] - radius) } else { r[1] + radius - ly };
+    dx <= 0.0 || dy <= 0.0 || dx * dx + dy * dy <= radius * radius + EPSILON
+}
+
+/// Inside the entry's unturned, unrounded rect and its clip ([`Area`])
+pub fn in_rect(entry: &Entry, x: f64, y: f64) -> bool {
+    !cut_off(entry, x, y) && within(&entry.flat, x, y)
 }

@@ -3185,7 +3185,8 @@ end
 /// neither scrolls it nor counts as processed; when the dragging finger lifts the frame coasts until the other finger's
 /// next move takes it over, and that finger scrolls past its own 10 px. A drag that starts on a button inside the frame
 /// gives it MouseButton1Down and Up but no Click or Activated; a tap on the frame is not processed at the release, a
-/// drag is, and its UIS InputEnded comes before the frame's MouseLeave; the frame gets no InputChanged once it scrolls.
+/// drag is, and its UIS InputEnded comes before the frame's MouseLeave; the frame gets no InputChanged from a drag that
+/// starts on an Active button in it.
 #[test]
 fn touch_drag_with_two_fingers_matches_a_client() {
     let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
@@ -3277,7 +3278,8 @@ Joined = table.concat(Log, ", ")
 assert(string.find(Joined, "Inner.MouseButton1Down", 1, true) and string.find(Joined, "Inner.MouseButton1Up", 1, true), Joined)
 assert(not string.find(Joined, "Inner.MouseButton1Click", 1, true) and not string.find(Joined, "Inner.Activated", 1, true), Joined)
 assert(string.find(Joined, "UIS.InputEnded 200 true, S.MouseLeave", 1, true), Joined)
-assert(string.find(Joined, "S.InputChanged 218", 1, true) and not string.find(Joined, "S.InputChanged 215", 1, true), Joined)
+-- (the frame is only hovered below the button: no InputChanged, measured in two more clients, OT3)
+assert(not string.find(Joined, "S.InputChanged", 1, true), Joined)
 for _ = 1, 120 do
 	StepDisplay(1 / 60)
 end
@@ -4999,6 +5001,13 @@ end
 function VIM:SendMouseButtonEvent(x, y, button, down)
 	Dispatch({ type = if down then "down" else "up", x = x, y = y, button = button + 1 })
 end
+function VIM:HandleGamepadConnect() end
+function VIM:HandleGamepadButtonInput(_, code, value)
+	Dispatch({ type = "key", key = code.Name, down = value == 1 })
+end
+function VIM:SendMouseWheelEvent(x, y, forward)
+	Dispatch({ type = "wheel", x = x, y = y, notches = if forward then 1 else -1 })
+end
 -- (the kit's prelude waits until UserInputService has seen an injected event, which a client takes a frame to deliver,
 -- then two frames: three frames a step, which Activated's click count can tell apart from two)
 local function touchAt(id, state, x, y)
@@ -5125,6 +5134,105 @@ fn stacked_mouse_input_matches_a_client() {
 fn more_stacks_match_a_client() {
     stacked_cases(&["stack5_touch", "stack5_mouse", "mbuttons", "mlegacy"]);
 }
+
+/// Objects with a UICorner, turned ones and negative sizes, and what meets an object by its rect instead (OT3): see
+/// hit.rs. Each case ran in two sessions of a 0.747 client with identical logs.
+#[test]
+fn rounded_objects_take_the_mouse_as_a_client_does() {
+    stacked_cases(&["round_mouse", "round2_mouse", "round3_mouse", "round4_mouse", "round5_mouse", "round6_mouse", "round7_mouse"]);
+}
+
+/// The D-pad over 84 random buttons without and with UICorners (UDim 1, 0), every button and direction (336 presses, two
+/// sessions identical): the corners change four picks, where a button over another's centre no longer covers it.
+#[test]
+fn rounded_buttons_navigate_as_in_a_client() {
+    stacked_cases(&["nav"]);
+}
+
+#[test]
+fn rounded_objects_take_a_finger_as_a_client_does() {
+    stacked_cases(&["round_touch", "round2_touch", "round3_touch", "round4_touch", "round5_touch"]);
+}
+
+/// Where GetGuiObjectsAtPosition lists an object in a 0.747 client (data/studio/hit-shapes.json, two sessions identical):
+/// 124 objects scanned point by point: every class with a UICorner, radii by scale and offset, below zero and over half the
+/// shorter side, per corner, under UIScales, turned (their own Rotation and a parent's), with strokes and borders, of negative
+/// and zero size, ScrollingFrames cut to their unturned rects, children of rounded parents that clip (by their rects), and
+/// fractions of a point (rounded, a half up).
+#[test]
+fn hit_shapes_match_a_client() {
+    let data: Json = serde_json::from_str(include_str!("../../../../data/studio/hit-shapes.json")).expect("hit-shapes.json");
+    for set in data["sets"].as_array().unwrap() {
+        let (lua, engine) = start_with(1280.0, 720.0, "play", None);
+        let cases = set["cases"].as_object().unwrap();
+        let rows: String = cases.iter().map(|(name, case)| format!("[{name:?}] = {{ {}, {} }}, ", case["at"], case["rows"])).collect();
+        let fractions: String = set["fractions"].as_array().into_iter().flatten().map(|row| format!("{row}, ")).collect();
+        let build = set["build"].as_str().unwrap();
+        let source = format!(
+            "local DROP = {{}}\n{STACKED_PRELUDE}\n{build}\nlocal Rows = {{ {rows} }}\nlocal Fractions = {{ {fractions} }}\n{HIT_SHAPES}"
+        );
+        run(&lua, &engine, &source);
+    }
+}
+
+/// Checks the objects of a set of data/studio/hit-shapes.json (`cases`) against the client's rows: their places and sizes, and
+/// in every row the points around both ends of the client's run and its middle (or five across a row it has none in)
+const HIT_SHAPES: &str = r##"
+UpdateAll()
+local Bad = {}
+local function Listed(O, X, Y)
+	for _, Hit in PlayerGui:GetGuiObjectsAtPosition(X, Y) do
+		if Hit == O then
+			return true
+		end
+	end
+	return false
+end
+for _, C in cases do
+	local Client = assert(Rows[C.name], C.name)
+	local P, Z = C.target.AbsolutePosition, C.target.AbsoluteSize
+	local At = string.format("%.9g,%.9g %.9g,%.9g", P.X - C.x, P.Y - C.y, Z.X, Z.Y)
+	if At ~= Client[1] then
+		table.insert(Bad, `{C.name} is at {At}, a client's at {Client[1]}`)
+	end
+	local ByRow = {}
+	for Y, First, Last in string.gmatch(Client[2], "(%d+):(%d+)%-(%d+)") do
+		ByRow[tonumber(Y)] = { tonumber(First), tonumber(Last) }
+	end
+	for Y = 0, C.h do
+		local Row = ByRow[Y]
+		local Points = if Row
+			then { Row[1] - 1, Row[1], Row[1] + 1, (Row[1] + Row[2]) // 2, Row[2] - 1, Row[2], Row[2] + 1 }
+			else { 0, C.w // 4, C.w // 2, C.w * 3 // 4, C.w }
+		for _, X in Points do
+			local Want = Row ~= nil and X >= Row[1] and X <= Row[2]
+			if Listed(C.target, C.x + X, C.y + Y) ~= Want then
+				table.insert(Bad, `{C.name} at {X}, {Y}: a client {if Want then "lists" else "does not list"} it`)
+				break
+			end
+		end
+	end
+end
+for _, Line in Fractions do
+	local Round
+	for _, C in cases do
+		if C.name == "r_0.5_0" then
+			Round = C
+		end
+	end
+	local Y, First, Last, Count = string.match(Line, "(%S+) (%S+) (%S+) (%S+)")
+	local Found = {}
+	for I = 0, 200 do
+		if Listed(Round.target, Round.x + I * 0.25, Round.y + tonumber(Y)) then
+			table.insert(Found, I * 0.25)
+		end
+	end
+	if Found[1] ~= tonumber(First) or Found[#Found] ~= tonumber(Last) or #Found ~= tonumber(Count) then
+		table.insert(Bad, `fractions at y {Y}: {Found[1]} {Found[#Found]} {#Found}, a client's {First} {Last} {Count}`)
+	end
+end
+assert(#Bad == 0, #Bad .. " differ: " .. table.concat(Bad, "; ", 1, math.min(#Bad, 40)))
+"##;
 
 /// Clicks where buttons of ScreenGuis of equal DisplayOrder overlap (P4d, LA-NESTED-SG): the click goes to the topmost of
 /// GetGuiObjectsAtPosition's list, which orders ScreenGuis by when they came into the PlayerGui (a subtree's ScreenGuis

@@ -4417,7 +4417,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-click": {
-			"digest": "a01ed371a1c52ae56be9c2ae3ceb8fc1b25dee7e7682f7eea6dd71c416bb6d90",
+			"digest": "5cd0968a3d1243d9e23c7bb2c723adec0aee94bc076df7fa4c315e616f9aef42",
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-default": {
@@ -4425,7 +4425,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/144hz-click": {
-			"digest": "90540d607de8949f38a2ef5f20a8bd2cea80220369d8db6c854d4941982e04bf",
+			"digest": "db5fd3db26264f2e6da8f12fcf38d7fc68a98bc08f1dc638b417c4d7714e0ab6",
 			"status": "live"
 		},
 		"live/interaction-scroll/144hz-default": {
@@ -4433,7 +4433,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-click": {
-			"digest": "1aec7d996f17c5548d8decf39ffb49eebfaa57b357997f51f798192a71ca8990",
+			"digest": "800bf3bff64a3e1d3af33897548da151838ff90cf8038948d3ca161406379b3f",
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-default": {
@@ -4509,7 +4509,7 @@
 			"status": "live"
 		},
 		"live/live-scroll/120hz-click": {
-			"digest": "d41e7757939b21b114edb8686b0ed3ed2b5cf77796a858ea0e555075e61bd1b1",
+			"digest": "93433b1ab797f9268bf4be8e7bb6a1d85ea77722a33f6676e7f0cbc2f656871c",
 			"status": "live"
 		},
 		"live/live-scroll/120hz-default": {
@@ -4517,7 +4517,7 @@
 			"status": "live"
 		},
 		"live/live-scroll/144hz-click": {
-			"digest": "97734a4e70381ffcd694087ede296e5dd0fa21ffb322b89796b6aa1634300a5b",
+			"digest": "55788dad98984819e6703662d4b6c82cb607a221b58b3f044d9e261b4ce709f2",
 			"status": "live"
 		},
 		"live/live-scroll/144hz-default": {
@@ -4529,7 +4529,7 @@
 			"status": "live"
 		},
 		"live/live-scroll/60hz-click": {
-			"digest": "6ddc3097a3f6f1407c99556d389d702bf912a53507055d50fbcb9473ebb1a2c4",
+			"digest": "d8f74c4fadeb091a280173f4956e0e4437ee111cf6e56817bf2a449637acfe9f",
 			"status": "live"
 		},
 		"live/live-scroll/60hz-default": {
@@ -4569,7 +4569,7 @@
 			"status": "live"
 		},
 		"live/live-stress/60hz-default": {
-			"digest": "1d3308393ac64f42e69006ec3ee6c813c96237fc690e44091faa7c99316cc728",
+			"digest": "bded8a817884a52620d75e2189f57314459a6a5cc9d16082cbc88e2687744aec",
 			"status": "live"
 		},
 		"live/live-stress/60hz-no-input": {
@@ -4577,7 +4577,7 @@
 			"status": "live"
 		},
 		"live/live-stress/60hz-presentation": {
-			"digest": "5b1c3a526c9734faf0e4827a29fde241136578030367ee0572e7c7bed35d2c91",
+			"digest": "6cddcd9eca24107c5552f1e34fec29162c80ffc6b696aec049bcc1e6984eed35",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/120hz-click": {
@@ -4617,7 +4617,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-28T20:37:15.741Z",
+	"recorded": "2026-11-29T01:40:08.756Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

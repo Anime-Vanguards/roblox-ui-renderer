@@ -96,9 +96,24 @@ impl Walk {
 
 /// The walk for a finger (`in_gui`: objects below a sinker of its ScreenGui are sunk) or the mouse's movement (not)
 pub(crate) fn walk(cx: &Cx, ranks: &Ranks, list: &[InstanceId], holder: Option<Holder>, in_gui: bool) -> Walk {
+    walk_past(cx, ranks, list, &[], &|o| cx.is_true(o, cx.i.n.Active), holder, in_gui)
+}
+
+/// [`walk`] with what counts as Active (`active`), where `list` holds the ScrollingFrames of `ghosts` too, whose rects hold
+/// the point but not their shapes (hit.rs): they get nothing and sink nothing but as the holder, whose place in the list
+/// they keep
+pub(crate) fn walk_past(
+    cx: &Cx,
+    ranks: &Ranks,
+    list: &[InstanceId],
+    ghosts: &[InstanceId],
+    active: &dyn Fn(InstanceId) -> bool,
+    holder: Option<Holder>,
+    in_gui: bool,
+) -> Walk {
     let holder_rank = holder.and_then(|h| ranks.of(cx, h.frame));
     let mut out = Walk { floor: None, groups: Vec::new(), sunk: FxHashSet::default() };
-    for (rank, objects) in groups(cx, ranks, list) {
+    for (rank, mut objects) in groups(cx, ranks, list) {
         if let (Some(h), Some(held), Some(r)) = (holder, holder_rank, rank) {
             if h.stops && r < held {
                 out.floor = Some(held);
@@ -123,18 +138,14 @@ pub(crate) fn walk(cx: &Cx, ranks: &Ranks, list: &[InstanceId], holder: Option<H
             }
             stops |= h.stops;
         }
-        if let Some(index) = objects.iter().position(|&o| cx.is_true(o, cx.i.n.Active)) {
+        if let Some(index) = objects.iter().position(|&o| active(o) && !ghosts.contains(&o)) {
             cut = Some(cut.map_or(index, |c: usize| c.min(index)));
             stops = true;
         }
         if let (Some(index), true) = (cut, in_gui) {
             out.sunk.extend(objects[index + 1..].iter().copied());
         }
-        // (the ScrollingFrame that holds the touch gets it below an Active object too: a drag that starts on a button
-        // inside it scrolls it, and it gets InputChanged up to the drag's start, measured P6b)
-        if let Some(h) = holder {
-            out.sunk.remove(&h.frame);
-        }
+        objects.retain(|o| !ghosts.contains(o));
         out.groups.push((rank, objects));
         if stops {
             out.floor = rank;

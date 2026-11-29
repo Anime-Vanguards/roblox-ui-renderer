@@ -80,6 +80,8 @@ pub struct Grab {
 
 #[derive(Default)]
 pub struct Scroll {
+    /// The ScrollingFrames whose thumb a press held at some time
+    thumbed: RefCell<FxHashSet<InstanceId>>,
     /// Active smooth scrolls per ScrollingFrame (insertion order)
     motions: RefCell<Vec<(InstanceId, Motion)>>,
     enabled: Cell<bool>,
@@ -147,6 +149,7 @@ impl Scroll {
     /// it ever made, each looked at by every later frame's packet and snapshot. Entries of freed
     /// frames have no effect: every reader skips ids the dom no longer has.
     pub(crate) fn forget(&self, id: InstanceId) {
+        self.thumbed.borrow_mut().remove(&id);
         let Some(slot) = self.slots.borrow_mut().remove(&id) else { return };
         let mut presented = self.presented.borrow_mut();
         presented.remove(slot);
@@ -935,7 +938,12 @@ fn thumb_start(track: f64, thumb: f64, position: f64, max: f64) -> f64 {
 }
 
 fn thumb_at(cx: &Cx, id: InstanceId, x: f64, y: f64) -> Thumb {
-    let Some((rx, ry, rw, rh, bars)) = cx.record(id, |r| (r.x, r.y, r.w, r.h, r.scroll_bars)) else { return Thumb::None };
+    let Some((rx, ry, rw, rh, bars)) = cx.record(id, |r| {
+        let (x, y) = crate::engine::layout::absolute_position(r);
+        (x, y, r.w, r.h, r.scroll_bars)
+    }) else {
+        return Thumb::None;
+    };
     let Some(bars) = bars else { return Thumb::None };
     let thickness = bars.thickness;
     let n = &cx.i.n;
@@ -972,32 +980,41 @@ fn thumb_at(cx: &Cx, id: InstanceId, x: f64, y: f64) -> Thumb {
     Thumb::None
 }
 
-/// Scrolling.Press: a left press over `list` grabs a thumb of the first ScrollingFrame whose bar
-/// is under the point. True when the press landed on a bar (thumb or track).
-pub(crate) fn press(cx: &Cx, list: &[InstanceId], x: f64, y: f64) -> bool {
-    for &id in list {
-        let is_frame = with_view(cx.engine, cx.i, |v| v.is_scrolling_frame(id));
-        if !is_frame || cx.is_false(id, cx.i.n.ScrollingEnabled) {
-            continue;
-        }
-        match thumb_at(cx, id, x, y) {
-            Thumb::Axis(vertical, ratio) => {
-                let position = cx.vector2(id, cx.i.n.CanvasPosition);
-                stop(cx, id);
-                *cx.i.scroll.grabbed.borrow_mut() = Some(Grab {
-                    target: id,
-                    vertical,
-                    start_mouse: if vertical { y } else { x },
-                    start_canvas: if vertical { position.1 } else { position.0 },
-                    ratio,
-                });
-                return true;
-            }
-            Thumb::Track => return true,
-            Thumb::None => {}
+/// Whether (x, y) is on the thumb of `id`'s scroll bar, at its unturned place, clipped or not (measured, OT3: a thumb in a
+/// clipped-away part of the frame is still grabbed)
+pub(crate) fn on_thumb(cx: &Cx, id: InstanceId, x: f64, y: f64) -> bool {
+    cx.is_scroller(id) && matches!(thumb_at(cx, id, x, y), Thumb::Axis(..))
+}
+
+/// Scrolling.Press: a left press grabs the thumb under it of the first frame of `thumbs`. True when it did, or when the
+/// press landed on a bar's track of a ScrollingFrame of `list`.
+pub(crate) fn press(cx: &Cx, thumbs: &[InstanceId], list: &[InstanceId], x: f64, y: f64) -> bool {
+    for &id in thumbs {
+        if let (true, Thumb::Axis(vertical, ratio)) = (cx.is_scroller(id), thumb_at(cx, id, x, y)) {
+            let position = cx.vector2(id, cx.i.n.CanvasPosition);
+            stop(cx, id);
+            cx.i.scroll.thumbed.borrow_mut().insert(id);
+            *cx.i.scroll.grabbed.borrow_mut() = Some(Grab {
+                target: id,
+                vertical,
+                start_mouse: if vertical { y } else { x },
+                start_canvas: if vertical { position.1 } else { position.0 },
+                ratio,
+            });
+            return true;
         }
     }
-    false
+    list.iter().any(|&id| cx.is_scroller(id) && !matches!(thumb_at(cx, id, x, y), Thumb::None))
+}
+
+/// Whether a press ever held `id`'s thumb
+pub(crate) fn thumbed(cx: &Cx, id: InstanceId) -> bool {
+    cx.i.scroll.thumbed.borrow().contains(&id)
+}
+
+/// The ScrollingFrame whose thumb a press holds
+pub(crate) fn grabbed(cx: &Cx) -> Option<InstanceId> {
+    cx.i.scroll.grabbed.borrow().map(|grab| grab.target)
 }
 
 /// Scrolling.Drag
