@@ -36,7 +36,7 @@ node tools/emulator.mjs unlink     # Remove local path override
 
 ### How scripts run
 
-Every host—one-shot `rur-native engine`, golden batch workers, `rur render`, `rur sequence`, the render service, and the desktop storybook—executes Luau identically (`native/src/engine/cli.rs`, `interpret`):
+Every host—one-shot `rur-native engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook—executes Luau identically (`native/src/engine/cli.rs`, `interpret`):
 
 - Every chunk runs in the Luau **interpreter** with client-safe globals, resolved module imports (`game`, `script.Parent.Child`, `math.floor`), and fastcall builtins.
 - Luau execution advances the emulator's virtual work clock (`os.clock`) at Roblox client prices (charging `--!native` modules at native-code prices; see `ree`'s `docs/engine.md`). Because every host uses the same interpreter and clock, frame budgets driven by `os.clock` behave identically across renders, services, and `record`.

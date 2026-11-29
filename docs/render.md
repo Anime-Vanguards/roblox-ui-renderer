@@ -148,7 +148,7 @@ device's thumbstick and jump button, Roblox's chat window, and the menu a click 
 node cli/rur.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 ```
 
-Renders every story in the project in isolated `rur-native render` child processes (killing hung trees after `--timeout` seconds and retrying crashed stories at the end via `--retries 1`). Writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
+Renders every story in the project in `--jobs` worker processes (`rur-native render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `rur-native render` process of its own instead. Writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
 
 **Sweep options:**
 - `--filter a|b`: render only stories whose path matches any pipe-separated substring.

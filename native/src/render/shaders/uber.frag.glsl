@@ -7,9 +7,38 @@
 // resampled quads) it outputs the same float (notes/gpu.md, "Measured Canvas2D arithmetic"). Keep the
 // calibrated arithmetic and its evaluation order as they are.
 #version 450
+// Variants (gpu.rs Pipelines: one pipeline per variant, all from this source). RUR_KINDS_CORE keeps the kinds 1, 15
+// and 18 in main, RUR_KINDS_IMAGE 6 and 7, RUR_KINDS_EFFECTS 2, 3, 4, 5 and 13, RUR_KINDS_COMPOSITE 11 and 17; with
+// none defined main draws every kind. What a variant leaves out is whole kinds: the arithmetic of the kinds it
+// keeps is the text below, the same in every variant. RUR_DATA_BUFFER reads the records from a storage buffer
+// (desktop) in place of the record texture (WebGL2, GLES).
+#ifdef RUR_KINDS_CORE
+#define RUR_NO_IMAGE
+#define RUR_NO_EFFECTS
+#define RUR_NO_COMPOSITE
+#endif
+#ifdef RUR_KINDS_IMAGE
+#define RUR_NO_CORE
+#define RUR_NO_EFFECTS
+#define RUR_NO_COMPOSITE
+#endif
+#ifdef RUR_KINDS_EFFECTS
+#define RUR_NO_CORE
+#define RUR_NO_IMAGE
+#define RUR_NO_COMPOSITE
+#endif
+#ifdef RUR_KINDS_COMPOSITE
+#define RUR_NO_CORE
+#define RUR_NO_IMAGE
+#define RUR_NO_EFFECTS
+#endif
 layout(set=1,binding=12) uniform sampler uPointSampler;
 
+#ifdef RUR_DATA_BUFFER
+layout(std430,set=1,binding=0) readonly buffer RecordData { vec4 uData[]; };
+#else
 layout(set=1,binding=0) uniform texture2D uData;
+#endif
 layout(set=1,binding=1) uniform texture2D uGlyphs;
 layout(set=1,binding=2) uniform texture2D uLayer;
 layout(set=1,binding=3) uniform texture2D uLut;
@@ -38,7 +67,11 @@ vec4 gImageGradient = vec4(1.0);
 
 vec4 rec(int i) {
 	int k = vRecord + i;
+#ifdef RUR_DATA_BUFFER
+	return uData[k];
+#else
 	return texelFetch(sampler2D(uData, uPointSampler), ivec2(k & 2047, k >> 11), 0);
+#endif
 }
 
 vec4 imageTexel(int slot, ivec2 p, int lod) {
@@ -74,7 +107,11 @@ ivec2 imageSize(int slot, int lod) {
 
 // float32(k / 255) for a byte k: data texels 0-63 hold them (packet.rs byte_float_texels)
 float byteFloat(int k) {
+#ifdef RUR_DATA_BUFFER
+	vec4 v = uData[k >> 2];
+#else
 	vec4 v = texelFetch(sampler2D(uData, uPointSampler), ivec2(k >> 2, 0), 0);
+#endif
 	return v[k & 3];
 }
 
@@ -1447,13 +1484,26 @@ vec4 kindSegment(ivec2 P, vec2 X) {
 
 // LAYER (a layer computed on the CPU and drawn unscaled: frame and image gradients, rounded fills, text):
 // (0, slot, atlas x, atlas y), selection block; its premultiplied bytes in the slot's texture at texel
-// P - quad corner + (atlas x, atlas y) (gpu.rs LayerAtlas; zero for a texture of its own)
+// P - quad corner + (atlas x, atlas y) (gpu.rs LayerAtlas; zero for a texture of its own). A tiled layer
+// (tiles.rs) keeps the layer's size at rec(2).yz: the texture's first ceil(height / 16) rows name each 16 x 16
+// tile's (column, row) in the sheet of distinct tiles below them, and a pixel takes its texel of that tile
+// (the bytes the whole layer has there; zeros at rec(2).yz: the texture is the layer)
 vec4 kindLayer(ivec2 P, vec2 X) {
 	if (!selectionAllowsAt(4, X)) {
 		DISCARD
 	}
 	vec4 h = rec(3);
-	ivec4 v = toBytes(imageTexel(int(h.y), P - ivec2(rec(0).xy) + ivec2(h.zw), 0));
+	ivec2 q = P - ivec2(rec(0).xy);
+	ivec2 at = ivec2(h.zw);
+	ivec2 whole = ivec2(rec(2).yz);
+	if (whole.x > 0) {
+		if (q.x < 0 || q.y < 0 || q.x >= whole.x || q.y >= whole.y) {
+			DISCARD
+		}
+		ivec4 tile = toBytes(imageTexel(int(h.y), at + ivec2(q.x >> 4, q.y >> 4), 0));
+		q = ivec2(tile.x * 16 + (q.x & 15), ((whole.y + 15) >> 4) + tile.y * 16 + (q.y & 15));
+	}
+	ivec4 v = toBytes(imageTexel(int(h.y), q + at, 0));
 	if (v.a == 0) {
 		DISCARD
 	}
@@ -1475,9 +1525,13 @@ void main() {
 	int kind = int(rec(2).x);
 	// Paints and image gradients of the kinds that use them, once
 	int paintAt = 0;
+#ifndef RUR_NO_CORE
 	if (kind == 1) {
 		paintAt = 4;
-	} else if (kind == 2) {
+	}
+#endif
+#ifndef RUR_NO_EFFECTS
+	if (kind == 2) {
 		paintAt = 5;
 	} else if (kind == 3) {
 		paintAt = 9;
@@ -1486,9 +1540,11 @@ void main() {
 	} else if (kind == 13) {
 		paintAt = 3;
 	}
+#endif
 	if (paintAt > 0) {
 		gPaint = paintFloat(paintAt, X);
 	}
+#ifndef RUR_NO_IMAGE
 	int gradientAt = -1;
 	vec2 gradientX = X;
 	if (kind == 6 && rec(9).x > 0.5) {
@@ -1500,19 +1556,28 @@ void main() {
 	if (gradientAt >= 0) {
 		gImageGradient = imageGradient(gradientAt, gradientX);
 	}
+#endif
 	switch (kind) {
+#ifndef RUR_NO_CORE
 		case 1: outColor = kindRect(P, X); break;
+		case 15: outColor = kindTextQuad(P, X); break;
+		case 18: outColor = kindLayer(P, X); break;
+#endif
+#ifndef RUR_NO_EFFECTS
 		case 2: outColor = kindRounded(P, X); break;
 		case 3: outColor = kindRotated(P, X); break;
 		case 4: outColor = kindShadow(P, X); break;
 		case 5: outColor = kindStroke(P, X); break;
+		case 13: outColor = kindGradientFill(P, X); break;
+#endif
+#ifndef RUR_NO_IMAGE
 		case 6: outColor = kindImage(P, X); break;
 		case 7: outColor = kindImageRotated(P, X); break;
+#endif
+#ifndef RUR_NO_COMPOSITE
 		case 11: outColor = kindGroup(P, X); break;
-		case 15: outColor = kindTextQuad(P, X); break;
 		case 17: outColor = kindSegment(P, X); break;
-		case 18: outColor = kindLayer(P, X); break;
-		case 13: outColor = kindGradientFill(P, X); break;
+#endif
 		default: gDiscard = true; break;
 	}
 	if (gDiscard) {

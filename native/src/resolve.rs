@@ -716,7 +716,7 @@ pub fn studio_install() -> Option<PathBuf> {
 
 /// cli/assets.mjs studioContentRoots
 fn content_roots() -> Vec<PathBuf> {
-    content_roots_from(std::env::var_os("RUR_ROBLOX_CONTENT").map(PathBuf::from))
+    content_roots_from(crate::engine::env::var_os("RUR_ROBLOX_CONTENT").map(PathBuf::from))
 }
 
 /// [`content_roots_with`] this machine's installs, `content` first

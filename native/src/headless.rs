@@ -261,6 +261,8 @@ fn capture_scene(
     let mut measurements = Vec::with_capacity(frame_count as usize);
     let mut last_presented = scene.clone();
     let mut frame_hashes = Vec::new();
+    // The last frame's readback (GPU to straight RGBA) and its PNG file
+    let mut capture_ms = [0.0; 2];
     let measured_at = Instant::now();
     for index in 0..frame_count {
         let frame_at = Instant::now();
@@ -390,12 +392,13 @@ fn capture_scene(
             )?;
         }
         if index + 1 == frame_count {
-            let fnv1a = save_png(
+            let (fnv1a, readback_ms, encode_ms) = save_png(
                 gpu,
                 &options.out.join("render.png"),
                 frame.width,
                 frame.height,
             )?;
+            capture_ms = [readback_ms, encode_ms];
             captured = Some(Captured { width: frame.width, height: frame.height, fnv1a });
         }
         if (index + 1) % 120 == 0 {
@@ -439,7 +442,7 @@ fn capture_scene(
             "mismatches":crate::render::LAYER_CACHE_MISMATCHES.load(Ordering::Relaxed)})
     };
     let report = json!({"schema":1,"mode":"native-headless","setupMs":setup_ms,"readyMs":ready_ms,"layerCacheVerification":verified,
-        "startupTimings":startup_timings,"frames":frame_count,
+        "startupTimings":startup_timings,"frames":frame_count,"readbackMs":capture_ms[0],"pngEncodeMs":capture_ms[1],
         "dt":options.dt,"warmup":if options.benchmark.is_some(){options.warmup}else{0},"summary":summaries,
         "measurements":measurements,"assetDiagnostics":assets.diagnostics(),"retainedPresentation":runtime.is_some() && runs_runtime,
         "notes":["Completed frame time includes runtime, CPU preparation/submission and a GPU queue wait.",
@@ -541,10 +544,15 @@ fn wait_assets(assets: &mut AssetStore) -> Result<Vec<AssetEvent>> {
 }
 
 /// Writes the frame as a PNG; returns the FNV-1a hash (hex) of its RGBA bytes.
-fn save_png(gpu: &mut GpuRenderer, path: &Path, width: u32, height: u32) -> Result<String> {
+/// ... and the milliseconds the readback and the PNG file took.
+fn save_png(gpu: &mut GpuRenderer, path: &Path, width: u32, height: u32) -> Result<(String, f64, f64)> {
+    let started = Instant::now();
     let rgba = gpu.readback_png_rgba()?;
+    let readback_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let started = Instant::now();
     crate::story_render::write_png(path, &rgba, width, height)?;
-    Ok(fnv1a(&rgba))
+    let encode_ms = started.elapsed().as_secs_f64() * 1000.0;
+    Ok((fnv1a(&rgba), readback_ms, encode_ms))
 }
 
 /// FNV-1a (32-bit) of `bytes` as lower-case hex

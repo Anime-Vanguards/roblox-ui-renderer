@@ -103,7 +103,7 @@ impl<T> Slots<T> {
     }
 }
 
-/// [`Slots`] of large values that only some instances have (a layout record is 880 bytes and half
+/// [`Slots`] of large values that only some instances have (a layout record is 224 bytes and half
 /// of a UI's instances are decorations and layouts without one; one text label in a hundred
 /// instances keeps a sticky text; an export entry exists for visited GUI nodes): a slot holds a
 /// pointer, so an instance without the value costs 16 bytes in the store, not the value's size.
@@ -195,7 +195,80 @@ pub(crate) struct CarryEntry {
     pub width: Option<f64>,
 }
 
-pub(crate) type Carry = std::rc::Rc<Vec<(InstanceId, CarryEntry)>>;
+/// TextCarries of one object: its carried children in the order the measure met them. A child is found through
+/// `index` once there are more than [`CarryList::SCAN`] of them: a list of 10,000 carried labels searched child by
+/// child, on insert and again on every lookup, was 100 million comparisons a measure.
+#[derive(Default)]
+pub(crate) struct CarryList {
+    entries: Vec<(InstanceId, CarryEntry)>,
+    /// child -> its place in `entries` (empty while `entries` is short enough to scan)
+    index: FxHashMap<InstanceId, u32>,
+}
+
+impl CarryList {
+    /// The longest list searched entry by entry
+    const SCAN: usize = 8;
+
+    #[inline]
+    fn place(&self, child: InstanceId) -> Option<usize> {
+        #[cfg(test)]
+        if SCAN_CARRIES.with(|scan| scan.get()) {
+            return self.entries.iter().position(|(other, _)| *other == child);
+        }
+        if self.entries.len() <= Self::SCAN {
+            self.entries.iter().position(|(other, _)| *other == child)
+        } else {
+            self.index.get(&child).map(|&place| place as usize)
+        }
+    }
+
+    /// Sets `child`'s entry: a child set again keeps its place and takes the new entry.
+    pub fn set(&mut self, child: InstanceId, entry: CarryEntry) {
+        #[cfg(test)]
+        CARRY_CALLS.with(|calls| calls.set((calls.get().0 + 1, calls.get().1)));
+        match self.place(child) {
+            Some(place) => self.entries[place].1 = entry,
+            None => {
+                self.entries.push((child, entry));
+                let count = self.entries.len();
+                if count == Self::SCAN + 1 {
+                    self.index = self.entries.iter().enumerate().map(|(place, (id, _))| (*id, place as u32)).collect();
+                } else if count > Self::SCAN + 1 {
+                    self.index.insert(child, count as u32 - 1);
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, child: InstanceId) -> Option<CarryEntry> {
+        #[cfg(test)]
+        CARRY_CALLS.with(|calls| calls.set((calls.get().0, calls.get().1 + 1)));
+        self.place(child).map(|place| self.entries[place].1)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn entries(&self) -> &[(InstanceId, CarryEntry)] {
+        &self.entries
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: every carry list of this thread is searched entry by entry, as before the index (the reference a
+    /// layout with the index is compared with)
+    pub(crate) static SCAN_CARRIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: an object's kinds of children are worked out at every read (`Pass::child_flags` without what it kept)
+    pub(crate) static FRESH_CHILD_FLAGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: the carry entries this thread's layouts set and looked up
+    pub(crate) static CARRY_CALLS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+pub(crate) type Carry = std::rc::Rc<CarryList>;
 
 pub(crate) struct MemoEntry {
     pub args: SizeArgs,
@@ -224,6 +297,54 @@ pub(crate) struct StickyKey {
     pub scale: u64,
     pub pixel_scale: u64,
     pub constraint: Option<(Option<u64>, Option<u64>)>,
+}
+
+/// A [`StickyKey`] as the object gives it, its text and family borrowed: what the kept key is compared with.
+pub(crate) struct StickyProbe<'s> {
+    pub text: &'s [u8],
+    pub family: &'s [u8],
+    pub weight: u64,
+    pub italic: bool,
+    pub text_size: Option<u64>,
+    pub rich: bool,
+    pub line_height: Option<u64>,
+    pub x_alignment: Option<u32>,
+    pub scale: u64,
+    pub pixel_scale: u64,
+    pub constraint: Option<(Option<u64>, Option<u64>)>,
+}
+
+impl StickyProbe<'_> {
+    /// Whether `key` is this key (`StickyKey`'s `==`, field by field)
+    pub fn matches(&self, key: &StickyKey) -> bool {
+        *self.text == *key.text
+            && *self.family == *key.family
+            && self.weight == key.weight
+            && self.italic == key.italic
+            && self.text_size == key.text_size
+            && self.rich == key.rich
+            && self.line_height == key.line_height
+            && self.x_alignment == key.x_alignment
+            && self.scale == key.scale
+            && self.pixel_scale == key.pixel_scale
+            && self.constraint == key.constraint
+    }
+
+    pub fn into_key(self) -> StickyKey {
+        StickyKey {
+            text: self.text.into(),
+            family: self.family.into(),
+            weight: self.weight,
+            italic: self.italic,
+            text_size: self.text_size,
+            rich: self.rich,
+            line_height: self.line_height,
+            x_alignment: self.x_alignment,
+            scale: self.scale,
+            pixel_scale: self.pixel_scale,
+            constraint: self.constraint,
+        }
+    }
 }
 
 pub(crate) struct Sticky {
@@ -372,6 +493,9 @@ pub struct Layout {
     changed: FxHashSet<InstanceId>,
     record_version: u64,
     records: BoxSlots<Record>,
+    /// By object: its child list's version, the tree's structure version and the kinds of children it had then
+    /// (`Pass::child_flags`)
+    child_flags: std::cell::RefCell<Slots<(u32, u64, u16)>>,
     sticky: BoxSlots<Sticky>,
     text_carries: Slots<Option<Carry>>,
     carry_stores: Slots<usize>,
@@ -422,9 +546,9 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(reflection: &Reflection, options: &super::Options) -> Layout {
+    pub fn new(reflection: &std::sync::Arc<Reflection>, options: &super::Options) -> Layout {
         Layout {
-            ids: Ids::new(reflection),
+            ids: Ids::of(reflection),
             pixel_scale: options.pixel_scale,
             edit_mode: options.edit_mode(),
             viewport_width: options.profile.device.viewport().0,
@@ -445,6 +569,7 @@ impl Layout {
             changed: FxHashSet::default(),
             record_version: 0,
             records: BoxSlots::default(),
+            child_flags: Default::default(),
             sticky: BoxSlots::default(),
             text_carries: Slots::default(),
             carry_stores: Slots::default(),
@@ -459,7 +584,7 @@ impl Layout {
             scroll_seq: 0,
             frame_scroll_seq: 0,
             owed: FxHashMap::default(),
-            print_stats: std::env::var("RUR_LAYOUT_STATS").as_deref() == Ok("1"),
+            print_stats: crate::engine::env::var("RUR_LAYOUT_STATS").as_deref() == Some("1"),
             pool: Vec::new(),
             scratch: Scratch::default(),
             list_scratch: Default::default(),
@@ -716,6 +841,7 @@ impl Layout {
     /// Drops every piece of layout state of a freed instance.
     pub fn forget(&mut self, id: InstanceId) {
         self.records.take(id);
+        self.child_flags.get_mut().take(id);
         self.stamps.take(id);
         self.stored_stamps.take(id);
         self.size_memo.take(id);

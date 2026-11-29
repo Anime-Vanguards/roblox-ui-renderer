@@ -33,6 +33,8 @@ Runs fixtures and probes and verifies normalized digests (scene JSON, script out
 - `--corpus fixtures,live`: runs against a frozen project snapshot (`RUR_PROJECT`, created with `--freeze`). Public users can record their own baselines here.
 - **Font version sensitivity:** Text digests match the Studio version recorded in `golden.json` (`fonts.studio`); another Studio build may shift a few text entries. Use `--freeze-fonts` to snapshot active font files into `out/golden/fonts`.
 - Unchanged entries are cached across runs (pass `--rerun` to force all). Use `--write` only after Studio verification, and list moved entries in your PR.
+- **One runner process.** Entries run side by side on the threads of one `rur-native engine-batch --threads <jobs>` process. Each entry still gets an engine and a Luau VM of its own; what entries only read (the reflection database, module bytecode, project listings, fonts) is held once. The runner answers a scene entry with the SHA-256 digest of its normalized scene and sends the scene itself only when that is not the recorded digest. A live session's scene after every frame comes as its digest too, and the session's last scene whole; a session that is not the recorded one runs again with every scene sent.
+- `--no-threads` runs a worker process per job slot instead, and `--no-batch` a process per entry. `--check-digests` has every scene sent as well and fails when the runner's digest of one differs from the script's.
 
 ## Text corpus (`native/tests/text_corpus.rs`)
 

@@ -66,6 +66,7 @@ fn canonical_js_image_goldens() {
     let mut cache = ImageCache::default();
     for (i, c) in gold["cases"].as_array().unwrap().iter().enumerate() {
         let source = TextureAsset {
+            coverage: false,
             id: AssetId(format!("golden:{i}")),
             width: u(&c["width"]) as u32,
             height: u(&c["height"]) as u32,
@@ -254,6 +255,7 @@ fn canonical_js_packed_tap_goldens() {
 fn translated_plain_images_reuse_pixels_and_update_placement() {
     use std::sync::Arc;
     let source = TextureAsset {
+        coverage: false,
         id: AssetId("translation".into()),
         width: 7,
         height: 5,

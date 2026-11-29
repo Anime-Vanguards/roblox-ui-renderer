@@ -244,7 +244,9 @@ end
 		const before = render("--story", path.join(dir, "stories/App.story.luau"), "--git-ref", "HEAD", "--out", path.join(dir, "out/before"));
 		assert.equal(before.text("Title"), "Story");
 		assert.ok(before.summary.gitRef.commits[0].dir.startsWith(path.join(dir, "state", "git-refs")));
-		assert.match(git("status", "--short", "--untracked-files=no").stdout, /^ M stories\/App\.story\.luau\s*$/);
+		// (the project's own files: the state dir is in the project's folder here, so the base commit holds the module
+		// store's journal, which every run that compiles a module appends to)
+		assert.match(git("status", "--short", "--untracked-files=no", "--", ".", ":(exclude)state").stdout, /^ M stories\/App\.story\.luau\s*$/);
 
 		// `rur diff` (rur-native diff): the committed story before, the edited one after, the label's change named and its
 		// pixels counted; a folder git ignores that the project maps (an installed package) comes from the working tree

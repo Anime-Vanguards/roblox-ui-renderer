@@ -25,7 +25,7 @@
 			"status": "ok"
 		},
 		"fast/edit/chrome-health-follow": {
-			"digest": "20bbe42217d295fd3057a4ad338d8d1143f1327a53fbd79c623b3e1b309913f1",
+			"digest": "42089f80d327fb5d16b6034ef9260ccd9e7105141812a18e0417996f0a6f1dc0",
 			"status": "ok"
 		},
 		"fast/edit/chrome-input": {
@@ -45,7 +45,7 @@
 			"status": "ok"
 		},
 		"fast/edit/chrome-topbar": {
-			"digest": "feac0c9aa65cd75e74d2728950fcde867a24c9c99543f9be1605df1ece9b65ff",
+			"digest": "17f5ba17af65edbc6235fd25e566ee0b50ab5a9c3a0a6f9361ec07e1991b1094",
 			"status": "ok"
 		},
 		"fast/edit/corners": {
@@ -1613,7 +1613,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/chrome-health-follow": {
-			"digest": "7701e115d61aaa79adb8f8b53c972e337a7636e924179b236499c552f48cbe53",
+			"digest": "646e56d99192b6a8f52c56861cb8cfb8e09206bfa02f00e227e9a51f266efa67",
 			"status": "ok"
 		},
 		"fixtures/edit/chrome-input": {
@@ -1633,7 +1633,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/chrome-topbar": {
-			"digest": "41272c7aec24e9092fa0e715c3bbdd195eb7dfe084c3316b2effc23def45be73",
+			"digest": "36274d65317581384b4e013f9603cd9769d4e007d7974c64887884aa5c5792cf",
 			"status": "ok"
 		},
 		"fixtures/edit/corners": {
@@ -3189,7 +3189,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/chrome-health-follow": {
-			"digest": "c6ee98666d7e4447aec2774ffd512ce70ba6e89f6044365d10511deb4289cae8",
+			"digest": "5bc01c689b8bfe7faaaff19c53773ebe5c1a4a27f26eff7cc7db50f282bcfe8f",
 			"status": "ok"
 		},
 		"fixtures/play/chrome-input": {
@@ -3209,7 +3209,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/chrome-topbar": {
-			"digest": "f2964ad720ffa60a853ed4ef3cdbafdfdd26196459a904d18103682906243f14",
+			"digest": "edc50f50e9bf690dc8cd16a0e2bc378cb87ed793c05543c55ee427c576af7357",
 			"status": "ok"
 		},
 		"fixtures/play/corners": {
@@ -3725,7 +3725,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/probe-services": {
-			"digest": "f41a542e70ca7017ecefab689a9cf8b9e4132423d1235f80de72e432af52936d",
+			"digest": "e3b05b9e2c3b2c9da157dfcb05e173d93033bea6d8310cac05179e4bc037b4ff",
 			"status": "ok"
 		},
 		"fixtures/play/rects": {
@@ -4629,7 +4629,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-29T01:50:24.904Z",
+	"recorded": "2026-11-29T03:16:54.675Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

@@ -30,8 +30,9 @@
 //!
 //!   rur-native engine-batch
 //!
-//! runs such engine runs one after another in one process ([`batch`]: tools/engine/golden.mjs
-//! sends its scene entries so), each exactly as a process of its own would.
+//! runs such engine runs one after another in one process ([`batch`]), each exactly as a process of
+//! its own would; `rur-native engine-batch --threads N` runs them side by side on N threads of one
+//! process (batch.rs: tools/engine/golden.mjs sends its entries so).
 //!
 //! Mounts the project, mounts the story, runs virtual time, lays out and exports (story.rs holds
 //! the mounting both paths share; this was the Luau runtime's main.luau until the engine replaced
@@ -127,8 +128,20 @@ impl DerefMut for Args {
 pub fn dispatch() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("engine-batch") {
-        let frozen = args[2..].iter().any(|arg| arg == "--frozen");
-        return Some(batch_with_options(frozen));
+        let options = &args[2..];
+        if options.iter().any(|arg| arg == "--describe") {
+            println!("{}", super::batch::describe());
+            return Some(0);
+        }
+        let frozen = options.iter().any(|arg| arg == "--frozen");
+        let Some(at) = options.iter().position(|arg| arg == "--threads") else { return Some(batch_with_options(frozen)) };
+        return Some(match options.get(at + 1).and_then(|count| count.parse::<usize>().ok()).filter(|count| (1..=256).contains(count)) {
+            Some(threads) => super::batch::run(frozen, threads),
+            None => {
+                eprintln!("rur-native engine-batch: --threads needs a count from 1 to 256");
+                2
+            }
+        });
     }
     if crate::paths::is_standalone() && args.get(1).map(String::as_str) == Some(BATCH_JOB_COMMAND) {
         return Some(batch_job_child(&args[2..]));
@@ -313,28 +326,58 @@ pub fn batch() -> i32 {
     batch_with_options(false)
 }
 
-fn batch_with_options(frozen: bool) -> i32 {
-    use std::io::{BufRead, Write};
-    super::lua::modules::reuse_compiled_modules();
-    super::lua::modules::set_deferred_store_flush(true);
-    if frozen {
-        super::lua::modules::set_batch_frozen(true);
+/// What a batch keeps across its jobs while this lives (module sources and their bytecode, the module
+/// store's writes held back and flushed in pieces; with `frozen`, files taken as unchanging), put back
+/// and flushed when it is dropped.
+pub(super) struct SharedCaches {
+    frozen: bool,
+}
+
+impl SharedCaches {
+    pub(super) fn keep(frozen: bool) -> SharedCaches {
+        super::lua::modules::reuse_compiled_modules();
+        super::lua::modules::set_deferred_store_flush(true);
+        if frozen {
+            super::lua::modules::set_batch_frozen(true);
+            // (and each project's listings and small files as its first mount found them: story.rs TEMPLATES)
+            story::share_templates(true);
+        }
+        SharedCaches { frozen }
     }
-    struct FlushOnExit {
-        frozen: bool,
+}
+
+impl Drop for SharedCaches {
+    fn drop(&mut self) {
+        if self.frozen {
+            story::share_templates(false);
+            super::lua::modules::set_batch_frozen(false);
+        }
+        super::lua::modules::flush_module_store();
+        super::lua::modules::set_deferred_store_flush(false);
     }
-    impl Drop for FlushOnExit {
-        fn drop(&mut self) {
-            if self.frozen {
-                super::lua::modules::set_batch_frozen(false);
-            }
-            super::lua::modules::flush_module_store();
-            super::lua::modules::set_deferred_store_flush(false);
+}
+
+/// What a batch does about memory once `jobs` of its jobs are done: nearly always nothing. A job's
+/// freed pages stay committed for the allocator's purge delay (main.rs gives a batch runner a long one)
+/// and the next job takes them again. Handing them back after every job, as this did, made the next
+/// job fault each page in anew: most of a golden check's page faults and much of its kernel time, with
+/// a process memory query per job on top. Only a working set past `ceiling` bytes, looked at every
+/// sixteenth job, has the allocator return what this thread holds free.
+pub(super) fn after_job(jobs: u64, ceiling: u64) {
+    #[cfg(not(target_os = "emscripten"))]
+    if jobs % 16 == 0 && crate::memtrace::process_bytes().is_some_and(|(_, working_set)| working_set > ceiling) {
+        unsafe {
+            libmimalloc_sys::mi_collect(true);
         }
     }
-    let _flush_on_exit = FlushOnExit { frozen };
-    #[cfg(not(target_os = "emscripten"))]
-    let mut jobs_since_full_collect: u32 = 0;
+    #[cfg(target_os = "emscripten")]
+    let _ = (jobs, ceiling);
+}
+
+fn batch_with_options(frozen: bool) -> i32 {
+    use std::io::{BufRead, Write};
+    let _caches = SharedCaches::keep(frozen);
+    let mut jobs: u64 = 0;
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -345,20 +388,8 @@ fn batch_with_options(frozen: bool) -> i32 {
             Ok(job) => batch_job(&job),
             Err(error) => json!({"code": 2, "error": format!("unreadable job: {error}")}),
         };
-        // Reclaim empty pages between jobs without purging the working set on every run; force a full
-        // collect periodically or when resident memory exceeds 512 MiB.
-        #[cfg(not(target_os = "emscripten"))]
-        {
-            jobs_since_full_collect += 1;
-            let high_memory = crate::memtrace::process_bytes().is_some_and(|(_, ws)| ws > 512 * 1024 * 1024);
-            let force = jobs_since_full_collect >= 32 || high_memory;
-            if force {
-                jobs_since_full_collect = 0;
-            }
-            unsafe {
-                libmimalloc_sys::mi_collect(force);
-            }
-        }
+        jobs += 1;
+        after_job(jobs, 1024 * 1024 * 1024);
         let _ = std::io::stderr().flush();
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{BATCH_ANSWER}{answer}");
@@ -367,19 +398,25 @@ fn batch_with_options(frozen: bool) -> i32 {
     0
 }
 
-fn attach_job_id(mut answer: Json, job_id: Option<u64>) -> Json {
+pub(super) fn attach_job_id(mut answer: Json, job_id: Option<u64>) -> Json {
     if let (Some(id), Some(obj)) = (job_id, answer.as_object_mut()) {
         obj.insert("id".into(), Json::from(id));
     }
     answer
 }
 
-fn batch_job(job: &Json) -> Json {
-    let job_id = job.get("id").and_then(Json::as_u64);
+/// A job's engine arguments (the Node CLI's start with the command's name)
+pub(super) fn job_arguments(job: &Json) -> Vec<String> {
     let mut argv: Vec<String> = job["argv"].as_array().into_iter().flatten().filter_map(|arg| arg.as_str().map(str::to_string)).collect();
     if argv.first().is_some_and(|arg| arg == "engine") {
         argv.remove(0);
     }
+    argv
+}
+
+fn batch_job(job: &Json) -> Json {
+    let job_id = job.get("id").and_then(Json::as_u64);
+    let argv = job_arguments(job);
     let inline = job["inline"].as_bool().unwrap_or(false);
     let commands = job["commands"].as_array().map(Vec::as_slice);
     let dedup_scenes = job["dedupScenes"].as_bool().unwrap_or(false);
@@ -395,7 +432,7 @@ fn batch_job(job: &Json) -> Json {
         // warm caches and saves a process start. Any other job gets a child that starts with them.
         let variables = job_variables(job);
         if crate::paths::batch_environment_matches(&variables, &argv) {
-            return attach_job_id(run_batch_job(&argv, inline, commands, dedup_scenes, job_id), job_id);
+            return attach_job_id(run_batch_job(&argv, inline, commands, dedup_scenes, job_id, job.get("digest")), job_id);
         }
         if inline || commands.is_some() {
             return attach_job_id(json!({"code": 2, "error": "inline and session batch jobs require matching process environment"}), job_id);
@@ -417,13 +454,65 @@ fn batch_job(job: &Json) -> Json {
             }
         }
     }
-    attach_job_id(run_batch_job(&argv, inline, commands, dedup_scenes, job_id), job_id)
+    attach_job_id(run_batch_job(&argv, inline, commands, dedup_scenes, job_id, job.get("digest")), job_id)
 }
 
 enum BatchMode<'a> {
     Standard,
-    InlineScene(Option<u64>),
-    SessionCommands(&'a [Json], bool),
+    InlineScene(Option<u64>, Option<&'a Digested>),
+    SessionCommands(&'a [Json], bool, Option<super::session::SceneDigests<'a>>),
+}
+
+/// An inline scene job that asks for the golden check's digest of its scene (`"digest": {...}`,
+/// golden.rs): the checker's normalization, whether it wants the scene sent all the same (`"scene":
+/// true`, its check of these digests against its own), the text the digest is of (`"text": true`, to
+/// show where the two differ) or the scene kept for it to ask for once it has seen the digest (`"keep":
+/// true`, a threaded runner's: batch.rs), and what the job's answer gains.
+struct Digested {
+    normalizer: Result<super::golden::Normalizer, String>,
+    scene: bool,
+    text: bool,
+    keep: bool,
+    answer: std::cell::RefCell<Map<String, Json>>,
+}
+
+impl Digested {
+    fn of(config: &Json) -> Digested {
+        let asks = |key: &str| config[key].as_bool().unwrap_or(false);
+        Digested { normalizer: super::golden::Normalizer::from_job(config), scene: asks("scene"), text: asks("text"), keep: asks("keep"), answer: Default::default() }
+    }
+
+    /// Keeps the scene of a job answered with its digest alone for the checker to ask for (`"kept":
+    /// true` in the answer), where the job runs in a runner that can (batch.rs `keep_scene`)
+    fn keep(&self, scene: &mut Json) {
+        if self.keep && super::batch::keep_scene(scene) {
+            self.answer.borrow_mut().insert("kept".into(), Json::Bool(true));
+        }
+    }
+
+    /// Notes the scene's digest for the job's answer (`"digest"`, with `"missingFontAssets"` when the
+    /// scene reports any: the checker fetches them and says so in its verdict), or why there is none
+    /// (`"undigested"`). Whether the scene itself is to be sent: when asked for, or without a digest.
+    fn note(&self, scene: &Json) -> bool {
+        let digest = self.normalizer.as_ref().map_err(String::clone).and_then(|normalizer| normalizer.scene_digest(scene));
+        let mut answer = self.answer.borrow_mut();
+        match digest {
+            Ok(digest) => {
+                answer.insert("digest".into(), Json::String(digest));
+                if let Some(text) = self.normalizer.as_ref().ok().filter(|_| self.text).and_then(|normalizer| normalizer.scene_text(scene).ok()) {
+                    answer.insert("canonical".into(), Json::String(text));
+                }
+                if let Some(missing) = scene.pointer("/diagnostics/missingFontAssets").filter(|missing| missing.as_array().is_some_and(|list| !list.is_empty())) {
+                    answer.insert("missingFontAssets".into(), missing.clone());
+                }
+                self.scene
+            }
+            Err(why) => {
+                answer.insert("undigested".into(), Json::String(why));
+                true
+            }
+        }
+    }
 }
 
 struct CaptureGuard(bool);
@@ -449,7 +538,7 @@ impl Drop for CaptureGuard {
 }
 
 /// The structured result is identical for checkout jobs, warm release jobs and child jobs.
-fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Json]>, dedup_scenes: bool, job_id: Option<u64>) -> Json {
+pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Json]>, dedup_scenes: bool, job_id: Option<u64>, digest: Option<&Json>) -> Json {
     let args = match parse(argv) {
         Ok(args) if !args.session || commands.is_some() => args,
         Ok(_) => return json!({"code": 2, "error": "live sessions are not batched"}),
@@ -460,9 +549,14 @@ fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Json]>, dedup
     };
     if args.session {
         let cmds = commands.expect("checked above");
+        // A session that asks for the golden check's digests of its scenes (`"digest": {...}`, session.rs
+        // `SceneDigests`; `"scene": true` for the scenes as well). With a normalization this cannot give
+        // (golden.rs), its scenes go out as they would have and the checker digests them.
+        let normalizer = digest.filter(|config| config.is_object()).and_then(|config| super::golden::Normalizer::from_job(config).ok());
+        let digests = normalizer.as_ref().map(|normalizer| super::session::SceneDigests { normalizer, scenes: digest.is_some_and(|config| config["scene"].as_bool().unwrap_or(false)) });
         let capture = CaptureGuard::start();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            run_with_mode(args, true, BatchMode::SessionCommands(cmds, dedup_scenes))
+            run_with_mode(args, true, BatchMode::SessionCommands(cmds, dedup_scenes, digests))
         }));
         let captured = capture.finish();
         return match outcome {
@@ -474,9 +568,14 @@ fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Json]>, dedup
             Err(_) => json!({"code": 101, "error": "the run panicked", "stderr": captured}),
         };
     }
-    let mode = if inline { BatchMode::InlineScene(job_id) } else { BatchMode::Standard };
+    let digested = digest.filter(|config| inline && config.is_object()).map(Digested::of);
+    let mode = if inline { BatchMode::InlineScene(job_id, digested.as_ref()) } else { BatchMode::Standard };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_with_mode(args, true, mode))) {
-        Ok(Ok(code)) => json!({"code": code}),
+        Ok(Ok(code)) => {
+            let mut answer = digested.map(|digested| digested.answer.into_inner()).unwrap_or_default();
+            answer.insert("code".into(), Json::from(code));
+            Json::Object(answer)
+        }
         Ok(Err(error)) => {
             eprintln!("rur-native engine: {error}");
             json!({"code": 1, "error": error})
@@ -486,7 +585,7 @@ fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Json]>, dedup
 }
 
 /// The `RUR_*` variables a job asks for; other names in its `env` are ignored.
-fn job_variables(job: &Json) -> RurVariables {
+pub(super) fn job_variables(job: &Json) -> RurVariables {
     let requested = job["env"].as_object().into_iter().flatten();
     requested
         .filter(|(name, _)| name.starts_with("RUR_"))
@@ -572,7 +671,7 @@ fn batch_job_child(argv: &[String]) -> i32 {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
         std::process::exit(1);
     });
-    let answer = run_batch_job(argv, false, None, false, None);
+    let answer = run_batch_job(argv, false, None, false, None, None);
     println!("{BATCH_ANSWER}{answer}");
     answer["code"].as_i64().unwrap_or(1) as i32
 }
@@ -598,6 +697,8 @@ fn run_with_mode(args: Args, free: bool, mode: BatchMode<'_>) -> Result<i32, Str
     // RUR_LUAU_PROFILE=<file>: folded Luau stacks (startup, then frames after the first reply)
     let _profile = crate::luau_profile::begin();
     let lua = Lua::new();
+    // (a threaded batch job's time limit stops this VM: batch.rs)
+    let watched = super::batch::watch_vm(&lua);
     interpret(&lua, &engine);
     crate::luau_profile::install(&lua);
     let result = (|| {
@@ -607,6 +708,7 @@ fn run_with_mode(args: Args, free: bool, mode: BatchMode<'_>) -> Result<i32, Str
         }
         render(&lua, &engine, &args, project, prepared.target, started, mode)
     })();
+    drop(watched);
     // Scripts may hold references into the engine; the VM goes first
     drop(lua);
     if free {
@@ -716,8 +818,30 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     engine.viewport = Some((width + 2.0 * args.margin, height + 2.0 * args.margin));
     #[cfg(feature = "desktop")]
     select_standalone_project(args, &mut engine)?;
+    // A threaded batch job's RUR_ROTATION_CLIPPING and RUR_VERBOSE stand in for the flags as the process's do
+    // (launch::prepare reads those of any other run from the environment: env.rs)
+    if engine.rotation_clipping.is_none() {
+        engine.rotation_clipping = super::env::given("RUR_ROTATION_CLIPPING");
+    }
+    let verbose = super::env::given("RUR_VERBOSE").as_deref() == Some("1");
+    // A threaded batch job's player (RUR_PLAYER, RUR_PLAYER_ID, RUR_PLAYER_DISPLAY) is the profile layer the engine
+    // makes of the process's variables, put where that one lies: under every layer of the command line (env.rs)
+    let unlayered = super::env::player_layer(engine.player.is_some()).map(|layer| {
+        let unlayered = engine.clone();
+        engine.client_profiles.insert(0, layer);
+        unlayered
+    });
     let prepared = launch::prepare(&engine, &super::default_repo())?;
     let mut options = prepared.options;
+    options.verbose |= verbose;
+    // What the engine tells apart of a variable and a command line's layer is as without the layer: the profile's
+    // sources (a variable is none), and whether the command line names the player (it gives an edit run one)
+    if let Some((profile, names_player)) = unlayered.and_then(|engine| launch::client_profile(&engine, &[]).ok()) {
+        options.profile.sources = profile.sources;
+        if options.run_context == super::RunContext::Edit {
+            options.local_player = names_player;
+        }
+    }
     if let Some(inset) = args.topbar_inset {
         options.profile.device.topbar_inset = Some(inset);
     }
@@ -917,15 +1041,29 @@ fn render(
         session.run_time = exec_start.elapsed().as_secs_f64();
         crate::luau_profile::mark_frames();
         match mode {
-            BatchMode::SessionCommands(commands, dedup_scenes) => super::session::run_commands(lua, &mut session, commands, dedup_scenes)?,
+            BatchMode::SessionCommands(commands, dedup_scenes, digests) => super::session::run_commands(lua, &mut session, commands, dedup_scenes, digests, super::batch::session_tag())?,
             _ => super::session::run_stdio(lua, &mut session)?,
         }
         return Ok(0);
     }
-    let output = run_scene(lua, engine, args, &project, target)?;
-    if let BatchMode::InlineScene(job_id) = mode {
-        if args.dependencies.is_some() {
+    // (a job answered with its scene's digest writes the scene's text only if it is sent after all,
+    // or if `--out` was also requested)
+    let digested = match mode {
+        BatchMode::InlineScene(_, digested) => digested,
+        _ => None,
+    };
+    let need_text = digested.is_none() || args.dump_scene.is_some();
+    let mut output = run_scene(lua, engine, args, &project, target, need_text)?;
+    if let BatchMode::InlineScene(job_id, _) = mode {
+        if args.dependencies.is_some() || args.dump_scene.is_some() {
             output.save(args)?;
+        }
+        if let Some(digested) = digested.filter(|digested| !digested.note(&output.scene)) {
+            digested.keep(&mut output.scene);
+            return Ok(0);
+        }
+        if digested.is_some() && output.text.is_empty() {
+            output.text = serde_json::to_string(&output.scene).map_err(|e| e.to_string())?;
         }
         use std::io::Write;
         let mut out = std::io::stdout().lock();
@@ -977,7 +1115,14 @@ impl SceneOutput {
                 .map_err(|e| format!("{path}: {e}"))?;
         }
         if let Some(path) = &args.dump_scene {
-            std::fs::write(path, &self.text).map_err(|e| format!("{path}: {e}"))?;
+            let owned;
+            let text = if self.text.is_empty() {
+                owned = serde_json::to_string(&self.scene).map_err(|e| e.to_string())?;
+                owned.as_str()
+            } else {
+                self.text.as_str()
+            };
+            std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))?;
         }
         Ok(())
     }
@@ -1019,7 +1164,7 @@ pub fn run_once_with_cost(args: &Args) -> Result<CostRunOutput, String> {
         let source = source_of(args);
         let (mounted, exec_start) = mount_and_run(&lua, &engine, &project, args, source.as_ref(), target)?;
         let layout_before = super::layout::stats_snapshot(&engine);
-        let scene = scene_output(&engine, args, &project, &mounted, source.as_ref(), exec_start)?;
+        let scene = scene_output(&engine, args, &project, &mounted, source.as_ref(), exec_start, true)?;
         let layout = super::layout::stats_snapshot(&engine).delta_since(&layout_before);
         let dom_hidden = crate::cost::collect_dom_hidden(&engine, &mounted.roots);
         Ok(CostRunOutput {
@@ -1054,7 +1199,7 @@ fn run_once_with(args: &Args, ready: impl FnOnce(&Engine)) -> Result<SceneOutput
         // A profile of the run (`rur-native render --profile`, the emulator's profiler) hooks the VM once the project
         // is mounted, as `ree record` does, and reads it after the last frame and the export; nothing without one
         super::luau_profile::install(&lua);
-        run_scene(&lua, &engine, args, &project, target)
+        run_scene(&lua, &engine, args, &project, target, true)
     })();
     super::profiler::collect(&lua);
     // The VM, then the engine's own cycles (a process may run many of these: the render service)
@@ -1250,7 +1395,7 @@ impl Preloaded {
         if let Some(spec) = &args.actions {
             story::read_actions(spec)?;
         }
-        run_scene(lua, &self.engine, args, project, self.target)
+        run_scene(lua, &self.engine, args, project, self.target, true)
     }
 
     /// The sequence of `args` (whose startup part must equal the loaded one's) in this VM: its frames
@@ -1555,13 +1700,13 @@ fn run_on(
     story::add_plugin_widgets(project, mounted);
     *base_roots = mounted.roots.clone();
     story::apply_order(lua, engine, mounted);
-    if std::env::var("RUR_ORDER").is_ok_and(|file| !file.is_empty()) {
+    if super::env::var("RUR_ORDER").is_some_and(|file| !file.is_empty()) {
         refusal.get_or_insert_with(|| "RUR_ORDER replays a sibling order".into());
     }
     if args.all_layers {
         mounted.roots = super::layers::screen_layers(engine, base_roots);
     }
-    let output = scene_output(engine, args, project, mounted, source, exec_start)?;
+    let output = scene_output(engine, args, project, mounted, source, exec_start, true)?;
     if said(engine) != before {
         refusal.get_or_insert_with(|| "settling, laying out or exporting wrote output or queued an event".into());
     }
@@ -1809,17 +1954,18 @@ fn run_sequence(
 }
 
 /// The run after the project mount: the story, virtual time (or the --actions timeline), layout and
-/// the export.
+/// the export. `text`: whether the scene's text is written too ([`scene_output`]).
 fn run_scene(
     lua: &Lua,
     engine: &Rc<Engine>,
     args: &Args,
     project: &story::Project,
     target: (f64, f64),
+    text: bool,
 ) -> Result<SceneOutput, String> {
     let source = source_of(args);
     let (mounted, exec_start) = mount_and_run(lua, engine, project, args, source.as_ref(), target)?;
-    scene_output(engine, args, project, &mounted, source.as_ref(), exec_start)
+    scene_output(engine, args, project, &mounted, source.as_ref(), exec_start, text)
 }
 
 /// The scene of a run's story as it stands after its frame loop: a full layout pass and the export
@@ -1831,6 +1977,7 @@ fn scene_output(
     mounted: &story::Story,
     source: Option<&story::Source>,
     exec_start: Instant,
+    text: bool,
 ) -> Result<SceneOutput, String> {
     let run_time = args.time.unwrap_or(1.0);
     let background = args.background.unwrap_or([0.18, 0.18, 0.18]);
@@ -1878,7 +2025,8 @@ fn scene_output(
     };
     let status = mounted.status.clone();
     // serde_json::Map is backed by BTreeMap (no preserve_order), so every object's keys are already sorted.
-    let text = serde_json::to_string(&scene).map_err(|e| e.to_string())?;
+    // (`text` false: a caller that may not need the text writes it itself, a batch job answered with the scene's digest)
+    let text = if text { serde_json::to_string(&scene).map_err(|e| e.to_string())? } else { String::new() };
     Ok(SceneOutput { text, scene, status, nodes, lines, dependencies: super::lua::modules::required_files(engine), frames, seconds, fps })
 }
 
@@ -2786,5 +2934,60 @@ end
         let glyphs = rich["lines"].as_array().into_iter().flatten().map(|line| line["glyphs"].as_array().map_or(0, Vec::len)).sum::<usize>();
         assert_eq!((glyphs, rich["runs"].is_null()), ("<b>Hi</b>".len(), true), "{rich}");
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// When inline, digest, --dependencies, and --out are requested together, `--out` must never be
+    /// written as an empty file: both `--out` and `--dependencies` get complete valid JSON.
+    #[test]
+    fn inline_digest_with_out_and_dependencies_never_writes_empty_out_file() {
+        let directory = std::env::temp_dir().join(format!(
+            "rur-inline-out-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let fixture = directory.join("simple.luau");
+        std::fs::write(&fixture, "return function(Target)\n\tlocal F = Instance.new(\"Frame\")\n\tF.Size = UDim2.fromOffset(10, 10)\n\tF.Parent = Target\nend\n").unwrap();
+        let out_file = directory.join("scene.json");
+        let deps_file = directory.join("deps.json");
+        let repo = crate::engine::default_repo();
+        let argv = vec![
+            "--repo".into(), repo.to_string_lossy().into_owned(),
+            "--fixture".into(), fixture.to_string_lossy().into_owned(),
+            "--viewport".into(), "100x100".into(),
+            "--time".into(), "0".into(),
+            "--no-snapshots".into(),
+            "--out".into(), out_file.to_string_lossy().into_owned(),
+            "--dependencies".into(), deps_file.to_string_lossy().into_owned(),
+        ];
+        let digest_cfg = json!({ "folders": [], "literals": [] });
+        let answer = run_batch_job(&argv, true, None, false, Some(77), Some(&digest_cfg));
+        assert_eq!(answer["code"], json!(0), "batch job failed: {answer}");
+        assert!(answer["digest"].as_str().is_some_and(|d| d.len() == 64), "missing digest: {answer}");
+        let written_out = std::fs::read_to_string(&out_file).expect("--out file must exist");
+        assert!(!written_out.is_empty(), "--out file must not be empty");
+        let parsed_out: Json = serde_json::from_str(&written_out).expect("--out file must be valid JSON");
+        assert_eq!(parsed_out["status"], json!("ok"));
+        let written_deps = std::fs::read_to_string(&deps_file).expect("--dependencies file must exist");
+        let parsed_deps: Json = serde_json::from_str(&written_deps).expect("--dependencies must be valid JSON");
+        assert!(parsed_deps["files"].is_array());
+
+        // SceneOutput::save must also refuse to write empty text when `text` wasn't pre-serialized.
+        let empty_text_out = directory.join("fallback.json");
+        let args = parse(&["--out".into(), empty_text_out.to_string_lossy().into_owned()]).unwrap();
+        let synthetic = SceneOutput {
+            text: String::new(),
+            scene: json!({"status": "ok"}),
+            status: "ok".into(),
+            nodes: 0,
+            lines: 0,
+            dependencies: Vec::new(),
+            frames: 0,
+            seconds: 0.0,
+            fps: 0.0,
+        };
+        synthetic.save(&args).unwrap();
+        assert_eq!(std::fs::read_to_string(&empty_text_out).unwrap(), r#"{"status":"ok"}"#);
+        let _ = std::fs::remove_dir_all(directory);
     }
 }

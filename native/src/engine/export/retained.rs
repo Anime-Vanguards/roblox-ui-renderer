@@ -27,7 +27,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Map, Value as Json};
 
 use crate::engine::GuiEngine;
-use super::{Cached, Classes, Ctx, Export, Layer, LineCache, Names, Registry, SELECTION_NODE, Subtree, Variants, ZInfo, layers_json, traverse};
+use super::{Cached, Classes, Ctx, Export, Layer, LineCache, Registry, SELECTION_NODE, Subtree, Variants, ZInfo, layers_json, traverse};
 use crate::engine::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
     layout::{BoxSlots, Slots, Transform},
@@ -433,14 +433,8 @@ impl Retained {
         };
         let mut text = super::text_engine(engine);
         let content_root = text.fonts.content_root().map(str::to_string);
-        let ctx = Ctx {
-            state: &state,
-            reflection: &engine.reflection,
-            engine,
-            layout,
-            c: Classes::new(&engine.reflection),
-            n: Names::new(&engine.reflection),
-        };
+        let (c, n) = Classes::of(&engine.reflection);
+        let ctx = Ctx { state: &state, reflection: &engine.reflection, engine, layout, c, n };
         let mut versions = self.versions.borrow_mut();
         self.frame += 1;
         let frame = self.frame;

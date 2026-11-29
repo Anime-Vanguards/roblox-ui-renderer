@@ -87,6 +87,17 @@ pub struct DrawStats {
     pub pixel_bytes_processed: u64,
     pub texture_upload_bytes: u64,
     pub texture_uploads: usize,
+    /// The uploads' bytes by what they hold (packet.rs TextureClass::NAMES), and what the same uploads were before
+    /// their layers were tiled (tiles.rs)
+    pub upload_bytes_by_class: [u64; TextureClass::COUNT],
+    pub whole_bytes_by_class: [u64; TextureClass::COUNT],
+    /// Layers uploaded tiled, and tiled layers uploaded whole again (a record read one other than as a layer)
+    pub tiled_layers: u64,
+    pub untiled_layers: u64,
+    /// Tiling the layers and writing their sizes to the layer records (tile_layers; part of other_ms)
+    pub tile_ms: f64,
+    /// The packet's intermediate targets, and the textures they share (RenderPacket::pool_targets)
+    pub targets: PooledTargets,
     pub retained_texture_bytes: usize,
     pub retained_record_bytes: usize,
     pub group_field_bytes: usize,
@@ -255,8 +266,7 @@ mod tests {
         let bar = |w: u32, h: u32| json!({"id":1,"rect":[-200,100,w,h],"bg":{"color":[0,0,0],"transparency":0.45},"corner":2.5});
         let layer = |packet: &RenderPacket| {
             assert_eq!(packet.textures.len(), 1, "one layer");
-            let level = &packet.textures[0].levels[0];
-            (level.width, level.height, level.bytes.to_vec())
+            super::super::tiles::whole(&packet.textures[0])
         };
         for (w, h) in [(9255, 5), (12340, 5), (9255, 4), (12340, 6), (8193, 5)] {
             let packet = prepared([400, 200], json!([bar(w, h)]));
@@ -290,8 +300,7 @@ mod tests {
         };
         let layer = |packet: &RenderPacket| {
             assert_eq!(packet.textures.len(), 1, "one layer");
-            let level = &packet.textures[0].levels[0];
-            (level.width, level.height, level.bytes.to_vec())
+            super::super::tiles::whole(&packet.textures[0])
         };
         for (from, to) in [(-1000.0, 8100.0), (-3000.0, 9000.0), (-20000.0, 20000.0), (100.0, 9000.0)] {
             let packet = prepared([400, 200], json!([path(from, to, 100.25)]));
@@ -628,7 +637,10 @@ struct CachedTexture {
     width: u32,
     height: u32,
     format: TextureFormat,
-    /// The uploaded bytes (shared with the image cache's layer and the upload), compared on a hash hit
+    class: TextureClass,
+    /// The revision last uploaded (a tiled layer uploaded whole again takes the next)
+    revision: u64,
+    /// The layer's bytes (shared with the image cache's layer and the upload), compared on a hash hit
     data: std::sync::Arc<[u8]>,
 }
 pub struct DrawPreparer {
@@ -642,6 +654,8 @@ pub struct DrawPreparer {
     pub(crate) frame: u64,
     textures: FxHashMap<u64, Vec<CachedTexture>>,
     texture_keys: FxHashMap<TextureId, u64>,
+    /// Resident textures uploaded tiled (tile_layers)
+    tiled: FxHashMap<TextureId, Tiled>,
     node_cache: super::node_records::NodeRecordCache,
     pub(crate) retired: Vec<TextureId>,
     pub(crate) group_cache: super::groups::GroupCache,
@@ -776,11 +790,22 @@ fn verify_layer_hit(key: &str, cached: &[u8], raster: Box<dyn FnOnce() -> Vec<u8
         }
     }
 }
+/// RUR_POOL_TARGETS=0 gives every intermediate target its own texture (the comparison arm)
+fn pool_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUR_POOL_TARGETS").as_deref() != Ok("0"))
+}
+/// RUR_TILE_LAYERS=0 uploads every layer whole (the comparison arm of the upload measurements)
+fn tiles_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUR_TILE_LAYERS").as_deref() != Ok("0"))
+}
 pub(crate) struct PendingRaster {
     id: TextureId,
     width: u32,
     height: u32,
     format: TextureFormat,
+    class: TextureClass,
     job: Box<dyn FnOnce() -> Vec<u8> + Send>,
     /// Stored in the image cache once rasterized: key, layer placement, premultiplied, source, on
     /// probation (ImageCache::store_with)
@@ -804,6 +829,7 @@ impl DrawPreparer {
             frame: 0,
             textures: FxHashMap::default(),
             texture_keys: FxHashMap::default(),
+            tiled: FxHashMap::default(),
             node_cache: Default::default(),
             retired: Vec::new(),
             group_cache: Default::default(),
@@ -864,6 +890,7 @@ impl DrawPreparer {
         self.textures.clear();
         self.texture_bytes = 0;
         self.texture_keys.clear();
+        self.tiled.clear();
         self.layer_textures.clear();
         self.node_cache.clear();
         self.group_cache.clear();
@@ -1059,6 +1086,7 @@ impl DrawPreparer {
         self.store_coverage();
         let finalize_started = Instant::now();
         self.finish_pass(main);
+        self.tile_layers();
         let mut total: usize = self.texture_bytes;
         // Records reused from the display list do not touch their textures: before anything is
         // evicted, every texture this packet draws with is marked used this frame
@@ -1102,6 +1130,7 @@ impl DrawPreparer {
         self.retired.extend(self.gpu_image_cache.evict(self.frame));
         for id in &self.retired {
             self.texture_keys.remove(id);
+            self.tiled.remove(id);
         }
         self.texture_bytes = total;
         // Layers the image cache released, or whose texture is gone (a stale entry only holds memory:
@@ -1131,6 +1160,12 @@ impl DrawPreparer {
             .flat_map(|t| t.levels.iter())
             .map(|l| l.bytes.len() as u64)
             .sum();
+        for upload in &self.packet.textures {
+            let bytes: u64 = upload.levels.iter().map(|l| l.bytes.len() as u64).sum();
+            self.stats.upload_bytes_by_class[upload.class as usize] += bytes;
+            self.stats.whole_bytes_by_class[upload.class as usize] +=
+                upload.tiled.map_or(bytes, |tiled| u64::from(tiled.width) * u64::from(tiled.height) * 4);
+        }
         self.stats.retained_texture_bytes = total;
         self.stats.retained_record_bytes = self.node_cache.bytes();
         self.stats.group_field_bytes = self.group_cache.resident_bytes();
@@ -1140,6 +1175,9 @@ impl DrawPreparer {
         self.stats.text_cache_bytes = self.text_cache.bytes();
         self.last_scene = Some((scene.clone(), assets.render_revision()));
         super::drop_later(previous_scene);
+        if pool_enabled() {
+            self.stats.targets = self.packet.pool_targets();
+        }
         self.stats.finalize_ms = finalize_started.elapsed().as_secs_f64() * 1000.;
         self.stats.total_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
         self.stats.other_ms = (self.stats.total_ms - self.stats.category_ms()).max(0.);
@@ -1147,10 +1185,10 @@ impl DrawPreparer {
     }
     /// An image layer: a cache hit uploads (or finds) its bytes now, a miss is queued and stored in
     /// the image cache once rasterized.
-    pub(crate) fn upload_image_layer(&mut self, planned: super::images::PlannedLayer) -> (i32, i32, u32, u32, TextureId) {
+    pub(crate) fn upload_image_layer(&mut self, planned: super::images::PlannedLayer, class: TextureClass) -> (i32, i32, u32, u32, TextureId) {
         match planned {
             super::images::PlannedLayer::Ready(layer) => {
-                let id = self.upload_shared(layer.width, layer.height, &layer.rgba);
+                let id = self.upload_shared(layer.width, layer.height, &layer.rgba, class);
                 (layer.x, layer.y, layer.width, layer.height, id)
             }
             super::images::PlannedLayer::Pending(pending) => {
@@ -1165,6 +1203,7 @@ impl DrawPreparer {
                     width: pending.width,
                     height: pending.height,
                     format: TextureFormat::Rgba8,
+                    class,
                     job: pending.job,
                     image: Some((pending.key, pending.x, pending.y, pending.premultiplied, pending.source, pending.probation)),
                     text: None,
@@ -1198,6 +1237,7 @@ impl DrawPreparer {
         raster: Box<dyn FnOnce() -> Vec<u8> + Send>,
         probation: bool,
     ) -> (i32, i32, u32, u32, TextureId) {
+        let class = TextureClass::of_key(&key);
         let planned = match self.image_cache.cached(&key) {
             Some(hit) => {
                 verify_layer_hit(&key, &hit.rgba, raster);
@@ -1222,11 +1262,11 @@ impl DrawPreparer {
                 probation: probation || self.redrawn_layer(),
             }),
         };
-        self.upload_image_layer(planned)
+        self.upload_image_layer(planned, class)
     }
     /// upload() for a layer whose bytes live in a shared allocation: the texture made from that
     /// allocation before is reused while it is resident (marked used this frame), else upload().
-    pub(crate) fn upload_shared(&mut self, width: u32, height: u32, rgba: &std::sync::Arc<[u8]>) -> TextureId {
+    pub(crate) fn upload_shared(&mut self, width: u32, height: u32, rgba: &std::sync::Arc<[u8]>, class: TextureClass) -> TextureId {
         let address = rgba.as_ptr() as usize;
         if let Some((kept, id)) = self.layer_textures.get(&address) {
             if std::sync::Arc::ptr_eq(kept, rgba) {
@@ -1240,7 +1280,7 @@ impl DrawPreparer {
                 }
             }
         }
-        let id = self.upload_arc(width, height, rgba.clone(), TextureFormat::Rgba8);
+        let id = self.upload_arc(width, height, rgba.clone(), TextureFormat::Rgba8, class);
         self.layer_textures.insert(address, (rgba.clone(), id));
         id
     }
@@ -1306,7 +1346,7 @@ impl DrawPreparer {
                 let bytes = (p.job)();
                 let elapsed = raster_started.elapsed();
                 let hash = content_hash(p.width, p.height, &bytes);
-                (p.id, p.width, p.height, p.format, p.image, p.text, bytes, hash, elapsed)
+                (p.id, p.width, p.height, p.format, p.class, p.image, p.text, bytes, hash, elapsed)
         };
         let pending = std::mem::take(&mut self.pending);
         let done: Vec<_> = if serial {
@@ -1314,7 +1354,7 @@ impl DrawPreparer {
         } else {
             pending.into_par_iter().map(raster).collect()
         };
-        for (id, width, height, format, image, text, bytes, key, elapsed) in done {
+        for (id, width, height, format, class, image, text, bytes, key, elapsed) in done {
             self.stats.pixel_bytes_processed += bytes.len() as u64;
             // One allocation for the caches that keep these pixels and the upload
             let bytes: std::sync::Arc<[u8]> = bytes.into();
@@ -1340,6 +1380,8 @@ impl DrawPreparer {
                 id,
                 revision: 1,
                 format,
+                class,
+                tiled: None,
                 levels: vec![TextureLevel {
                     width,
                     height,
@@ -1354,10 +1396,141 @@ impl DrawPreparer {
                 width,
                 height,
                 format,
+                class,
+                revision: 1,
                 data: bytes,
             });
         }
         self.stats.deferred_raster_ms += started.elapsed().as_secs_f64() * 1000.;
+    }
+    /// Tiles this packet's new layers (tiles.rs) and writes every layer record its texture's layer size, or none.
+    /// A texture that some record reads other than as a layer in slot zero stays whole, and one tiled in an
+    /// earlier packet is uploaded whole again.
+    fn tile_layers(&mut self) {
+        let started = Instant::now();
+        let mut whole: rustc_hash::FxHashSet<TextureId> = Default::default();
+        {
+            let texels = &self.packet.texels;
+            let layer_record = |offset: u32| {
+                let at = offset as usize;
+                texels.get(at + 4).is_some() && texels[at + 2][0] == 18.0 && texels[at + 3][1] == 0.0
+            };
+            for pass in &self.packet.passes {
+                for batch in &pass.batches {
+                    let layers = batch.record_offsets.iter().all(|&offset| layer_record(offset));
+                    for (slot, id) in batch.image_slots.iter().enumerate() {
+                        if let Some(id) = id {
+                            if slot != 0 || !layers {
+                                whole.insert(*id);
+                            }
+                        }
+                    }
+                    whole.extend([batch.glyphs, batch.layer, batch.lut].into_iter().flatten());
+                }
+                for copy in &pass.copies_after {
+                    whole.extend([copy.source, copy.destination]);
+                }
+            }
+        }
+        if std::env::var("RUR_DEBUG_TILES").as_deref() == Ok("1") {
+            for upload in &self.packet.textures {
+                if upload.format == TextureFormat::Rgba8 && upload.levels.len() == 1 && self.texture_keys.contains_key(&upload.id) {
+                    let level = &upload.levels[0];
+                    eprintln!(
+                        "tiles: {:?} {}x{} whole={} tiled={:?} census={:?}",
+                        upload.class,
+                        level.width,
+                        level.height,
+                        whole.contains(&upload.id),
+                        super::tiles::tile(level.width, level.height, &level.bytes).map(|(_, w, h, _)| (w, h)),
+                        super::tiles::census(level.width, level.height, &level.bytes)
+                    );
+                }
+            }
+        }
+        if tiles_enabled() {
+            let texture_keys = &self.texture_keys;
+            let mut candidates: Vec<&mut TextureUpload> = self
+                .packet
+                .textures
+                .iter_mut()
+                .filter(|upload| {
+                    upload.format == TextureFormat::Rgba8
+                        && upload.levels.len() == 1
+                        && upload.tiled.is_none()
+                        && texture_keys.contains_key(&upload.id)
+                        && !whole.contains(&upload.id)
+                })
+                .collect();
+            let tile_one = |upload: &mut &mut TextureUpload| {
+                let level = &upload.levels[0];
+                if let Some((tiled, width, height, bytes)) = super::tiles::tile(level.width, level.height, &level.bytes) {
+                    upload.levels[0] = TextureLevel {
+                        width,
+                        height,
+                        bytes: bytes.into(),
+                    };
+                    upload.tiled = Some(tiled);
+                }
+            };
+            let bytes: usize = candidates.iter().map(|upload| upload.levels[0].bytes.len()).sum();
+            if candidates.len() > 1 && bytes >= 256 * 1024 {
+                use rayon::prelude::*;
+                candidates.par_iter_mut().for_each(tile_one);
+            } else {
+                candidates.iter_mut().for_each(tile_one);
+            }
+            for upload in &self.packet.textures {
+                if let Some(tiled) = upload.tiled {
+                    self.tiled.insert(upload.id, tiled);
+                    self.stats.tiled_layers += 1;
+                }
+            }
+        }
+        if !self.tiled.is_empty() {
+            // (in id order: the packet is the same from run to run)
+            let mut again: Vec<TextureId> = whole.iter().copied().filter(|id| self.tiled.contains_key(id)).collect();
+            again.sort_unstable_by_key(|id| id.0);
+            for id in again {
+                self.tiled.remove(&id);
+                let resident = self.texture_keys.get(&id).and_then(|key| self.textures.get_mut(key)).and_then(|list| list.iter_mut().find(|v| v.id == id));
+                let Some(texture) = resident else {
+                    continue;
+                };
+                texture.revision += 1;
+                self.packet.textures.push(TextureUpload {
+                    id,
+                    revision: texture.revision,
+                    format: texture.format,
+                    class: texture.class,
+                    tiled: None,
+                    levels: vec![TextureLevel {
+                        width: texture.width,
+                        height: texture.height,
+                        bytes: texture.data.clone().into(),
+                    }],
+                });
+                self.stats.untiled_layers += 1;
+            }
+        }
+        // Every layer record takes its texture's layer size at rec(2).yz (zeros: the texture is the layer)
+        let packet = &mut self.packet;
+        let (passes, texels) = (&packet.passes, &mut packet.texels);
+        for batch in passes.iter().flat_map(|pass| pass.batches.iter()) {
+            let Some(id) = batch.image_slots[0] else {
+                continue;
+            };
+            let size = self.tiled.get(&id).map_or([0.; 2], |tiled| [tiled.width as f32, tiled.height as f32]);
+            for &offset in &batch.record_offsets {
+                let at = offset as usize;
+                if texels.get(at + 4).is_none() || texels[at + 2][0] != 18.0 {
+                    continue;
+                }
+                texels[at + 2][1] = size[0];
+                texels[at + 2][2] = size[1];
+            }
+        }
+        self.stats.tile_ms = started.elapsed().as_secs_f64() * 1000.;
     }
     /// Keeps the stroke coverage and shadow alpha this frame's rasters computed (stroke_coverage,
     /// shadow_alpha), within their budgets
@@ -1437,6 +1610,7 @@ impl DrawPreparer {
             width: layout.width,
             height: layout.height,
             format: TextureFormat::Rgba8,
+            class: TextureClass::Text,
             job: pixels.job(),
             image: None,
             text: Some((store, pixels)),
@@ -1448,6 +1622,7 @@ impl DrawPreparer {
         self.next_id += 1;
         id
     }
+    /// The texture of an image composited on the CPU: the resident one with exactly these bytes, else a new one
     pub(crate) fn upload(
         &mut self,
         width: u32,
@@ -1457,7 +1632,7 @@ impl DrawPreparer {
     ) -> TextureId {
         match self.upload_hit(width, height, &bytes, format) {
             Ok(id) => id,
-            Err(key) => self.upload_miss(width, height, bytes.into(), format, key),
+            Err(key) => self.upload_miss(width, height, bytes.into(), format, key, TextureClass::ImageLayer),
         }
     }
     /// upload() of bytes already in a shared allocation (kept, not copied)
@@ -1467,10 +1642,11 @@ impl DrawPreparer {
         height: u32,
         bytes: std::sync::Arc<[u8]>,
         format: TextureFormat,
+        class: TextureClass,
     ) -> TextureId {
         match self.upload_hit(width, height, &bytes, format) {
             Ok(id) => id,
-            Err(key) => self.upload_miss(width, height, bytes, format, key),
+            Err(key) => self.upload_miss(width, height, bytes, format, key, class),
         }
     }
     /// The resident texture with exactly these bytes, marked used this frame; else their content key
@@ -1492,7 +1668,7 @@ impl DrawPreparer {
         self.stats.upload_ms += upload_started.elapsed().as_secs_f64() * 1000.;
         Err(key)
     }
-    fn upload_miss(&mut self, width: u32, height: u32, bytes: std::sync::Arc<[u8]>, format: TextureFormat, key: u64) -> TextureId {
+    fn upload_miss(&mut self, width: u32, height: u32, bytes: std::sync::Arc<[u8]>, format: TextureFormat, key: u64, class: TextureClass) -> TextureId {
         let upload_started = Instant::now();
         let id = self.texture_id();
         self.texture_keys.insert(id, key);
@@ -1500,6 +1676,8 @@ impl DrawPreparer {
             id,
             revision: 1,
             format,
+            class,
+            tiled: None,
             levels: vec![TextureLevel {
                 width,
                 height,
@@ -1514,6 +1692,8 @@ impl DrawPreparer {
             width,
             height,
             format,
+            class,
+            revision: 1,
             data: bytes,
         });
         self.stats.upload_ms += upload_started.elapsed().as_secs_f64() * 1000.;
@@ -2086,7 +2266,7 @@ impl DrawPreparer {
         let key = format!(
             "path2d:{:032x}:{}",
             super::path2d::Stroke::mesh_hash(&mesh, x0, y0),
-            serde_json::to_string(&(stroke.thickness, stroke.color, [width, height])).unwrap_or_default()
+            super::keys::to_string(&(stroke.thickness, stroke.color, [width, height])).unwrap_or_default()
         );
         let raster = move || {
             let alpha = stroke.coverage(&mesh, x0, y0, width as usize, height as usize);
@@ -2257,7 +2437,7 @@ impl DrawPreparer {
             .collect();
         let key = format!(
             "fill-turned:{}",
-            serde_json::to_string(&(gradient, raw, parts.iter().map(|(r, c)| (r.bounds(), c)).collect::<Vec<_>>(), a, m, [x, y]))
+            super::keys::to_string(&(gradient, raw, parts.iter().map(|(r, c)| (r.bounds(), c)).collect::<Vec<_>>(), a, m, [x, y]))
                 .unwrap_or_default()
         );
         let to_local = invert(m);
@@ -2628,12 +2808,12 @@ impl DrawPreparer {
                     let mut key = match local {
                         Some(local) => format!(
                             "gradborder-local:{}",
-                            serde_json::to_string(&(local, [outer.w, outer.h], border_colour, fill_colour, a, ring.is_some()))
+                            super::keys::to_string(&(local, [outer.w, outer.h], border_colour, fill_colour, a, ring.is_some()))
                                 .unwrap_or_default()
                         ),
                         None => format!(
                             "gradborder-straight:{}",
-                            serde_json::to_string(&(&gradient, raw, outer.bounds(), fill.bounds(), border_colour, fill_colour, a, ring.is_some()))
+                            super::keys::to_string(&(&gradient, raw, outer.bounds(), fill.bounds(), border_colour, fill_colour, a, ring.is_some()))
                                 .unwrap_or_default()
                         ),
                     };
@@ -2765,7 +2945,7 @@ impl DrawPreparer {
             let key = if let Some(local) = local_mesh {
                 format!(
                     "fill-straight-local:{}",
-                    serde_json::to_string(&(
+                    super::keys::to_string(&(
                         local,
                         [r.w, r.h],
                         [raw[2], raw[3]],
@@ -2780,7 +2960,7 @@ impl DrawPreparer {
             } else if gradient.is_none() {
                 format!(
                     "fill-local:{}",
-                    serde_json::to_string(&(
+                    super::keys::to_string(&(
                         [r.w, r.h],
                         [raw[2], raw[3]],
                         [crop.x - r.x, crop.y - r.y, crop.w, crop.h],
@@ -2794,7 +2974,7 @@ impl DrawPreparer {
             } else {
                 format!(
                     "fill-straight:{}",
-                    serde_json::to_string(&(&gradient, raw, crop.bounds(), r.bounds(), colour, a, radii, origin))
+                    super::keys::to_string(&(&gradient, raw, crop.bounds(), r.bounds(), colour, a, radii, origin))
                         .unwrap_or_default()
                 )
             };
@@ -2984,7 +3164,7 @@ impl DrawPreparer {
                 .into_iter()
                 .map(|q| {
                     // A cached layer is one shared allocation: its texture is found without hashing it
-                    let id = self.upload_shared(q.width, q.height, &q.rgba);
+                    let id = self.upload_shared(q.width, q.height, &q.rgba, TextureClass::Text);
                     (magnified(q, k), id)
                 })
                 .collect(),
@@ -3087,7 +3267,7 @@ impl DrawPreparer {
             };
             let by = [component(&shadow["offset"], 0, 0.).trunc(), component(&shadow["offset"], 1, 0.).trunc()];
             for q in quads {
-                let id = self.upload_shared(q.width, q.height, &q.rgba);
+                let id = self.upload_shared(q.width, q.height, &q.rgba, TextureClass::Shadow);
                 let q = magnified(q, k);
                 let mut m = node_transform(node, ctx.origin, self.scale);
                 m[4] += by[0];
@@ -3217,8 +3397,8 @@ impl DrawPreparer {
             let (ox, oy) = if dyadic(cx) && dyadic(cy) { (x, y) } else { (0., 0.) };
             let (x, y, cx, cy) = (x - ox, y - oy, cx - ox, cy - oy);
             let geometry =
-                serde_json::to_string(&(x, y, cx, cy, width, height, w, h, sigma, radii, scale, va, hard)).unwrap_or_default();
-            let key = format!("shadow:{}", serde_json::to_string(&(&geometry, rgb)).unwrap_or_default());
+                super::keys::to_string(&(x, y, cx, cy, width, height, w, h, sigma, radii, scale, va, hard)).unwrap_or_default();
+            let key = format!("shadow:{}", super::keys::to_string(&(&geometry, rgb)).unwrap_or_default());
             let (x, y) = (x + ox, y + oy);
             let (lx0, ly0) = (x - ox, y - oy);
             // The alpha depends on the geometry alone, the colour is copied in: a recoloured shadow (a tween)
@@ -3412,7 +3592,7 @@ impl DrawPreparer {
         let (ox, oy) = if translation && [cx, cy, frame.x, frame.y].into_iter().all(dyadic) { (x, y) } else { (0., 0.) };
         let key = format!(
             "cut-shadow:{}",
-            serde_json::to_string(&(
+            super::keys::to_string(&(
                 (x - ox, y - oy, cx - ox, cy - oy, frame.x - ox, frame.y - oy, frame.w, frame.h),
                 (width, height, w, h, sigma, radii, shape_radii, limit),
                 (scale, va, hard, inset, parity, rgb, about)
@@ -3798,7 +3978,7 @@ impl DrawPreparer {
             let key = if let (true, Some(local_mesh)) = (relative, &local_mesh) {
                 format!(
                     "stroke-local:{}",
-                    serde_json::to_string(&(
+                    super::keys::to_string(&(
                         [rect.x + m[4] - x, rect.y + m[5] - y, rect.w, rect.h],
                         radii,
                         limit,
@@ -3817,7 +3997,7 @@ impl DrawPreparer {
             } else {
                 format!(
                 "stroke:{}",
-                serde_json::to_string(&(
+                super::keys::to_string(&(
                     [rect.x, rect.y, rect.w, rect.h],
                     radii,
                     limit,
@@ -3860,7 +4040,7 @@ impl DrawPreparer {
             let coverage_key = if relative {
                 format!(
                     "local:{}",
-                    serde_json::to_string(&(
+                    super::keys::to_string(&(
                         [rect.x + m[4] - x, rect.y + m[5] - y, rect.w, rect.h],
                         radii,
                         limit,
@@ -3876,7 +4056,7 @@ impl DrawPreparer {
             } else {
                 format!(
                     "absolute:{}",
-                    serde_json::to_string(&(
+                    super::keys::to_string(&(
                         [rect.x, rect.y, rect.w, rect.h],
                         radii,
                         limit,

@@ -444,7 +444,7 @@ fn hinted_ellipsis_advance() {
     };
     let face = engine.fonts.get_face("rbxasset://fonts/families/SourceSansPro.json", 400.0, "normal").unwrap();
     assert_eq!(&*engine.face(face).path, format!("{content}/fonts/SourceSansPro-Regular.ttf"));
-    let glyph = *engine.face(face).font.cmap.get(&0x2026).unwrap();
+    let glyph = engine.face(face).font.cmap.get(&0x2026).unwrap();
     assert_eq!(engine.fonts.hinted_advance(face, 30.0, glyph), Some(24.0));
     assert_eq!(engine.fonts.hinted_advance(face, 30.5, glyph), None);
     engine.set_subpixel(true);

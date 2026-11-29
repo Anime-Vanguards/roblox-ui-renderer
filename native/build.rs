@@ -89,6 +89,22 @@ fn main() {
     }
     build.compile("rurfreetype");
 
+    // On Windows MSVC (non-wasm), override C++ global operator new/delete so vendored C++
+    // allocations (Luau compiler/AST) route through mimalloc instead of the Windows CRT heap.
+    let is_windows_msvc = !emscripten
+        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if is_windows_msvc {
+        println!("cargo:rerun-if-changed=src/mimalloc_cpp_new.cpp");
+        let mut cpp = cc::Build::new();
+        cpp.cpp(true)
+            .file(manifest.join("src/mimalloc_cpp_new.cpp"))
+            .opt_level(3)
+            .flag_if_supported("/std:c++17")
+            .flag_if_supported("/EHsc");
+        cpp.compile("rur_mimalloc_cpp_new");
+    }
+
     // The browser module (native/web/host.js loads it): a modular factory, growable memory, a large
     // stack for deep Luau / layout recursion, WebGL2 for wgpu's GLES backend, catchable C++ exceptions
     // (Luau errors unwind as C++ exceptions through Rust frames), the in-memory file system the page

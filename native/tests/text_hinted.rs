@@ -44,7 +44,7 @@ fn preload(paths: &FontPaths) -> Setup {
     let resolved = registry.face(face).clone();
     let path = resolved.path.to_string();
     assert!(path.ends_with("/fonts/SourceSansPro-Regular.ttf"), "unexpected face {path}");
-    let glyph = *resolved.font.cmap.get(&0x2026).expect("SourceSansPro has U+2026");
+    let glyph = resolved.font.cmap.get(&0x2026).expect("SourceSansPro has U+2026");
     Setup { registry, face, path, glyph }
 }
 
@@ -90,10 +90,7 @@ fn dotted_glyphs(root: &str, fonts: &str) {
                     if tx < 0 || ty < 0 || tx >= width || ty >= height {
                         continue;
                     }
-                    let source = atlas.rgba[((i64::from(entry.y) + row) as usize * atlas.width as usize
-                        + (i64::from(entry.x) + column) as usize)
-                        * 4
-                        + 3];
+                    let source = atlas.coverage[(i64::from(entry.y) + row) as usize * atlas.width as usize + (i64::from(entry.x) + column) as usize];
                     let target = &mut actual[(ty * width + tx) as usize];
                     *target = composite_alpha(*target, source);
                 }

@@ -126,9 +126,22 @@ pub struct TextEngine {
 /// The text mode an engine starts in: `RUR_TEXT_SUBPIXEL` (`on` / `off`), by default what production
 /// Roblox serves, FFlagLegacyTextSubpixelRendering off since 2026-11-12 (notes/text.md "Whole-pixel
 /// text").
-/// (Read when an engine is made: a batch worker changes its environment from job to job.)
+/// (Read when an engine is made: a batch job has its own, [`variable`].)
 pub fn subpixel_setting() -> bool {
-    subpixel_value(std::env::var("RUR_TEXT_SUBPIXEL").ok().as_deref())
+    subpixel_value(variable("RUR_TEXT_SUBPIXEL").as_deref())
+}
+
+/// How this module reads a `RUR_*` variable when it is not the process environment's to answer: the
+/// engine's lookup (engine/env.rs, which installs it when a batch job first runs on a thread: such a
+/// job's variables are its own). Unset where this module is built on its own (tests/text_corpus.rs).
+pub static VARIABLE: std::sync::OnceLock<fn(&str) -> Option<String>> = std::sync::OnceLock::new();
+
+/// The variable `name` as the run on this thread has it
+pub(crate) fn variable(name: &str) -> Option<String> {
+    match VARIABLE.get() {
+        Some(lookup) => lookup(name),
+        None => std::env::var(name).ok(),
+    }
 }
 
 /// `RUR_TEXT_SUBPIXEL`'s meaning: on for `on`, `enabled`, `true` and `1`, off otherwise.

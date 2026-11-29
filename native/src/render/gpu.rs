@@ -189,6 +189,9 @@ pub struct GpuStats {
     pub redrawn_pixels: u64,
     /// Batches drawn from the layer atlas (LayerAtlas::redirect)
     pub atlas_batches: u32,
+    /// Pipelines set while encoding, and the milliseconds spent making pipelines first drawn with this frame
+    pub pipeline_switches: u32,
+    pub pipeline_ms: f64,
     /// CPU phases: damage (record identities and matching), records and instance uploads, bind
     /// groups, pass encoding, queue submission
     pub damage_ms: f64,
@@ -288,6 +291,8 @@ struct AtlasPlacement {
     w: u32,
     h: u32,
     revision: u64,
+    /// The texture is a tiled layer of this size (tiles.rs)
+    tiled: Option<packet::Tiled>,
 }
 #[derive(Default)]
 struct Shelf {
@@ -354,6 +359,7 @@ impl LayerAtlas {
                     w,
                     h,
                     revision: 0,
+                    tiled: None,
                 });
             }
         }
@@ -379,7 +385,8 @@ impl LayerAtlas {
         }
     }
     /// The atlas place for a batch that draws only whole-pixel layer records of its one texture, each
-    /// quad the texture's size, with no other texture bound
+    /// quad the layer's size (the texture's; for a tiled layer the size its records carry at rec(2).yz, the
+    /// one its upload named), with no other texture bound
     fn redirect(&self, batch: &DrawBatch, texels: &[[f32; 4]]) -> Option<(usize, [u32; 2])> {
         let id = batch.image_slots[0]?;
         if batch.image_slots[1..].iter().any(Option::is_some)
@@ -396,14 +403,17 @@ impl LayerAtlas {
             texels[o + 2][0] == 18.0
                 && texels[o + 3] == [0.0; 4]
                 && b.iter().all(|v| v.fract() == 0.0 && v.abs() < 16_777_216.0)
-                && b[2] - b[0] == p.w as f32
-                && b[3] - b[1] == p.h as f32
+                && [texels[o + 2][1], texels[o + 2][2]] == p.tiled.map_or([0.0; 2], |tiled| [tiled.width as f32, tiled.height as f32])
+                && b[2] - b[0] == p.tiled.map_or(p.w, |tiled| tiled.width) as f32
+                && b[3] - b[1] == p.tiled.map_or(p.h, |tiled| tiled.height) as f32
         });
         fits.then_some((p.page, [p.x, p.y]))
     }
 }
 /// Records drawn together: the bindings after atlas redirection, the range of their instances
 struct Draw {
+    /// The pipeline family of its records (Pipelines::variant)
+    variant: usize,
     state: DrawBatch,
     range: std::ops::Range<u32>,
     binding: Option<wgpu::BindGroup>,
@@ -436,11 +446,292 @@ enum Damage {
     Rect([u32; 4]),
 }
 
+/// The draw pipelines. One fragment source (uber.frag.glsl) gives five shaders: every record kind, and one per
+/// family of kinds (its RUR_KINDS_* define), which leaves the other families out of the shader. A draw whose
+/// records are all of one family is drawn with that family's pipeline, any other with the whole one; the order and
+/// the blending of the draws are as they were. The whole shader's pipelines are made with the device. The families'
+/// are made on a thread of their own from the second frame on (a process that draws one frame, `rur render`, makes
+/// none), and a draw takes its family's pipeline once it is there: no frame waits for a shader to compile.
+const VARIANTS: usize = 5;
+const VARIANT_DEFINES: [Option<&str>; VARIANTS] =
+    [None, Some("RUR_KINDS_CORE"), Some("RUR_KINDS_IMAGE"), Some("RUR_KINDS_EFFECTS"), Some("RUR_KINDS_COMPOSITE")];
+
+struct Pipelines {
+    vertex: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    /// The shaders read the records from a storage buffer (RUR_DATA_BUFFER), not the record texture
+    data_buffer: bool,
+    /// Draws of one family use its pipeline (false: every draw uses the whole shader)
+    variants: bool,
+    fragments: [Option<wgpu::ShaderModule>; VARIANTS],
+    /// By variant, then blend (premultiplied, straight image)
+    made: [[Option<wgpu::RenderPipeline>; 2]; VARIANTS],
+    /// Frames begun ([`Self::begin_frame`])
+    frames: u32,
+    /// The families' pipelines as their thread finishes them: (variant, its two blends, or why the device refused
+    /// them)
+    building: Option<std::sync::mpsc::Receiver<(usize, Result<[wgpu::RenderPipeline; 2], String>)>>,
+    /// By variant: why its pipelines were not made (the whole shader draws that family)
+    refused: [Option<String>; VARIANTS],
+    /// Held from a validation error scope's push to its pop ([`validated`])
+    scopes: Arc<std::sync::Mutex<()>>,
+}
+
+/// What `make` creates on `device`, when the device raised no validation error for it. A device has one stack of
+/// error scopes for all its threads (wgpu 27), so `scopes` is held from the push to the pop: the pipeline thread's
+/// scope and the drawing thread's never take each other's place.
+fn validated<T>(device: &wgpu::Device, scopes: &std::sync::Mutex<()>, make: impl FnOnce() -> T) -> Result<T, String> {
+    let _held = scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    match pollster::block_on(device.pop_error_scope()) {
+        Some(error) => Err(error.to_string()),
+        None => Ok(made),
+    }
+}
+
+/// How many records the record buffer is made for when `texels` are needed: the next power of two (it grows by
+/// doubling), but never more than `limit` bytes hold, the most the device binds and holds in one buffer, which
+/// need not be a power of two (the whole buffer is what a bind group binds). None when the records do not fit.
+fn record_capacity(texels: u64, limit: u64) -> Option<u64> {
+    let most = limit / 16;
+    (texels <= most).then(|| texels.max(1).checked_next_power_of_two().map_or(most, |capacity| capacity.min(most)))
+}
+
+/// The most bytes of records `device` takes as one storage buffer binding
+fn record_limit(device: &wgpu::Device) -> u64 {
+    let limits = device.limits();
+    u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size)
+}
+
+/// The fragment shader of `variant` (uber.frag.glsl with its define)
+fn fragment_module(device: &wgpu::Device, data_buffer: bool, variant: usize) -> wgpu::ShaderModule {
+    let mut defines: Vec<(&str, &str)> = Vec::new();
+    if data_buffer {
+        defines.push(("RUR_DATA_BUFFER", "1"));
+    }
+    if let Some(define) = VARIANT_DEFINES[variant] {
+        defines.push((define, "1"));
+    }
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("RUR calibrated fragment"),
+        source: wgpu::ShaderSource::Glsl {
+            shader: Cow::Borrowed(include_str!("shaders/uber.frag.glsl")),
+            stage: wgpu::naga::ShaderStage::Fragment,
+            defines: &defines,
+        },
+    })
+}
+
+/// The draw pipeline of a fragment shader and a blend (premultiplied, or a straight image's)
+fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &wgpu::ShaderModule, fragment: &wgpu::ShaderModule, image: bool) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(if image { "RUR straight image" } else { "RUR premultiplied" }),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: vertex,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            buffers: &[
+                wgpu::VertexBufferLayout {
+                    array_stride: 4,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Uint32,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                },
+                wgpu::VertexBufferLayout {
+                    array_stride: 8,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 1,
+                    }],
+                },
+            ],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: fragment,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: OUTPUT_FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: if image { wgpu::BlendFactor::SrcAlpha } else { wgpu::BlendFactor::One },
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview: None,
+        cache: None,
+    })
+}
+
+/// RUR_SHADER_VARIANTS=0 draws everything with the whole shader, as the web build does (a WebGL2 program per
+/// variant costs more to compile than it saves)
+fn shader_variants() -> bool {
+    cfg!(not(target_os = "emscripten")) && std::env::var("RUR_SHADER_VARIANTS").as_deref() != Ok("0")
+}
+
+/// Whether to try the record storage buffer: not on the web (WebGL2 has none), nor with RUR_DATA_BUFFER=0
+fn data_buffer_wanted(device: &wgpu::Device) -> bool {
+    let limits = device.limits();
+    cfg!(not(target_os = "emscripten"))
+        && std::env::var("RUR_DATA_BUFFER").as_deref() != Ok("0")
+        && limits.max_storage_buffers_per_shader_stage >= 1
+        && limits.max_storage_buffer_binding_size >= 1 << 24
+}
+
+impl Pipelines {
+    /// A frame begins: the family pipelines their thread has finished are taken, and the thread is started with
+    /// the second frame
+    fn begin_frame(&mut self, device: &Arc<wgpu::Device>) {
+        self.frames = self.frames.saturating_add(1);
+        if !self.variants {
+            return;
+        }
+        if let Some(building) = &self.building {
+            loop {
+                match building.try_recv() {
+                    Ok((variant, Ok([premultiplied, image]))) => self.made[variant] = [Some(premultiplied), Some(image)],
+                    // (not valid on this device: the family stays with the whole shader)
+                    Ok((variant, Err(error))) => self.refused[variant] = Some(error),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    // (all made, or the thread gave up: the whole shader draws what has no pipeline)
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.building = None;
+                        break;
+                    }
+                }
+            }
+        } else if self.frames == 2 {
+            self.start_building(device);
+        }
+    }
+
+    /// Starts the thread that makes the families' pipelines
+    #[cfg(not(target_os = "emscripten"))]
+    fn start_building(&mut self, device: &Arc<wgpu::Device>) {
+        let (send, building) = std::sync::mpsc::channel();
+        let (device, layout, vertex, data_buffer, scopes) = (device.clone(), self.layout.clone(), self.vertex.clone(), self.data_buffer, self.scopes.clone());
+        let started = std::thread::Builder::new().name("rur-pipelines".into()).spawn(move || {
+            for variant in 1..VARIANTS {
+                // (validated as [`Self::ensure`] validates: a family's two pipelines are given only when the device
+                // took its shader and both of them)
+                let made = validated(&device, &scopes, || {
+                    let fragment = fragment_module(&device, data_buffer, variant);
+                    [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image))
+                });
+                if send.send((variant, made)).is_err() {
+                    break;
+                }
+            }
+        });
+        if started.is_ok() {
+            self.building = Some(building);
+        }
+    }
+
+    /// (the web build draws everything with the whole shader, and its GPU objects stay on their thread)
+    #[cfg(target_os = "emscripten")]
+    fn start_building(&mut self, _device: &Arc<wgpu::Device>) {}
+
+    /// Every family's pipelines made now (a test that draws with them)
+    #[cfg(test)]
+    fn make_all(&mut self, device: &wgpu::Device) -> Result<()> {
+        if self.variants {
+            for variant in 1..VARIANTS {
+                self.ensure(device, variant, false)?;
+                self.ensure(device, variant, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The family the record kinds are all of (uber.frag.glsl's variants) when its pipelines are made, else 0: the
+    /// whole shader
+    fn variant(&self, kinds: impl Iterator<Item = f32>) -> usize {
+        let family = self.family(kinds);
+        if self.made[family].iter().all(Option::is_some) { family } else { 0 }
+    }
+
+    fn family(&self, kinds: impl Iterator<Item = f32>) -> usize {
+        if !self.variants {
+            return 0;
+        }
+        let mut common = None;
+        for kind in kinds {
+            let variant = match kind as u32 {
+                1 | 15 | 18 => 1,
+                6 | 7 => 2,
+                2 | 3 | 4 | 5 | 13 => 3,
+                11 | 17 => 4,
+                _ => 0,
+            };
+            match common {
+                None => common = Some(variant),
+                Some(other) if other == variant => {}
+                Some(_) => return 0,
+            }
+        }
+        common.unwrap_or(0)
+    }
+
+    /// Makes the pipeline of `variant` and the blend if it is not made yet; the milliseconds that took
+    fn ensure(&mut self, device: &wgpu::Device, variant: usize, image: bool) -> Result<f64> {
+        if self.made[variant][usize::from(image)].is_some() {
+            return Ok(0.0);
+        }
+        let started = Instant::now();
+        let data_buffer = self.data_buffer;
+        let (fragments, layout, vertex) = (&mut self.fragments, &self.layout, &self.vertex);
+        let pipeline = validated(device, &self.scopes, || {
+            let fragment = fragments[variant].get_or_insert_with(|| fragment_module(device, data_buffer, variant));
+            draw_pipeline(device, layout, vertex, fragment, image)
+        });
+        let pipeline = match pipeline {
+            Ok(pipeline) => pipeline,
+            Err(error) => {
+                // (a shader the device refused is not kept for the other blend)
+                self.fragments[variant] = None;
+                bail!("Native GPU shader/pipeline validation failed: {error}");
+            }
+        };
+        self.made[variant][usize::from(image)] = Some(pipeline);
+        Ok(started.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    fn get(&self, variant: usize, image: bool) -> &wgpu::RenderPipeline {
+        self.made[variant][usize::from(image)].as_ref().expect("made before the pass (Pipelines::ensure)")
+    }
+}
+
 pub struct GpuRenderer {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
-    premultiplied: wgpu::RenderPipeline,
-    image: wgpu::RenderPipeline,
+    pipelines: Pipelines,
+    /// The records as a storage buffer (Pipelines::data_buffer): the buffer, the texels it holds, its version
+    /// among the texture objects (a bind group names the buffer it binds)
+    record_buffer: Option<(wgpu::Buffer, u64, u64)>,
     /// Writes the pass clear colour inside the scissor (a partial redraw's clear)
     clear: wgpu::RenderPipeline,
     clear_uniforms: wgpu::Buffer,
@@ -538,23 +829,6 @@ impl GpuRenderer {
         if device.limits().max_sampled_textures_per_shader_stage < 12 {
             bail!("The adapter needs at least 12 sampled textures per shader stage");
         }
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("RUR calibrated vertex"),
-            source: wgpu::ShaderSource::Glsl {
-                shader: Cow::Borrowed(include_str!("shaders/uber.vert.glsl")),
-                stage: wgpu::naga::ShaderStage::Vertex,
-                defines: Default::default(),
-            },
-        });
-        let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("RUR calibrated fragment"),
-            source: wgpu::ShaderSource::Glsl {
-                shader: Cow::Borrowed(include_str!("shaders/uber.frag.glsl")),
-                stage: wgpu::naga::ShaderStage::Fragment,
-                defines: Default::default(),
-            },
-        });
         let target_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("RUR target uniforms"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -568,116 +842,93 @@ impl GpuRenderer {
                 count: None,
             }],
         });
-        let mut texture_entries: Vec<_> = (0..12)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: if binding == 0 {
-                    wgpu::ShaderStages::VERTEX_FRAGMENT
-                } else {
-                    wgpu::ShaderStages::FRAGMENT
-                },
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
+        // The records are bound at 0: a storage buffer both stages read where the device takes one (desktop
+        // Vulkan, D3D12, Metal), else the 2048-wide record texture (WebGL2 and GLES; a device that refuses the
+        // buffer's layout or shaders)
+        let build = |data_buffer: bool| -> Result<(wgpu::BindGroupLayout, Pipelines)> {
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let mut texture_entries: Vec<_> = (0..12)
+                .map(|binding| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: if binding == 0 {
+                        wgpu::ShaderStages::VERTEX_FRAGMENT
+                    } else {
+                        wgpu::ShaderStages::FRAGMENT
+                    },
+                    ty: if binding == 0 && data_buffer {
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        }
+                    } else {
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        }
+                    },
+                    count: None,
+                })
+                .collect();
+            texture_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 12,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                 count: None,
-            })
-            .collect();
-        texture_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 12,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-            count: None,
-        });
-        // The same point sampling with repeating coordinates: a tiled Pixelated image (uber.frag.glsl
-        // hardwareTexel)
-        texture_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 13,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-            count: None,
-        });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("RUR record and pixel textures"),
-            entries: &texture_entries,
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("RUR draw layout"),
-            bind_group_layouts: &[&target_layout, &texture_layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = |image: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if image {
-                    "RUR straight image"
-                } else {
-                    "RUR premultiplied"
-                }),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &vertex,
-                    entry_point: Some("main"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        wgpu::VertexBufferLayout {
-                            array_stride: 4,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &[wgpu::VertexAttribute {
-                                format: wgpu::VertexFormat::Uint32,
-                                offset: 0,
-                                shader_location: 0,
-                            }],
-                        },
-                        wgpu::VertexBufferLayout {
-                            array_stride: 8,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &[wgpu::VertexAttribute {
-                                format: wgpu::VertexFormat::Float32x2,
-                                offset: 0,
-                                shader_location: 1,
-                            }],
-                        },
-                    ],
+            });
+            // The same point sampling with repeating coordinates: a tiled Pixelated image (uber.frag.glsl
+            // hardwareTexel)
+            texture_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 13,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                count: None,
+            });
+            let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("RUR record and pixel textures"),
+                entries: &texture_entries,
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("RUR draw layout"),
+                bind_group_layouts: &[&target_layout, &texture_layout],
+                push_constant_ranges: &[],
+            });
+            let vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("RUR calibrated vertex"),
+                source: wgpu::ShaderSource::Glsl {
+                    shader: Cow::Borrowed(include_str!("shaders/uber.vert.glsl")),
+                    stage: wgpu::naga::ShaderStage::Vertex,
+                    defines: if data_buffer { &[("RUR_DATA_BUFFER", "1")] } else { &[] },
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &fragment,
-                    entry_point: Some("main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OUTPUT_FORMAT,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: if image {
-                                    wgpu::BlendFactor::SrcAlpha
-                                } else {
-                                    wgpu::BlendFactor::One
-                                },
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview: None,
-                cache: None,
-            })
+            });
+            let mut pipelines = Pipelines {
+                vertex,
+                layout,
+                data_buffer,
+                variants: shader_variants(),
+                fragments: Default::default(),
+                made: Default::default(),
+                frames: 0,
+                building: None,
+                refused: Default::default(),
+                scopes: Default::default(),
+            };
+            // (the whole shader in both blends now: what every device draws with first)
+            let made = pipelines.ensure(&device, 0, false).and_then(|_| pipelines.ensure(&device, 0, true));
+            let error = pollster::block_on(device.pop_error_scope());
+            made?;
+            if let Some(error) = error {
+                bail!("Native GPU shader/pipeline validation failed: {error}");
+            }
+            Ok((texture_layout, pipelines))
         };
-        let premultiplied = pipeline(false);
-        let image = pipeline(true);
+        let (texture_layout, pipelines) = match data_buffer_wanted(&device).then(|| build(true)) {
+            Some(Ok(built)) => built,
+            _ => build(false)?,
+        };
+        let record_buffer = pipelines.data_buffer.then(|| (record_buffer(&device, 4096), 4096, texture_version()));
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
         let clear_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("RUR partial clear colour"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -837,8 +1088,8 @@ impl GpuRenderer {
         Ok(Self {
             device,
             queue,
-            premultiplied,
-            image,
+            pipelines,
+            record_buffer,
             clear,
             clear_uniforms,
             clear_binding,
@@ -886,6 +1137,7 @@ impl GpuRenderer {
         let _render_scope = crate::microprofile::scope("GPU render");
         let _memory = crate::memtrace::scope(crate::memtrace::Tag::Gpu);
         validate_extent(&self.device, packet.width, packet.height)?;
+        self.pipelines.begin_frame(&self.device);
         // A failed frame leaves the target in an unknown state: the next one redraws it completely
         let history = self.history.take();
         if packet.unchanged {
@@ -998,10 +1250,20 @@ impl GpuRenderer {
         let phase = Instant::now();
 
         let rows = (packet.texels.len() as u32).div_ceil(DATA_WIDTH).max(1);
-        if rows > self.device.limits().max_texture_dimension_2d {
+        if let Some((buffer, capacity, version)) = &mut self.record_buffer {
+            let texels = packet.texels.len() as u64;
+            let Some(wanted) = record_capacity(texels, record_limit(&self.device)) else {
+                bail!("Draw records exceed GPU buffer capacity");
+            };
+            if texels > *capacity {
+                *capacity = wanted;
+                *buffer = record_buffer(&self.device, *capacity);
+                *version = texture_version();
+                self.data_valid = 0;
+            }
+        } else if rows > self.device.limits().max_texture_dimension_2d {
             bail!("Draw records exceed GPU texture capacity");
-        }
-        if rows > self.data.height {
+        } else if rows > self.data.height {
             self.data = make_texture(
                 &self.device,
                 "RUR record data",
@@ -1153,6 +1415,7 @@ impl GpuRenderer {
                 let start = offsets.len() as u32;
                 offsets.extend_from_slice(&group.offsets);
                 list.push(Draw {
+                    variant: self.pipelines.variant(group.offsets.iter().map(|&offset| packet.texels[offset as usize + 2][0])),
                     state: group.state,
                     range: start..offsets.len() as u32,
                     binding: None,
@@ -1240,6 +1503,7 @@ impl GpuRenderer {
         }
         for list in &mut draws {
             for draw in list.iter_mut() {
+                stats.pipeline_ms += self.pipelines.ensure(&self.device, draw.variant, draw.state.blend == BlendMode::Image)?;
                 let (binding, created) = self.batch_binding(&draw.state)?;
                 draw.binding = Some(binding);
                 stats.bind_group_creations += u32::from(created);
@@ -1361,19 +1625,16 @@ impl GpuRenderer {
                     );
                     render.set_vertex_buffer(0, self.instances.slice(..));
                     render.set_vertex_buffer(1, self.corners.slice(..));
-                    let mut image_pipeline = None;
+                    let mut drawn_pipeline = None;
                     let mut texture_binding = None;
                     for draw in &draws[pass_index] {
                         let range = draw.range.clone();
                         let binding = draw.binding.as_ref().expect("bound above");
                         let image = draw.state.blend == BlendMode::Image;
-                        if image_pipeline != Some(image) {
-                            render.set_pipeline(if image {
-                                &self.image
-                            } else {
-                                &self.premultiplied
-                            });
-                            image_pipeline = Some(image);
+                        if drawn_pipeline != Some((draw.variant, image)) {
+                            render.set_pipeline(self.pipelines.get(draw.variant, image));
+                            drawn_pipeline = Some((draw.variant, image));
+                            stats.pipeline_switches += 1;
                         }
                         if texture_binding != Some(binding) {
                             render.set_bind_group(1, binding, &[]);
@@ -1508,6 +1769,15 @@ impl GpuRenderer {
         };
         if last <= first {
             return 0;
+        }
+        if let Some((buffer, ..)) = &self.record_buffer {
+            if self.record_staging.len() < last {
+                self.record_staging.resize(last, [0.0; 4]);
+            }
+            self.record_staging[first..last].copy_from_slice(&texels[first..last]);
+            self.queue.write_buffer(buffer, first as u64 * 16, bytemuck::cast_slice(&self.record_staging[first..last]));
+            self.data_valid = self.data_valid.max(last);
+            return ((last - first) * 16) as u64;
         }
         let width = DATA_WIDTH as usize;
         let row_start = first / width;
@@ -1869,6 +2139,7 @@ impl GpuRenderer {
                     extent(first.width, first.height),
                 );
                 placement.revision = upload.revision;
+                placement.tiled = upload.tiled;
                 self.atlas.placements.insert(upload.id, placement);
                 return Ok(first.bytes.len() as u64);
             }
@@ -1989,7 +2260,7 @@ impl GpuRenderer {
             slots
         };
         let mut key = [0u64; 12];
-        key[0] = self.data.version;
+        key[0] = self.record_buffer.as_ref().map_or(self.data.version, |(_, _, version)| *version);
         for (index, (id, fallback)) in slots.iter().enumerate() {
             key[index + 1] = match id {
                 Some(id) => self
@@ -2016,7 +2287,9 @@ impl GpuRenderer {
         let entries: [wgpu::BindGroupEntry<'_>; 14] =
             std::array::from_fn(|binding| wgpu::BindGroupEntry {
                 binding: binding as u32,
-                resource: if binding == 12 {
+                resource: if let (0, Some((buffer, ..))) = (binding, &self.record_buffer) {
+                    buffer.as_entire_binding()
+                } else if binding == 12 {
                     wgpu::BindingResource::Sampler(&self.sampler)
                 } else if binding == 13 {
                     wgpu::BindingResource::Sampler(&self.repeat_sampler)
@@ -2356,6 +2629,20 @@ fn uniform_binding(
         }],
     })
 }
+static TEXTURE_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// A version no texture object has (the record buffer's, in bind group keys)
+fn texture_version() -> u64 {
+    TEXTURE_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+/// The record storage buffer for `texels` records
+fn record_buffer(device: &wgpu::Device, texels: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("RUR record data"),
+        size: texels * 16,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
 fn make_texture(
     device: &wgpu::Device,
     label: &str,
@@ -2392,7 +2679,7 @@ fn make_texture(
         last_used: 0,
         transient_target: false,
         version: {
-            static VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            static VERSION: &std::sync::atomic::AtomicU64 = &TEXTURE_VERSION;
             VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         },
     }
@@ -2424,6 +2711,86 @@ fn default_lut_bytes() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The record buffer grows by doubling up to what the device binds, which need not be a power of two: the
+    /// whole buffer is bound, so it is never made larger than that
+    #[test]
+    fn the_record_buffer_never_outgrows_what_the_device_binds() {
+        assert_eq!(record_capacity(0, 1 << 27), Some(1));
+        assert_eq!(record_capacity(4097, 1 << 27), Some(8192));
+        assert_eq!(record_capacity(8192, 1 << 27), Some(8192));
+        assert_eq!(record_capacity(1 << 23, 1 << 27), Some(1 << 23));
+        assert_eq!(record_capacity((1 << 23) + 1, 1 << 27), None);
+        // A limit between two powers of two (2^31 - 1 bytes, and one of 100 MB): the doubling stops at it
+        let odd = (1u64 << 31) - 1;
+        assert_eq!(record_capacity((1 << 26) + 1, odd), Some(odd / 16));
+        assert!(record_capacity((1 << 26) + 1, odd).unwrap() * 16 <= odd);
+        assert_eq!(record_capacity(odd / 16, odd), Some(odd / 16));
+        assert_eq!(record_capacity(odd / 16 + 1, odd), None);
+        assert_eq!(record_capacity(5_000_000, 100_000_000), Some(6_250_000));
+        assert_eq!(record_capacity(u64::MAX / 2 + 2, u64::MAX), Some(u64::MAX / 16).filter(|most| u64::MAX / 2 + 2 <= *most));
+        for texels in [1u64, 3, 4096, 65_537, 6_000_000] {
+            for limit in [1u64 << 24, 100_000_000, odd, 1 << 32] {
+                if let Some(capacity) = record_capacity(texels, limit) {
+                    assert!(capacity >= texels && capacity * 16 <= limit, "{texels} {limit} {capacity}");
+                }
+            }
+        }
+    }
+
+    /// A family's pipelines are taken only when the device validated them: one it refused leaves the family with
+    /// the whole shader, and the error scope of the thread that made it is the one that reports it
+    #[test]
+    fn a_family_the_device_refused_draws_with_the_whole_shader() {
+        let Ok(mut gpu) = pollster::block_on(GpuRenderer::headless()) else {
+            eprintln!("skipped: no GPU adapter");
+            return;
+        };
+        let device = gpu.device.clone();
+        let scopes = gpu.pipelines.scopes.clone();
+        let broken = |device: &wgpu::Device| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("broken"), source: wgpu::ShaderSource::Wgsl(Cow::Borrowed("fn main( {")) })
+        };
+        let refused = validated(&device, &scopes, || broken(&device));
+        assert!(refused.is_err(), "a shader that does not parse is a validation error");
+        // (from another thread, as the pipeline thread makes them, while this thread validates its own)
+        let (other_device, other_scopes) = (device.clone(), scopes.clone());
+        let thread = std::thread::spawn(move || (0..8).map(|_| validated(&other_device, &other_scopes, || broken(&other_device)).is_err()).collect::<Vec<_>>());
+        for _ in 0..8 {
+            let made = validated(&device, &scopes, || {
+                device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage: wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+            });
+            assert!(made.is_ok(), "{:?}", made.err());
+        }
+        assert_eq!(thread.join().unwrap(), [true; 8]);
+        if !gpu.pipelines.variants {
+            return;
+        }
+        // What the thread gives: a refused family is not published, a validated one is
+        gpu.pipelines.made[1] = [None, None];
+        gpu.pipelines.made[2] = [None, None];
+        let (send, building) = std::sync::mpsc::channel();
+        send.send((1, Err::<[wgpu::RenderPipeline; 2], String>("refused by the device".into()))).unwrap();
+        let (layout, vertex, data_buffer) = (gpu.pipelines.layout.clone(), gpu.pipelines.vertex.clone(), gpu.pipelines.data_buffer);
+        send.send((
+            2,
+            validated(&device, &scopes, || {
+                let fragment = fragment_module(&device, data_buffer, 2);
+                [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image))
+            }),
+        ))
+        .unwrap();
+        drop(send);
+        gpu.pipelines.building = Some(building);
+        gpu.pipelines.frames = 2;
+        gpu.pipelines.begin_frame(&device);
+        assert!(gpu.pipelines.made[1].iter().all(Option::is_none) && gpu.pipelines.refused[1].as_deref() == Some("refused by the device"));
+        assert!(gpu.pipelines.made[2].iter().all(Option::is_some) && gpu.pipelines.refused[2].is_none());
+        assert_eq!(gpu.pipelines.variant([1.0f32, 15.0].into_iter()), 0);
+        assert_eq!(gpu.pipelines.variant([6.0f32, 7.0].into_iter()), 2);
+        assert!(gpu.pipelines.building.is_none(), "the thread's end is noticed");
+    }
+
     use super::super::packet::{RenderPass, TextureLevel};
     use super::*;
 
@@ -2442,6 +2809,17 @@ mod tests {
         }
     }
 
+    /// The defines of every shader the renderer makes from a source: the records in the texture or the buffer,
+    /// and for the fragment stage every variant (Pipelines)
+    fn define_sets(stage: wgpu::naga::ShaderStage, data_buffer: bool) -> Vec<Vec<&'static str>> {
+        let variants: Vec<Option<&str>> = if stage == wgpu::naga::ShaderStage::Fragment { VARIANT_DEFINES.to_vec() } else { vec![None] };
+        let buffers: &[bool] = if data_buffer { &[false, true] } else { &[false] };
+        variants
+            .into_iter()
+            .flat_map(|variant| buffers.iter().map(move |buffer| variant.into_iter().chain(buffer.then_some("RUR_DATA_BUFFER")).collect()))
+            .collect()
+    }
+
     #[test]
     fn calibrated_glsl_passes_naga_validation() {
         for (stage, source) in [
@@ -2454,22 +2832,49 @@ mod tests {
                 include_str!("shaders/uber.frag.glsl"),
             ),
         ] {
-            let module = wgpu::naga::front::glsl::Frontend::default()
-                .parse(
-                    &wgpu::naga::front::glsl::Options {
-                        stage,
-                        defines: Default::default(),
-                    },
-                    source,
+            for defines in define_sets(stage, true) {
+                let module = wgpu::naga::front::glsl::Frontend::default()
+                    .parse(
+                        &wgpu::naga::front::glsl::Options {
+                            stage,
+                            defines: defines.iter().map(|define| (define.to_string(), "1".to_string())).collect(),
+                        },
+                        source,
+                    )
+                    .unwrap_or_else(|error| panic!("{defines:?}: {}", error.emit_to_string(source)));
+                wgpu::naga::valid::Validator::new(
+                    wgpu::naga::valid::ValidationFlags::all(),
+                    wgpu::naga::valid::Capabilities::empty(),
                 )
-                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
-            wgpu::naga::valid::Validator::new(
-                wgpu::naga::valid::ValidationFlags::all(),
-                wgpu::naga::valid::Capabilities::empty(),
-            )
-            .validate(&module)
-            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{defines:?}: {}", error.emit_to_string(source)));
+            }
         }
+    }
+
+    /// A draw of one family of kinds takes that family's pipeline, any other the whole shader
+    #[test]
+    fn a_draw_takes_the_pipeline_of_its_kinds() {
+        let Ok(mut gpu) = pollster::block_on(GpuRenderer::headless()) else {
+            return;
+        };
+        // (a family whose pipelines are not made yet is drawn with the whole shader)
+        assert_eq!(gpu.pipelines.variant([1.0, 18.0].into_iter()), 0);
+        let device = gpu.device.clone();
+        gpu.pipelines.make_all(&device).unwrap();
+        let variant = |kinds: &[f32]| gpu.pipelines.variant(kinds.iter().copied());
+        if !gpu.pipelines.variants {
+            assert_eq!(variant(&[1.0, 18.0]), 0);
+            return;
+        }
+        assert_eq!(variant(&[1.0, 18.0, 15.0, 1.0]), 1);
+        assert_eq!(variant(&[6.0, 7.0]), 2);
+        assert_eq!(variant(&[2.0, 3.0, 4.0, 5.0, 13.0]), 3);
+        assert_eq!(variant(&[11.0, 17.0]), 4);
+        assert_eq!(variant(&[1.0, 6.0]), 0);
+        assert_eq!(variant(&[18.0, 2.0]), 0);
+        assert_eq!(variant(&[9.0]), 0);
+        assert_eq!(variant(&[]), 0);
     }
 
     /// The web build draws through the GLES backend, whose translation is stricter than Vulkan's: a texture
@@ -2481,9 +2886,10 @@ mod tests {
             (naga::ShaderStage::Vertex, "vert", include_str!("shaders/uber.vert.glsl")),
             (naga::ShaderStage::Fragment, "frag", include_str!("shaders/uber.frag.glsl")),
         ] {
+          for defines in define_sets(stage, false) {
             let module = naga::front::glsl::Frontend::default()
-                .parse(&naga::front::glsl::Options { stage, defines: Default::default() }, source)
-                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+                .parse(&naga::front::glsl::Options { stage, defines: defines.iter().map(|define| (define.to_string(), "1".to_string())).collect() }, source)
+                .unwrap_or_else(|error| panic!("{defines:?}: {}", error.emit_to_string(source)));
             let info = naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),
                 naga::valid::Capabilities::empty(),
@@ -2513,11 +2919,12 @@ mod tests {
             // A bool vector cast to an integer vector becomes mix() of integer vectors, which GLSL ES 3.00
             // lacks: the browser rejected the whole shader for one
             assert!(!text.contains("mix(ivec") && !text.contains("mix(uvec"), "{name}: mix() of integer vectors");
-            if let Some(prefix) = std::env::var_os("RUR_WRITE_GLES") {
+            if let (Some(prefix), true) = (std::env::var_os("RUR_WRITE_GLES"), defines.is_empty()) {
                 let mut path = prefix;
                 path.push(format!(".{name}.glsl"));
                 std::fs::write(path, &text).unwrap();
             }
+          }
         }
     }
 
@@ -2641,6 +3048,8 @@ mod tests {
             id: TextureId(8),
             revision: 1,
             format: TextureFormat::Rgba8,
+            class: Default::default(),
+            tiled: None,
             levels: vec![TextureLevel {
                 width: 2,
                 height: 2,
@@ -2660,6 +3069,8 @@ mod tests {
             id: TextureId(8),
             revision: 2,
             format: TextureFormat::Rgba8,
+            class: Default::default(),
+            tiled: None,
             levels: vec![TextureLevel {
                 width: 4,
                 height: 2,
@@ -2704,6 +3115,8 @@ mod tests {
             id: TextureId(8),
             revision: 3,
             format: TextureFormat::Rgba8,
+            class: Default::default(),
+            tiled: None,
             levels: vec![
                 TextureLevel {
                     width: 2,
@@ -2781,6 +3194,8 @@ mod tests {
             id: TextureId(10),
             revision: 1,
             format: TextureFormat::Rgba8,
+            class: Default::default(),
+            tiled: None,
             levels: vec![TextureLevel {
                 width: 1,
                 height: 1,
@@ -2854,6 +3269,8 @@ mod tests {
                 id: TextureId(8),
                 revision: 1,
                 format: TextureFormat::Rgba8,
+                class: Default::default(),
+                tiled: None,
                 levels: vec![TextureLevel { width: 40, height: 40, bytes: image.clone().into() }],
             });
             gpu.reset_scene_resources();

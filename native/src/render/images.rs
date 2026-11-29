@@ -923,7 +923,7 @@ pub fn prepare_image(
                 )
             })
             .collect();
-        serde_json::to_string(&(
+        super::keys::to_string(&(
             "image-local",
             texture.rgba.as_ptr() as usize,
             image,
@@ -936,7 +936,7 @@ pub fn prepare_image(
         ))
         .ok()?
     } else {
-        serde_json::to_string(&(
+        super::keys::to_string(&(
             "image-positioned",
             texture.rgba.as_ptr() as usize,
             image,
@@ -1435,7 +1435,7 @@ pub fn plan_texture_image(
         .collect();
     let key = format!(
         "texture:{}",
-        serde_json::to_string(&(
+        super::keys::to_string(&(
             texture.rgba.as_ptr() as usize,
             [w, h],
             tint,
@@ -1670,6 +1670,7 @@ mod texture_mask_tests {
             width: 4,
             height: 4,
             rgba: vec![255; 64].into(),
+            coverage: false,
         };
         let node = serde_json::json!({"image":{"uri":"white","scaleType":"Stretch"}});
         // A 55 x 42 px image at (31, 17) in a texture on the screen's grid (one texel a pixel), radius 13.5 px
@@ -1695,6 +1696,7 @@ mod texture_mask_tests {
             width: 4,
             height: 4,
             rgba: vec![255; 64].into(),
+            coverage: false,
         };
         let node = serde_json::json!({"image":{"uri":"white","scaleType":"Stretch"}});
         let rect = ImageRect { x: 20., y: 933., w: 139., h: 139., raw: [20., 932.55, 138.99, 138.99], snapped: true };
@@ -1715,6 +1717,7 @@ mod texture_mask_tests {
             width: 32,
             height: 32,
             rgba: vec![255; 32 * 32 * 4].into(),
+            coverage: false,
         };
         let node = serde_json::json!({"image":{"uri":"white","scaleType":"Slice","sliceCenter":[8, 8, 24, 24],"sliceScale":-1}});
         let rect = ImageRect { x: 780., y: 165., w: 96., h: 96., raw: [780., 165., 96., 96.], snapped: true };

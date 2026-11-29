@@ -1,7 +1,7 @@
 // rur's resource workloads (tools/resources/measure.mjs runs them; AGENTS.md "Resource budgets" says when).
 //
 // - golden-fast-*: the golden check's fast corpus (`tools/engine/golden.mjs --fast`: every fixture and probe in edit
-//   mode, and three live sessions, in batch workers) on a cold and then a warm state folder. It runs from a copy of the
+//   mode, and three live sessions, in one threaded batch runner) on a cold and then a warm state folder. It runs from a copy of the
 //   check's files in the run's folder, with no frozen golden data beside it and Roblox Studio hidden, so every machine
 //   (a runner has no Studio) runs the same thing and nothing is written into the checkout. The entries whose text needs
 //   Studio's fonts differ there; what is measured is the work, not the verdict. How many entries ran is golden's own
@@ -10,7 +10,7 @@
 //   project this file generates (about 40 MB of bytecode), as the golden check's workers run a game's stories: where a
 //   module store that compacts too often, or reads each new pack whole, shows.
 // - golden-all-*: `golden.mjs --all` cold and warm, which needs the frozen project in out/golden (`--freeze`), so it
-//   runs only on a machine that has one; with 12 workers, as the check runs on a large machine.
+//   runs only on a machine that has one; with 12 job slots, as the check runs on a large machine.
 //
 // Options: --engine <rur-native> (default: RUR_NATIVE_ENGINE, else native/target/release/rur-native).
 
@@ -129,7 +129,7 @@ function goldenAll({ id, title, about, fresh, requires }) {
 					{ label: "State folder (module store, caches)", dir: state, kind: "state" },
 					{ label: "Temp folder", dir: path.join(context.work, id, "temp"), kind: "temp" },
 				],
-				// a developer's machine: one CPU per worker
+				// a developer's machine: one CPU per job slot
 				cpus: 12, floor: 1, exact: true,
 			};
 		},
@@ -213,7 +213,7 @@ export function workloads() {
 	return [
 		goldenFast({
 			id: "golden-fast-cold", title: "Golden check (fast corpus), cold state",
-			about: `\`tools/engine/golden.mjs --fast\` with 6 batch workers on a new state folder: every fixture and probe in edit mode and three live sessions, each module compiled and saved to the module store.${PUBLIC_CORPUS}`,
+			about: `\`tools/engine/golden.mjs --fast\` with 6 job slots (the threads of one batch runner) on a new state folder: every fixture and probe in edit mode and three live sessions, each module compiled and saved to the module store.${PUBLIC_CORPUS}`,
 			fresh: true,
 		}),
 		goldenFast({
@@ -265,7 +265,7 @@ export function workloads() {
 		},
 		goldenAll({
 			id: "golden-all-cold", title: "Whole golden check, cold state",
-			about: "`tools/engine/golden.mjs --all` with 12 batch workers on a new state folder: every corpus over the frozen project (1895 entries when measured), every module compiled and saved to the module store (about 40 MB).",
+			about: "`tools/engine/golden.mjs --all` with 12 job slots (the threads of one batch runner) on a new state folder: every corpus over the frozen project (2,092 entries across fixtures, stories, compares, and live), every module compiled and saved to the module store (about 40 MB).",
 			fresh: true,
 		}),
 		goldenAll({

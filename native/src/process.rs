@@ -36,6 +36,12 @@ pub fn affinity_cores() -> usize {
 /// Sizes rayon's global pool once at process startup: UI rasters and directory walks gain nothing
 /// past 8 threads, while spawning one thread per hardware core explodes thread count when several
 /// engine processes run side by side. Leaves `RAYON_NUM_THREADS` untouched when the caller set it.
+///
+/// A threaded batch runner (`engine-batch --threads N`) has this one pool for all its job threads,
+/// where the N worker processes before it had one each. It is not made smaller for them: a job thread
+/// that hands the pool work (a project's walk, model files) waits for it and uses no CPU meanwhile, so
+/// the pool is where that work runs, and a pool of two beside six job threads ran their mounts two at
+/// a time.
 pub fn configure_rayon() {
     if std::env::var_os("RAYON_NUM_THREADS").is_some() {
         return;

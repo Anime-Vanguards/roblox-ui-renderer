@@ -46,7 +46,7 @@
 // (seconds): --isolated (RUR_ISOLATED=1), a frozen engine while native/ is being edited (another agent's
 // work, a bisect): no service is started or contacted and the engine is the state dir's build as it is;
 // --no-service (RUR_NO_SERVICE=1), debugging the service itself, or a story that must be killable on its
-// own (tests that need a state dir of their own; `rur sweep` runs each story in a process of its own anyway).
+// own (tests that need a state dir of their own; `rur sweep` runs its stories in worker processes of its own anyway).
 // --actions '<JSON list>' | <file>: timed input (move, down, up, wheel, leave, key, text, paste, and
 // click / drag / wheel by coordinates or node path), checked first: a bad list exits 64 (cli/actions.mjs).
 // --profile <kinds> [--profile-out <dir>] (render, sequence, record): the engine's profiling suite (work, caches,

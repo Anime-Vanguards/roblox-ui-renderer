@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
 use serde_json::Value;
 
@@ -59,7 +59,7 @@ impl FontPaths {
             cache: normalize(&crate::state_dir(std::path::Path::new(&root)).to_string_lossy()),
             root,
             content_root: None,
-            fonts: std::env::var("RUR_FONT_ROOT").ok().filter(|dir| !dir.is_empty()).map(|dir| normalize(&dir).trim_end_matches('/').to_string()),
+            fonts: super::variable("RUR_FONT_ROOT").filter(|dir| !dir.is_empty()).map(|dir| normalize(&dir).trim_end_matches('/').to_string()),
         }
     }
 }
@@ -90,7 +90,7 @@ fn entry_kind(entry: &std::fs::DirEntry, path: &str) -> (bool, bool) {
 /// Re-checks `is_dir` on the cached path so a Studio auto-update that removes an old `version-*`
 /// directory triggers rediscovery without restarting the process.
 pub fn discover_content_root() -> Option<String> {
-    if let Ok(path) = std::env::var("RUR_ROBLOX_CONTENT") {
+    if let Some(path) = super::variable("RUR_ROBLOX_CONTENT") {
         if is_dir(&path) {
             return Some(normalize(&path));
         }
@@ -244,6 +244,83 @@ fn parsed_fonts_cache() -> &'static RwLock<HashMap<String, (roblox_engine_emulat
     CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
+/// Single-flight deduplication for cold font/family/hinted cache misses: concurrent threads
+/// requesting the same key share one parse/load instead of duplicating I/O and CPU work.
+struct FlightSlot<V> {
+    state: Mutex<Option<Option<V>>>,
+    ready: Condvar,
+}
+
+pub(crate) struct SingleFlight<K, V> {
+    inflight: Mutex<HashMap<K, Arc<FlightSlot<V>>>>,
+}
+
+impl<K: Eq + std::hash::Hash + Clone, V: Clone> SingleFlight<K, V> {
+    pub(crate) fn new() -> Self {
+        Self { inflight: Mutex::new(HashMap::new()) }
+    }
+
+    pub(crate) fn run(&self, key: K, compute: impl FnOnce() -> V) -> V {
+        let slot = {
+            let mut map = self.inflight.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(existing) = map.get(&key) {
+                Err(existing.clone())
+            } else {
+                let slot = Arc::new(FlightSlot { state: Mutex::new(None), ready: Condvar::new() });
+                map.insert(key.clone(), slot.clone());
+                Ok(slot)
+            }
+        };
+        match slot {
+            Err(existing) => {
+                let mut guard = existing.state.lock().unwrap_or_else(|p| p.into_inner());
+                while guard.is_none() {
+                    guard = existing.ready.wait(guard).unwrap_or_else(|p| p.into_inner());
+                }
+                match guard.as_ref().unwrap() {
+                    Some(value) => value.clone(),
+                    // Leader panicked: recompute locally rather than deadlocking or propagating poison.
+                    None => compute(),
+                }
+            }
+            Ok(owned) => {
+                struct Cleanup<'a, K: Eq + std::hash::Hash + Clone, V> {
+                    flight: &'a SingleFlight<K, V>,
+                    key: K,
+                    slot: Arc<FlightSlot<V>>,
+                    finished: bool,
+                }
+                impl<K: Eq + std::hash::Hash + Clone, V> Drop for Cleanup<'_, K, V> {
+                    fn drop(&mut self) {
+                        if !self.finished {
+                            self.flight.inflight.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.key);
+                            *self.slot.state.lock().unwrap_or_else(|p| p.into_inner()) = Some(None);
+                            self.slot.ready.notify_all();
+                        }
+                    }
+                }
+                let mut guard = Cleanup { flight: self, key, slot: owned, finished: false };
+                let value = compute();
+                guard.flight.inflight.lock().unwrap_or_else(|p| p.into_inner()).remove(&guard.key);
+                *guard.slot.state.lock().unwrap_or_else(|p| p.into_inner()) = Some(Some(value.clone()));
+                guard.finished = true;
+                guard.slot.ready.notify_all();
+                value
+            }
+        }
+    }
+}
+
+fn family_flight() -> &'static SingleFlight<(String, roblox_engine_emulator::files::Stamp), Option<Arc<Family>>> {
+    static FLIGHT: OnceLock<SingleFlight<(String, roblox_engine_emulator::files::Stamp), Option<Arc<Family>>>> = OnceLock::new();
+    FLIGHT.get_or_init(|| roblox_engine_emulator::alloc::long_lived(SingleFlight::new))
+}
+
+fn font_flight() -> &'static SingleFlight<(String, roblox_engine_emulator::files::Stamp), Result<Arc<Font>, String>> {
+    static FLIGHT: OnceLock<SingleFlight<(String, roblox_engine_emulator::files::Stamp), Result<Arc<Font>, String>>> = OnceLock::new();
+    FLIGHT.get_or_init(|| roblox_engine_emulator::alloc::long_lived(SingleFlight::new))
+}
+
 fn scan_font_dir(
     directory: &str,
     recursive: bool,
@@ -343,15 +420,25 @@ fn load_family_file(path: &str) -> Option<Arc<Family>> {
             }
         }
     }
-    let family = roblox_engine_emulator::alloc::long_lived(|| parse_family_file(path));
-    if family.is_some() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
-        roblox_engine_emulator::alloc::long_lived(|| {
-            families_cache().write().unwrap().insert(path.to_string(), (stamp, family.clone()));
-        });
-    } else {
-        families_cache().write().unwrap().remove(path);
-    }
-    family
+    family_flight().run((path.to_string(), stamp), || {
+        {
+            let cache = families_cache().read().unwrap();
+            if let Some((cached_stamp, family)) = cache.get(path) {
+                if *cached_stamp == stamp {
+                    return family.clone();
+                }
+            }
+        }
+        let family = roblox_engine_emulator::alloc::long_lived(|| parse_family_file(path));
+        if family.is_some() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
+            roblox_engine_emulator::alloc::long_lived(|| {
+                families_cache().write().unwrap().insert(path.to_string(), (stamp, family.clone()));
+            });
+        } else {
+            families_cache().write().unwrap().remove(path);
+        }
+        family
+    })
 }
 
 fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
@@ -373,15 +460,25 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
             }
         }
     }
-    let result = roblox_engine_emulator::alloc::long_lived(read_and_parse);
-    if result.is_ok() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
-        roblox_engine_emulator::alloc::long_lived(|| {
-            parsed_fonts_cache().write().unwrap().insert(path.to_string(), (stamp, result.clone()));
-        });
-    } else {
-        parsed_fonts_cache().write().unwrap().remove(path);
-    }
-    result
+    font_flight().run((path.to_string(), stamp), || {
+        {
+            let cache = parsed_fonts_cache().read().unwrap();
+            if let Some((cached_stamp, result)) = cache.get(path) {
+                if *cached_stamp == stamp {
+                    return result.clone();
+                }
+            }
+        }
+        let result = roblox_engine_emulator::alloc::long_lived(read_and_parse);
+        if result.is_ok() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
+            roblox_engine_emulator::alloc::long_lived(|| {
+                parsed_fonts_cache().write().unwrap().insert(path.to_string(), (stamp, result.clone()));
+            });
+        } else {
+            parsed_fonts_cache().write().unwrap().remove(path);
+        }
+        result
+    })
 }
 
 /// CSS-style closeness of a candidate weight to the requested one.
@@ -709,8 +806,10 @@ impl FontRegistry {
 
     /// `Fonts.HintedAdvance`: None leaves the caller's approximation, with a diagnostic.
     pub fn hinted_advance(&mut self, face: FaceId, size: f64, glyph: u32) -> Option<f64> {
-        let path = self.faces[face as usize].path.clone();
-        match self.hinted.advance(&path, size, glyph) {
+        let face_entry = &self.faces[face as usize];
+        let path = face_entry.path.clone();
+        let font = face_entry.font.clone();
+        match self.hinted.advance_with_font(&path, Some(&font), size, glyph) {
             Ok(advance) => Some(advance),
             Err(reason) => {
                 self.diagnostics.insert(

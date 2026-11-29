@@ -132,11 +132,61 @@ fn lua_error(error: LuaError) -> String {
     error.to_string()
 }
 
+/// The projects a batch on unchanging files mounts (`engine-batch --frozen`: cli.rs `SharedCaches`), each as the
+/// emulator's template of it ([`mount::DomTemplate`]), the one mounted last first. A job's mount takes the
+/// project's listings, its JSON files, its meta files and the other small files that become instances from the
+/// template: the first mount of a project takes each from the file system, and every later one, on any of the
+/// runner's threads, opens none of them. Each job still makes its own instances from them, by the mount code and in
+/// the order of a mount without a template.
+///
+/// None outside such a batch, and then no mount reads through a template: a render, a live session, a render
+/// worker and a batch whose files may change between jobs read the project as it is when they mount it (the
+/// emulator's own listings, which it stamps and watches). A template is the project as its first mount found it,
+/// so it is only right while the files are promised not to change, and it goes when that promise ends.
+static TEMPLATES: std::sync::Mutex<Option<Vec<(String, std::sync::Arc<mount::DomTemplate>)>>> = std::sync::Mutex::new(None);
+
+/// No more templates than this are kept, the ones mounted last: each holds a copy of its project's listings
+const TEMPLATES_KEPT: usize = 8;
+
+/// Whether mounts share templates of their projects from now on ([`TEMPLATES`]): on while a batch takes its files
+/// as unchanging, off (the templates dropped) when it ends.
+pub(super) fn share_templates(on: bool) {
+    let dropped = std::mem::replace(&mut *TEMPLATES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), on.then(Vec::new));
+    drop(dropped);
+}
+
+/// The template of `core`'s project, made now if no mount asked for it yet; None while templates are not shared
+fn shared_template(core: &mount::ProjectSpec) -> Option<std::sync::Arc<mount::DomTemplate>> {
+    let mut templates = TEMPLATES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let kept = templates.as_mut()?;
+    // (every field of the spec: two jobs share a template only when they mount the same things the same way)
+    let key = format!("{core:?}");
+    let entry = match kept.iter().position(|(other, _)| *other == key) {
+        Some(at) => kept.remove(at),
+        None => {
+            kept.truncate(TEMPLATES_KEPT - 1);
+            super::alloc::long_lived(|| (key.clone(), mount::DomTemplate::new(core.clone())))
+        }
+    };
+    let template = entry.1.clone();
+    super::alloc::long_lived(|| kept.insert(0, entry));
+    Some(template)
+}
+
+/// Runs `f`, a part of a mount, reading the project's files through `template` when the mount has one
+fn through<T>(template: Option<&mount::DomTemplate>, f: impl FnOnce() -> T) -> T {
+    match template {
+        Some(template) => template.with(f),
+        None => f(),
+    }
+}
+
 /// Engine.Start plus the project mount of main.luau (the emulator's mount::begin_project /
 /// Mounting::finish: snapshots, roots, data roots, stand-ins, JoinLocalPlayer, UseStudioHierarchy,
 /// manifest bundles) with rur's part between the player joining and the Studio hierarchy: the story
 /// host (story/host.luau), `--plugin` and rur.json clientGui. RUR_ENGINE_TIMINGS=1 prints phase
-/// timings; RUR_ENGINE_DUMP=<file> writes every instance after the mount.
+/// timings; RUR_ENGINE_DUMP=<file> writes every instance after the mount. In a batch on unchanging
+/// files the project's files come from its template ([`TEMPLATES`]).
 pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started: Instant) -> Result<Project, String> {
     let core = mount::ProjectSpec {
         roots: spec.roots.clone(),
@@ -146,7 +196,12 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
         model_assets: spec.model_assets.clone(),
         ..Default::default()
     };
-    let mounting = mount::begin_project(lua, engine, &core, started)?;
+    let template = shared_template(&core);
+    let template = template.as_deref();
+    let mounting = match template {
+        Some(template) => template.begin(lua, engine, started)?,
+        None => mount::begin_project(lua, engine, &core, started)?,
+    };
 
     let host_env = engine.lua.borrow().shared.clone().ok_or("no shared globals")?;
     let host: LuaTable = lua
@@ -165,7 +220,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
     // what a play-testing client has in its PlayerGui. It runs once, when a story in edit mode first
     // reaches the PlayerGui (the emulator's lua/globals.rs missing_child), so stories that wait for
     // the HUD mount as while playing.
-    if let Some(Json::String(module_path)) = project::project_setting(&spec.roots, "clientGui") {
+    if let Some(Json::String(module_path)) = through(template, || project::project_setting(&spec.roots, "clientGui")) {
         let mount: LuaFunction = host.get("ClientGuiMount").map_err(lua_error)?;
         let require: LuaFunction = engine.prelude().exports.get("Require").map_err(lua_error)?;
         let e = engine.clone();
@@ -184,7 +239,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
     // The place's material generation (MaterialService.Use2022Materials, which scripts cannot read): the
     // root's rur.json `use2022Materials`. Without it the DataModel has none, as a place saved without it,
     // where Studio 0.747 draws the pre-2022 materials (ViewportFrames read it: export/viewport.rs).
-    if let Some(Json::Bool(on)) = project::project_setting(&spec.roots, "use2022Materials") {
+    if let Some(Json::Bool(on)) = through(template, || project::project_setting(&spec.roots, "use2022Materials")) {
         let game = engine.world().game;
         if let (Ok(service), Some(name)) = (services::get_service(engine, game, "MaterialService"), engine.reflection.name_id("Use2022MaterialsXml")) {
             let mut state = engine.state.borrow_mut();
@@ -192,7 +247,10 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
         }
     }
 
-    let core = mounting.finish(engine, &core)?;
+    let core = match template {
+        Some(template) => template.finish(mounting, engine)?,
+        None => mounting.finish(engine, &core)?,
+    };
     let sources = crate::hints::Sources::new(&spec.roots, &spec.mounts);
     Ok(Project { host, hierarchy: core.hierarchy, mount_time: core.mount_time, started: core.started, plugin_widgets, sources })
 }
@@ -1061,7 +1119,7 @@ impl Timeline {
 /// rur compare: Studio's sibling order for lists built in an address-dependent order
 /// (RUR_ORDER, services/order.rs), applied to the story target after the run.
 pub fn apply_order(lua: &Lua, engine: &Rc<Engine>, story: &mut Story) {
-    let Ok(file) = std::env::var("RUR_ORDER") else { return };
+    let Some(file) = super::env::var("RUR_ORDER") else { return };
     if file.is_empty() {
         return;
     }
@@ -1264,5 +1322,118 @@ mod storybook_finder_tests {
             assert!(!all_real_dirs(&root, &["ReplicatedStorage", "Linked"], &mut cache), "junction/symlink dir must be skipped");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::*;
+
+    /// A mount of `spec` in an engine of its own: every instance (serial, class, full name) in slot order, then the text
+    /// the mounted `ReplicatedStorage/Notes.txt` held
+    fn mounted(spec: &ProjectSpec) -> Vec<String> {
+        let engine = super::super::new_engine(super::super::Options::default()).unwrap();
+        let lua = Lua::new();
+        let project = mount_project(&lua, &engine, spec, Instant::now()).unwrap();
+        let mut lines = Vec::new();
+        {
+            let state = engine.state.borrow();
+            for index in 0..state.dom.slot_count() {
+                if let Some(id) = state.dom.id_at_slot(index as u32) {
+                    let instance = state.dom.at(id);
+                    lines.push(format!("{} {} {}", instance.serial, engine.reflection.class(instance.class).name, state.dom.full_name(&engine.reflection, id)));
+                }
+            }
+        }
+        let shared = engine.lua.borrow().shared.clone().unwrap();
+        let notes: String = lua.load("return game:GetService('ReplicatedStorage').Notes.Value").set_environment(shared).eval().unwrap();
+        lines.push(format!("notes: {notes}"));
+        drop(project);
+        drop(lua);
+        engine.teardown();
+        lines
+    }
+
+    /// Mounts share a template of their project only in a batch on unchanging files (cli.rs `SharedCaches`): there the
+    /// first mount lists and reads the project and every later one, on any thread, makes the same DataModel without
+    /// asking the file system, also once a file has changed (what `--frozen` promises does not happen). Any other
+    /// mount, before such a batch and after it, reads the project as it is then: a file added or edited since the last
+    /// mount is in the next one. In a process of its own: the batch's flags are the process's.
+    #[test]
+    fn only_a_batch_on_unchanging_files_mounts_from_a_template() {
+        let Some(dir) = std::env::var_os("RUR_TEST_TEMPLATE_DIR").map(PathBuf::from) else {
+            let dir = std::env::temp_dir().join(format!(
+                "rur-template-test-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            ));
+            let shared = dir.join("root/ReplicatedStorage");
+            std::fs::create_dir_all(shared.join("Deep")).unwrap();
+            std::fs::write(shared.join("A.luau"), "return 1").unwrap();
+            std::fs::write(shared.join("A.meta.json"), r#"{"ignoreUnknownInstances": true}"#).unwrap();
+            std::fs::write(shared.join("Deep/Inner.luau"), "return 2").unwrap();
+            std::fs::write(shared.join("Notes.txt"), "first").unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["engine::story::template_tests::only_a_batch_on_unchanging_files_mounts_from_a_template", "--exact", "--nocapture", "--test-threads=1"])
+                .env("RUR_TEST_TEMPLATE_DIR", &dir)
+                .output()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(output.status.success(), "the child failed:\n{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return;
+        };
+        let root = dir.join("root");
+        let shared = root.join("ReplicatedStorage");
+        let spec = ProjectSpec { roots: vec![root.to_string_lossy().replace('\\', "/")], ..ProjectSpec::default() };
+        let core = mount::ProjectSpec { roots: spec.roots.clone(), ..Default::default() };
+        let has = |lines: &[String], name: &str| lines.iter().any(|line| line.ends_with(name));
+
+        // No batch: no template, and each mount is of the files as they are
+        assert!(shared_template(&core).is_none());
+        let first = mounted(&spec);
+        assert!(has(&first, "ReplicatedStorage.Deep.Inner") && has(&first, "notes: first") && !has(&first, "ReplicatedStorage.B"), "{first:#?}");
+        std::fs::write(shared.join("B.luau"), "return 3").unwrap();
+        std::fs::write(shared.join("Notes.txt"), "second").unwrap();
+        let second = mounted(&spec);
+        assert!(has(&second, "ReplicatedStorage.B") && has(&second, "notes: second"), "{second:#?}");
+        assert!(shared_template(&core).is_none());
+
+        // A batch on unchanging files: one template for the project, whose first mount takes the files
+        let caches = super::super::cli::SharedCaches::keep(true);
+        let template = shared_template(&core).expect("a frozen batch shares templates");
+        assert_eq!((template.taken(), template.served()), (0, 0));
+        assert_eq!(mounted(&spec), second, "a template's mount makes what a mount without one makes");
+        let (taken, served) = (template.taken(), template.served());
+        assert!(taken > 0, "the first mount lists and reads the project");
+        assert_eq!(mounted(&spec), second);
+        assert_eq!(template.taken(), taken, "the second mount asked the file system for nothing");
+        assert!(template.served() > served);
+        let other = {
+            let spec = spec.clone();
+            std::thread::spawn(move || mounted(&spec)).join().unwrap()
+        };
+        assert_eq!(other, second);
+        assert_eq!(template.taken(), taken, "nor did another thread's mount");
+        assert!(std::sync::Arc::ptr_eq(&template, &shared_template(&core).unwrap()), "every mount of the project has the same template");
+        // (what a frozen batch is promised does not happen: the template is the project as its first mount found it)
+        std::fs::write(shared.join("C.luau"), "return 4").unwrap();
+        std::fs::write(shared.join("Notes.txt"), "third").unwrap();
+        assert_eq!(mounted(&spec), second);
+        assert_eq!(template.taken(), taken);
+        // Another project has a template of its own, and only the ones mounted last are kept
+        for index in 0..TEMPLATES_KEPT {
+            let other = mount::ProjectSpec { roots: vec![format!("{}/other-{index}", dir.to_string_lossy().replace('\\', "/"))], ..Default::default() };
+            assert!(!std::sync::Arc::ptr_eq(&template, &shared_template(&other).unwrap()));
+        }
+        assert_eq!(TEMPLATES.lock().unwrap().as_ref().map(Vec::len), Some(TEMPLATES_KEPT));
+        assert!(!std::sync::Arc::ptr_eq(&template, &shared_template(&core).unwrap()), "the template mounted longest ago went");
+
+        // The batch over: no template, and the files as they are now
+        drop(caches);
+        assert!(shared_template(&core).is_none());
+        let after = mounted(&spec);
+        assert!(has(&after, "ReplicatedStorage.C") && has(&after, "notes: third"), "{after:#?}");
+        std::fs::write(shared.join("Notes.txt"), "fourth").unwrap();
+        assert!(has(&mounted(&spec), "notes: fourth"));
     }
 }

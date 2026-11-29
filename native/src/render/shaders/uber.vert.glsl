@@ -10,7 +10,12 @@ layout(set=1,binding=12) uniform sampler uPointSampler;
 layout(location = 0) in uint aRecord;
 // Quad corner (0/1, 0/1): instanced draws on ANGLE/D3D need a per-vertex (divisor 0) attribute
 layout(location = 1) in vec2 aCorner;
+// (RUR_DATA_BUFFER: the records in a storage buffer, as in uber.frag.glsl)
+#ifdef RUR_DATA_BUFFER
+layout(std430,set=1,binding=0) readonly buffer RecordData { vec4 uData[]; };
+#else
 layout(set=1,binding=0) uniform texture2D uData;
+#endif
 // Skia's sk_RTAdjust for a top-left origin target: (2 / w, -1, 2 / h, -1)
 layout(set=0,binding=0) uniform Target { vec4 uAdjust; };
 layout(location=0) flat out int vRecord;
@@ -22,7 +27,11 @@ layout(location=1) out vec2 vGradient;
 layout(location=2) out vec2 vUv;
 
 vec4 rec(int i) {
+#ifdef RUR_DATA_BUFFER
+	return uData[i];
+#else
 	return texelFetch(sampler2D(uData, uPointSampler), ivec2(i & 2047, i >> 11), 0);
+#endif
 }
 
 void main() {

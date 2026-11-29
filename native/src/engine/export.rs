@@ -177,6 +177,7 @@ fn numbers(values: &[f64]) -> Json {
 
 /// Class ids the export tests (resolved once per build; exact names where scene.luau compares
 /// `Class.Name`, `is_a` where it reads `Class.Ancestors`).
+#[derive(Clone, Copy)]
 pub(crate) struct Classes {
     gui_object: Option<ClassId>,
     folder: Option<ClassId>,
@@ -198,6 +199,15 @@ pub(crate) struct Classes {
 }
 
 impl Classes {
+    /// [`Classes::new`] and [`Names::new`], copies of the thread's kept ones when they are this Reflection's (an
+    /// export a frame resolved these 27 names by hash each time)
+    fn of(reflection: &std::sync::Arc<Reflection>) -> (Classes, Names) {
+        thread_local! {
+            static KEPT: std::cell::RefCell<Option<(std::sync::Arc<Reflection>, (Classes, Names))>> = const { std::cell::RefCell::new(None) };
+        }
+        super::layout::ids::per_reflection(&KEPT, reflection, |reflection| (Classes::new(reflection), Names::new(reflection)))
+    }
+
     pub(crate) fn new(reflection: &Reflection) -> Classes {
         let id = |name: &str| reflection.class_id(name);
         Classes {
@@ -223,6 +233,7 @@ impl Classes {
 }
 
 /// Property names outside `K` (resolved once per build).
+#[derive(Clone, Copy)]
 struct Names {
     placeholder_color3: Option<NameId>,
     placeholder_text: Option<NameId>,
@@ -2758,7 +2769,8 @@ pub fn build(engine: &Rc<Engine>, roots: &[InstanceId], _records: &Records, extr
     let Some(layout) = layout_guard.as_ref() else { return Json::Null };
     let mut text = text_engine(engine);
     let content_root = text.fonts.content_root().map(str::to_string);
-    let ctx = Ctx { state: &state, reflection: &engine.reflection, engine, layout, c: Classes::new(&engine.reflection), n: Names::new(&engine.reflection) };
+    let (c, n) = Classes::of(&engine.reflection);
+    let ctx = Ctx { state: &state, reflection: &engine.reflection, engine, layout, c, n };
     let options = &engine.options;
     let mut registry = Registry::default();
     let mut variants = Variants::default();

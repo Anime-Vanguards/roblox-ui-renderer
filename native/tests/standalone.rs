@@ -3344,3 +3344,287 @@ fn installed_batch_preserves_child_startup_errors() {
         "{answers:?}"
     );
 }
+
+/// What a threaded batch runner (`engine-batch --threads N`) wrote: its jobs' answers, inline
+/// scenes and session replies by job id, then the scenes it sent and the answers it gave to the
+/// requests about the scenes it kept, and its stderr.
+#[derive(Default)]
+struct ThreadedBatch {
+    answers: std::collections::BTreeMap<u64, serde_json::Value>,
+    scenes: std::collections::BTreeMap<u64, serde_json::Value>,
+    replies: std::collections::BTreeMap<u64, Vec<serde_json::Value>>,
+    sent_answers: std::collections::BTreeMap<u64, serde_json::Value>,
+    sent_scenes: std::collections::BTreeMap<u64, serde_json::Value>,
+    errors: String,
+}
+
+/// Starts `rur-native engine-batch --threads <threads>` from `command` and sends it the jobs that
+/// `jobs` makes for the runner's process id, one line each, every one with an `id`. Once each job
+/// has answered it sends `requests` (what becomes of the scenes the runner kept), ends the input
+/// and reads what the runner still writes. Lines of different jobs come in any order.
+fn run_threaded_batch(
+    mut command: Command,
+    threads: usize,
+    jobs: impl FnOnce(u32) -> Vec<serde_json::Value>,
+    requests: &[serde_json::Value],
+) -> ThreadedBatch {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut runner = command
+        .args(["engine-batch", "--threads", &threads.to_string()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn_locked()
+        .unwrap();
+    let jobs = jobs(runner.id());
+    // stderr is read beside stdout, so a runner that prints much never waits on a full pipe
+    let mut stderr = runner.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let mut input = runner.stdin.take().unwrap();
+    for job in &jobs {
+        writeln!(input, "{job}").unwrap();
+    }
+    input.flush().unwrap();
+    let mut input = Some(input);
+    let mut batch = ThreadedBatch::default();
+    for line in BufReader::new(runner.stdout.take().unwrap()).lines() {
+        let line = line.unwrap();
+        // Before the requests are sent a line is a job's; after, it answers a request
+        let requested = input.is_none();
+        if let Some(scene) = line.strip_prefix("@@RUR-SCENE ") {
+            let (id, scene) = scene.split_once(' ').unwrap();
+            let scenes = if requested { &mut batch.sent_scenes } else { &mut batch.scenes };
+            scenes.insert(id.parse().unwrap(), serde_json::from_str(scene).unwrap());
+        } else if let Some(answer) = line.strip_prefix("@@RUR-BATCH ") {
+            let answer: serde_json::Value = serde_json::from_str(answer).unwrap();
+            let answers = if requested { &mut batch.sent_answers } else { &mut batch.answers };
+            answers.insert(answer["id"].as_u64().unwrap(), answer);
+        } else if let Some(reply) = line.strip_prefix("@@RUR#") {
+            let (id, reply) = reply.split_once(' ').unwrap();
+            batch
+                .replies
+                .entry(id.parse().unwrap())
+                .or_default()
+                .push(serde_json::from_str(reply).unwrap());
+        }
+        if batch.answers.len() == jobs.len() {
+            if let Some(mut input) = input.take() {
+                for request in requests {
+                    writeln!(input, "{request}").unwrap();
+                }
+            }
+        }
+    }
+    let status = runner.wait().unwrap();
+    batch.errors = errors.join().unwrap();
+    assert!(status.success(), "{}", batch.errors);
+    batch
+}
+
+/// A threaded runner runs its jobs side by side and answers each by its id. A job may set the
+/// variables the runner holds for its thread; one that names a variable only a process can give,
+/// which the runner's process lacks, is not run. A job past its time limit is stopped while the
+/// others go on. A scene the runner kept for the caller is sent or dropped as the caller says, and
+/// the digest it answered is the digest of that scene. A session that asks for the digests of its
+/// scenes gets the digest of each and its last scene once.
+#[test]
+fn checkout_threaded_batch_answers_every_job_by_its_id() {
+    use serde_json::json;
+    let install = Installation::checkout("checkout-threads");
+    let repo = install.dir.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let story = install.project.join("story.luau");
+    let endless = install.project.join("endless.luau");
+    std::fs::write(&endless, "return function(target) while true do end end").unwrap();
+    let command = || {
+        let mut command = installed(&install.exe, &install.dir, &install.cache);
+        command.env("RUR_ASSET_REPO", install.dir.join("missing-helper"));
+        command.env_remove("RUR_PLACE_ID");
+        command
+    };
+
+    let described = command()
+        .args(["engine-batch", "--describe"])
+        .output_locked()
+        .unwrap();
+    assert!(described.status.success(), "{described:?}");
+    let described: serde_json::Value = serde_json::from_slice(&described.stdout).unwrap();
+    for offer in ["threads", "digest", "keep", "sessionDigest"] {
+        assert_eq!(described[offer], true, "{described}");
+    }
+    let names = |kind: &str| -> Vec<String> {
+        serde_json::from_value(described[kind].clone()).unwrap()
+    };
+    assert!(names("jobScoped").contains(&"RUR_ROBLOX_CONTENT".to_string()));
+    assert!(names("given").contains(&"RUR_PLAYER".to_string()));
+    assert!(!names("jobScoped").contains(&"RUR_PLACE_ID".to_string()));
+    assert!(!names("given").contains(&"RUR_PLACE_ID".to_string()));
+    let no_threads = command()
+        .args(["engine-batch", "--threads", "0"])
+        .stdin(std::process::Stdio::null())
+        .output_locked()
+        .unwrap();
+    assert_eq!(no_threads.status.code(), Some(2), "{no_threads:?}");
+
+    let variables = command_environment(&command());
+    let out = install.dir.join("threaded.json");
+    let arguments = |source: &Path| -> Vec<String> {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        vec![
+            "--repo".into(),
+            text(&repo),
+            "--roots".into(),
+            text(&install.project.join("src")),
+            "--story".into(),
+            text(source),
+        ]
+    };
+    let digest = json!({"folders": [], "literals": [], "keep": true});
+    // A session of one frame whose scene is asked for twice
+    let commands = json!([{"cmd": "frame", "dt": 0.016, "events": []}, {"cmd": "scene"}, {"cmd": "scene"}, {"cmd": "quit"}]);
+    let batch = run_threaded_batch(
+        command(),
+        3,
+        |_| {
+            let mut to_file = arguments(&story);
+            to_file.extend(["--out".into(), out.to_string_lossy().into_owned()]);
+            let mut session = arguments(&story);
+            session.extend(["--session".into(), "1".into()]);
+            // A variable held for the job's thread may differ from the runner's
+            let mut scoped = variables.clone();
+            scoped["RUR_LAYOUT_STATS"] = "0".into();
+            // The place id is read from the process environment, which has none
+            let mut other = variables.clone();
+            other["RUR_PLACE_ID"] = "7".into();
+            vec![
+                json!({"id": 1, "argv": to_file, "env": variables}),
+                json!({"id": 2, "argv": arguments(&story), "env": scoped, "inline": true}),
+                json!({"id": 3, "argv": arguments(&story), "env": other, "inline": true}),
+                json!({"id": 4, "argv": arguments(&endless), "env": variables, "inline": true, "timeout": 2}),
+                json!({"id": 5, "argv": arguments(&story), "env": variables, "inline": true, "digest": digest}),
+                json!({"id": 6, "argv": arguments(&story), "env": variables, "inline": true, "digest": digest}),
+                json!({"id": 7, "argv": session, "env": variables, "commands": commands, "dedupScenes": true}),
+                json!({"id": 8, "argv": session, "env": variables, "commands": commands, "dedupScenes": true, "digest": {"folders": [], "literals": []}}),
+            ]
+        },
+        &[json!({"send": 5}), json!({"release": 6}), json!({"send": 6})],
+    );
+    let answers = &batch.answers;
+    assert_eq!(answers.len(), 8, "{answers:?}\n{}", batch.errors);
+
+    assert_eq!(answers[&1]["code"], 0, "{answers:?}\n{}", batch.errors);
+    let scene = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    assert_story_ran(&scene);
+    assert_eq!(answers[&2]["code"], 0, "{answers:?}\n{}", batch.errors);
+    assert_story_ran(&batch.scenes[&2]);
+
+    assert_eq!(answers[&3]["code"], 3, "{answers:?}");
+    assert_eq!(answers[&3]["environment"], json!(["RUR_PLACE_ID"]));
+    assert!(!batch.scenes.contains_key(&3));
+
+    assert_eq!(answers[&4]["code"], 124, "{answers:?}\n{}", batch.errors);
+    assert_eq!(answers[&4]["timeout"], true);
+
+    // The kept scenes: the fifth is sent on request, the sixth dropped and then no longer there
+    for kept in [5, 6] {
+        assert_eq!(answers[&kept]["code"], 0, "{answers:?}\n{}", batch.errors);
+        assert_eq!(answers[&kept]["kept"], true, "{answers:?}");
+        assert!(!batch.scenes.contains_key(&kept), "a kept scene was sent unasked");
+    }
+    assert_eq!(batch.sent_answers[&5], json!({"id": 5, "code": 0, "sent": true}));
+    assert_story_ran(&batch.sent_scenes[&5]);
+    let normalizer = rur_native::engine::golden::Normalizer::from_job(&digest).unwrap();
+    assert_eq!(
+        answers[&5]["digest"].as_str(),
+        normalizer.scene_digest(&batch.sent_scenes[&5]).ok().as_deref(),
+        "the digest answered is not the sent scene's"
+    );
+    assert_eq!(answers[&5]["digest"], answers[&6]["digest"]);
+    assert_eq!(batch.sent_answers[&6]["code"], 2, "{:?}", batch.sent_answers);
+    assert!(!batch.sent_scenes.contains_key(&6));
+
+    // The sessions: the seventh's scenes as they are (the second the same as the first), the
+    // eighth's as their digests, with its last scene once at the end
+    let scenes = |id: u64| -> Vec<&serde_json::Value> {
+        assert_eq!(answers[&id]["code"], 0, "{answers:?}\n{}", batch.errors);
+        batch.replies[&id].iter().filter(|reply| reply["type"] == "scene").collect()
+    };
+    let (whole, digested) = (scenes(7), scenes(8));
+    assert_eq!(whole.len(), 2, "{whole:?}");
+    assert_story_ran(&whole[0]["scene"]);
+    assert_eq!(whole[1], &json!({"type": "scene", "same": true}));
+    let expected = normalizer.session_scene_digest(&whole[0]["scene"]).unwrap();
+    assert_eq!(digested.len(), 3, "{digested:?}");
+    assert_eq!(digested[0], &json!({"type": "scene", "digest": expected}));
+    assert_eq!(digested[1], digested[0]);
+    assert_eq!(digested[2]["last"], true, "{digested:?}");
+    assert_eq!(digested[2]["scene"], whole[0]["scene"]);
+    assert_eq!(batch.replies[&7].len() + 1, batch.replies[&8].len());
+}
+
+/// A release build's threaded runner refuses a job's unusable path before any work. A job that
+/// names the variables the runner was started with runs on a thread of the runner's own process:
+/// it need not repeat the state directory and repo the runner chose, and a variable held for its
+/// thread may differ. A job that needs another environment or another repo is not run, and no
+/// child is started for it: the caller sends it to a runner started with those variables.
+#[test]
+#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+fn installed_threaded_batch_checks_paths_and_variables_before_work() {
+    use serde_json::json;
+    let install = Installation::new("batch-threads");
+    let command = install.command();
+    let runner_variables = command_environment(&command);
+    let fixture = install.project.join("process.luau");
+    let scene_path = install.dir.join("scene.json");
+    let other_state = install.dir.join("other-state");
+    let other_repo = install.dir.join("other-repo");
+    let batch = run_threaded_batch(
+        command,
+        2,
+        |runner| {
+            // The fixture fails unless the job runs in the runner's own process
+            std::fs::write(
+                &fixture,
+                format!("return function() assert(rur.processId == {runner}) end"),
+            )
+            .unwrap();
+            let arguments = json!(["--fixture", fixture, "--test-hooks", "1", "--out", scene_path, "--time", "0"]);
+            let mut scoped = runner_variables.clone();
+            scoped["RUR_LAYOUT_STATS"] = "0".into();
+            let mut other = runner_variables.clone();
+            other["RUR_STATE_DIR"] = other_state.to_str().unwrap().into();
+            vec![
+                json!({"id": 1, "argv": arguments, "env": scoped}),
+                json!({"id": 2, "argv": ["--out"], "env": runner_variables}),
+                json!({"id": 3, "argv": arguments, "env": other}),
+                json!({"id": 4, "argv": ["--repo", other_repo, "--fixture", fixture, "--time", "0"], "env": runner_variables}),
+            ]
+        },
+        &[],
+    );
+    let answers = &batch.answers;
+    assert_eq!(answers.len(), 4, "{answers:?}\n{}", batch.errors);
+    assert_eq!(answers[&1]["code"], 0, "{answers:?}\n{}", batch.errors);
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&scene_path).unwrap()).unwrap();
+    assert_eq!(scene["status"], "ok", "job did not run in the runner: {scene}");
+    assert_eq!(answers[&2]["code"], 2, "{answers:?}");
+    assert!(
+        answers[&2]["error"]
+            .as_str()
+            .unwrap()
+            .contains("--out needs a nonempty value"),
+        "{answers:?}"
+    );
+    assert_eq!(answers[&3]["code"], 3, "{answers:?}");
+    let unmet: Vec<String> = serde_json::from_value(answers[&3]["environment"].clone()).unwrap();
+    assert!(unmet.contains(&"RUR_STATE_DIR".to_string()), "{unmet:?}");
+    assert!(!other_state.exists(), "a job that was not run made its state directory");
+    assert_eq!(answers[&4]["code"], 3, "{answers:?}");
+    assert_eq!(answers[&4]["environment"], json!(["RUR_REPO"]));
+    assert!(!other_repo.exists());
+}

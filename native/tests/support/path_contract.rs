@@ -13,20 +13,100 @@ fn quoted(source: &str) -> impl Iterator<Item = &str> {
     source.split('"').skip(1).step_by(2)
 }
 
-/// The text of a source file before its unit tests, which spell options that no parser accepts.
-fn without_tests(source: &str) -> &str {
-    // The unit tests' module ends the production source; a `#[cfg(test)]` on one item (a helper the
-    // tests use) does not, or a parser below it would go unchecked
-    let mut searched = 0;
-    while let Some(found) = source[searched..].find("#[cfg(test)]") {
-        let at = searched + found;
-        let after = source[at + "#[cfg(test)]".len()..].trim_start();
-        if ["mod ", "pub mod ", "pub(crate) mod "].iter().any(|start| after.starts_with(start)) {
-            return &source[..at];
+/// The text of a source file without its unit test modules, which spell options that no parser accepts.
+fn without_tests(source: &str) -> String {
+    // Each `#[cfg(test)]` module is left out where it stands, and what follows it is kept: a file may hold a test
+    // module above production code (the engine's record/run.rs has one above its parsers). A `#[cfg(test)]` on one
+    // item (a helper the tests use) leaves the item in. A parser below either would go unchecked otherwise.
+    const ATTRIBUTE: &str = "#[cfg(test)]";
+    let mut kept = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(found) = rest.find(ATTRIBUTE) {
+        let item = rest[found + ATTRIBUTE.len()..].trim_start();
+        if ["mod ", "pub mod ", "pub(crate) mod "].iter().any(|start| item.starts_with(start)) {
+            kept.push_str(&rest[..found]);
+            rest = &item[module_end(item)..];
+        } else {
+            kept.push_str(&rest[..found + ATTRIBUTE.len()]);
+            rest = &rest[found + ATTRIBUTE.len()..];
         }
-        searched = at + "#[cfg(test)]".len();
     }
-    source
+    kept.push_str(rest);
+    kept
+}
+
+/// Where the module that `item` starts with ends: after the `;` of a declaration without a body, or after the brace
+/// that closes its body. A brace in a string, a character or a comment is not the body's. The end of `item` when
+/// the body never closes.
+fn module_end(item: &str) -> usize {
+    let bytes = item.as_bytes();
+    let identifier = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let (mut at, mut depth) = (0, 0usize);
+    while at < bytes.len() {
+        match bytes[at] {
+            b';' if depth == 0 => return at + 1,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at + 1;
+                }
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                at += item[at..].find('\n').unwrap_or(item.len() - at);
+                continue;
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'*') => {
+                // (block comments nest)
+                let mut open = 1;
+                at += 2;
+                while at < bytes.len() && open > 0 {
+                    if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'*') {
+                        open += 1;
+                        at += 2;
+                    } else if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
+                        open -= 1;
+                        at += 2;
+                    } else {
+                        at += 1;
+                    }
+                }
+                continue;
+            }
+            // A raw string, `r"..."` or `r#"..."#` (also `br`): it ends at its quote and as many `#`
+            b'r' if at == 0 || !identifier(bytes[at - 1]) || (bytes[at - 1] == b'b' && (at == 1 || !identifier(bytes[at - 2]))) => {
+                let hashes = bytes[at + 1..].iter().take_while(|&&byte| byte == b'#').count();
+                if bytes.get(at + 1 + hashes) == Some(&b'"') {
+                    let body = at + 2 + hashes;
+                    let close = format!("\"{}", "#".repeat(hashes));
+                    at = item[body..].find(&close).map_or(item.len(), |end| body + end + close.len());
+                    continue;
+                }
+            }
+            b'"' => {
+                at += 1;
+                while at < bytes.len() && bytes[at] != b'"' {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+            }
+            // A character (`'{'`, `'\\''`), not a lifetime (`'a`)
+            b'\'' => {
+                if bytes.get(at + 1) == Some(&b'\\') {
+                    at += 3;
+                    while at < bytes.len() && bytes[at] != b'\'' {
+                        at += 1;
+                    }
+                } else if let Some(character) = item[at + 1..].chars().next() {
+                    if bytes.get(at + 1 + character.len_utf8()) == Some(&b'\'') {
+                        at += 1 + character.len_utf8();
+                    }
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    item.len()
 }
 
 /// The production table of path options, read from the source that checks them.
@@ -132,12 +212,14 @@ enum Crate {
 /// new command, and a positional read in a parser that used to accept only options.
 const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     // Every command it dispatches before the storybook's parser must be in paths.rs COMMANDS
-    // (`assert_dispatched_commands_skip_the_project_check`); `cost` hands its arguments to cost.rs
+    // (`assert_dispatched_commands_skip_the_project_check`); `cost` hands its arguments to cost.rs. It
+    // reads the command's name once more, for the allocator's settings of a batch runner, and first hands
+    // C++'s operator new and delete to the allocator (mimalloc_cpp_new.cpp), which reads no argument
     (
         Crate::Native,
         "src/main.rs",
         "fn main()",
-        0x1829f179cac7ff32,
+        0x2c6745cde8bc4fbe,
     ),
     // `rur-native cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
     // startup checks (`cost::validate_arguments`); any other word is collected and never read. Its other
@@ -178,11 +260,14 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "fn parse(",
         0xc6448c36900b2250,
     ),
+    // `rur-native engine-batch` takes no positionals: `--describe` and `--frozen` are flags and `--threads`
+    // a count. Its jobs' command lines are checked as `engine` ones are, in both runners (cli.rs `batch`,
+    // engine/batch.rs `run_job`)
     (
         Crate::Native,
         "src/engine/cli.rs",
         "pub fn dispatch()",
-        0x873b8db159771ecd,
+        0x7e791c1e7997d6f1,
     ),
     (
         Crate::Native,
@@ -196,11 +281,14 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn cli(",
         0xc3f2a2311e9c7dd0,
     ),
+    // `rur-native render --worker` (a flag) reads its renders from stdin, each the words of a render's command
+    // line: story_render.rs `worker` checks them with `validate_arguments` before any of it runs, as startup
+    // checks a render's own, and has no positionals either
     (
         Crate::Native,
         "src/story_render.rs",
         "pub fn cli(",
-        0x015d794319e4b2eb,
+        0x728732b61f3c5d37,
     ),
     (
         Crate::Native,
@@ -276,11 +364,12 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn accept(",
         0x2c016210d2cbb5dd,
     ),
+    // (options alone: `--max-output-bytes` among them, a byte count)
     (
         Crate::Engine,
         "src/record/run.rs",
         "pub fn parse(",
-        0x05239d7eece0a1c2,
+        0x26601053b5371ea4,
     ),
     (
         Crate::Engine,
@@ -333,10 +422,12 @@ fn assert_clap_declares_only_the_project_positional() {
     assert!(startup.contains("validate_storybook_project(&argv).map_err(anyhow::Error::msg)?;"));
 }
 
-/// Every reviewed parser still has the body that was reviewed.
+/// Every reviewed parser still has the body that was reviewed. All that changed are named at once: an engine pin
+/// moves several, and a run that named only the first hid the rest until it was updated.
 fn assert_reviewed_parsers_are_unchanged() {
     let native = Path::new(env!("CARGO_MANIFEST_DIR"));
     let engine = engine_dir(native);
+    let mut changed = Vec::new();
     for (location, file, declaration, expected) in REVIEWED_PARSERS {
         let root = match location {
             Crate::Native => native,
@@ -344,11 +435,11 @@ fn assert_reviewed_parsers_are_unchanged() {
         };
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         let actual = parser_fingerprint(parser_body(&source, declaration));
-        assert_eq!(
-            actual, *expected,
-            "{file}: {declaration} changed; review its positional paths and update their validation and inventory (fingerprint {actual:#018x})"
-        );
+        if actual != *expected {
+            changed.push(format!("{file}: {declaration} changed; review its positional paths and update their validation and inventory (fingerprint {actual:#018x})"));
+        }
     }
+    assert!(changed.is_empty(), "{}", changed.join("\n"));
 }
 
 /// The table above only protects anything if startup runs the check.
@@ -438,7 +529,7 @@ fn source_flags(dir: &Path, options: &mut BTreeSet<String>) {
             if let Some((before, table)) = source.split_once("const PATH_OPTIONS:") {
                 source = format!("{before}{}", table.split_once("];").unwrap().1);
             }
-            options.extend(flags(without_tests(&source)));
+            options.extend(flags(&without_tests(&source)));
         }
     }
 }
@@ -494,7 +585,7 @@ fn engine_flags(engine: &Path, options: &mut BTreeSet<String>) {
     ];
     for file in parsers {
         let source = std::fs::read_to_string(engine.join(file)).unwrap();
-        options.extend(flags(without_tests(&source)));
+        options.extend(flags(&without_tests(&source)));
     }
     source_flags(&engine.join("src/record"), options);
     // The profile viewer strips the dashes before it matches an option's name, so its names are
@@ -529,6 +620,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--cost",
     "--crop",
     "--cursor",
+    "--describe",
     "--device",
     "--dt",
     "--duration",
@@ -557,6 +649,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--load-module",
     "--load-string",
     "--margin",
+    "--max-output-bytes",
     "--max-script-timeouts",
     "--max-wall-seconds",
     "--metric",
@@ -606,6 +699,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--test-hooks",
     "--text-subpixel",
     "--theme",
+    "--threads",
     "--time",
     "--timeout",
     "--timing-check",
@@ -620,6 +714,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--views",
     "--vsync",
     "--warmup",
+    "--worker",
 ];
 
 #[test]
@@ -653,7 +748,9 @@ struct FieldReads {
     /// The text before a field's name: `input["` for `input["out"]`.
     readers: &'static [&'static str],
     /// Fields that are not paths. `argv` is checked as command-line options, `env` is applied by
-    /// the startup and child-process defaults, and `sequence` holds only numbers and flags.
+    /// the startup and child-process defaults, and `sequence` holds only numbers and flags. A batch
+    /// job's `digest` holds the golden check's folder names and placeholder texts, which rewrite the
+    /// strings of the job's scene and are never opened (engine/golden.rs), and its `timeout` is seconds.
     non_paths: &'static [&'static str],
 }
 
@@ -675,7 +772,14 @@ const FIELD_READS: &[FieldReads] = &[
     FieldReads {
         file: "engine/cli.rs",
         readers: &["job[\"", "job.get(\""],
-        non_paths: &["argv", "env", "id", "inline", "commands", "dedupScenes"],
+        non_paths: &["argv", "env", "id", "inline", "commands", "dedupScenes", "digest"],
+    },
+    // The threaded runner reads the same job (its `argv` through cli.rs `job_arguments`, checked there
+    // as a serial job's is) and a time limit
+    FieldReads {
+        file: "engine/batch.rs",
+        readers: &["job[\"", "job.get(\""],
+        non_paths: &["env", "id", "inline", "commands", "dedupScenes", "digest", "timeout"],
     },
     FieldReads {
         file: "headless.rs",
@@ -719,6 +823,42 @@ fn service_endpoints(service: &str) -> BTreeSet<&str> {
     endpoints
 }
 
+/// A test module is left out wherever it stands, and the production source around it is read: a parser below a
+/// test module is inventoried, whatever braces the module's strings, characters and comments hold.
+#[test]
+fn source_inventory_leaves_out_test_modules_wherever_they_stand() {
+    const SOURCE: &str = concat!(
+        "fn first() { let flag = \"--above\"; }\n",
+        "#[cfg(test)]\n",
+        "mod early_tests {\n",
+        "    // a brace in a comment: }\n",
+        "    /* and in a block comment: } /* nested } */ } */\n",
+        "    const OPEN: char = '{';\n",
+        "    const QUOTE: char = '\\'';\n",
+        "    fn held<'a>(text: &'a str) -> &'a str { text }\n",
+        "    const TEXT: &str = \"--test-only } \\\" }\";\n",
+        "    const RAW: &str = r#\"--raw-test-only \" } \"#;\n",
+        "    mod inner { const FLAG: &str = \"--inner-test-only\"; }\n",
+        "}\n",
+        "fn parse() { let flag = \"--below\"; }\n",
+        "#[cfg(test)]\n",
+        "pub(crate) fn helper() { let flag = \"--helper\"; }\n",
+        "#[cfg(test)]\n",
+        "mod declared;\n",
+        "fn last() { let flag = \"--last\"; }\n",
+        "#[cfg(test)]\n",
+        "mod tests { const FLAG: &str = \"--late-test-only\"; }\n",
+    );
+    let expected: BTreeSet<String> = ["--above", "--below", "--helper", "--last"].into_iter().map(str::to_string).collect();
+    for ending in ["\n", "\r\n"] {
+        let source = SOURCE.replace('\n', ending);
+        assert_eq!(flags(&without_tests(&source)), expected);
+    }
+    // (a module that never closes takes the rest, as the end of a file's test module does)
+    assert_eq!(without_tests("fn a() {}\n#[cfg(test)]\nmod tests { fn b() {"), "fn a() {}\n");
+    assert_eq!(without_tests("fn a() {}"), "fn a() {}");
+}
+
 /// The inventories read production source, and a checkout may give that source either line
 /// ending, so each of them must read the same from LF and from CRLF text.
 #[test]
@@ -747,8 +887,8 @@ fn source_inventory_ignores_line_endings() {
         }
         let service = SERVICE.replace('\n', ending);
         assert_eq!(
-            flags(without_tests(&service)),
-            flags(without_tests(SERVICE))
+            flags(&without_tests(&service)),
+            flags(&without_tests(SERVICE))
         );
         assert_eq!(service_endpoints(&service), service_endpoints(SERVICE));
         assert_eq!(
@@ -767,6 +907,7 @@ fn every_request_field_has_a_path_classification() {
     for reads in FIELD_READS {
         let source = std::fs::read_to_string(native.join("src").join(reads.file)).unwrap();
         let source = without_tests(&source);
+        let source = source.as_str();
         for reader in reads.readers {
             for after_reader in source.split(reader).skip(1) {
                 let field = after_reader.split('"').next().unwrap();

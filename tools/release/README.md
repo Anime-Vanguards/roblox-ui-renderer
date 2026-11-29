@@ -168,8 +168,9 @@ unset when you build and run the ordinary checkout tests.
 The installed tests check cache and project defaults, place selection through project links, local
 assets, saved frames, single and batch workers, asset helpers and the service. A batch job runs in
 the runner when its variables match the runner's and in a child process otherwise; the tests cover
-both, including job errors and a child that stops when its runner is killed. The headless tests
-need a GPU or software Vulkan.
+both, including job errors and a child that stops when its runner is killed. A threaded runner
+(`engine-batch --threads N`) starts no child: it answers a job it cannot run on a thread with the
+variables the job needs, which is covered too. The headless tests need a GPU or software Vulkan.
 
 ### Path validation
 

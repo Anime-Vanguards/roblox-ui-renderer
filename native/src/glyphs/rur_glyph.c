@@ -38,17 +38,25 @@ typedef struct {
 
 typedef struct {
     FT_Library library;
+    FT_Stroker stroker;
+    int has_stroker_cfg;
+    FT_Fixed last_radius;
+    FT_Stroker_LineJoin last_join;
+    FT_Fixed last_miter;
 } RurContext;
 
 typedef struct {
     RurContext *context;
     FT_Face face;
     unsigned char *bytes;
+    int own_bytes;
     FT_Int32 flags;
     long height_units;
     /* ascender - descender, the dimension FreeType's size request scales (height_units less the line gap) */
     long real_units;
     long upm;
+    int has_scale;
+    long long last_scale;
 } RurFace;
 
 RurContext *rur_glyph_context_new(void) {
@@ -63,6 +71,7 @@ RurContext *rur_glyph_context_new(void) {
 
 void rur_glyph_context_free(RurContext *context) {
     if (!context) return;
+    if (context->stroker) FT_Stroker_Done(context->stroker);
     FT_Done_FreeType(context->library);
     free(context);
 }
@@ -106,18 +115,23 @@ static void unmapped_glyphs_to_fallback_style(FT_Library library, FT_Face face) 
     free(mapped);
 }
 
-RurFace *rur_glyph_face_open(RurContext *context, const unsigned char *bytes, size_t length) {
+static RurFace *face_open_inner(RurContext *context, const unsigned char *bytes, size_t length, int own_bytes) {
     if (!context || !bytes || length == 0) return NULL;
     RurFace *face = calloc(1, sizeof(RurFace));
     if (!face) return NULL;
-    face->bytes = malloc(length);
-    if (!face->bytes) {
-        free(face);
-        return NULL;
+    const unsigned char *buffer = bytes;
+    if (own_bytes) {
+        face->bytes = malloc(length);
+        if (!face->bytes) {
+            free(face);
+            return NULL;
+        }
+        memcpy(face->bytes, bytes, length);
+        buffer = face->bytes;
     }
-    memcpy(face->bytes, bytes, length);
-    if (FT_New_Memory_Face(context->library, face->bytes, (FT_Long)length, 0, &face->face) != 0) {
-        free(face->bytes);
+    face->own_bytes = own_bytes;
+    if (FT_New_Memory_Face(context->library, buffer, (FT_Long)length, 0, &face->face) != 0) {
+        if (own_bytes) free(face->bytes);
         free(face);
         return NULL;
     }
@@ -138,10 +152,19 @@ RurFace *rur_glyph_face_open(RurContext *context, const unsigned char *bytes, si
     return face;
 }
 
+RurFace *rur_glyph_face_open(RurContext *context, const unsigned char *bytes, size_t length) {
+    return face_open_inner(context, bytes, length, 1);
+}
+
+/* Borrows caller-owned font bytes (must remain immutable & pinned until rur_glyph_face_close). */
+RurFace *rur_glyph_face_open_borrowed(RurContext *context, const unsigned char *bytes, size_t length) {
+    return face_open_inner(context, bytes, length, 0);
+}
+
 void rur_glyph_face_close(RurFace *face) {
     if (!face) return;
     FT_Done_Face(face->face);
-    free(face->bytes);
+    if (face->own_bytes) free(face->bytes);
     free(face);
 }
 
@@ -160,13 +183,19 @@ static int set_ppem(RurFace *face, double ppem) {
     long long line26 = (long long)nearbyint(ppem * (double)face->height_units / (double)face->upm * 64.0);
     long long real26 = hu == real ? line26 : floor_div(line26 * real, hu);
     long long scale = floor_div(real26 * 65536 + real / 2, real);
+    if (face->has_scale && face->last_scale == scale) return 0;
     FT_Size_RequestRec request;
     request.type = FT_SIZE_REQUEST_TYPE_SCALES;
     request.width = (FT_Long)scale;
     request.height = (FT_Long)scale;
     request.horiResolution = 0;
     request.vertResolution = 0;
-    return FT_Request_Size(face->face, &request);
+    int err = FT_Request_Size(face->face, &request);
+    if (err == 0) {
+        face->has_scale = 1;
+        face->last_scale = scale;
+    }
+    return err;
 }
 
 static const FT_Matrix OBLIQUE = {0x10000, 0x0366A, 0, 0x10000};
@@ -210,18 +239,27 @@ int rur_glyph_render(RurFace *face, double ppem, unsigned glyph, double stroke_p
         if (italic) FT_Outline_Transform(&ft->glyph->outline, &OBLIQUE);
         FT_Glyph copy;
         if (FT_Get_Glyph(ft->glyph, &copy) != 0) return 0;
-        FT_Stroker stroker;
-        if (FT_Stroker_New(face->context->library, &stroker) != 0) {
-            FT_Done_Glyph(copy);
-            return -3;
+        RurContext *ctx = face->context;
+        if (!ctx->stroker) {
+            if (FT_Stroker_New(ctx->library, &ctx->stroker) != 0) {
+                FT_Done_Glyph(copy);
+                return -3;
+            }
+            ctx->has_stroker_cfg = 0;
         }
+        FT_Fixed radius = (FT_Fixed)nearbyint(stroke_px * 64.0);
         FT_Stroker_LineJoin line_join = join == 1 ? FT_STROKER_LINEJOIN_MITER_VARIABLE
                                         : join == 2 ? FT_STROKER_LINEJOIN_BEVEL
                                                     : FT_STROKER_LINEJOIN_ROUND;
         FT_Fixed miter = join == 1 ? (2 << 16) : 0;
-        FT_Stroker_Set(stroker, (FT_Fixed)nearbyint(stroke_px * 64.0), FT_STROKER_LINECAP_ROUND, line_join, miter);
-        int error = FT_Glyph_Stroke(&copy, stroker, 1);
-        FT_Stroker_Done(stroker);
+        if (!ctx->has_stroker_cfg || ctx->last_radius != radius || ctx->last_join != line_join || ctx->last_miter != miter) {
+            FT_Stroker_Set(ctx->stroker, radius, FT_STROKER_LINECAP_ROUND, line_join, miter);
+            ctx->has_stroker_cfg = 1;
+            ctx->last_radius = radius;
+            ctx->last_join = line_join;
+            ctx->last_miter = miter;
+        }
+        int error = FT_Glyph_Stroke(&copy, ctx->stroker, 1);
         if (error == 0) error = FT_Glyph_To_Bitmap(&copy, FT_RENDER_MODE_NORMAL, NULL, 1);
         int result = 0;
         if (error == 0) {

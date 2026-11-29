@@ -1356,3 +1356,317 @@ fn a_joiner_takes_the_character_before_it_into_a_face_that_has_both() {
     }
     assert_eq!(printed[3], "true", "the two faces' A differ, so the first line is not vacuous: {lines:#?}");
 }
+
+/// The least of `runs` timings of `work` (seconds): what the work costs without the machine's other load
+fn least_time(runs: usize, mut work: impl FnMut()) -> f64 {
+    (0..runs)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            work();
+            started.elapsed().as_secs_f64()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// A carry list answers as the entry-by-entry list it replaced did (a child set again keeps its place and takes the
+/// new entry; the entries stay in the order they were first set), and setting and looking up n children costs in
+/// proportion to n: 10,000 children scanned entry by entry were 100 million comparisons.
+#[test]
+fn a_carry_list_is_the_scanned_list_and_scales_with_its_children() {
+    use super::{CarryEntry, CarryList};
+    use crate::engine::InstanceId;
+    let id = |index: u32| InstanceId { index, generation: index % 3 };
+    // The reference: the vector with a linear search that held the carries before
+    let mut reference: Vec<(InstanceId, CarryEntry)> = Vec::new();
+    let mut list = CarryList::default();
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for step in 0..6000u32 {
+        // (a third of the sets name a child set before)
+        let child = id((next() % 4000) as u32);
+        let entry = CarryEntry { height: Some(step as f64), width: (step % 2 == 0).then_some(step as f64 * 0.5) };
+        match reference.iter_mut().find(|(other, _)| *other == child) {
+            Some(existing) => existing.1 = entry,
+            None => reference.push((child, entry)),
+        }
+        list.set(child, entry);
+        if step % 97 == 0 || step < 24 {
+            let probe = id((next() % 4100) as u32);
+            let expected = reference.iter().find(|(other, _)| *other == probe).map(|(_, entry)| (entry.height, entry.width));
+            assert_eq!(list.get(probe).map(|entry| (entry.height, entry.width)), expected, "step {step}");
+        }
+    }
+    let flat = |entries: &[(InstanceId, CarryEntry)]| entries.iter().map(|(id, entry)| (*id, entry.height, entry.width)).collect::<Vec<_>>();
+    assert_eq!(flat(list.entries()), flat(&reference));
+    assert!(!list.is_empty() && CarryList::default().is_empty());
+
+    // Scaling: n sets and n lookups, by the list and by the scanned vector
+    let entry = CarryEntry { height: Some(1.0), width: None };
+    let indexed = |n: u32| {
+        least_time(5, || {
+            let mut list = CarryList::default();
+            for index in 0..n {
+                list.set(id(index), entry);
+            }
+            let mut found = 0;
+            for index in 0..n {
+                found += usize::from(list.get(id(index)).is_some());
+            }
+            assert_eq!(found, n as usize);
+        })
+    };
+    let scanned = |n: u32| {
+        least_time(2, || {
+            let mut list: Vec<(InstanceId, CarryEntry)> = Vec::new();
+            for index in 0..n {
+                let child = id(index);
+                match list.iter_mut().find(|(other, _)| *other == child) {
+                    Some(existing) => existing.1 = entry,
+                    None => list.push((child, entry)),
+                }
+            }
+            let mut found = 0;
+            for index in 0..n {
+                let child = id(index);
+                found += usize::from(list.iter().any(|(other, _)| *other == child));
+            }
+            assert_eq!(found, n as usize);
+        })
+    };
+    let mut rows = Vec::new();
+    for n in [1250u32, 2500, 5000, 10000, 20000, 40000] {
+        let fast = indexed(n);
+        let slow = if n <= 10000 { Some(scanned(n)) } else { None };
+        eprintln!(
+            "carry list, {n:>5} children: indexed {:>9.1} us, scanned {}",
+            fast * 1e6,
+            slow.map_or("-".to_string(), |slow| format!("{:>10.1} us ({:.0}x)", slow * 1e6, slow / fast))
+        );
+        rows.push((n, fast));
+    }
+    // 32 times the children cost about 32 times the time (a quadratic list would cost 1,024 times): well under 8 times that
+    let (few, many) = (rows[0].1.max(1e-7), rows[5].1);
+    assert!(many / few < 32.0 * 8.0, "40,000 children took {:.0} times 1,250's time", many / few);
+    assert!(rows[3].1 < 0.05, "10,000 children took {:.1} ms", rows[3].1 * 1e3);
+}
+
+/// A wide AutomaticSize frame lays out as it did when every carried label was looked up by a scan of the carry list
+/// (the pass run both ways gives the same sizes and positions), and takes milliseconds for thousands of children.
+#[test]
+fn a_wide_automatic_frame_lays_out_the_same_with_the_carry_index() {
+    let script = |count: usize| {
+        r#"
+        return function(Target)
+            local Holder = Instance.new("Frame")
+            Holder.AutomaticSize = Enum.AutomaticSize.X
+            Holder.Size = UDim2.fromOffset(0, 40)
+            Holder.Parent = Target
+            local Labels = table.create(COUNT)
+            for Index = 1, COUNT do
+                local Label = Instance.new("TextLabel")
+                Label.Text = if Index % 7 == 0 then "Seven wide words here" else "Label"
+                Label.TextSize = 14
+                Label.TextWrapped = true
+                Label.AutomaticSize = Enum.AutomaticSize.Y
+                Label.Size = UDim2.new(0.25 + (Index % 4) * 0.125, 0, 0, 10 + Index % 3)
+                Label.Position = UDim2.fromOffset(Index % 50, Index % 9)
+                Label.Parent = Holder
+                Labels[Index] = Label
+            end
+            print(`holder {Holder.AbsoluteSize.X} {Holder.AbsoluteSize.Y}`)
+            local Sum = 0
+            for Index, Label in Labels do
+                local S, P = Label.AbsoluteSize, Label.AbsolutePosition
+                Sum = (Sum * 31 + S.X * 7 + S.Y * 13 + P.X * 3 + P.Y) % 1000003
+                if Index % 500 == 1 then
+                    print(`{Index} {S.X} {S.Y} {P.X} {P.Y}`)
+                end
+            end
+            print(`digest {Sum}`)
+        end
+        "#
+        .replace("COUNT", &count.to_string())
+    };
+    let lay_out = |count: usize, scan: bool| {
+        super::SCAN_CARRIES.with(|flag| flag.set(scan));
+        super::CARRY_CALLS.with(|calls| calls.set((0, 0)));
+        let started = std::time::Instant::now();
+        let lines = run(&script(count), 1.0, 0.05);
+        let elapsed = started.elapsed().as_secs_f64();
+        super::SCAN_CARRIES.with(|flag| flag.set(false));
+        let calls = super::CARRY_CALLS.with(|calls| calls.get());
+        let printed: Vec<String> = lines.iter().filter(|line| line.starts_with("print: ")).cloned().collect();
+        (printed, calls, elapsed)
+    };
+    for count in [600usize, 5000] {
+        // (the first run of the two also loads the fonts: timed after a run that did)
+        lay_out(count.min(600), false);
+        let (indexed, calls, indexed_time) = lay_out(count, false);
+        let (scanned, _, scanned_time) = lay_out(count, true);
+        assert_eq!(indexed, scanned, "{count} children");
+        assert_eq!(indexed.len(), 2 + count.div_ceil(500), "{indexed:#?}");
+        // (the measure carried every label and the layout looked every one up: the test is of the carry list)
+        assert!(calls.0 >= count as u64 && calls.1 >= count as u64, "{count} children: {calls:?} carry sets and lookups");
+        eprintln!(
+            "automatic frame, {count} carried labels: the run (engine, script, layout) took {:.1} ms with the index and {:.1} ms scanning; {} sets, {} lookups",
+            indexed_time * 1e3,
+            scanned_time * 1e3,
+            calls.0,
+            calls.1
+        );
+    }
+}
+
+/// What kinds of children an object has is worked out once per change of its child list: a child added or taken out
+/// shows at the next read, also through a Folder (GuiChildren looks through Folders).
+#[test]
+fn child_kinds_follow_the_child_list() {
+    let script = r#"
+        return function(Target)
+            local function V(Value) return `{Value.X},{Value.Y}` end
+            local Box = Instance.new("Frame")
+            Box.Size = UDim2.fromOffset(100, 60)
+            Box.AutomaticSize = Enum.AutomaticSize.XY
+            Box.Parent = Target
+            local Inner = Instance.new("Frame")
+            Inner.Size = UDim2.fromOffset(120, 20)
+            print("empty", V(Box.AbsoluteSize))
+            local Folder = Instance.new("Folder")
+            Folder.Parent = Box
+            print("folder", V(Box.AbsoluteSize))
+            Inner.Parent = Folder
+            print("in folder", V(Box.AbsoluteSize))
+            local Pad = Instance.new("UIPadding")
+            Pad.PaddingLeft = UDim.new(0, 7)
+            Pad.Parent = Box
+            print("padded", V(Box.AbsoluteSize), V(Inner.AbsolutePosition))
+            local Scale = Instance.new("UIScale")
+            Scale.Scale = 2
+            Scale.Parent = Box
+            print("scaled", V(Box.AbsoluteSize), V(Inner.AbsoluteSize))
+            local Limit = Instance.new("UISizeConstraint")
+            Limit.MaxSize = Vector2.new(90, 1000)
+            Limit.Parent = Box
+            print("limited", V(Box.AbsoluteSize))
+            Limit.Parent = nil
+            Scale:Destroy()
+            Pad.Parent = nil
+            print("bare", V(Box.AbsoluteSize), V(Inner.AbsolutePosition))
+            Inner.Parent = nil
+            print("emptied", V(Box.AbsoluteSize))
+            local Ratio = Instance.new("UIAspectRatioConstraint")
+            Ratio.AspectRatio = 2
+            Box.AutomaticSize = Enum.AutomaticSize.None
+            Ratio.Parent = Box
+            print("ratio", V(Box.AbsoluteSize))
+            Ratio.Parent = nil
+            print("plain", V(Box.AbsoluteSize))
+        end
+    "#;
+    let lines = run(script, 1.0, 0.05);
+    // (the same with the kinds worked out again at every read: what a walk of the children gives)
+    super::FRESH_CHILD_FLAGS.with(|flag| flag.set(true));
+    let fresh = run(script, 1.0, 0.05);
+    super::FRESH_CHILD_FLAGS.with(|flag| flag.set(false));
+    assert_eq!(lines, fresh);
+    let printed: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    assert_eq!(
+        printed,
+        [
+            "empty 100,60",
+            "folder 100,60",
+            "in folder 120,60",
+            "padded 127,60 7,0",
+            "scaled 254,120 240,40",
+            "limited 240,120",
+            "bare 120,60 0,0",
+            "emptied 100,60",
+            "ratio 100,50",
+            "plain 100,60",
+        ],
+        "{lines:#?}"
+    );
+}
+
+/// A child given another class in place (`Dom::set_class`: a bundle's placeholder becoming the bundle's root) keeps
+/// its parent's child list as it was, so the list's version does not move: the kinds of children kept for the parent
+/// are worked out again all the same, and a child that became a UIScale scales it.
+#[test]
+fn child_kinds_follow_a_child_given_another_class_in_place() {
+    fn lines(fresh: bool) -> Vec<String> {
+        super::FRESH_CHILD_FLAGS.with(|flag| flag.set(fresh));
+        let (lua, engine) = start(1.0);
+        let script = {
+            let mut state = engine.state.borrow_mut();
+            let class = engine.reflection.class_id("ModuleScript").unwrap();
+            crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+        };
+        let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+        let exports = lua.create_table().expect("exports");
+        env.set("Exports", exports.clone()).expect("set Exports");
+        let source = r#"
+            local Gui = Instance.new("ScreenGui")
+            Gui.Name = "Story"
+            Gui.Parent = game:GetService("CoreGui")
+            local Box = Instance.new("Frame")
+            Box.Size = UDim2.fromOffset(100, 60)
+            Box.Parent = Gui
+            local Swap = Instance.new("UIScale")
+            Swap.Name = "SwappedInPlace"
+            Swap.Scale = 2
+            Swap.Parent = Box
+            local Width = 100
+            Exports.read = function(Label, Add)
+                if Add then
+                    -- (the child list changes: the kinds of children are worked out for the classes of this moment)
+                    Instance.new("Folder").Parent = Box
+                end
+                Width += 1
+                Box.Size = UDim2.fromOffset(Width, 60)
+                print(Label, `{Box.AbsoluteSize.X},{Box.AbsoluteSize.Y}`)
+            end
+        "#;
+        let setup = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+        let run = |function: LuaFunction, arguments: LuaMultiValue| {
+            let call = engine_lua::globals::call(&lua, &engine, function, arguments).expect("call");
+            if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+                panic!("test script failed: {message}");
+            }
+        };
+        run(setup, LuaMultiValue::new());
+        let read = |label: &str, add: bool| {
+            let function: LuaFunction = exports.get("read").expect("read");
+            run(function, LuaMultiValue::from_iter([LuaValue::String(lua.create_string(label).unwrap()), LuaValue::Boolean(add)]));
+        };
+        let turn_into = |class: &str| {
+            let mut state = engine.state.borrow_mut();
+            let game = state.collection.game.expect("the DataModel");
+            let swap = state.dom.descendants(game).into_iter().find(|id| state.dom.at(*id).name.to_string() == "SwappedInPlace").expect("the child");
+            let class = engine.reflection.class_id(class).unwrap();
+            let children = state.dom.at(state.dom.at(swap).parent.unwrap()).child_version;
+            state.dom.set_class(&engine.reflection, swap, class);
+            assert_eq!(state.dom.at(state.dom.at(swap).parent.unwrap()).child_version, children, "a class given in place leaves the child list's version");
+        };
+        read("scale", false);
+        turn_into("Folder");
+        read("folder", true);
+        turn_into("UIScale");
+        read("scale again", false);
+        turn_into("Folder");
+        read("folder again", false);
+        let lines = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
+        super::FRESH_CHILD_FLAGS.with(|flag| flag.set(false));
+        drop(lua);
+        lines
+    }
+    let kept = lines(false);
+    // (the same with the kinds worked out again at every read: what a walk of the children gives)
+    assert_eq!(kept, lines(true));
+    let printed: Vec<&str> = kept.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    assert_eq!(printed, ["scale 202,120", "folder 102,60", "scale again 206,120", "folder again 104,60"]);
+}

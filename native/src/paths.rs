@@ -169,7 +169,7 @@ fn relative_open_path(standalone: bool, repo: &Path, project: &Path, path: &Path
 }
 
 /// The value of `--repo`, written either `--repo <dir>` or `--repo=<dir>`.
-fn repo_argument(argv: &[String]) -> Option<PathBuf> {
+pub(crate) fn repo_argument(argv: &[String]) -> Option<PathBuf> {
     argv.iter().enumerate().find_map(|(index, arg)| {
         if let Some(value) = arg.strip_prefix("--repo=") {
             return Some(PathBuf::from(value));
@@ -321,6 +321,22 @@ pub(crate) fn rur_variables() -> RurVariables {
 /// choose a state directory: then every job runs in a child.
 static BATCH_STARTUP_VARIABLES: OnceLock<RurVariables> = OnceLock::new();
 
+/// Whether a release job's `--repo`, if it names one, is the repo this runner chose at startup. Another
+/// repo needs a process of its own (see the module comment).
+pub(crate) fn batch_repo_matches(argv: &[String]) -> bool {
+    match repo_argument(argv) {
+        Some(repo) => std::path::absolute(repo).ok() == env_path("RUR_REPO"),
+        None => true,
+    }
+}
+
+/// The variables a release build's batch runner was started with (see [`BATCH_STARTUP_VARIABLES`]):
+/// a threaded runner compares a job's with them itself (engine/batch.rs), since a threaded job may
+/// set the variables that are held for its thread.
+pub(crate) fn batch_startup_variables() -> Option<&'static RurVariables> {
+    BATCH_STARTUP_VARIABLES.get()
+}
+
 /// Whether a release job can run in this batch runner as it is. The job's `RUR_*` variables must be
 /// the ones the runner has, and `--repo` must be the repo the runner chose; anything else would
 /// need an environment change that only a child process can make safely (see the module comment).
@@ -328,10 +344,8 @@ pub(crate) fn batch_environment_matches(job_variables: &RurVariables, argv: &[St
     let Some(startup_variables) = BATCH_STARTUP_VARIABLES.get() else {
         return false;
     };
-    if let Some(repo) = repo_argument(argv) {
-        if std::path::absolute(repo).ok() != env_path("RUR_REPO") {
-            return false;
-        }
+    if !batch_repo_matches(argv) {
+        return false;
     }
     // Startup adds RUR_STATE_DIR and RUR_REPO, so a job need not repeat them. A job may also name
     // exactly the values the runner now has.

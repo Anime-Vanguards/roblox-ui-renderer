@@ -619,7 +619,7 @@ fn error_reply(error: &LuaError) -> Json {
     json!({ "type": "error", "message": scheduler::error_message(error) })
 }
 
-const PREFIX: &str = "@@RUR ";
+pub(super) const PREFIX: &str = "@@RUR ";
 
 /// Luau's serializer writes an empty table as `{}`.
 fn empty_arrays_as_objects(value: &mut Json) {
@@ -744,14 +744,86 @@ fn write_dedup_scene(out: &mut impl Write, buf: &mut Vec<u8>, prev_scene: &mut O
     Ok(())
 }
 
+/// A batch live session whose `scene` replies carry the golden check's digest of each scene (golden.rs)
+/// in place of the scene. `scenes`: the scene is sent with its digest all the same (the checker's check
+/// of these digests against its own).
+#[derive(Clone, Copy)]
+pub struct SceneDigests<'a> {
+    pub normalizer: &'a super::golden::Normalizer,
+    pub scenes: bool,
+}
+
+/// The latest scene of a session answered with digests: the scene as it is written, its digest (or why
+/// it has none here) and whether the scene itself went out
+struct DigestedScene {
+    scene: Json,
+    digest: Result<String, String>,
+    sent: bool,
+}
+
+/// A `scene` reply as the golden check's digest of its scene: `{"type":"scene","digest":hex}`, with
+/// `"scene"` when the checker asked for the scenes too, or `{"type":"scene","undigested":why,"scene":
+/// {...}}` for a scene whose digest is the checker's alone to make (golden.rs). The scene was exported
+/// in full either way; one that equals the scene before it (timings aside) has that scene's digest.
+fn write_digested_scene(out: &mut impl Write, buf: &mut Vec<u8>, last: &mut Option<DigestedScene>, digests: SceneDigests<'_>, mut reply: Json) -> std::io::Result<()> {
+    empty_arrays_as_objects(&mut reply);
+    let mut scene = reply.get_mut("scene").map(Json::take).unwrap_or(Json::Null);
+    strip_scene_volatile(&mut scene);
+    let digest = match last.take() {
+        Some(previous) if previous.scene == scene => previous.digest,
+        _ => digests.normalizer.session_scene_digest(&scene),
+    };
+    let sent = digests.scenes || digest.is_err();
+    buf.clear();
+    buf.extend_from_slice(PREFIX.as_bytes());
+    match &digest {
+        Ok(digest) => {
+            buf.extend_from_slice(br#"{"type":"scene","digest":""#);
+            buf.extend_from_slice(digest.as_bytes());
+            buf.push(b'"');
+        }
+        Err(why) => {
+            buf.extend_from_slice(br#"{"type":"scene","undigested":"#);
+            serde_json::to_writer(&mut *buf, why).map_err(std::io::Error::other)?;
+        }
+    }
+    if sent {
+        buf.extend_from_slice(br#","scene":"#);
+        serde_json::to_writer(&mut *buf, &scene).map_err(std::io::Error::other)?;
+    }
+    buf.extend_from_slice(b"}\n");
+    out.write_all(buf)?;
+    *last = Some(DigestedScene { scene, digest, sent });
+    Ok(())
+}
+
+/// The last scene of a session answered with digests, which the checker records whole: sent at the end
+/// (`{"type":"scene","last":true,"scene":{...}}`) when only its digest went out
+fn write_last_scene(out: &mut impl Write, buf: &mut Vec<u8>, last: &Option<DigestedScene>) -> std::io::Result<()> {
+    let Some(DigestedScene { scene, sent: false, .. }) = last else { return Ok(()) };
+    buf.clear();
+    buf.extend_from_slice(PREFIX.as_bytes());
+    buf.extend_from_slice(br#"{"type":"scene","last":true,"scene":"#);
+    serde_json::to_writer(&mut *buf, scene).map_err(std::io::Error::other)?;
+    buf.extend_from_slice(b"}\n");
+    out.write_all(buf)
+}
+
 /// Runs a fixed sequence of session commands (batch live sessions: cli.rs), streaming `@@RUR ` reply
 /// lines to stdout through a buffered writer. When `dedup_scenes` is set, consecutive `scene` replies
-/// emit `"same":true` or minimal node patches while still running the full export on every frame.
-pub fn run_commands(lua: &Lua, session: &mut Session, commands: &[Json], dedup_scenes: bool) -> Result<(), String> {
+/// emit `"same":true` or minimal node patches while still running the full export on every frame; with
+/// `digests`, they are the golden check's digests of the scenes instead ([`SceneDigests`]), from the
+/// same full export. `tag`: a threaded batch job's (batch.rs `session_tag`), whose lines carry its id
+/// and leave stdout free for the other jobs between them.
+pub fn run_commands(lua: &Lua, session: &mut Session, commands: &[Json], dedup_scenes: bool, digests: Option<SceneDigests<'_>>, tag: Option<Option<u64>>) -> Result<(), String> {
     let stdout = std::io::stdout();
-    let mut out = std::io::BufWriter::with_capacity(64 * 1024, stdout.lock());
+    let mut out: Box<dyn Write + '_> = match tag {
+        Some(id) => Box::new(super::batch::SessionLines::new(id)),
+        None => Box::new(std::io::BufWriter::with_capacity(64 * 1024, stdout.lock())),
+    };
     let mut buf = Vec::with_capacity(64 * 1024);
     let mut prev_scene: Option<Json> = None;
+    let mut digested: Option<DigestedScene> = None;
     let ready = session.ready(lua).unwrap_or_else(|error| error_reply(&error));
     write_reply(&mut out, &mut buf, ready, false).map_err(|e| e.to_string())?;
     for command in commands {
@@ -759,14 +831,18 @@ pub fn run_commands(lua: &Lua, session: &mut Session, commands: &[Json], dedup_s
             write_reply(&mut out, &mut buf, json!({ "type": "error", "message": format!("bad command: {command}") }), false).map_err(|e| e.to_string())?;
             continue;
         }
-        match session.handle(lua, command) {
-            Some(reply) if dedup_scenes && reply.get("type").and_then(Json::as_str) == Some("scene") => {
+        match (session.handle(lua, command), digests) {
+            (Some(reply), Some(digests)) if reply.get("type").and_then(Json::as_str) == Some("scene") => {
+                write_digested_scene(&mut out, &mut buf, &mut digested, digests, reply).map_err(|e| e.to_string())?;
+            }
+            (Some(reply), None) if dedup_scenes && reply.get("type").and_then(Json::as_str) == Some("scene") => {
                 write_dedup_scene(&mut out, &mut buf, &mut prev_scene, reply).map_err(|e| e.to_string())?;
             }
-            Some(reply) => write_reply(&mut out, &mut buf, reply, false).map_err(|e| e.to_string())?,
-            None => break,
+            (Some(reply), _) => write_reply(&mut out, &mut buf, reply, false).map_err(|e| e.to_string())?,
+            (None, _) => break,
         }
     }
+    write_last_scene(&mut out, &mut buf, &digested).map_err(|e| e.to_string())?;
     out.flush().map_err(|e| e.to_string())
 }
 
@@ -802,6 +878,48 @@ pub fn run_stdio(lua: &Lua, session: &mut Session) -> Result<(), String> {
 #[cfg(test)]
 mod dedup_tests {
     use super::*;
+
+    /// A session answered with digests: each scene's digest (the one before's when only its timings
+    /// changed), the scene itself where the checker must digest it or asked for it, and the last scene
+    /// at the end when only its digest went out
+    #[test]
+    fn digested_scenes_carry_their_digest_and_the_scene_only_when_needed() {
+        let normalizer = super::super::golden::Normalizer::from_job(&json!({ "folders": [], "literals": [] })).unwrap();
+        let reply = |scene: &Json| json!({ "type": "scene", "time": 1, "scene": scene });
+        let lines = |scenes: bool, replies: &[Json]| -> Vec<Json> {
+            let (mut out, mut buf, mut last) = (Vec::new(), Vec::new(), None);
+            for item in replies {
+                write_digested_scene(&mut out, &mut buf, &mut last, SceneDigests { normalizer: &normalizer, scenes }, item.clone()).unwrap();
+            }
+            write_last_scene(&mut out, &mut buf, &last).unwrap();
+            String::from_utf8(out).unwrap().lines().map(|line| serde_json::from_str(line.strip_prefix(PREFIX).unwrap()).unwrap()).collect()
+        };
+        let first = json!({ "nodes": [{ "id": 1, "children": [] }], "diagnostics": { "timings": { "total": 0.1 }, "output": [] } });
+        let again = json!({ "nodes": [{ "id": 1, "children": [] }], "diagnostics": { "timings": { "total": 0.2 }, "hint": "x", "output": [] } });
+        let moved = json!({ "nodes": [{ "id": 1, "children": [], "x": 2 }], "diagnostics": { "timings": { "total": 0.1 }, "output": [] } });
+        let editable = json!({ "nodes": [], "images": ["C:/state/editable-images/7-1.png"] });
+        // (empty arrays are written as objects, as every reply's are; the timings and the hint are no part)
+        let written_first = json!({ "nodes": [{ "id": 1, "children": {} }], "diagnostics": { "output": {} } });
+        let written_moved = json!({ "nodes": [{ "id": 1, "children": {}, "x": 2 }], "diagnostics": { "output": {} } });
+        let digest = normalizer.session_scene_digest(&written_first).unwrap();
+        let digest_moved = normalizer.session_scene_digest(&written_moved).unwrap();
+        assert_ne!(digest, digest_moved);
+
+        let written = lines(false, &[reply(&first), reply(&again), reply(&editable), reply(&moved)]);
+        assert_eq!(written.len(), 5);
+        assert_eq!(written[0], json!({ "type": "scene", "digest": digest }));
+        assert_eq!(written[1], written[0]);
+        assert_eq!(written[2], json!({ "type": "scene", "undigested": "the checker names a scene's editable images by their order", "scene": { "nodes": {}, "images": ["C:/state/editable-images/7-1.png"] } }));
+        assert_eq!(written[3], json!({ "type": "scene", "digest": digest_moved }));
+        assert_eq!(written[4], json!({ "type": "scene", "last": true, "scene": written_moved }));
+
+        // A last scene the checker already has is not sent again
+        let written = lines(false, &[reply(&first), reply(&editable)]);
+        assert_eq!(written.len(), 2);
+        let written = lines(true, &[reply(&first), reply(&moved)]);
+        assert_eq!(written, vec![json!({ "type": "scene", "digest": digest, "scene": written_first }), json!({ "type": "scene", "digest": digest_moved, "scene": written_moved })]);
+        assert!(lines(false, &[]).is_empty());
+    }
 
     fn apply_patch(last: &mut Option<Json>, reply: &Json) -> Json {
         if reply.get("same").and_then(Json::as_bool) == Some(true) {

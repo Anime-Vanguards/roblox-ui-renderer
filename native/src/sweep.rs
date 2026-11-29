@@ -3,9 +3,12 @@
 //!   rur-native sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep] [--place <name>|all]
 //!                    [--failed] [--limit N] [--retries 1] [--summarize] [the render options below]
 //!
-//! Each story renders in a `rur-native render` process of its own, `--jobs` at a time (a third of the CPUs, at most
-//! 8): a story that runs away is killed with everything it started after `--timeout` seconds (90), and one that crashes
-//! its process is recorded as a crash and, with `--retries` (1), run again at the end. Its output directory is
+//! The stories render in `--jobs` worker processes (a third of the CPUs, at most 8), each a `rur-native render --worker`
+//! that renders one story after another with its GPU device, fonts, glyphs, decoded images and draw caches kept: a
+//! story that runs away is killed with its worker and everything it started after `--timeout` seconds (90), and one
+//! that crashes its worker is recorded as a crash and, with `--retries` (1), run again at the end; the next story
+//! starts a new worker. `RUR_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `rur-native render` process
+//! of its own instead. A story's output directory is
 //! `<out>/stories/<story>/` (what `rur render` writes, summary.json included). `report.json` holds a record per story
 //! and the totals (failure causes grouped, unemulated members, missing images and fonts, Studio-only instances, the
 //! slowest stories), `summary.md` the same as tables; stdout the totals' headline as JSON. `--failed` re-runs the
@@ -331,8 +334,18 @@ pub fn cause_key(message: &str) -> String {
     js::slice_start(&numbered, 240).to_string()
 }
 
-/// Runs one story into `<out>/stories/<slug>` and returns its record
-fn sweep_one(context: &Context, entry: &Entry, args: &Args, out_root: &Path, timeout: f64, with_png: bool, git_ref: Option<&Mutex<crate::gitref::GitRef>>) -> Json {
+/// Runs one story into `<out>/stories/<slug>` and returns its record. `worker`: the render worker of the thread that
+/// sweeps it (story_args.rs `run_render_pooled`), None for a process a story.
+fn sweep_one(
+    context: &Context,
+    entry: &Entry,
+    args: &Args,
+    out_root: &Path,
+    timeout: f64,
+    with_png: bool,
+    git_ref: Option<&Mutex<crate::gitref::GitRef>>,
+    worker: Option<&mut Option<crate::story_args::RenderWorker>>,
+) -> Json {
     let dir = out_root.join("stories").join(&entry.slug);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -347,7 +360,10 @@ fn sweep_one(context: &Context, entry: &Entry, args: &Args, out_root: &Path, tim
             (false, Some(failure.code()), printed, None)
         }
         Ok(render) => {
-            let outcome = context.run_render(&render, false, Some(Duration::from_secs_f64(timeout)));
+            let outcome = match worker {
+                Some(worker) => context.run_render_pooled(worker, &render, Some(Duration::from_secs_f64(timeout))),
+                None => context.run_render(&render, false, Some(Duration::from_secs_f64(timeout))),
+            };
             if outcome.timed_out {
                 (true, outcome.code, outcome.stderr, None)
             } else {
@@ -851,6 +867,8 @@ pub fn sweep(context: &Context, args: &Args) -> Result<Json, Failure> {
     eprintln!("rur sweep: {} stories, {shown_jobs} jobs, timeout {shown_timeout}s{} -> {}", entries.len(), if with_png { "" } else { ", no png" }, out_root.display());
 
     let git_ref = args.value("--git-ref").map(|reference| Mutex::new(crate::gitref::GitRef::new(&reference, &context.state)));
+    // (a profile is one run's, of a process of its own)
+    let pooled = !std::env::var("RUR_SWEEP_ISOLATED").is_ok_and(|value| value == "1") && !args.present("--profile");
     let started = Instant::now();
     let run = |list: &[Entry], progress: bool| -> Vec<Json> {
         let next = AtomicUsize::new(0);
@@ -860,10 +878,12 @@ pub fn sweep(context: &Context, args: &Args) -> Result<Json, Failure> {
         std::thread::scope(|scope| {
             for _ in 0..workers {
                 scope.spawn(|| {
+                    // This thread's render worker, from story to story (ended when the thread is done)
+                    let mut worker = None;
                     loop {
                         let index = next.fetch_add(1, Ordering::SeqCst);
                         let Some(entry) = list.get(index) else { break };
-                        let record = sweep_one(context, entry, &child_args, &out_root, timeout, with_png, git_ref.as_ref());
+                        let record = sweep_one(context, entry, &child_args, &out_root, timeout, with_png, git_ref.as_ref(), pooled.then_some(&mut worker));
                         if progress {
                             let mut done = done.lock().unwrap();
                             *done += 1;

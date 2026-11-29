@@ -7,6 +7,7 @@
 //
 //   node tools/engine/golden.mjs [--corpus fixtures,stories,compares,live | --all] [--fast]
 //        [--filter text] [--jobs N] [--timeout s] [--verbose] [--rerun] [--write] [--freeze] [--no-batch]
+//        [--no-threads] [--check-digests]
 //
 //   --corpus   fixtures: fixtures/*.luau and tools/engine/probes/*.luau in edit and play mode (a
 //                fixture with a sibling <name>.actions.json also runs its actions);
@@ -20,12 +21,27 @@
 //              Default: fixtures,live (a few minutes); --all: every corpus.
 //   --fast     the npm test subset (corpus "fast"): edit-mode fixtures and probes mounted alone (no
 //              project, so no frozen copy needed) plus three live runs
-//   --no-batch runs every entry in a process of its own. By default scene entries (all but live
-//              sessions) run in batch workers, `rur-native engine-batch`: one process per job slot runs
-//              entry after entry, each exactly as a process of its own would (an engine and a VM of its
-//              own, freed after it; its RUR_* environment); a process start, its exit and the engine's
-//              reflection load were most of a small entry's time. An entry that fails runs again in a
-//              process of its own, so its message is the one that process prints.
+//   --no-batch runs every entry in a process of its own. By default entries run in a batch runner,
+//              `rur-native engine-batch --threads <jobs>`: one process runs the entries side by side on
+//              a thread per job slot, each exactly as a process of its own would (an engine and a VM of
+//              its own, freed after it; its RUR_* environment), and holds once what they all read (the
+//              reflection database, module sources and bytecode, the project's listings, fonts). The
+//              RUR_* variables only a process environment can give (the wall clock's start, RUR_EPOCH)
+//              decide which runner an entry goes to, one per set of them: the entries of every corpus
+//              have the same set, so one runner runs them all. An entry that fails runs again in a
+//              process of its own, so its message is the one that process prints; one past --timeout is
+//              stopped by the runner (the others go on), and a runner that cannot stop it is killed and
+//              its other entries run again.
+//   --no-threads  the batch workers of before: a `rur-native engine-batch` process per job slot, each
+//              running entry after entry (also what an engine built before --threads gets)
+//   --check-digests  checks the engine's digests of its scenes against this script's: a threaded runner
+//              answers a scene entry with the digest of its normalized scene (native/src/engine/golden.rs:
+//              this script's normalization and JSON.stringify, byte for byte, made where the scene is),
+//              keeps the scene, and sends it only when this script finds the digest is not the recorded
+//              one. A live entry's scenes come the same way: the digest of the scene after every frame,
+//              and the last scene whole; a session that is not the recorded one by them runs again with
+//              its scenes sent. With this flag every scene is sent too and both digests are made; one
+//              that differs fails the run.
 //   --rerun    runs every entry: without it, an entry that an earlier check found identical is not run
 //              again while nothing it reads changed (the engine binary, the entry and its files, the
 //              frozen inputs, data/, fixtures/, this script; out/golden/verified.json)
@@ -300,17 +316,69 @@ function fetchFonts(ids) {
 	return fontFetches;
 }
 
-const missingFonts = now => asArray((now.scene ?? now.lastScene)?.diagnostics?.missingFontAssets);
+const missingFonts = now => asArray(now.missingFontAssets ?? (now.scene ?? now.lastScene)?.diagnostics?.missingFontAssets);
 
-// A family's JSON arrives first, then its faces
-async function withCloudFonts(entry, first, worker) {
+// A live run's record (LIVE_MISMATCH) when it tells more than that the session is not the recorded one: the engine's
+// digests of the session were not this script's (a first pass that was not the recorded one where the full scenes
+// are, a last scene the two digest differently, two passes of one session that are not the same), or the pass that
+// would tell did not run. None for a record whose two passes made one digest (`agreed`): the engine and this script
+// say the same of that session, as they do of a scene that differs.
+const liveDisagreement = now => {
+	const record = now && typeof now === "object" ? LIVE_MISMATCH.get(now) ?? null : null;
+	return record && record.agreed !== true ? record : null;
+};
+
+// A family's JSON arrives first, then its faces. A check's run with the fonts is a check like the first: where the
+// runner digests, it answers with its digests again (`expected`), so they are compared on the run that decides.
+// A run that only lacked its fonts recovers so: its first pass was not the recorded one by the engine's digests and
+// by this script's alike (a cold font cache, where the frozen set lacks a face), and the run with the fonts is the
+// entry's verdict. A live session whose digests disagreed (`liveDisagreement`) stays so through these runs: the run
+// with the fonts is another object, so the record goes with it, and a run that then matches is that record's
+// diagnostic, never the entry's verdict.
+async function withCloudFonts(entry, first, worker, expected = null, hooks = {}) {
+	const fetch = hooks.fetchFonts ?? fetchFonts;
+	const again = hooks.rerun ?? (() => (entry.live ? runLive(entry, worker, expected) : runScene(entry, worker, expected)));
+	let carried = liveDisagreement(first), holder = first;
 	let now = first;
 	for (let round = 0; round < 3; round++) {
 		const missing = missingFonts(now);
-		if (!missing.length || !(await fetchFonts(missing))) break;
-		now = entry.live ? await runLive(entry, worker) : await runScene(entry, worker);
+		if (!missing.length || !(await fetch(missing))) break;
+		now = await again();
+		// (a run with the fonts whose own digests disagree is held to it from then on, like a first run's)
+		if (!carried && (carried = liveDisagreement(now))) holder = now;
+	}
+	if (carried && now !== holder && now && typeof now === "object") {
+		const own = LIVE_MISMATCH.get(now);
+		LIVE_MISMATCH.set(now, {
+			...carried,
+			...(own ?? {}),
+			firstDigest: carried.firstDigest,
+			disagreed: carried.disagreed || own?.disagreed === true,
+			agreed: false,
+			rerunMatched: own ? own.rerunMatched : expected !== null && digestOf(now) === expected,
+			afterCloudFonts: true,
+			diagnostic: now,
+		});
 	}
 	return now;
+}
+
+// One entry's run and what it comes to: `identical` only for a run whose digest is the recorded one and whose
+// first live pass (if it had one) was too
+async function runEntry(entry, worker, recorded, write = false, hooks = {}) {
+	const first = hooks.run ?? (() => (entry.live ? runLive(entry, worker, recorded) : runScene(entry, worker, recorded)));
+	let now = await first();
+	let value = write ? null : digestOf(now);
+	if (write || value !== recorded) {
+		const retried = await withCloudFonts(entry, now, worker, write ? null : recorded, hooks);
+		if (retried !== now) {
+			now = retried;
+			value = null;
+		}
+	}
+	if (value === null) value = digestOf(now);
+	const liveMismatch = write ? null : LIVE_MISMATCH.get(now) ?? null;
+	return { now, value, liveMismatch, identical: !write && typeof recorded === "string" && value === recorded && !liveMismatch };
 }
 
 // Entries
@@ -513,6 +581,43 @@ function parseBatchSceneLine(line, expectedId) {
 	return { mismatch: false, json: body };
 }
 
+const MAX_WORKER_STDERR = 8192;
+function appendBoundedStderr(current, chunk, limit = MAX_WORKER_STDERR) {
+	const next = current + String(chunk);
+	return next.length > limit ? next.slice(next.length - limit) : next;
+}
+
+// Ends a runner by closing its stdin, and answers how it ended: null when it left with code 0, else what it left
+// with ({ code, signal }, `timedOut` when it had to be killed, `error` when it could not be waited for), which the
+// caller reports (a runner that fails as it flushes its store has not done its work)
+function endChild(child, timeoutMs) {
+	const status = (code, signal, more = {}) => (code === 0 && !signal && !more.timedOut && !more.error ? null : { code: code ?? null, signal: signal ?? null, ...more });
+	return new Promise(resolve => {
+		if (child.exitCode !== null || child.signalCode !== null) {
+			resolve(status(child.exitCode, child.signalCode));
+			return;
+		}
+		let finished = false, timedOut = false;
+		const done = (code, signal, more = {}) => {
+			if (finished) return;
+			finished = true;
+			clearTimeout(timer);
+			resolve(status(code, signal, timedOut ? { ...more, timedOut: true } : more));
+		};
+		const timer = setTimeout(() => {
+			timedOut = true;
+			killChildTree(child);
+			done(child.exitCode, child.signalCode);
+		}, timeoutMs);
+		child.once("close", (code, signal) => done(code, signal));
+		child.once("error", error => done(child.exitCode, child.signalCode, { error: error?.message ?? String(error) }));
+		try {
+			child.stdin.end();
+		} catch {}
+	});
+}
+const describeEnd = end => [end.timedOut ? "killed after ignoring the end of its input" : null, end.error, end.signal ? `signal ${end.signal}` : null, end.code !== null && end.code !== 0 ? `exit ${end.code}` : null].filter(Boolean).join(", ") || "unknown status";
+
 class BatchWorker {
 	constructor({ spawnCommand = null, timeoutMs = null } = {}) {
 		this.child = null;
@@ -522,6 +627,7 @@ class BatchWorker {
 		this.currentId = null;
 		this.spawnCommand = spawnCommand;
 		this.timeoutMs = timeoutMs;
+		this.lastStderr = "";
 	}
 
 	start() {
@@ -529,6 +635,7 @@ class BatchWorker {
 			? this.spawnCommand()
 			: spawn(ENGINE, ["engine-batch", "--frozen"], { cwd: ROOT, env: BASE_ENV, windowsHide: true });
 		this.child = child;
+		this.lastStderr = "";
 		let pending = "";
 		child.stdout.setEncoding("utf8");
 		child.stdout.on("data", chunk => {
@@ -560,6 +667,9 @@ class BatchWorker {
 						if (waiting) waiting(null);
 						return;
 					}
+					if (parsed && parsed.code !== 0 && !parsed.stderr && this.lastStderr) {
+						parsed.workerStderr = this.lastStderr;
+					}
 					this.answer(parsed);
 				} else if (line.startsWith(BATCH_SCENE)) {
 					const parsed = parseBatchSceneLine(line, this.currentId);
@@ -578,13 +688,20 @@ class BatchWorker {
 			}
 			if (start < chunk.length) pending = chunk.slice(start);
 		});
-		child.stderr.on("data", () => {});
+		child.stderr.setEncoding("utf8");
+		child.stderr.on("data", chunk => {
+			if (this.child !== child) return;
+			this.lastStderr = appendBoundedStderr(this.lastStderr, chunk);
+		});
 		child.stdin.on("error", () => {});
 		child.on("error", () => {});
 		child.on("close", () => {
 			// Ignore close events from a stale child that was already stopped/replaced after a timeout.
 			if (this.child !== child) return;
 			this.child = null;
+			if (this.waiting && this.lastStderr.trim()) {
+				console.error(`[batch-worker stderr]\n${this.lastStderr.trim()}`);
+			}
 			this.answer(null);
 		});
 	}
@@ -641,30 +758,237 @@ class BatchWorker {
 		this.waiting = null;
 		this.onLine = null;
 		this.currentId = null;
-		if (!child) return Promise.resolve();
-		return new Promise(resolve => {
-			if (child.exitCode !== null || child.signalCode !== null) {
-				resolve();
+		if (!child) return Promise.resolve(null);
+		return endChild(child, timeoutMs);
+	}
+}
+
+// Session reply lines of a threaded runner's job start with this and the job's id (engine/batch.rs)
+const SESSION_TAG = "@@RUR#";
+// A runner past an entry's time limit stops the entry itself; one that has not answered this long after it is killed
+const KILL_AFTER_LIMIT_MS = 30_000;
+// This process's environment without its RUR_* variables: a threaded runner starts with these and the variables
+// its entries need a process to have (poolFor)
+const PLAIN_ENV = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("RUR_")));
+
+// A threaded batch runner (`rur-native engine-batch --frozen --threads N`, engine/batch.rs): one process that runs
+// the jobs it is sent side by side, every line of its output naming its job. `variables`: the RUR_* variables it
+// starts with, which its jobs must name too.
+class BatchPool {
+	// (spawnCommand, timeoutMs, graceMs: a test's stand-in runner and its limits)
+	constructor(variables, threads, { spawnCommand = null, timeoutMs = null, graceMs = KILL_AFTER_LIMIT_MS } = {}) {
+		this.variables = variables;
+		this.threads = threads;
+		this.child = null;
+		this.jobs = new Map();
+		this.nextId = 0;
+		this.spawnCommand = spawnCommand;
+		this.timeoutMs = timeoutMs;
+		this.graceMs = graceMs;
+		this.lastStderr = "";
+	}
+
+	start() {
+		const child = this.spawnCommand
+			? this.spawnCommand()
+			: spawn(ENGINE, ["engine-batch", "--frozen", "--threads", String(this.threads)], { cwd: ROOT, env: { ...PLAIN_ENV, ...this.variables }, windowsHide: true });
+		this.child = child;
+		this.lastStderr = "";
+		let pending = "";
+		child.stdout.setEncoding("utf8");
+		child.stdout.on("data", chunk => {
+			if (this.child !== child) return;
+			let start = 0;
+			let newline = chunk.indexOf("\n");
+			if (newline < 0) {
+				pending += chunk;
 				return;
 			}
-			let finished = false;
-			const done = () => {
-				if (finished) return;
-				finished = true;
-				clearTimeout(timer);
-				resolve();
-			};
-			const timer = setTimeout(() => {
-				killChildTree(child);
-				done();
-			}, timeoutMs);
-			child.once("close", done);
-			child.once("error", done);
-			try {
-				child.stdin.end();
-			} catch {}
+			while (newline >= 0) {
+				if (this.child !== child) return;
+				const raw = start === 0 && pending ? pending + chunk.slice(0, newline) : chunk.slice(start, newline);
+				pending = "";
+				this.line(raw.endsWith("\r") ? raw.slice(0, -1) : raw);
+				start = newline + 1;
+				newline = chunk.indexOf("\n", start);
+			}
+			if (start < chunk.length) pending = chunk.slice(start);
+		});
+		child.stderr.setEncoding("utf8");
+		child.stderr.on("data", chunk => {
+			if (this.child !== child) return;
+			this.lastStderr = appendBoundedStderr(this.lastStderr, chunk);
+		});
+		child.stdin.on("error", () => {});
+		child.on("error", () => {});
+		child.on("close", () => {
+			// (a runner already stopped or replaced: its jobs were answered then)
+			if (this.child !== child) return;
+			this.child = null;
+			if (this.jobs.size > 0 && this.lastStderr.trim()) {
+				console.error(`[batch-pool stderr]\n${this.lastStderr.trim()}`);
+			}
+			this.fail();
 		});
 	}
+
+	// A line's job and the rest of the line, for the lines that start `<prefix><id> `
+	tagged(line, prefix) {
+		const space = line.indexOf(" ", prefix.length);
+		const id = space > 0 ? line.slice(prefix.length, space) : "";
+		return /^\d+$/.test(id) ? [this.jobs.get(Number(id)), line.slice(space + 1)] : [undefined, ""];
+	}
+
+	line(line) {
+		if (line.startsWith(BATCH_ANSWER)) {
+			let parsed;
+			try {
+				parsed = JSON.parse(line.slice(BATCH_ANSWER.length));
+			} catch {
+				// an answer that cannot be read leaves no way to tell whose it was
+				this.stop();
+				return;
+			}
+			const job = this.jobs.get(parsed.id);
+			if (!job) return;
+			this.jobs.delete(parsed.id);
+			clearTimeout(job.timer);
+			// A scene the runner keeps for this job (engine/batch.rs): released, or sent, once its digest is seen
+			if (parsed.kept === true) {
+				const child = this.child;
+				const id = parsed.id;
+				parsed.release = () => {
+					if (this.child === child) child.stdin.write(`{"release":${id}}\n`);
+				};
+				parsed.scene = () => this.keptScene(id, child);
+			}
+			if (parsed.code !== 0 && !parsed.stderr && this.lastStderr) {
+				parsed.workerStderr = this.lastStderr;
+			}
+			job.resolve(parsed.timeout === true ? "timeout" : parsed);
+		} else if (line.startsWith(BATCH_SCENE)) {
+			const [job, scene] = this.tagged(line, BATCH_SCENE);
+			if (job?.onLine) job.onLine(BATCH_SCENE + scene);
+		} else if (line.startsWith(SESSION_TAG)) {
+			const [job, reply] = this.tagged(line, SESSION_TAG);
+			if (job?.onLine) job.onLine(`@@RUR ${reply}`);
+		}
+	}
+
+	// The scene the runner kept for job `id`, as its inline scene line's text; null when it is not to be had
+	keptScene(id, child) {
+		if (this.child !== child) return Promise.resolve(null);
+		return new Promise(resolve => {
+			let scene = null;
+			const done = answer => resolve(answer && answer !== "timeout" && answer.code === 0 ? scene : null);
+			const timer = setTimeout(() => {
+				if (this.jobs.delete(id)) done(null);
+			}, 60_000);
+			this.jobs.set(id, {
+				resolve: done,
+				timer,
+				onLine(line) {
+					if (line.startsWith(BATCH_SCENE)) scene = line.slice(BATCH_SCENE.length);
+				},
+			});
+			child.stdin.write(`{"send":${id}}\n`);
+		});
+	}
+
+	// Every job still waiting gets `value` (null: the runner is gone, so the entry runs in a process of its own)
+	fail(value = null) {
+		const jobs = [...this.jobs.values()];
+		this.jobs.clear();
+		for (const job of jobs) {
+			clearTimeout(job.timer);
+			job.resolve(value);
+		}
+	}
+
+	// The run's answer ({code, error, stderr?, digest?}), "timeout", or null when the runner is gone
+	run(argv, env, { inline = false, commands = null, dedupScenes = false, digest = null, onLine = null } = {}) {
+		if (!this.child) this.start();
+		const child = this.child;
+		const id = ++this.nextId;
+		return new Promise(resolve => {
+			const limitMs = this.timeoutMs ?? TIMEOUT * 1000;
+			// The runner stops a job at its limit and answers it; this is for a job it cannot stop (stuck outside Luau)
+			const timer = setTimeout(() => {
+				if (!this.jobs.delete(id)) return;
+				resolve("timeout");
+				if (this.child === child) this.stop();
+			}, limitMs + this.graceMs);
+			this.jobs.set(id, { resolve, onLine, timer });
+			const payload = { id, argv, env, timeout: limitMs / 1000 };
+			if (inline) payload.inline = true;
+			if (commands) payload.commands = commands;
+			if (dedupScenes) payload.dedupScenes = true;
+			if (digest) payload.digest = digest;
+			child.stdin.write(JSON.stringify(payload) + "\n");
+		});
+	}
+
+	stop() {
+		const child = this.child;
+		this.child = null;
+		this.fail();
+		if (!child) return;
+		try {
+			child.stdin.end();
+		} catch {}
+		killChildTree(child);
+	}
+
+	// Lets the runner finish: its stdin ends, it flushes its module store and exits
+	close(timeoutMs = 60_000) {
+		const child = this.child;
+		if (!child) return Promise.resolve(null);
+		return endChild(child, timeoutMs);
+	}
+}
+
+// What the engine's batch runner offers (`rur-native engine-batch --describe`): null for an engine from before
+// threaded runners, which prints nothing and gets a batch worker per job slot
+let RUNNER = null;
+function describeRunner() {
+	const result = spawnSync(ENGINE, ["engine-batch", "--describe"], { cwd: ROOT, env: PLAIN_ENV, encoding: "utf8", input: "", windowsHide: true, timeout: 60_000 });
+	try {
+		const described = JSON.parse(String(result.stdout).trim().split(/\r?\n/).pop());
+		return described && described.threads === true && Array.isArray(described.jobScoped) && Array.isArray(described.given) ? described : null;
+	} catch {
+		return null;
+	}
+}
+
+// The threaded runner an entry's jobs go to: the one started with the RUR_* variables of the entry that only a
+// process environment can give (the engine reads RUR_EPOCH so; every entry has the same, so one runner runs every
+// corpus); the variables the runner holds for each job (`jobScoped`, and `given`: a compare replay's clock and
+// player) are the job's own
+const POOLS = new Map();
+function poolFor(env, threads, own = []) {
+	const names = Object.keys(env).filter(name => own.includes(name) || (!RUNNER.jobScoped.includes(name) && !RUNNER.given.includes(name))).sort();
+	const key = JSON.stringify(names.map(name => [name, env[name]]));
+	let pool = POOLS.get(key);
+	if (!pool) POOLS.set(key, (pool = new BatchPool(Object.fromEntries(names.map(name => [name, env[name]])), threads)));
+	return pool;
+}
+
+// A job slot's worker over the threaded runners: each job goes to the runner that has its variables. A runner
+// answers code 3 and the names for a job whose variables it cannot give on a thread after all (a player the
+// engine refuses, engine/env.rs): that job goes to a runner started with them.
+function pooledWorker(threads) {
+	return {
+		// (whether the runner answers a scene job with the digest of its scene: runScene; and a session job's
+		// `scene` commands with the digests of its scenes: runLive)
+		digests: RUNNER.digest === true,
+		sessionDigests: RUNNER.sessionDigest === true,
+		async run(argv, env, options) {
+			const answer = await poolFor(env, threads).run(argv, env, options);
+			const unmet = answer && answer !== "timeout" && answer.code === 3 && Array.isArray(answer.environment) ? answer.environment.filter(name => name in env) : [];
+			return unmet.length ? poolFor(env, threads, unmet).run(argv, env, options) : answer;
+		},
+		close: () => Promise.resolve(null),
+	};
 }
 
 // The RUR_* part of an entry's environment (a batch job's)
@@ -729,6 +1053,61 @@ const FONT_PLACEHOLDERS = [
 	[fontsPath("studio"), "<studio>/"],
 	[fontsPath("assets"), "<repo>/.cache/assets/"],
 ];
+
+// The same folders and texts for the engine's own digest of a scene (native/src/engine/golden.rs normalizes as
+// normalizeText does): each folder a regular expression above names, as what its spelling starts with (0 nothing,
+// 1 separators, 2 exactly two), its parts and its placeholder, in the order they are replaced; then PLACEHOLDERS.
+// null when a part is not plain ASCII (how a regular expression matches other letters in any case is its own):
+// the scenes are digested here then.
+const DIGEST = (() => {
+	const fonts = (to, ...parts) => {
+		const names = path.join(FONTS, ...parts).split(/[\\/]+/);
+		return names[0] === "" ? { lead: 1, parts: names.slice(1), to } : { lead: 0, parts: names, to };
+	};
+	const folders = [fonts("<studio-content>/", "studio", "content"), fonts("<studio>/", "studio"), fonts("<repo>/.cache/assets/", "assets")];
+	if (STATE_PLACEHOLDER) {
+		const lead = STATE_DIR.startsWith("\\\\") ? 2 : STATE_DIR.startsWith("/") || STATE_DIR.startsWith("\\") ? 1 : 0;
+		folders.push({ lead, parts: STATE_DIR.split(/[\\/]+/).filter(Boolean), to: STATE_PLACEHOLDER[1] });
+	}
+	if (folders.some(folder => !folder.parts.length || folder.parts.some(part => !part || /[^\x20-\x7e]/.test(part)))) return null;
+	return { folders, literals: PLACEHOLDERS };
+})();
+// --check-digests: how the engine's digests compared with this script's
+function createDigestCheck() {
+	return { equal: 0, differ: [], unmade: new Map(), fallbacks: new Map() };
+}
+let DIGEST_CHECK = null;
+// (tests: the tally --check-digests starts)
+const setDigestCheck = check => (DIGEST_CHECK = check);
+function noteDigestFallback(reason, check = DIGEST_CHECK) {
+	if (!check) return;
+	check.fallbacks.set(reason, (check.fallbacks.get(reason) ?? 0) + 1);
+}
+function summarizeDigestCheck(check, { supported = true, unsupportedReason = null, limit = 12 } = {}) {
+	const compared = check.equal + check.differ.length;
+	const fallbackTotal = [...check.fallbacks.values()].reduce((sum, count) => sum + count, 0);
+	const unmadeTotal = [...check.unmade.values()].reduce((sum, count) => sum + count, 0);
+	const errors = [];
+	if (!supported) errors.push(unsupportedReason || "engine lacks native digest support");
+	if (compared === 0) errors.push("compared 0 native digests");
+	if (check.differ.length > 0) errors.push(`${check.differ.length} native digest(s) differed`);
+	const unmade = [...check.unmade].map(([why, count]) => `${count}: ${why}`).join("; ");
+	const fallbacks = [...check.fallbacks].map(([why, count]) => `${count}: ${why}`).join("; ");
+	let text = `engine digests: ${compared} native comparisons (${check.equal} equal, ${check.differ.length} differ)`;
+	text += `; fallbacks: ${fallbackTotal}${fallbacks ? ` (${fallbacks})` : ""}`;
+	if (unmadeTotal) text += `; unmade: ${unmadeTotal} (${unmade})`;
+	if (check.differ.length) text += check.differ.slice(0, limit).map(where => `\n  ${where}`).join("");
+	if (!supported || compared === 0) {
+		const reasons = errors.filter(reason => !reason.endsWith("differed"));
+		if (reasons.length) text += `\n  CHECK FAILED: ${reasons.join("; ")}`;
+	}
+	return { ok: errors.length === 0, compared, fallbackTotal, unmadeTotal, errors, text };
+}
+// Entries whose digest by the engine was not the recorded one while this script's is
+const DIGESTS_DISAGREED = [];
+// Live entries whose first digested pass mismatched or disagreed with the engine digest:
+// preserved as a failing result even if a diagnostic full-scene rerun happens to match expected.
+const LIVE_MISMATCH = new WeakMap();
 
 function normalizeText(text) {
 	const hasSlash = text.includes("/") || text.includes("\\");
@@ -821,22 +1200,76 @@ function normalizeReply(reply) {
 }
 
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// An entry's digest: the engine's own of a scene it did not send (runScene), else this script's of the output
+// (the one runLive made of a session to compare it, where it did)
+const DIGEST_OF = new WeakMap();
+const digestOf = now => now.engineDigest ?? DIGEST_OF.get(now) ?? digest(now);
 
-async function runScene(entry, worker) {
+// `expected`: the entry's recorded digest when the scene itself is only needed if it is another (a check, not a
+// recording). A threaded runner then answers with its own digest of the scene (--check-digests above) and keeps
+// the scene: the entry is { status: "scene", engineDigest } when that is the recorded one, and the scene, which the
+// runner then sends (or the entry run again, where it kept none), when it is not.
+async function runScene(entry, worker, expected = null) {
 	if (worker) {
-		let sceneLine = null;
-		const answer = await worker.run(engineArgs(entry, []), batchEnv(entry), {
-			inline: true,
-			onLine(line) {
-				if (line.startsWith(BATCH_SCENE)) sceneLine = line.slice(BATCH_SCENE.length);
-			},
-		});
-		if (answer === "timeout") return { status: "timeout" };
-		if (answer && answer.code === 0 && sceneLine !== null) {
-			return { status: "scene", scene: normalizeScene(JSON.parse(sceneLine)) };
+		const digested = Boolean(expected) && worker.digests === true && DIGEST !== null;
+		if (DIGEST_CHECK && expected && !digested) {
+			noteDigestFallback(worker.digests !== true ? "worker lacks scene digest support" : "non-ASCII digest path");
 		}
-		// A failed run (or a worker that went away): again in a process of its own, whose message
-		// (its stderr) is the entry's
+		let engineDigest = null;
+		for (const ask of digested ? [true, false] : [false]) {
+			let sceneLine = null;
+			const answer = await worker.run(engineArgs(entry, []), batchEnv(entry), {
+				inline: true,
+				digest: ask ? (DIGEST_CHECK ? { ...DIGEST, scene: true } : { ...DIGEST, keep: true }) : null,
+				onLine(line) {
+					if (line.startsWith(BATCH_SCENE)) sceneLine = line.slice(BATCH_SCENE.length);
+				},
+			});
+			if (answer === "timeout") return { status: "timeout" };
+			// A failed run (or a worker that went away): again in a process of its own, whose message
+			// (its stderr) is the entry's
+			if (!answer || answer.code !== 0) {
+				if (DIGEST_CHECK && ask) noteDigestFallback("scene worker failed; subprocess fallback");
+				break;
+			}
+			if (ask && sceneLine === null && typeof answer.digest === "string") {
+				// --check-digests asked for the scene with its digest: a digest alone is not that answer, and is
+				// not taken as the entry's (the run again, with its scene)
+				if (DIGEST_CHECK) {
+					answer.release?.();
+					noteDigestFallback("runner answered a digest without the scene it was asked for");
+					continue;
+				}
+				if (answer.digest === expected) {
+					answer.release?.();
+					return { status: "scene", engineDigest: answer.digest, missingFontAssets: answer.missingFontAssets };
+				}
+				// Not the recorded scene by the engine's digest: the scene itself decides and explains. The runner
+				// kept it; without that the entry runs again for it.
+				engineDigest = answer.digest;
+				sceneLine = (await answer.scene?.()) ?? null;
+			}
+			if (sceneLine !== null) {
+				const now = { status: "scene", scene: normalizeScene(JSON.parse(sceneLine)) };
+				if (ask && DIGEST_CHECK) {
+					if (typeof answer.digest !== "string") DIGEST_CHECK.unmade.set(answer.undigested, (DIGEST_CHECK.unmade.get(answer.undigested) ?? 0) + 1);
+					else if (answer.digest === digest(now)) DIGEST_CHECK.equal++;
+					else {
+						// Where the text the engine digested stops being this script's: the run again, for that text
+						const again = await worker.run(engineArgs(entry, []), batchEnv(entry), { inline: true, digest: { ...DIGEST, text: true } });
+						const [engine, script] = [typeof again?.canonical === "string" ? again.canonical : "", JSON.stringify(now)];
+						let at = 0;
+						while (at < engine.length && at < script.length && engine[at] === script[at]) at++;
+						const around = text => JSON.stringify(text.slice(Math.max(0, at - 60), at + 60));
+						DIGEST_CHECK.differ.push(`${keyOf(entry)}\n    at ${at}: engine ${around(engine)}\n    ${" ".repeat(String(at).length)}     script ${around(script)}`);
+					}
+				} else if (engineDigest !== null && digest(now) === expected) DIGESTS_DISAGREED.push(keyOf(entry));
+				return now;
+			}
+			if (!ask || typeof answer.digest !== "string") break;
+		}
+	} else if (DIGEST_CHECK && expected) {
+		noteDigestFallback("no batch worker (--no-batch)");
 	}
 	const scratch = path.join(GOLDEN, "tmp", String(process.pid), `${entry.corpus}-${entry.name.replace(/[\\/:*?"<>|]/g, "_")}.json`);
 	fs.mkdirSync(path.dirname(scratch), { recursive: true });
@@ -881,13 +1314,15 @@ function digestSceneWithNodeCache(scene, nodeStrings) {
 	return hash.digest("hex");
 }
 
-function makeLiveTracker() {
+// `checked`: --check-digests' tally and the entry's name, for a session whose scenes come with the engine's
+// digests of them
+function makeLiveTracker(checked = null) {
 	// Presentation snapshots list every ScrollingFrame with a layout record, unparented ones included
 	// until the engine's instance collector frees them (its timing follows the Luau GC): only rows of
 	// frames the client holds are compared (as the former Luau-vs-Rust harness did)
 	const held = new Set();
 	const frames = [], scenes = [];
-	let ready = null, lastScene = null, lastSceneDigest = null, nodeStrings = null, count = 0;
+	let ready = null, lastScene = null, lastSceneDigest = null, nodeStrings = null, count = 0, disagreed = false;
 	const track = reply => {
 		for (const node of asArray(reply.delta?.nodes)) held.add(node.id);
 		for (const id of asArray(reply.delta?.removed)) held.delete(id);
@@ -908,7 +1343,18 @@ function makeLiveTracker() {
 			}
 			if (count++ === 0) ready = track(reply);
 			else if (reply.type === "scene") {
-				if (reply.same) {
+				if (reply.last === true) {
+					// The last scene of a session whose scenes came as the engine's digests of them (runLive): the
+					// entry records it whole, and this script's digest of it must be the engine's
+					lastScene = normalizeScene(reply.scene);
+					nodeStrings = null;
+					if (digest(lastScene) !== lastSceneDigest) disagreed = true;
+				} else if (typeof reply.digest === "string" && reply.scene === undefined) {
+					lastScene = null;
+					nodeStrings = null;
+					lastSceneDigest = reply.digest;
+					scenes.push(lastSceneDigest);
+				} else if (reply.same) {
 					scenes.push(lastSceneDigest);
 				} else if (reply.patch) {
 					let keysChanged = false;
@@ -954,14 +1400,26 @@ function makeLiveTracker() {
 					nodeStrings = !hasEditable && Array.isArray(lastScene.nodes) ? lastScene.nodes.map(node => JSON.stringify(node)) : null;
 					lastSceneDigest = digestSceneWithNodeCache(lastScene, nodeStrings);
 					scenes.push(lastSceneDigest);
+					// (a scene sent with the engine's digest of it, or with why it made none: --check-digests)
+					if (checked && typeof reply.undigested === "string") checked.tally.unmade.set(reply.undigested, (checked.tally.unmade.get(reply.undigested) ?? 0) + 1);
+					else if (checked && typeof reply.digest === "string") {
+						if (reply.digest === lastSceneDigest) checked.tally.equal++;
+						else checked.tally.differ.push(`${checked.name} scene ${scenes.length - 1}: engine ${reply.digest}, script ${lastSceneDigest}`);
+					}
 				}
 			} else frames.push(track(reply));
 		},
+		// Whether the engine's digest of the session's last scene was not this script's
+		disagreed: () => disagreed,
 		result: output => ({ status: "live", ready, frames, scenes, lastScene, output }),
 	};
 }
 
-async function runLive(entry, worker) {
+// `expected`: the entry's recorded digest when the scenes themselves are only needed if it is another (a check,
+// not a recording). A threaded runner then answers each `scene` command with its own digest of that scene
+// (native/src/engine/golden.rs) and sends the last scene alone, whole. A session that is not the recorded one that
+// way runs again with its scenes sent, which decides and explains it.
+async function runLive(entry, worker, expected = null) {
 	const [width, height] = entry.options.viewport.split("x").map(Number);
 	const events = entry.events ?? [
 		// the retired live-protocol check's default script: hover, scroll, hover elsewhere
@@ -981,18 +1439,97 @@ async function runLive(entry, worker) {
 	}
 	commands.push({ cmd: "quit" });
 	if (worker) {
-		const tracker = makeLiveTracker();
-		const answer = await worker.run(engineArgs(entry, ["--session", "1", "--verbose"]), batchEnv(entry), {
-			commands,
-			dedupScenes: true,
-			onLine: line => tracker.pushLine(line),
-		});
-		if (answer === "timeout") return { status: "timeout" };
-		if (answer && answer.code === 0 && tracker.count() > 0) {
+		const digested = Boolean(expected) && worker.sessionDigests === true && DIGEST !== null;
+		if (DIGEST_CHECK && expected && !digested) {
+			noteDigestFallback(worker.sessionDigests !== true ? "worker lacks session digest support" : "non-ASCII digest path");
+		}
+		let firstMismatch = null;
+		for (const ask of digested ? [true, false] : [false]) {
+			const tracker = makeLiveTracker(ask && DIGEST_CHECK ? { tally: DIGEST_CHECK, name: keyOf(entry) } : null);
+			const answer = await worker.run(engineArgs(entry, ["--session", "1", "--verbose"]), batchEnv(entry), {
+				commands,
+				dedupScenes: true,
+				digest: ask ? (DIGEST_CHECK ? { ...DIGEST, scene: true } : DIGEST) : null,
+				onLine: line => tracker.pushLine(line),
+			});
+			if (answer === "timeout") {
+				if (firstMismatch) {
+					DIGEST_OF.set(firstMismatch.now, firstMismatch.value);
+					LIVE_MISMATCH.set(firstMismatch.now, {
+						firstDigest: firstMismatch.value,
+						expected,
+						disagreed: firstMismatch.disagreed,
+						rerunMatched: false,
+						rerunFailed: "timeout",
+					});
+					return firstMismatch.now;
+				}
+				return { status: "timeout" };
+			}
+			// A failed run (or a worker that went away): again in a process of its own, whose message is the entry's
+			// (unless a first digested pass already mismatched, which must never be discarded).
+			if (!answer || answer.code !== 0 || !tracker.count()) {
+				if (firstMismatch) {
+					DIGEST_OF.set(firstMismatch.now, firstMismatch.value);
+					LIVE_MISMATCH.set(firstMismatch.now, {
+						firstDigest: firstMismatch.value,
+						expected,
+						disagreed: firstMismatch.disagreed,
+						rerunMatched: false,
+						rerunFailed: answer ? `exit ${answer.code}` : "worker exited",
+					});
+					return firstMismatch.now;
+				}
+				if (DIGEST_CHECK && ask) noteDigestFallback("live worker failed; subprocess fallback");
+				break;
+			}
 			const stderr = typeof answer.stderr === "string" ? answer.stderr : "";
 			const output = stderr.split(/\r?\n/).filter(line => line.startsWith("[warn] ") || line.startsWith("[error] ")).map(normalizeText);
-			return tracker.result(output);
+			const now = tracker.result(output);
+			// (--check-digests: every scene came with its digest, and the digests in `now` are this script's)
+			if (ask && !DIGEST_CHECK) {
+				const value = digest(now);
+				const disagreed = tracker.disagreed();
+				if (value === expected && !disagreed) {
+					DIGEST_OF.set(now, value);
+					return now;
+				}
+				// First live-session digest pass mismatched or disagreed: preserve it as a failing result
+				// and run the full-scene pass strictly to collect diagnostic diff output.
+				firstMismatch = { now, value, disagreed };
+				continue;
+			}
+			if (firstMismatch) {
+				const rerunValue = digest(now);
+				if (rerunValue === expected) {
+					DIGESTS_DISAGREED.push(keyOf(entry));
+					DIGEST_OF.set(firstMismatch.now, firstMismatch.value);
+					LIVE_MISMATCH.set(firstMismatch.now, {
+						firstDigest: firstMismatch.value,
+						expected,
+						disagreed: firstMismatch.disagreed,
+						rerunMatched: true,
+						diagnostic: now,
+					});
+					return firstMismatch.now;
+				}
+				DIGEST_OF.set(now, rerunValue);
+				LIVE_MISMATCH.set(now, {
+					firstDigest: firstMismatch.value,
+					expected,
+					disagreed: firstMismatch.disagreed,
+					// Both passes made one digest, the engine's of every scene being this script's: the session is
+					// simply not the recorded one (withCloudFonts lets such a run recover with its fonts)
+					agreed: !firstMismatch.disagreed && rerunValue === firstMismatch.value,
+					rerunMatched: false,
+					diagnostic: now,
+				});
+				return now;
+			}
+			return now;
 		}
+	} else if (DIGEST_CHECK && expected) {
+		noteDigestFallback("no batch worker (--no-batch)");
 	}
 	const input = commands.map(cmd => JSON.stringify(cmd)).join("\n") + "\n";
 	const result = await run(engineArgs(entry, ["--session", "1", "--verbose"]), { env: entryEnv(entry), input });
@@ -1141,6 +1678,27 @@ function treeDigest(dir) {
 	return hash.digest("hex");
 }
 
+// The engine binary's digest, kept in out/golden/engine.json while the file's size and times stay the same: the
+// binary is about a hundred megabytes, read and hashed by every run before
+function engineDigest() {
+	const cache = path.join(GOLDEN, "engine.json");
+	let stamp = null;
+	try {
+		const stat = fs.statSync(ENGINE, { bigint: true });
+		stamp = { file: path.resolve(ENGINE), size: String(stat.size), modified: String(stat.mtimeNs), changed: String(stat.ctimeNs) };
+	} catch {
+		return null;
+	}
+	const kept = readJson(cache, null);
+	if (kept && typeof kept.digest === "string" && Object.keys(stamp).every(key => kept[key] === stamp[key])) return kept.digest;
+	const value = fileDigest(ENGINE);
+	try {
+		fs.mkdirSync(GOLDEN, { recursive: true });
+		if (value) writeJson(cache, { ...stamp, digest: value });
+	} catch {}
+	return value;
+}
+
 // What every entry of this run reads besides its own files
 function runContext() {
 	const text = file => {
@@ -1151,7 +1709,7 @@ function runContext() {
 		}
 	};
 	return sha256(JSON.stringify({
-		engine: fileDigest(ENGINE),
+		engine: engineDigest(),
 		arguments: engineBaseArgs(),
 		script: fileDigest(fileURLToPath(import.meta.url)),
 		frozen: text(path.join(GOLDEN, "frozen.json")),
@@ -1199,10 +1757,16 @@ function summarize(found, limit) {
 	return lines.join("\n");
 }
 
+const liveMismatchVerdict = found => (found.afterCloudFonts
+	? "DIFFERS (the engine's digests of a live-session pass were not this script's before its cloud fonts arrived; the run with them matched expected)"
+	: "DIFFERS (first live-session digest pass failed; diagnostic full-scene rerun matched expected)");
+
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	if (args.timeout && args.timeout !== true) TIMEOUT = Number(args.timeout);
 	if (args["no-batch"]) BATCH = false;
+	const threaded = BATCH && !args["no-threads"];
+	if (args["check-digests"]) DIGEST_CHECK = createDigestCheck();
 	if (args.freeze || args["freeze-fonts"]) {
 		const studio = typeof args["freeze-fonts"] === "string" ? args["freeze-fonts"] : undefined;
 		if (args.freeze) freeze(studio);
@@ -1211,6 +1775,7 @@ async function main() {
 		if (!args.write) return;
 	}
 	ENGINE = await ensureEngine();
+	RUNNER = threaded ? describeRunner() : null;
 	console.log(FROZEN_FONTS ? `fonts: ${path.relative(ROOT, FONTS)} (frozen ${FROZEN_FONTS.frozen} from ${path.basename(FROZEN_FONTS.studio)})`
 		: `fonts: the Studio install's and the asset cache's (${path.join(STATE_DIR, "assets")}; not frozen: --freeze-fonts)`);
 	const corpora = args.all ? ["fixtures", "stories", "compares", "live"]
@@ -1241,6 +1806,7 @@ async function main() {
 	const started = Date.now();
 	let same = 0, differ = 0, missing = 0, unchanged = 0, missingInputs = 0, timedOut = 0, next = 0, printed = 0;
 	const results = new Array(entries.length);
+	const badEnds = [];
 	const print = () => {
 		while (printed < entries.length && results[printed]) {
 			const { entry, verdict, detail } = results[printed++];
@@ -1248,7 +1814,8 @@ async function main() {
 		}
 	};
 	// Entries verified identical by an earlier run of this engine on these inputs are not run again
-	const reuse = !write && !args.rerun;
+	// (--check-digests always forces execution so native digest comparisons are never skipped via warm cache).
+	const reuse = !write && !args.rerun && !DIGEST_CHECK;
 	const verified = readJson(VERIFIED, { schema: 1, entries: {} });
 	if (verified.schema !== 1 || typeof verified.entries !== "object") Object.assign(verified, { schema: 1, entries: {} });
 	const context = runContext();
@@ -1259,7 +1826,7 @@ async function main() {
 	const estimate = index => durations[keyOf(entries[index])] ?? (entries[index].live ? Infinity : 0);
 	const order = entries.map((_, index) => index).sort((a, b) => estimate(b) - estimate(a) || a - b);
 	await Promise.all(Array.from({ length: Math.min(jobs, entries.length) }, async () => {
-		const worker = BATCH ? new BatchWorker() : null;
+		const worker = !BATCH ? null : RUNNER ? pooledWorker(jobs) : new BatchWorker();
 		try {
 		while (next < entries.length) {
 			const index = order[next++];
@@ -1273,17 +1840,9 @@ async function main() {
 				continue;
 			}
 			const t0 = performance.now();
-			let now = entry.live ? await runLive(entry, worker) : await runScene(entry, worker);
-			let value = write ? null : digest(now);
-			if (write || value !== manifest.entries[key]?.digest) {
-				const retried = await withCloudFonts(entry, now, worker);
-				if (retried !== now) {
-					now = retried;
-					value = null;
-				}
-			}
+			const recorded = write ? null : manifest.entries[key]?.digest ?? null;
+			const { now, value, liveMismatch, identical } = await runEntry(entry, worker, recorded, write);
 			durations[key] = Math.round(performance.now() - t0);
-			if (value === null) value = digest(now);
 			let verdict, detail = "";
 			delete verified.entries[key];
 			const absent = missingFonts(now).map(id => {
@@ -1304,7 +1863,7 @@ async function main() {
 			} else if (!manifest.entries[key]) {
 				verdict = "no golden (record with --write)";
 				missing++;
-			} else if (manifest.entries[key].digest === value) {
+			} else if (identical) {
 				verdict = absent.length ? `same (missing cloud font inputs: ${absent.join(", ")})` : "same";
 				same++;
 				if (digests[index]) verified.entries[key] = digests[index];
@@ -1313,10 +1872,26 @@ async function main() {
 				const file = goldenFile(entry);
 				if (fs.existsSync(file)) {
 					const golden = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString("utf8"));
-					verdict = digest(golden) === manifest.entries[key].digest ? "DIFFERS" : "DIFFERS (out/golden is not the recorded output: digest only)";
-					detail = summarize(explain(golden, now), limit);
+					const found = explain(golden, now);
+					if (liveMismatch) {
+						found.liveDigestMismatch = {
+							firstDigest: liveMismatch.firstDigest,
+							expected: liveMismatch.expected,
+							disagreed: liveMismatch.disagreed,
+							...(liveMismatch.agreed === true ? { agreed: true } : {}),
+							rerunMatched: liveMismatch.rerunMatched,
+							...(liveMismatch.afterCloudFonts ? { afterCloudFonts: true } : {}),
+							...(liveMismatch.rerunFailed ? { rerunFailed: liveMismatch.rerunFailed } : {}),
+						};
+					}
+					verdict = liveMismatch?.rerunMatched
+						? liveMismatchVerdict(liveMismatch)
+						: digest(golden) === manifest.entries[key].digest ? "DIFFERS" : "DIFFERS (out/golden is not the recorded output: digest only)";
+					detail = summarize(found, limit);
 				} else {
-					verdict = "DIFFERS (digest; no recorded output in out/golden to explain it)";
+					verdict = liveMismatch?.rerunMatched
+						? liveMismatchVerdict(liveMismatch)
+						: "DIFFERS (digest; no recorded output in out/golden to explain it)";
 				}
 				if (absent.length) verdict += `; cloud fonts it could not get: ${absent.join(", ")}`;
 				fs.mkdirSync(path.join(GOLDEN, "failed", entry.corpus), { recursive: true });
@@ -1326,9 +1901,12 @@ async function main() {
 			print();
 		}
 		} finally {
-			await worker?.close();
+			const end = await worker?.close();
+			if (end) badEnds.push(end);
 		}
 	}));
+	// (the runners flush the module store as they end)
+	for (const end of await Promise.all([...POOLS.values()].map(pool => pool.close()))) if (end) badEnds.push(end);
 	if (write) {
 		manifest.recorded = new Date().toISOString();
 		if (frozen()) manifest.frozen = JSON.parse(fs.readFileSync(path.join(GOLDEN, "frozen.json"), "utf8"));
@@ -1345,22 +1923,54 @@ async function main() {
 	if (skippedCorpora.length) notes.push(`skipped corpora: ${skippedCorpora.join(", ")} (no frozen project)`);
 	if (missingInputs) notes.push(`${missingInputs} entries could not get cloud font inputs`);
 	if (timedOut) notes.push(`${timedOut} timed out`);
+	if (badEnds.length) {
+		console.log(`\n${badEnds.length} batch runner(s) did not end cleanly: ${badEnds.slice(0, 8).map(describeEnd).join("; ")}`);
+		notes.push(`${badEnds.length} batch runner(s) did not end cleanly`);
+	}
+	if (DIGESTS_DISAGREED.length) {
+		console.log(`\nthe engine's digest of a scene was not the recorded one where this script's is (native/src/engine/golden.rs must write what normalizeScene and JSON.stringify do; --check-digests checks every scene): ${DIGESTS_DISAGREED.slice(0, 8).join(", ")}${DIGESTS_DISAGREED.length > 8 ? `, and ${DIGESTS_DISAGREED.length - 8} more` : ""}`);
+	}
+	let digestSummary = null;
+	if (DIGEST_CHECK) {
+		const supported = Boolean(BATCH && RUNNER && (RUNNER.digest === true || RUNNER.sessionDigest === true) && DIGEST !== null);
+		const unsupportedReason = !BATCH
+			? "--no-batch disables native digests"
+			: !RUNNER
+				? "engine lacks threaded batch digest support"
+				: DIGEST === null
+					? "non-ASCII path disables native digest normalization"
+					: "engine lacks native digest support";
+		digestSummary = summarizeDigestCheck(DIGEST_CHECK, { supported, unsupportedReason, limit: limit * 3 });
+		console.log(`\n${digestSummary.text}`);
+	}
 	console.log(`\n${write ? `${same} recorded` : `${same}/${entries.length} identical to the golden output${differ ? `, ${differ} differ (now: out/golden/failed)` : ""}${missing ? `, ${missing} without golden` : ""}`} in ${seconds} s`
 		+ (notes.length ? ` (${notes.join("; ")})` : ""));
-	process.exit(differ || missing ? 1 : 0);
+	process.exit(differ || missing || badEnds.length || (digestSummary && !digestSummary.ok) ? 1 : 0);
 }
 
 export {
 	BATCH_ANSWER,
 	BATCH_SCENE,
+	BatchPool,
 	BatchWorker,
+	LIVE_MISMATCH,
+	SESSION_TAG,
+	createDigestCheck,
 	digest,
+	digestOf,
 	digestSceneWithNodeCache,
 	makeLiveTracker,
 	normalizeScene,
 	normalizeText,
 	normalizeValue,
+	noteDigestFallback,
 	parseBatchSceneLine,
+	runEntry,
+	runLive,
+	runScene,
+	setDigestCheck,
+	summarizeDigestCheck,
+	withCloudFonts,
 };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

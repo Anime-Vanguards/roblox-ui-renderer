@@ -5,6 +5,7 @@ pub mod gradients;
 mod groups;
 mod image_records;
 pub mod images;
+mod keys;
 mod node_records;
 pub mod packet;
 pub mod paint;
@@ -12,6 +13,7 @@ pub mod path2d;
 pub mod sampling;
 mod scene_draw;
 pub mod text;
+mod tiles;
 pub mod trig;
 pub use scene_draw::{DrawError, DrawPreparer, DrawStats, LAYER_CACHE_MISMATCHES, LAYER_CACHE_VERIFIED};
 

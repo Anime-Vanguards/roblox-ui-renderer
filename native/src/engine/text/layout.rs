@@ -546,7 +546,7 @@ pub fn shape_paragraph(fonts: &mut FontRegistry, codepoints: &[Codepoint], face:
                 // (a space 4), 21.33 in FredokaOne (5.33), 24 in Arimo, 45.33 in RobotoMono; in every place, alignment,
                 // TextBox, rich run (<font size>) and TextScaled label, wherever the tab is in its line. rur took the
                 // font's own glyph for U+0009 (SourceSansPro 13, FredokaOne 10).
-                let space = font.cmap.get(&32).copied().unwrap_or(info.glyph);
+                let space = font.cmap.get(&32).unwrap_or(info.glyph);
                 out.push(Glyph {
                     glyph: space,
                     face: run_face,
@@ -567,7 +567,7 @@ pub fn shape_paragraph(fonts: &mut FontRegistry, codepoints: &[Codepoint], face:
                 // HarfBuzz's hidden default ignorable: the space glyph, no advance (Studio: "A\u{FE0F}B" and
                 // "A\u{200B}B" measure as "AB", "🏜\u{FE0F}" as "🏜"; Twemoji gives U+FE0F a full em)
                 out.push(Glyph {
-                    glyph: font.cmap.get(&32).copied().unwrap_or(info.glyph),
+                    glyph: font.cmap.get(&32).unwrap_or(info.glyph),
                     face: run_face,
                     x: 0.0,
                     x_offset: 0.0,

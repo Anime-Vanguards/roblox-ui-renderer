@@ -173,7 +173,7 @@ impl FontCache {
 
 /// Whether `font` maps `c` to a glyph (glyph 0 is .notdef)
 fn has_char(font: &Font, c: char) -> bool {
-    font.cmap.get(&(c as u32)).is_some_and(|glyph| *glyph > 0)
+    font.cmap.get(&(c as u32)).is_some_and(|glyph| glyph > 0)
 }
 
 /// The text a rich-text label shows: tags removed and the five escapes read

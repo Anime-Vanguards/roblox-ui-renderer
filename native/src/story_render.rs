@@ -59,6 +59,9 @@ pub struct StoryRenderer {
     gpu_start: Option<thread::JoinHandle<Result<GpuRenderer>>>,
     /// The render being written draws placeholders for missing images (RenderOptions::placeholders)
     placeholders: bool,
+    /// The manifest [`Self::write_outputs`] wrote last, for the directory it wrote it into: the draw of that
+    /// directory takes it from here instead of reading manifest.json and glyphs.png back
+    written: Option<(PathBuf, crate::assets::SavedManifest)>,
 }
 
 struct Draw {
@@ -70,7 +73,7 @@ struct Draw {
 impl StoryRenderer {
     pub fn new(repo: impl Into<PathBuf>) -> Self {
         let repo = repo.into();
-        Self { resolver: Resolver::new(repo.clone(), false), glyphs: None, draw: None, gpu_start: None, placeholders: false, repo }
+        Self { resolver: Resolver::new(repo.clone(), false), glyphs: None, draw: None, gpu_start: None, placeholders: false, written: None, repo }
     }
 
     /// What this renderer keeps between renders, in bytes (the render service's /memory)
@@ -208,6 +211,8 @@ impl StoryRenderer {
         } else if options.png {
             self.png_into(&mut result, &scene, out, true);
         }
+        // (a render that drew nothing keeps no atlas for a draw that will not come)
+        self.written = None;
         Ok((result, pixels))
     }
 
@@ -224,6 +229,7 @@ impl StoryRenderer {
         mut fonts_changed: impl FnMut(),
     ) -> Result<(Value, Value, Map<String, Value>, (u64, f64, f64))> {
         std::fs::create_dir_all(out).with_context(|| format!("Creating {}", out.display()))?;
+        self.written = None;
         self.resolver.set_offline(offline);
         let mut args = args.clone();
         args.offline |= offline;
@@ -263,17 +269,43 @@ impl StoryRenderer {
         if self.glyphs.is_none() {
             self.glyphs = Some(crate::glyphs::Rasterizer::new()?);
         }
-        let atlas = crate::glyphs::build_scene_atlas(self.glyphs.as_mut().unwrap(), &output.scene, out)?.unwrap_or(Value::Null);
+        let entries = crate::glyphs::atlas_entries(&output.scene);
+        let page = if entries.is_empty() { None } else { Some(self.glyphs.as_mut().unwrap().build_atlas(&entries)?) };
         phase("glyphs", &mut phases);
+        // (glyphs.png and glyphs.json are written while the images are resolved)
+        let (atlas, images) = thread::scope(|scope| -> Result<(Value, Map<String, Value>)> {
+            let writing = page.as_ref().map(|page| scope.spawn(|| crate::glyphs::write_atlas(page, &out.join("glyphs.png"), &out.join("glyphs.json"))));
+            let images = self.link_images(&output.scene, out);
+            let atlas = match writing {
+                Some(writing) => writing.join().map_err(|_| anyhow!("writing the glyph atlas panicked"))??,
+                None => Value::Null,
+            };
+            Ok((atlas, images?))
+        })?;
+        let manifest = json!({"images": images, "atlas": atlas, "reference": null});
+        std::fs::write(out.join("manifest.json"), pretty(&manifest))?;
+        phase("images", &mut phases);
+        let result = json!({"status": output.status, "nodes": output.nodes, "phases": phases, "renderErrors": []});
+        let Value::Object(mut manifest) = manifest else { unreachable!() };
+        let images = match manifest.remove("images") {
+            Some(Value::Object(images)) => images,
+            _ => Map::new(),
+        };
+        let atlas = page.and_then(|page| Some((manifest.remove("atlas")?, page)));
+        self.written = Some((out.to_path_buf(), crate::assets::SavedManifest { images: images.clone(), atlas }));
+        Ok((result, output.scene, images, (output.frames, output.seconds, output.fps)))
+    }
 
-        // Images: resolved, linked into assets/ (link_or_copy; a stale entry, e.g. a refetched asset
-        // under the same name, is replaced)
-        let uris: Vec<String> = output.scene["images"].as_array().into_iter().flatten().filter_map(|uri| uri.as_str().map(str::to_string)).collect();
+    /// The scene's images resolved and linked into `out`/assets (link_or_copy; a stale entry, e.g. a refetched asset
+    /// under the same name, is replaced): manifest.json's `images`. render.png is drawn from those saved files
+    /// themselves (assets.rs decode_texture reads the file the manifest names, and reuses pixels only by content)
+    fn link_images(&mut self, scene: &Value, out: &Path) -> Result<Map<String, Value>> {
+        let uris: Vec<String> = scene["images"].as_array().into_iter().flatten().filter_map(|uri| uri.as_str().map(str::to_string)).collect();
         let mut images = Map::new();
         if !uris.is_empty() {
             let assets = out.join("assets");
             std::fs::create_dir_all(&assets)?;
-            for (uri, resolution) in self.resolver.resolve_scene(&output.scene, &uris) {
+            for (uri, resolution) in self.resolver.resolve_scene(scene, &uris) {
                 let entry = match resolution {
                     Ok(file) => {
                         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -281,7 +313,6 @@ impl StoryRenderer {
                         if copy_stale(&file, &target) {
                             link_or_copy(&file, &target)?;
                         }
-                        crate::assets::note_linked_image(&target, &file);
                         json!({"src": format!("assets/{name}")})
                     }
                     // --placeholders: drawn with a labelled stand-in, and still reported missing (its error)
@@ -293,16 +324,7 @@ impl StoryRenderer {
                 images.insert(uri, entry);
             }
         }
-        let manifest = json!({"images": images, "atlas": atlas, "reference": null});
-        std::fs::write(out.join("manifest.json"), pretty(&manifest))?;
-        phase("images", &mut phases);
-        let result = json!({"status": output.status, "nodes": output.nodes, "phases": phases, "renderErrors": []});
-        let Value::Object(manifest) = manifest else { unreachable!() };
-        let images = match manifest.into_iter().find(|(key, _)| key == "images") {
-            Some((_, Value::Object(images))) => images,
-            _ => Map::new(),
-        };
-        Ok((result, output.scene, images, (output.frames, output.seconds, output.fps)))
+        Ok(images)
     }
 
     /// render.png of a written directory (`encode`), else its pixels; its time and any error in `result`
@@ -340,6 +362,8 @@ impl StoryRenderer {
             steps.insert(name.into(), json!((clock.elapsed().as_secs_f64() * 10000.0).round() / 10.0));
             clock = Instant::now();
         };
+        // (what write_outputs wrote into this directory, when it was the last thing written)
+        let written = self.written.take().filter(|(directory, _)| directory == out).map(|(_, saved)| saved);
         let draw = self.draw()?;
         step("device");
         let mut scene = SceneStore::default();
@@ -348,7 +372,10 @@ impl StoryRenderer {
         // (node records by the live node, layers by content, textures by their decoded allocation, glyph
         // pages by the asset revision), as between the frames of a story in the desktop app
         step("scene");
-        draw.assets.load_manifest(&scene, out.join("scene.json"));
+        match written {
+            Some(saved) => draw.assets.load_saved_manifest(&scene, out.join("scene.json"), saved),
+            None => draw.assets.load_manifest(&scene, out.join("scene.json")),
+        };
         wait_assets(&mut draw.assets)?;
         draw.assets.request_missing(&scene);
         wait_assets(&mut draw.assets)?;
@@ -419,23 +446,39 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
 
 fn wait_assets(assets: &mut AssetStore) -> Result<()> {
     let deadline = Instant::now() + ASSET_TIMEOUT;
+    assets.poll();
     loop {
-        assets.poll();
         if assets.pending_count() == 0 {
             return Ok(());
         }
         if Instant::now() >= deadline {
             bail!("Timed out preparing native assets");
         }
-        thread::sleep(Duration::from_millis(1));
+        // (returns as soon as a job reports)
+        assets.poll_within(Duration::from_millis(50));
     }
+}
+
+/// The PNG row filter of `write_png`: RUR_PNG_FILTER names another (none, sub, up, avg, paeth, adaptive) for the
+/// encode measurements
+fn png_filter() -> image::codecs::png::FilterType {
+    use image::codecs::png::FilterType;
+    static FILTER: std::sync::OnceLock<FilterType> = std::sync::OnceLock::new();
+    *FILTER.get_or_init(|| match std::env::var("RUR_PNG_FILTER").as_deref() {
+        Ok("none") => FilterType::NoFilter,
+        Ok("sub") => FilterType::Sub,
+        Ok("up") => FilterType::Up,
+        Ok("avg") => FilterType::Avg,
+        Ok("paeth") => FilterType::Paeth,
+        _ => FilterType::Adaptive,
+    })
 }
 
 /// An RGBA PNG, fast compression (the pixels are what matter; `render.png` was never byte-stable)
 pub fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> Result<()> {
     use image::ImageEncoder;
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("Writing {}", path.display()))?);
-    image::codecs::png::PngEncoder::new_with_quality(file, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive)
+    image::codecs::png::PngEncoder::new_with_quality(file, image::codecs::png::CompressionType::Fast, png_filter())
         .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
         .with_context(|| format!("Writing {}", path.display()))
 }
@@ -700,11 +743,146 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
     lines
 }
 
+/// What starts the line a render worker answers a job with on stdout ([`worker`]), and the line it ends the job's
+/// stderr with
+pub const WORKER_REPLY: &str = "@rur-render-worker ";
+pub const WORKER_STDERR_END: &str = "@rur-render-worker-end";
+
+/// `rur-native render --worker`: renders one after another in this process, for `rur sweep` (story_args.rs
+/// RenderWorker). Each line on stdin is a job, `{"id", "argv": [...]}` with the words that follow `render` in a render's
+/// own command line (checked as that command line is at startup); the job is rendered as `rur-native render <argv>`
+/// renders it, by one [`StoryRenderer`] that keeps its GPU device, glyph rasterizer, decoded images and draw caches from
+/// job to job. What a render prints on stderr it prints; then a line there of [`WORKER_STDERR_END`] and the job's id,
+/// and on stdout one line, [`WORKER_REPLY`] followed by `{"id", "code", "result", "retire"}`: the job's id (so neither
+/// line is taken for another job's, or for one a story printed), the exit code the render would have ended with, the
+/// result line it would have printed, and whether this process should be replaced (the render could not be drawn, or
+/// failed outright: the next one starts from a fresh device). `{"refused": true}` is a job this process cannot take
+/// (a release build's `--repo` that is not the one this process started with): it needs a process of its own.
+/// Ends when stdin does.
+fn worker() -> i32 {
+    use std::io::{BufRead, Write};
+    // (the same file decoded once for all the stories that show it, as the render service keeps it)
+    crate::assets::reuse_decoded_images(256 << 20);
+    let mut renderer: Option<StoryRenderer> = None;
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let job = serde_json::from_str::<Value>(&line).ok();
+        // (an id is one line's word: nothing in it can end a line or start another)
+        let id: String = job.as_ref().and_then(|job| job["id"].as_str()).unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+        let argv: Option<Vec<String>> =
+            job.and_then(|job| job["argv"].as_array().map(|words| words.iter().map(|word| word.as_str().unwrap_or_default().to_string()).collect()));
+        let mut reply = match argv {
+            None => {
+                eprintln!("rur-native render: a worker job is a JSON line with the render's argv");
+                json!({"code": 2, "result": null, "retire": false})
+            }
+            Some(argv) => {
+                let mut command_line = vec!["rur-native".to_string(), "render".to_string()];
+                command_line.extend(argv.iter().cloned());
+                if let Err(error) = crate::paths::validate_arguments(&command_line) {
+                    eprintln!("rur-native render: {error}");
+                    json!({"code": 2, "result": null, "retire": false})
+                } else if crate::paths::is_standalone() && !crate::paths::batch_repo_matches(&command_line) {
+                    json!({"refused": true})
+                } else {
+                    let (code, result, retire) = worker_render(&mut renderer, &argv);
+                    json!({"code": code, "result": result, "retire": retire})
+                }
+            }
+        };
+        let _ = std::io::stdout().flush();
+        reply["id"] = json!(id);
+        eprintln!("\n{WORKER_STDERR_END} {id}");
+        let _ = std::io::stderr().flush();
+        println!("{WORKER_REPLY}{reply}");
+        let _ = std::io::stdout().flush();
+    }
+    0
+}
+
+/// One job of [`worker`]: `rur-native render <argv>` with `renderer` (replaced when the job's repo is another).
+/// Returns the exit code, the result, and whether the renderer should not draw another (see [`worker`]).
+fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32, Option<Value>, bool) {
+    let usage = |error: String| {
+        eprintln!("rur-native render: {error}");
+        (2, None, false)
+    };
+    let (argv, printed) = match crate::engine::cli::with_rojo_project_noted(argv) {
+        Ok(resolved) => resolved,
+        Err(error) => return usage(error),
+    };
+    let mut out = None;
+    let mut saved = None;
+    let mut options = RenderOptions { png: true, ..Default::default() };
+    let mut engine_args = Vec::new();
+    let mut words = argv.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--dir" => out = words.next().cloned(),
+            "--scene" => saved = words.next().cloned(),
+            "--no-png" => options.png = false,
+            "--offline" => options.offline = true,
+            "--placeholders" => options.placeholders = true,
+            // (a profile is one run's, in a process of its own)
+            "--profile" => return usage("a render worker does not profile: --profile needs `rur-native render` on its own".into()),
+            other => engine_args.push(other.to_string()),
+        }
+    }
+    let Some(out) = out else { return usage("--dir <output directory> is required".into()) };
+    let out = std::path::absolute(&out).unwrap_or_else(|_| PathBuf::from(&out));
+    let args = match crate::engine::cli::parse_command(&engine_args) {
+        Ok(args) => args,
+        Err(error) => return usage(error),
+    };
+    let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(crate::engine::default_repo);
+    if renderer.as_ref().is_none_or(|renderer| renderer.repo != repo) {
+        *renderer = Some(StoryRenderer::new(repo));
+    }
+    let renderer = renderer.as_mut().expect("made above");
+    renderer.placeholders = options.placeholders;
+    if options.png {
+        // The GPU device starts while the first story runs
+        renderer.start_gpu(headless_gpu, |_| {});
+    }
+    let started = Instant::now();
+    let result = match &saved {
+        Some(file) => saved_scene(Path::new(file)).map_err(|error| anyhow!(error)).and_then(|output| renderer.write_outputs(&args, &out, options.offline, false, move |_| Ok(output), || {})),
+        None => renderer.write_outputs(&args, &out, options.offline, true, crate::engine::cli::run_once, || {}),
+    };
+    let result = result.map(|(mut result, scene, _, _)| {
+        for (print, text) in problem_lines(&scene, &printed, source_file(&args).as_deref().map(Path::new)) {
+            print(&text);
+        }
+        if options.png {
+            renderer.png_into(&mut result, &scene, &out, true);
+        }
+        result
+    });
+    renderer.written = None;
+    match result {
+        Ok(result) => {
+            crate::term::summary(result["status"].as_str().unwrap_or("?"), &format!("{} nodes; {:.3}s -> {}", result["nodes"], started.elapsed().as_secs_f64(), out.display()));
+            let undrawn = result["renderErrors"].as_array().is_some_and(|errors| !errors.is_empty());
+            (0, Some(result), undrawn)
+        }
+        Err(error) => {
+            eprintln!("rur-native render: {error:#}");
+            (1, None, true)
+        }
+    }
+}
+
 /// `rur-native render --dir <out> [--no-png] [--offline] [--placeholders] [--profile <kinds> [--profile-out <dir>]] <engine arguments>`:
 /// one render in this process. Prints the result as one JSON line on stdout when stdout is not a terminal (with
 /// `profile`, the profile's directory, default `<out>/profile`, whose summary goes to stderr: [`profile_options`]);
-/// returns the exit code.
+/// returns the exit code. `rur-native render --worker` renders the jobs it reads from stdin instead ([`worker`]).
 pub fn cli(argv: &[String]) -> i32 {
+    if argv.first().is_some_and(|word| word == "--worker") {
+        return worker();
+    }
     let (argv, printed) = match crate::engine::cli::with_rojo_project_noted(argv) {
         Ok(resolved) => resolved,
         Err(error) => {

@@ -39,8 +39,12 @@ pub struct TextureAsset {
     pub id: AssetId,
     pub width: u32,
     pub height: u32,
-    /// Straight, unpremultiplied RGBA8. Sampler/mipmap preparation owns premultiplication.
+    /// Straight, unpremultiplied RGBA8. Sampler/mipmap preparation owns premultiplication. With `coverage`, one
+    /// byte a texel instead.
     pub rgba: Arc<[u8]>,
+    /// A glyph page rasterized in this process: `rgba` holds its coverage alone, `width * height` bytes (the page
+    /// is white with that alpha). Images and pages decoded from a file are RGBA.
+    pub coverage: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +83,18 @@ struct Job {
     diagnostics: Option<Value>,
     generation: u64,
     manifest: Option<PathBuf>,
+    /// The manifest at `manifest`, handed over instead of read from it
+    saved: Option<SavedManifest>,
+}
+
+/// A saved scene's manifest.json as its writer still holds it (story_render.rs writes a render's directory and draws
+/// the scene next): [`AssetStore::load_saved_manifest`] loads the scene's assets from this instead of reading
+/// manifest.json and glyphs.png back.
+pub struct SavedManifest {
+    /// manifest.json's `images`
+    pub images: serde_json::Map<String, Value>,
+    /// manifest.json's `atlas` and the page it names (glyphs.png's pixels)
+    pub atlas: Option<(Value, crate::glyphs::Atlas)>,
 }
 enum Completion {
     Texture(TextureAsset, PathBuf, u64),
@@ -479,6 +495,7 @@ impl AssetStore {
                 diagnostics: None,
                 generation: self.generation,
                 manifest: None,
+                saved: None,
             };
             if !self.send_job(job) {
                 return 0;
@@ -498,6 +515,7 @@ impl AssetStore {
                 diagnostics: None,
                 generation: self.generation,
                 manifest: None,
+                saved: None,
             };
             // Left unrequested when the queue is full: the next call asks again
             if self.send_job(job) {
@@ -627,6 +645,16 @@ impl AssetStore {
 
     /// Load a frozen scene's sibling manifest without resolving or rasterizing its assets again.
     pub fn load_manifest(&mut self, scene: &SceneStore, path: impl Into<PathBuf>) -> bool {
+        self.load_manifest_job(scene, path.into(), None)
+    }
+
+    /// [`Self::load_manifest`] with the manifest's content in hand: neither manifest.json nor glyphs.png is read
+    /// (the images are decoded from the files the manifest names, as ever)
+    pub fn load_saved_manifest(&mut self, scene: &SceneStore, path: impl Into<PathBuf>, saved: SavedManifest) -> bool {
+        self.load_manifest_job(scene, path.into(), Some(saved))
+    }
+
+    fn load_manifest_job(&mut self, scene: &SceneStore, path: PathBuf, saved: Option<SavedManifest>) -> bool {
         self.begin_scene(scene);
         if self.jobs >= 4 || self.manifest_job.is_some() {
             return false;
@@ -654,7 +682,8 @@ impl AssetStore {
             reload: Vec::new(),
             diagnostics: None,
             generation: self.generation,
-            manifest: Some(path.into()),
+            manifest: Some(path),
+            saved,
         };
         if sender.try_send(job).is_err() {
             return false;
@@ -695,6 +724,7 @@ impl AssetStore {
             diagnostics: Some(diagnostics.clone()),
             generation: self.generation,
             manifest: None,
+            saved: None,
         };
         if sender.try_send(job).is_err() {
             return false;
@@ -703,6 +733,20 @@ impl AssetStore {
         self.next_job += 1;
         self.jobs += 1;
         true
+    }
+
+    /// [`Self::poll`] once a job reports something, or after `timeout` when none does: for a caller that waits for
+    /// its jobs with nothing else to do
+    pub fn poll_within(&mut self, timeout: Duration) -> Vec<AssetEvent> {
+        let mut events = Vec::new();
+        if self.jobs > 0 {
+            if let Ok(completion) = self.completed.recv_timeout(timeout) {
+                self.handle(completion, &mut events);
+            }
+        }
+        // (the rest that arrived, and a closed queue)
+        events.extend(self.poll());
+        events
     }
 
     pub fn poll(&mut self) -> Vec<AssetEvent> {
@@ -1282,7 +1326,7 @@ impl GlyphPages {
         if atlas.width != page.width || atlas.height != page.height || atlas.glyphs != page.placements {
             return None;
         }
-        Some(TextureAsset { id: id.clone(), width: atlas.width, height: atlas.height, rgba: atlas.rgba.into() })
+        Some(TextureAsset { id: id.clone(), width: atlas.width, height: atlas.height, rgba: atlas.coverage.into(), coverage: true })
     }
 
     /// Reload of an evicted page texture
@@ -1352,7 +1396,7 @@ impl GlyphPages {
                 for entry in &batch {
                     self.glyphs.insert(entry.key(), id.clone());
                 }
-                built.insert(id.clone(), TextureAsset { id: id.clone(), width: atlas.width, height: atlas.height, rgba: atlas.rgba.into() });
+                built.insert(id.clone(), TextureAsset { id: id.clone(), width: atlas.width, height: atlas.height, rgba: atlas.coverage.into(), coverage: true });
                 self.pages.insert(
                     id.clone(),
                     GlyphPage { entries: batch, placements: atlas.glyphs, width: atlas.width, height: atlas.height, freetype: atlas.freetype },
@@ -1479,15 +1523,16 @@ impl Worker {
     }
 
     /// Runs one job, sending its completions; false when the asset store is gone
-    fn run(&mut self, job: Job, done: &Done) -> bool {
+    fn run(&mut self, mut job: Job, done: &Done) -> bool {
         let Worker { byte_limit, active_generation, glyphs, resolver } = self;
         let byte_limit = *byte_limit;
+        let saved = job.saved.take();
         let result = (|| -> Result<Vec<AssetId>, String> {
             if job.generation != active_generation.load(Ordering::Acquire) {
                 return Err("Asset job cancelled by scene change".into());
             }
             if let Some(path) = &job.manifest {
-                return load_manifest(path, &job.images, job.generation, byte_limit, &done);
+                return load_manifest(path, saved, &job.images, job.generation, byte_limit, &done);
             }
             for (id, file) in &job.reload {
                 let texture = if glyphs.pages.contains_key(id) {
@@ -1621,6 +1666,7 @@ fn missing_image(uri: &str, error: &str) -> String {
 
 fn load_manifest(
     path: &Path,
+    saved: Option<SavedManifest>,
     required_images: &[String],
     generation: u64,
     byte_limit: usize,
@@ -1636,10 +1682,21 @@ fn load_manifest(
             .join("manifest.json")
     };
     let directory = manifest.parent().unwrap_or(Path::new("."));
-    let value: Value = serde_json::from_slice(
-        &std::fs::read(&manifest).map_err(|_| "Saved scene has no readable manifest.json")?,
-    )
-    .map_err(|_| "Invalid saved scene manifest")?;
+    let mut page = None;
+    let value: Value = match saved {
+        Some(saved) => {
+            let atlas = match saved.atlas {
+                Some((atlas, pixels)) => {
+                    page = Some(pixels);
+                    atlas
+                }
+                None => Value::Null,
+            };
+            json!({"images": saved.images, "atlas": atlas})
+        }
+        None => serde_json::from_slice(&std::fs::read(&manifest).map_err(|_| "Saved scene has no readable manifest.json")?)
+            .map_err(|_| "Invalid saved scene manifest")?,
+    };
     if let Some(images) = value["images"].as_object() {
         for (uri, entry) in images {
             if !required_images.contains(uri) {
@@ -1672,7 +1729,11 @@ fn load_manifest(
     if let Some(src) = value["atlas"]["src"].as_str() {
         let file = directory.join(src);
         let id = AssetId(format!("glyph-page:manifest:{}", file.to_string_lossy()));
-        let texture = decode_texture(id.clone(), &file, byte_limit)?;
+        let texture = match page {
+            // (the page glyphs.png was written from)
+            Some(page) => TextureAsset { id: id.clone(), width: page.width, height: page.height, rgba: page.coverage.into(), coverage: true },
+            None => decode_texture(id.clone(), &file, byte_limit)?,
+        };
         let mut atlas = value["atlas"].clone();
         if atlas["glyphs"].is_null() {
             let metadata = directory.join(atlas["json"].as_str().unwrap_or("glyphs.json"));
@@ -1690,53 +1751,99 @@ fn load_manifest(
     Ok(pages)
 }
 
-/// Decoded images kept by a process that draws many scenes (the render service, story_render.rs),
-/// by file path, size and modification time: an unchanged file is not decoded again, and its pixels
-/// keep one allocation, so the renderer's caches keyed by that allocation hit across scenes. Off
-/// unless [`reuse_decoded_images`] turned it on (the desktop app's asset budget stays the only owner).
+/// Decoded images kept by a process that draws many scenes (the render service, story_render.rs), by the
+/// SHA-256 of the file's bytes: the same content is not decoded again whatever file holds it (every run links
+/// or copies its images into its own output directory), and its pixels keep one allocation, so the renderer's
+/// caches keyed by that allocation hit across scenes. The file a scene names is the file that is read: what it
+/// was linked or copied from is never read in its place (it may have changed or gone since). Off unless
+/// [`reuse_decoded_images`] turned it on (the desktop app's asset budget stays the only owner).
 struct DecodedImages {
     budget: usize,
     bytes: usize,
     clock: u64,
-    entries: HashMap<PathBuf, DecodedImage>,
+    entries: HashMap<[u8; 32], DecodedImage>,
+    /// The content of files already read, by what identifies an unchanged file ([`FileIdentity`]): such a file
+    /// is not read again
+    known: HashMap<FileIdentity, [u8; 32]>,
 }
 
 struct DecodedImage {
-    stamp: (u64, Option<std::time::SystemTime>),
     width: u32,
     height: u32,
     rgba: Arc<[u8]>,
     used: u64,
 }
 
-static DECODED: std::sync::OnceLock<Mutex<DecodedImages>> = std::sync::OnceLock::new();
+const MAX_KNOWN_FILES: usize = 1 << 16;
 
-/// The image files a scene's assets/ entries link to (story_render.rs links every run's images into its
-/// own output directory): an entry is decoded and kept under the file it links to, so a scene written to
-/// a new directory reuses the pixels, and with them the renderer's textures, instead of decoding again.
-static LINKED: std::sync::OnceLock<Mutex<HashMap<PathBuf, PathBuf>>> = std::sync::OnceLock::new();
-const MAX_LINKED: usize = 1 << 16;
+/// What an open file is, as its file system tells it: the volume and the file on it (hard links to one file
+/// share them), its size, when its content was last written and when the file last changed (which a write
+/// moves even when its modification time is put back). A file whose identity is the one its bytes were read
+/// under still has those bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct FileIdentity {
+    volume: u64,
+    index: u64,
+    size: u64,
+    modified: i128,
+    changed: i128,
+}
 
-/// Records that `link` (an output directory's assets/ entry) holds the content of `source`
-pub fn note_linked_image(link: &Path, source: &Path) {
-    if DECODED.get().is_none() {
-        return;
-    }
-    if let Ok(mut linked) = LINKED.get_or_init(Default::default).lock() {
-        if linked.len() >= MAX_LINKED {
-            linked.clear();
+#[cfg(windows)]
+fn file_identity(file: &std::fs::File) -> Option<FileIdentity> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx};
+    let handle = file.as_raw_handle();
+    // SAFETY: `handle` is an open file's for the length of both calls, and each structure is plain data the call
+    // fills, given with its own size
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        if GetFileInformationByHandle(handle as _, &mut info) == 0 {
+            return None;
         }
-        linked.insert(link.to_path_buf(), source.to_path_buf());
+        let mut basic: FILE_BASIC_INFO = std::mem::zeroed();
+        if GetFileInformationByHandleEx(handle as _, FileBasicInfo, (&mut basic as *mut FILE_BASIC_INFO).cast(), std::mem::size_of::<FILE_BASIC_INFO>() as u32) == 0 {
+            return None;
+        }
+        Some(FileIdentity {
+            volume: u64::from(info.dwVolumeSerialNumber),
+            index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+            size: (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow),
+            modified: i128::from(basic.LastWriteTime),
+            changed: i128::from(basic.ChangeTime),
+        })
     }
 }
 
-fn linked_source(file: &Path) -> Option<PathBuf> {
-    LINKED.get()?.lock().ok()?.get(file).cloned()
+#[cfg(unix)]
+fn file_identity(file: &std::fs::File) -> Option<FileIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata().ok()?;
+    let nanos = |seconds: i64, nanos: i64| i128::from(seconds) * 1_000_000_000 + i128::from(nanos);
+    Some(FileIdentity {
+        volume: metadata.dev() as u64,
+        index: metadata.ino() as u64,
+        size: metadata.size(),
+        modified: nanos(metadata.mtime(), metadata.mtime_nsec()),
+        changed: nanos(metadata.ctime(), metadata.ctime_nsec()),
+    })
+}
+
+/// (no identity to be had: every file is read, and reused by its content)
+#[cfg(not(any(windows, unix)))]
+fn file_identity(_file: &std::fs::File) -> Option<FileIdentity> {
+    None
+}
+
+static DECODED: std::sync::OnceLock<Mutex<DecodedImages>> = std::sync::OnceLock::new();
+
+fn decoded_images(budget: usize) -> DecodedImages {
+    DecodedImages { budget, bytes: 0, clock: 0, entries: HashMap::new(), known: HashMap::new() }
 }
 
 /// Keeps up to `budget` bytes of decoded images between scenes ([`DecodedImages`]).
 pub fn reuse_decoded_images(budget: usize) {
-    let _ = DECODED.set(Mutex::new(DecodedImages { budget, bytes: 0, clock: 0, entries: HashMap::new() }));
+    let _ = DECODED.set(Mutex::new(decoded_images(budget)));
 }
 
 /// Empties the decoded image cache (the render service after an idle stretch)
@@ -1744,12 +1851,8 @@ pub fn clear_decoded_images() {
     if let Some(cache) = DECODED.get() {
         if let Ok(mut cache) = cache.lock() {
             cache.entries = HashMap::new();
+            cache.known = HashMap::new();
             cache.bytes = 0;
-        }
-    }
-    if let Some(linked) = LINKED.get() {
-        if let Ok(mut linked) = linked.lock() {
-            *linked = HashMap::new();
         }
     }
 }
@@ -1760,36 +1863,71 @@ pub fn decoded_image_memory() -> (usize, usize) {
 }
 
 pub fn decode_texture(id: AssetId, file: &Path, byte_limit: usize) -> Result<TextureAsset, String> {
-    let Some(cache) = DECODED.get() else {
-        return decode_file(id, file, byte_limit);
-    };
-    let source = linked_source(file);
-    let file = source.as_deref().unwrap_or(file);
-    let metadata = std::fs::metadata(file).map_err(|_| format!("Cannot read image {}", id.0))?;
-    let stamp = (metadata.len(), metadata.modified().ok());
-    {
-        let mut cache = cache.lock().map_err(|_| "Decoded image cache poisoned")?;
+    match DECODED.get() {
+        Some(cache) => decode_reusing(cache, id, file, byte_limit),
+        None => decode_file(id, file, byte_limit),
+    }
+}
+
+/// [`decode_texture`] with `cache`: the pixels of `file`'s own bytes, decoded now or kept from a file that had
+/// the same bytes
+fn decode_reusing(cache: &Mutex<DecodedImages>, id: AssetId, file: &Path, byte_limit: usize) -> Result<TextureAsset, String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut handle = std::fs::File::open(file).map_err(|_| format!("Cannot read image {}", id.0))?;
+    let identity = file_identity(&handle);
+    let kept = |cache: &mut DecodedImages, content: &[u8; 32]| {
         cache.clock += 1;
         let clock = cache.clock;
-        if let Some(entry) = cache.entries.get_mut(file).filter(|entry| entry.stamp == stamp && entry.rgba.len() <= byte_limit) {
-            entry.used = clock;
-            return Ok(TextureAsset { id, width: entry.width, height: entry.height, rgba: entry.rgba.clone() });
+        let entry = cache.entries.get_mut(content).filter(|entry| entry.rgba.len() <= byte_limit)?;
+        entry.used = clock;
+        Some((entry.width, entry.height, entry.rgba.clone()))
+    };
+    let reused = |id: AssetId, (width, height, rgba): (u32, u32, Arc<[u8]>)| TextureAsset { id, width, height, rgba, coverage: false };
+    if let Some(identity) = identity {
+        let mut cache = cache.lock().map_err(|_| "Decoded image cache poisoned")?;
+        if let Some(content) = cache.known.get(&identity).copied() {
+            if let Some(pixels) = kept(&mut cache, &content) {
+                return Ok(reused(id, pixels));
+            }
         }
     }
-    let texture = decode_file(id, file, byte_limit)?;
+    let mut bytes = Vec::with_capacity(identity.map_or(0, |identity| identity.size.min(1 << 30) as usize));
+    handle.read_to_end(&mut bytes).map_err(|_| format!("Cannot read image {}", id.0))?;
+    let content: [u8; 32] = sha2::Sha256::digest(&bytes).into();
+    // (a file written while it was read is not remembered: its next reader reads it again)
+    let identity = identity.filter(|identity| file_identity(&handle) == Some(*identity) && identity.size == bytes.len() as u64);
+    drop(handle);
+    let remember = |cache: &mut DecodedImages| {
+        if let Some(identity) = identity {
+            if cache.known.len() >= MAX_KNOWN_FILES {
+                cache.known.clear();
+            }
+            cache.known.insert(identity, content);
+        }
+    };
+    {
+        let mut cache = cache.lock().map_err(|_| "Decoded image cache poisoned")?;
+        if let Some(pixels) = kept(&mut cache, &content) {
+            remember(&mut cache);
+            return Ok(reused(id, pixels));
+        }
+    }
+    let texture = decode_bytes(id, file, bytes, byte_limit)?;
     let mut cache = cache.lock().map_err(|_| "Decoded image cache poisoned")?;
     if texture.rgba.len() <= cache.budget / 4 {
-        if let Some(old) = cache.entries.remove(file) {
+        if let Some(old) = cache.entries.remove(&content) {
             cache.bytes -= old.rgba.len();
         }
         while cache.bytes + texture.rgba.len() > cache.budget {
-            let Some(oldest) = cache.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(path, _)| path.clone()) else { break };
+            let Some(oldest) = cache.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(content, _)| *content) else { break };
             let removed = cache.entries.remove(&oldest).unwrap();
             cache.bytes -= removed.rgba.len();
         }
         cache.bytes += texture.rgba.len();
         let used = cache.clock;
-        cache.entries.insert(file.to_path_buf(), DecodedImage { stamp, width: texture.width, height: texture.height, rgba: texture.rgba.clone(), used });
+        cache.entries.insert(content, DecodedImage { width: texture.width, height: texture.height, rgba: texture.rgba.clone(), used });
+        remember(&mut cache);
     }
     Ok(texture)
 }
@@ -1812,6 +1950,11 @@ fn rgba8(image: image::DynamicImage) -> image::RgbaImage {
 
 fn decode_file(id: AssetId, file: &Path, byte_limit: usize) -> Result<TextureAsset, String> {
     let bytes = std::fs::read(file).map_err(|_| format!("Cannot read image {}", id.0))?;
+    decode_bytes(id, file, bytes, byte_limit)
+}
+
+/// `bytes`, the content of `file` (whose extension may say it is an SVG), decoded
+fn decode_bytes(id: AssetId, file: &Path, bytes: Vec<u8>, byte_limit: usize) -> Result<TextureAsset, String> {
     let svg = file
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
@@ -1871,6 +2014,7 @@ fn decode_file(id: AssetId, file: &Path, byte_limit: usize) -> Result<TextureAss
         width,
         height,
         rgba: rgba.into(),
+        coverage: false,
     })
 }
 
@@ -1894,12 +2038,12 @@ pub(crate) mod tests {
             assert_eq!(assets.request_missing(&scene), 0, "do not queue obsolete poses");
         }
         let mut events = Vec::new();
-        assets.handle(Completion::Texture(TextureAsset { id: AssetId(uri(1)), width: 1, height: 1, rgba: Arc::from([255,0,0,255]) }, "viewport.png".into(), first.generation), &mut events);
+        assets.handle(Completion::Texture(TextureAsset { id: AssetId(uri(1)), width: 1, height: 1, rgba: Arc::from([255,0,0,255]), coverage: false }, "viewport.png".into(), first.generation), &mut events);
         assets.handle(Completion::Done { id:first.id, images:first.images, signatures:vec![], success:true, generation:first.generation, manifest:false, font_request:None }, &mut events);
         assert_eq!(assets.image(&uri(19)).unwrap().rgba.as_ref(), &[255,0,0,255]);
         assert_eq!(assets.request_missing(&scene), 1);
         assert_eq!(receiver.try_recv().unwrap().images, vec![uri(19)]);
-        assets.handle(Completion::Texture(TextureAsset { id: AssetId(uri(19)), width: 1, height: 1, rgba: Arc::from([0,255,0,255]) }, "viewport.png".into(), first.generation), &mut events);
+        assets.handle(Completion::Texture(TextureAsset { id: AssetId(uri(19)), width: 1, height: 1, rgba: Arc::from([0,255,0,255]), coverage: false }, "viewport.png".into(), first.generation), &mut events);
         assert_eq!(assets.image(&uri(19)).unwrap().rgba.as_ref(), &[0,255,0,255]);
         assert!(!assets.files.contains_key(&AssetId(uri(1))), "overwritten files cannot serve obsolete hashes");
         assert_eq!(assets.textures.len(), 1, "one completed pose per viewport");
@@ -1973,7 +2117,7 @@ pub(crate) mod tests {
             .unwrap()
             .build_atlas(&crate::glyphs::atlas_entries(&scene(41)))
             .unwrap();
-        assert_eq!(&*first[0].texture.rgba, &direct.rgba[..]);
+        assert_eq!(&*first[0].texture.rgba, &direct.coverage[..]);
         let (repeated, _) = pages.prepare(&scene(41));
         assert_eq!(repeated[0].texture.id, first[0].texture.id, "unchanged glyph requirements reuse the atlas");
         assert_eq!(repeated[0].texture.rgba, first[0].texture.rgba, "a page's pixels are rebuilt identically");
@@ -2082,7 +2226,7 @@ pub(crate) mod tests {
         assert_eq!(fill.page, stroke.page);
         let page = assets.texture(&fill.page).expect("page texture");
         let covered = (fill.y..fill.y + fill.h).any(|y| {
-            (fill.x..fill.x + fill.w).any(|x| page.rgba[(y * page.width + x) as usize * 4 + 3] > 0)
+            (fill.x..fill.x + fill.w).any(|x| page.rgba[(y * page.width + x) as usize] > 0)
         });
         assert!(fill.w > 0 && covered, "the glyph has coverage");
         assert_eq!(assets.request_missing(&scene), 0);
@@ -2124,6 +2268,91 @@ pub(crate) mod tests {
         std::fs::remove_file(png).unwrap();
         std::fs::remove_file(svg).unwrap();
         std::fs::remove_dir(directory).unwrap();
+    }
+
+    /// A saved output image is drawn from its own bytes: not from the file it was linked or copied from once
+    /// that changed or went, and not from pixels kept for a file of the same path, size and modification time
+    #[test]
+    fn reused_pixels_are_the_saved_files_own() {
+        let directory = std::env::temp_dir().join(format!("rur-native-reuse-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(directory.join("out-a")).unwrap();
+        std::fs::create_dir_all(directory.join("out-b")).unwrap();
+        let cache = Mutex::new(decoded_images(1 << 20));
+        let decode = |file: &Path| decode_reusing(&cache, AssetId("reuse".into()), file, 1 << 20).unwrap();
+        let write = |file: &Path, pixel: [u8; 4]| image::RgbaImage::from_raw(1, 1, pixel.to_vec()).unwrap().save_with_format(file, image::ImageFormat::Png).unwrap();
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let source = directory.join("image.png");
+        write(&source, red);
+        // Two stories' output directories: a hard link and a copy of the cache file
+        let (linked, copied) = (directory.join("out-a").join("image.png"), directory.join("out-b").join("image.png"));
+        if std::fs::hard_link(&source, &linked).is_err() {
+            std::fs::copy(&source, &linked).unwrap();
+        }
+        std::fs::copy(&source, &copied).unwrap();
+        let first = decode(&linked);
+        assert_eq!(&*first.rgba, &red);
+        // (the same content: one allocation for every file that holds it, and one entry)
+        assert!(Arc::ptr_eq(&first.rgba, &decode(&copied).rgba) && Arc::ptr_eq(&first.rgba, &decode(&source).rgba));
+        assert!(Arc::ptr_eq(&first.rgba, &decode(&linked).rgba));
+        assert_eq!(cache.lock().unwrap().entries.len(), 1);
+        // The cache file is replaced (by rename, as cli/assets.mjs writeAtomic replaces it) and then goes: each
+        // saved file still draws as what it holds
+        let replacement = directory.join("image.png.tmp");
+        write(&replacement, blue);
+        std::fs::rename(&replacement, &source).unwrap();
+        assert_eq!(&*decode(&source).rgba, &blue);
+        assert_eq!(&*decode(&linked).rgba, &red);
+        assert_eq!(&*decode(&copied).rgba, &red);
+        std::fs::remove_file(&source).unwrap();
+        assert_eq!(&*decode(&linked).rgba, &red);
+        assert_eq!(&*decode(&copied).rgba, &red);
+        // A saved file rewritten in place with other pixels in as many bytes, its modification time put back
+        let stamp = std::fs::metadata(&copied).unwrap().modified().unwrap();
+        let size = std::fs::metadata(&copied).unwrap().len();
+        write(&copied, blue);
+        assert_eq!(std::fs::metadata(&copied).unwrap().len(), size, "the two images are files of one size");
+        std::fs::OpenOptions::new().write(true).open(&copied).unwrap().set_modified(stamp).unwrap();
+        assert_eq!(std::fs::metadata(&copied).unwrap().modified().unwrap(), stamp);
+        assert_eq!(&*decode(&copied).rgba, &blue);
+        assert_eq!(&*decode(&linked).rgba, &red);
+        // A file that is gone is an error, never another file's pixels
+        std::fs::remove_file(&copied).unwrap();
+        assert!(decode_reusing(&cache, AssetId("gone".into()), &copied, 1 << 20).is_err());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// A manifest handed over by its writer loads as the one on disk does, without manifest.json or the atlas image
+    /// being read: neither exists here, and the page is the coverage it was given
+    #[test]
+    fn a_manifest_in_hand_loads_without_its_files() {
+        let directory = std::env::temp_dir().join(format!("rur-native-manifest-in-hand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir(&directory).unwrap();
+        let png = directory.join("pixels.png");
+        image::RgbaImage::from_raw(1, 1, vec![12, 24, 36, 255]).unwrap().save(&png).unwrap();
+        let glyph = json!({"key":[0,18,41,0],"x":1,"y":0,"w":2,"h":2,"left":0,"top":1});
+        let page = crate::glyphs::Atlas { width: 3, height: 2, coverage: vec![0, 10, 20, 0, 30, 255], glyphs: Vec::new(), freetype: String::new() };
+        let saved = SavedManifest {
+            images: json!({"rbxassetid://123":{"src":"pixels.png"}}).as_object().unwrap().clone(),
+            atlas: Some((json!({"src":"glyphs.png","width":3,"height":2,"glyphs":[glyph]}), page)),
+        };
+        let mut scene = SceneStore::default();
+        scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"images":["rbxassetid://123"],"nodes":[{"id":1,"image":{"uri":"rbxassetid://123"},"text":{"font":0,"size":18,"runs":[],"glyphs":[[41,0,0]]}}],"diagnostics":{}})).unwrap();
+        let mut assets = AssetStore::new(directory.join("no-node-helper-here"), true);
+        assert!(assets.load_saved_manifest(&scene, directory.join("scene.json"), saved));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while assets.pending_count() > 0 && std::time::Instant::now() < deadline {
+            assets.poll_within(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(assets.pending_count(), 0);
+        assert!(assets.diagnostics().is_empty(), "{:?}", assets.diagnostics());
+        assert_eq!(&*assets.image("rbxassetid://123").unwrap().rgba, &[12, 24, 36, 255]);
+        let entry = assets.glyph_for(0, 18.0, 41, 0.0, None).expect("the atlas row").clone();
+        assert_eq!(entry.page, AssetId(format!("glyph-page:manifest:{}", directory.join("glyphs.png").to_string_lossy())));
+        let page = assets.texture(&entry.page).expect("the page in hand");
+        assert!(page.coverage);
+        assert_eq!((page.width, page.height, &*page.rgba), (3, 2, &[0u8, 10, 20, 0, 30, 255][..]));
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
@@ -2187,6 +2416,7 @@ pub(crate) mod tests {
                     width: 1,
                     height: 1,
                     rgba: Arc::from([99, 0, 0, 255]),
+                    coverage: false,
                 },
                 "stale.png".into(),
                 old_generation,
@@ -2516,6 +2746,7 @@ pub(crate) mod tests {
             width: 1,
             height: 1,
             rgba: Arc::from([color, 0, 0, 255]),
+            coverage: false,
         };
         inject
             .send(Completion::Texture(
@@ -2707,6 +2938,7 @@ pub(crate) mod tests {
                         width: 1,
                         height: 1,
                         rgba: Arc::from([1, 0, 0, 255]),
+                        coverage: false,
                     },
                     format!("{node}.png").into(),
                     assets.generation,
@@ -2756,6 +2988,7 @@ pub(crate) mod tests {
                     width: 1,
                     height: 1,
                     rgba: Arc::from([1, 0, 0, 255]),
+                    coverage: false,
                 },
                 "first.png".into(),
                 assets.generation,
@@ -2781,6 +3014,7 @@ pub(crate) mod tests {
                     width: 1,
                     height: 1,
                     rgba: Arc::from([1, 0, 0, 255]),
+                    coverage: false,
                 },
                 "second.png".into(),
                 assets.generation,

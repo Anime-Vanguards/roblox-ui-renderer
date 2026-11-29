@@ -165,6 +165,8 @@ impl DrawPreparer {
             id,
             revision: 1,
             format: TextureFormat::R32Float,
+            class: TextureClass::Mask,
+            tiled: None,
             levels: vec![TextureLevel {
                 width: region[2],
                 height: region[3],
@@ -207,6 +209,8 @@ impl DrawPreparer {
             id,
             revision: 1,
             format: TextureFormat::Rgba8,
+            class: TextureClass::Source,
+            tiled: None,
             levels: levels
                 .into_iter()
                 .map(|l| TextureLevel {
@@ -652,6 +656,7 @@ mod tests {
             width: 1,
             height: 1,
             rgba: vec![255; 4].into(),
+            coverage: false,
         };
         for (rect, raw) in [
             (Rect::new(0., 0., 1e9, 100.), Rect::new(0., 0., 1e9, 100.)),
@@ -705,6 +710,7 @@ mod tests {
                 .map(|v| v.as_u64().unwrap() as u8)
                 .collect::<Vec<_>>()
                 .into(),
+            coverage: false,
         };
         let mut draw = DrawPreparer::new();
         draw.scale = c["scale"].as_f64().unwrap();
@@ -1024,6 +1030,7 @@ mod tests {
                 width: texture[0],
                 height: texture[1],
                 rgba: vec![255; (texture[0] * texture[1] * 4) as usize].into(),
+                coverage: false,
             };
             let mut draw = DrawPreparer::new();
             draw.scale = 1.5;
@@ -1053,7 +1060,7 @@ mod tests {
     /// of the part that shows, which the record reads at its offset; one that fits keeps the whole quad's
     #[test]
     fn a_rounded_image_wider_than_a_texture_keeps_the_mask_of_the_part_that_shows() {
-        let asset = TextureAsset { id: AssetId("bar".into()), width: 2, height: 2, rgba: vec![255; 16].into() };
+        let asset = TextureAsset { id: AssetId("bar".into()), width: 2, height: 2, rgba: vec![255; 16].into(), coverage: false };
         let record = |w: u32| {
             let mut draw = DrawPreparer::new();
             draw.scale = 1.;
@@ -1092,6 +1099,7 @@ mod tests {
             width: 2,
             height: 2,
             rgba: vec![255; 16].into(),
+            coverage: false,
         };
         let mut draw = DrawPreparer::new();
         draw.frame = 1;
@@ -1146,6 +1154,7 @@ mod tests {
                     .map(|v| v.as_u64().unwrap() as u8)
                     .collect::<Vec<_>>()
                     .into(),
+                coverage: false,
             };
             let mut draw = DrawPreparer::new();
             draw.scale = c["scale"].as_f64().unwrap();

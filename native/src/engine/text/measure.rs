@@ -391,10 +391,10 @@ impl TextEngine {
 
         let start = clamp(text_size.floor(), 1.0, 100.0);
         let start_pixels = drawn(f32r(start * dpi).floor());
-        let start_fits = try_size(self, start_pixels);
         // The start layout's TextBounds in unscaled logical px: drawn px / (DPI x UIScale), laid out in
         // the box like the label itself (wrapped, breaking words that do not fit a line, when TextWrapped).
         let layout = measure(self, text_size, false, Some(start_pixels), None, false);
+        let start_fits = fit_box.fits(&layout);
         let unit = f32r(dpi * f32r(scale));
         let text_area = f32r(f32r(layout.width / unit) * f32r(layout.height / unit));
         if !(text_area > 0.0) {

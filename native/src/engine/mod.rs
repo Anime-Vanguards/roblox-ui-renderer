@@ -8,10 +8,13 @@
 
 pub use roblox_engine_emulator::*;
 
+pub mod batch;
 pub mod cache_counts;
 pub mod chrome;
 pub mod cli;
+pub mod env;
 pub mod export;
+pub mod golden;
 pub mod input;
 pub mod layers;
 pub mod layout;
@@ -119,9 +122,13 @@ impl GuiEngine for Engine {
 /// through the emulator's own asset worker).
 pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
     if options.run_context == RunContext::Server {
-        return Engine::new(options);
+        let engine = Engine::new(options)?;
+        env::recorded_clock(&engine);
+        return Ok(engine);
     }
     let engine = Engine::with_layers(options, vec![Rc::new(GuiLayer)])?;
+    // (a threaded batch job's RUR_CLOCK, which the scheduler of any other run read from the environment)
+    env::recorded_clock(&engine);
     #[cfg(feature = "desktop")]
     engine.set_bundle_source(Box::new(WorkerBundles::shared(&engine.options.repo, engine.options.offline)));
     Ok(engine)

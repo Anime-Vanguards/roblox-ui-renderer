@@ -671,6 +671,7 @@ mod footprint_tests {
             width: 4,
             height: 4,
             rgba: vec![255u8; 64].into(),
+            coverage: false,
         };
         assert_eq!(asset_levels(&asset("file://C:/state/editable-images/1-0.png")).len(), 1);
         assert_eq!(asset_levels(&asset("rbxasset://textures/ui/Motor.png")).len(), 3);

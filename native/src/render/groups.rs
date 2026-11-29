@@ -9,7 +9,7 @@ use super::{
     geometry::*,
     gradients::gradient_mesh,
     images::{ImageRect, ImageSpace, plan_texture_image},
-    packet::{BlendMode, DrawBatch, MAX_TEXTURE_SIDE, TextureFormat, TextureId, TextureLevel, TextureUpload},
+    packet::{BlendMode, DrawBatch, MAX_TEXTURE_SIDE, TextureClass, TextureFormat, TextureId, TextureLevel, TextureUpload},
     scene_draw::{BuildContext, DrawError, DrawPreparer},
 };
 use crate::{
@@ -115,6 +115,8 @@ impl DrawPreparer {
             id,
             revision: 1,
             format,
+            class: TextureClass::Field,
+            tiled: None,
             levels: vec![TextureLevel {
                 width,
                 height,
@@ -847,7 +849,7 @@ impl DrawPreparer {
         ) else {
             return Ok(());
         };
-        let (lx, ly, lw, lh, target) = self.upload_image_layer(planned);
+        let (lx, ly, lw, lh, target) = self.upload_image_layer(planned, TextureClass::ImageLayer);
         let x = lx as f64;
         let y = ly as f64;
         let start = self.begin(
@@ -991,7 +993,7 @@ impl DrawPreparer {
             let key = match mesh.local([bounds[0], bounds[1]]) {
                 Some(local) => format!(
                     "gradient-local:{}",
-                    serde_json::to_string(&(local, [bounds[2] - bounds[0], bounds[3] - bounds[1]], tint, opacity))
+                    super::keys::to_string(&(local, [bounds[2] - bounds[0], bounds[3] - bounds[1]], tint, opacity))
                         .unwrap_or_default()
                 ),
                 None => format!(

@@ -625,11 +625,13 @@ fn run_engine_worker(
         };
         mounted.store(id, Ordering::Release);
         // The files this story required when it was last mounted are read and compiled to
-        // bytecode on other threads meanwhile (the chunks stay interpreted: cli.rs interpret)
+        // bytecode on other threads meanwhile (the chunks stay interpreted: cli.rs interpret), into the
+        // module store of the engine's own repo, where its requires look
         let requires = requires_list(&options);
         if let Some(paths) = requires.as_ref().and_then(|file| std::fs::read_to_string(file).ok()) {
             let paths: Vec<String> = paths.lines().filter(|line| !line.is_empty()).map(str::to_string).collect();
-            crate::engine::lua::modules::use_prefetch(&host.engine, crate::engine::lua::modules::Prefetch::start(paths));
+            let prefetch = crate::engine::lua::modules::Prefetch::start_in(&host.engine.options.repo, paths);
+            crate::engine::lua::modules::use_prefetch(&host.engine, prefetch);
         }
         match host.mount(&args) {
             Ok(ready) => {

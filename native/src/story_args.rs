@@ -604,33 +604,8 @@ impl Context {
     /// Runs a prepared render's child (`rur-native render`); its stderr is echoed as it comes (`echo`) or kept, and
     /// with a `timeout` the child and everything it started are killed when it runs longer
     pub fn run_render(&self, render: &Render, echo: bool, timeout: Option<Duration>) -> Outcome {
-        let mut command = Command::new(&self.exe);
-        command.args(&render.argv).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        // A checkout's children run in the checkout, as the Node CLI ran them; a release build's in the current
-        // directory, its default project
-        if !crate::paths::is_standalone() {
-            command.current_dir(&self.repo);
-        }
-        for (name, value) in &self.env {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
-        // It downloads: the API key this process took out of its environment at startup goes with it
-        crate::download::with_api_key(&mut command);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW
-            command.creation_flags(0x0800_0000);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // a process group of its own, so a timeout ends everything it started
-            command.process_group(0);
-        }
+        let mut command = self.render_command(&render.argv);
+        command.stdin(Stdio::null());
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => return Outcome { code: None, timed_out: false, stdout: String::new(), stderr: format!("{}: {error}", self.exe.display()) },
@@ -674,7 +649,80 @@ impl Context {
             }
             std::thread::sleep(Duration::from_millis(10));
         };
-        Outcome { code, timed_out, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() }
+        // (after a timeout's kill the pipes are waited for within a limit: a process the child started that outlived
+        // it and still holds one does not hold this up)
+        let text = |reader: std::thread::JoinHandle<String>| {
+            let until = Instant::now() + WORKER_END_WAIT;
+            while timed_out && !reader.is_finished() {
+                if Instant::now() >= until {
+                    return String::new();
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            reader.join().unwrap_or_default()
+        };
+        Outcome { code, timed_out, stdout: text(stdout), stderr: text(stderr) }
+    }
+
+    /// A child of this executable for `argv` (`render ...`), its stdout and stderr piped, with the run's environment
+    fn render_command(&self, argv: &[String]) -> Command {
+        let mut command = Command::new(&self.exe);
+        command.args(argv).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // A checkout's children run in the checkout, as the Node CLI ran them; a release build's in the current
+        // directory, its default project
+        if !crate::paths::is_standalone() {
+            command.current_dir(&self.repo);
+        }
+        for (name, value) in &self.env {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        // It downloads: the API key this process took out of its environment at startup goes with it
+        crate::download::with_api_key(&mut command);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW
+            command.creation_flags(0x0800_0000);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            // a process group of its own, so a timeout ends everything it started
+            command.process_group(0);
+        }
+        command
+    }
+
+    /// A prepared render run by a worker (`rur-native render --worker`: many renders, one process) kept in `slot`
+    /// from one render to the next, started when the slot is empty: what [`Self::run_render`] returns for it, the
+    /// render's own stderr and result line included. A render that runs longer than `timeout` ends its worker and
+    /// everything the worker started, as it ends a child of its own, and so does a render the worker did not survive
+    /// (a crash): the slot is then empty, and the next render starts a worker. A render the worker cannot take, or
+    /// one for which no worker could be started, runs in a child of its own.
+    pub fn run_render_pooled(&self, slot: &mut Option<RenderWorker>, render: &Render, timeout: Option<Duration>) -> Outcome {
+        // A release build's process takes its repo from its command line at startup
+        let repo = crate::paths::repo_argument(&render.argv);
+        if slot.as_ref().is_some_and(|worker| worker.repo != repo || worker.renders >= worker_renders()) {
+            *slot = None;
+        }
+        if slot.is_none() {
+            let mut argv = vec!["render".to_string(), "--worker".to_string()];
+            if let Some(repo) = &repo {
+                argv.extend(["--repo".to_string(), repo.display().to_string()]);
+            }
+            let mut command = self.render_command(&argv);
+            command.stdin(Stdio::piped());
+            *slot = command.spawn().ok().map(|child| RenderWorker::new(child, repo));
+        }
+        let Some(worker) = slot.as_mut() else { return self.run_render(render, false, timeout) };
+        let (outcome, keep) = worker.render(render, timeout);
+        if !keep {
+            *slot = None;
+        }
+        outcome.unwrap_or_else(|| self.run_render(render, false, timeout))
     }
 
     /// A render's result as `rur render` reports it: the child's result (`runtime failed` when it failed), then
@@ -799,6 +847,305 @@ impl Outcome {
     }
 }
 
+/// How many renders a worker does before another takes its place (`RUR_SWEEP_WORKER_RENDERS`, 200): what a process
+/// keeps from render to render is bounded, and this bounds what it could leak
+fn worker_renders() -> usize {
+    static RENDERS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *RENDERS.get_or_init(|| std::env::var("RUR_SWEEP_WORKER_RENDERS").ok().and_then(|text| text.trim().parse().ok()).filter(|count| *count > 0).unwrap_or(200))
+}
+
+/// The longest line of a worker's stdout that is read as an answer (a render's result line is a few kilobytes): a
+/// longer one is dropped as it comes, so what a worker prints is never kept without bound
+const WORKER_LINE_LIMIT: usize = 16 << 20;
+/// How much of a worker's stderr is kept for the render it is in (the newest: a failed render shows its last lines)
+const WORKER_STDERR_KEPT: usize = 1 << 20;
+/// How long after a render's answer the line that ends its stderr may take to arrive (the worker writes it first)
+const WORKER_STDERR_SETTLE: Duration = Duration::from_secs(2);
+/// How long a worker that was killed, and the thread reading its stderr, are waited for: a process that outlived
+/// the kill (or one it started that still holds the pipe) is left behind, never waited on
+const WORKER_END_WAIT: Duration = Duration::from_secs(5);
+
+/// Takes render `job`'s stderr off the front of a worker's: the text before the line that ends it
+/// (story_render.rs WORKER_STDERR_END and the job's id, which the worker writes on a line of its own), the line
+/// taken too. None while that whole line, its ending included, has not come.
+fn take_render_stderr(kept: &mut Vec<u8>, job: &str) -> Option<String> {
+    let marker = format!("\n{} {job}", crate::story_render::WORKER_STDERR_END);
+    let mut from = 0;
+    loop {
+        let at = from + kept.get(from..)?.windows(marker.len()).position(|window| window == marker.as_bytes())?;
+        let after = at + marker.len();
+        let ending = match kept.get(after..) {
+            Some([b'\n', ..]) => 1,
+            Some([b'\r', b'\n', ..]) => 2,
+            // (another job's line, whose id starts with this one's, or a line still arriving)
+            _ => 0,
+        };
+        if ending == 0 {
+            from = at + 1;
+            continue;
+        }
+        let text = String::from_utf8_lossy(&kept[..at]).into_owned();
+        kept.drain(..after + ending);
+        return Some(text);
+    }
+}
+
+/// Reads a worker's stdout to its end and sends what follows [`crate::story_render::WORKER_REPLY`] on each whole
+/// line that starts with it (a line is whole once its ending came). Everything else is dropped as it is read, so
+/// nothing a render prints waits in the channel ahead of an answer; bytes that are not UTF-8 are replaced, never
+/// the end of the reading.
+fn forward_replies(mut pipe: impl Read, send: std::sync::mpsc::Sender<String>) {
+    let prefix = crate::story_render::WORKER_REPLY.as_bytes();
+    let mut line: Vec<u8> = Vec::new();
+    let mut dropped = false;
+    let mut chunk = [0u8; 8192];
+    loop {
+        let count = match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        for &byte in &chunk[..count] {
+            if byte == b'\n' {
+                if !dropped && line.len() >= prefix.len() {
+                    let text = String::from_utf8_lossy(&line[prefix.len()..]);
+                    if send.send(text.trim_end_matches('\r').to_string()).is_err() {
+                        return;
+                    }
+                }
+                line.clear();
+                dropped = false;
+            } else if !dropped {
+                let answer = if line.len() < prefix.len() { byte == prefix[line.len()] } else { line.len() < WORKER_LINE_LIMIT };
+                if answer {
+                    line.push(byte);
+                } else {
+                    dropped = true;
+                    line = Vec::new();
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the newest [`WORKER_STDERR_KEPT`] bytes of a worker's stderr in `kept` as it is read to its end
+fn keep_stderr(mut pipe: impl Read, kept: &std::sync::Mutex<Vec<u8>>) {
+    let mut chunk = [0u8; 8192];
+    loop {
+        let count = match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let mut kept = kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.extend_from_slice(&chunk[..count]);
+        if kept.len() > WORKER_STDERR_KEPT + WORKER_STDERR_KEPT / 4 {
+            let cut = kept.len() - WORKER_STDERR_KEPT;
+            kept.drain(..cut);
+        }
+    }
+}
+
+/// What a worker came to for one job
+enum Answer {
+    /// Its reply to this job
+    Reply(Json),
+    /// A reply line that is not this job's (another job's id, or no reply at all): the worker and this process no
+    /// longer agree on which render is running
+    Desynced,
+    TimedOut,
+    /// Its stdout closed without an answer: it did not survive the render
+    Closed,
+}
+
+/// Waits for the worker's reply to `job`. The deadline is looked at before each wait, whatever is queued: lines
+/// that keep coming never carry a render past it.
+fn await_reply(lines: &std::sync::mpsc::Receiver<String>, job: &str, deadline: Option<Instant>) -> Answer {
+    use std::sync::mpsc::RecvTimeoutError;
+    loop {
+        let now = Instant::now();
+        if deadline.is_some_and(|deadline| now >= deadline) {
+            return Answer::TimedOut;
+        }
+        let wait = deadline.map_or(Duration::from_secs(3600), |deadline| deadline.saturating_duration_since(now));
+        match lines.recv_timeout(wait) {
+            Ok(text) => {
+                return match Json::parse(&text).ok().filter(|reply| reply.get("id").as_str() == Some(job)) {
+                    Some(reply) => Answer::Reply(reply),
+                    None => Answer::Desynced,
+                };
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Answer::Closed,
+        }
+    }
+}
+
+/// The exit code of `child` if it ends within `limit` (None: it has not, or it was killed)
+fn wait_within(child: &mut Child, limit: Duration) -> Option<i32> {
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+            _ => return None,
+        }
+    }
+}
+
+/// Joins `thread` if it ends within `limit`; one that has not is left to end on its own (it reads a pipe that
+/// some process still holds open)
+fn join_within(thread: std::thread::JoinHandle<()>, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while !thread.is_finished() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    thread.join().is_ok()
+}
+
+/// A `rur-native render --worker` child (story_render.rs `worker`) and what it has printed
+pub struct RenderWorker {
+    child: Child,
+    stdin: Option<std::process::ChildStdin>,
+    /// The answers on its stdout ([`forward_replies`]; closed when it ends)
+    lines: std::sync::mpsc::Receiver<String>,
+    /// Its stderr so far, less what earlier renders took
+    stderr: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    stderr_reader: Option<std::thread::JoinHandle<()>>,
+    /// The `--repo` it was started with
+    repo: Option<PathBuf>,
+    renders: usize,
+}
+
+impl RenderWorker {
+    fn new(mut child: Child, repo: Option<PathBuf>) -> RenderWorker {
+        let stdin = child.stdin.take();
+        let stdout_pipe = child.stdout.take().expect("piped stdout");
+        let (send, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || forward_replies(stdout_pipe, send));
+        let stderr_pipe = child.stderr.take().expect("piped stderr");
+        let stderr = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = stderr.clone();
+        let stderr_reader = std::thread::spawn(move || keep_stderr(stderr_pipe, &kept));
+        RenderWorker { child, stdin, lines, stderr, stderr_reader: Some(stderr_reader), repo, renders: 0 }
+    }
+
+    /// What the worker printed on stderr since the last render took its part. With a `job`: through the line that
+    /// ends that render's (left out), waited for until `until`, and whether it came; without one, or when it did
+    /// not come, all there is.
+    fn take_stderr(&mut self, job: Option<(&str, Instant)>) -> (String, bool) {
+        loop {
+            {
+                let mut kept = self.stderr.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(text) = job.and_then(|(job, _)| take_render_stderr(&mut kept, job)) {
+                    return (text, true);
+                }
+                if job.is_none_or(|(_, until)| Instant::now() >= until) {
+                    return (String::from_utf8_lossy(&std::mem::take(&mut *kept)).into_owned(), false);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Ends the worker with everything it started and returns the rest of its stderr and its exit code. The kill
+    /// comes first and every wait after it has a limit: a worker that is stuck, or a process it started that kept
+    /// its stderr open, does not hold this up.
+    fn end(&mut self) -> (String, Option<i32>) {
+        self.stdin = None;
+        // (one that ended already is not killed: its process id may be another process's by now)
+        if matches!(self.child.try_wait(), Ok(None)) {
+            kill_tree(&mut self.child);
+        }
+        let code = wait_within(&mut self.child, WORKER_END_WAIT);
+        if let Some(reader) = self.stderr_reader.take() {
+            join_within(reader, WORKER_END_WAIT);
+        }
+        (self.take_stderr(None).0, code)
+    }
+
+    /// Runs `render` and returns its outcome and whether the worker can take another render. No outcome: the worker
+    /// could not take this one (it is to run in a process of its own). A worker that answered anything but this
+    /// render, or whose stderr did not end this render's part, is ended: it is never given another.
+    fn render(&mut self, render: &Render, timeout: Option<Duration>) -> (Option<Outcome>, bool) {
+        use std::io::Write;
+        static JOBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        self.renders += 1;
+        // (its answer and the end of its stderr name it: a line of an earlier render, or one a story printed, is
+        // not taken for them)
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+        let id = format!("{:x}-{:x}-{stamp:x}", std::process::id(), JOBS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        // (render.argv starts with the command, `render`)
+        let job = Json::object().with("id", id.as_str()).with("argv", render.argv[1..].to_vec()).stringify(0);
+        let sent = self.stdin.as_mut().is_some_and(|stdin| writeln!(stdin, "{job}").and_then(|_| stdin.flush()).is_ok());
+        if !sent {
+            // It ended before this render (the last one's crash, noticed only now): nothing of this render ran
+            self.end();
+            return (None, false);
+        }
+        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        match await_reply(&self.lines, &id, deadline) {
+            Answer::Reply(reply) => {
+                let (mut stderr, synced) = self.take_stderr(Some((&id, Instant::now() + WORKER_STDERR_SETTLE)));
+                if !synced {
+                    stderr.push_str(&self.end().0);
+                }
+                if reply.get("refused").truthy() {
+                    return (None, synced);
+                }
+                let code = reply.get("code").as_f64().map(|code| code as i32);
+                let result = reply.get("result");
+                let stdout = if result.truthy() { result.stringify(0) } else { String::new() };
+                (Some(Outcome { code, timed_out: false, stdout, stderr }), synced && !reply.get("retire").truthy())
+            }
+            // (the render may be running in it still: it is ended first, then the render runs in a process of its own)
+            Answer::Desynced => {
+                self.end();
+                (None, false)
+            }
+            Answer::TimedOut => {
+                let (stderr, code) = self.end();
+                (Some(Outcome { code, timed_out: true, stdout: String::new(), stderr }), false)
+            }
+            Answer::Closed => {
+                // (the code it ended with by itself, where it has: then it is not killed, its process id may be
+                // another process's by now, and only its stderr is waited for, within a limit)
+                wait_within(&mut self.child, Duration::from_secs(2));
+                let (stderr, code) = match self.child.try_wait() {
+                    Ok(Some(status)) => {
+                        self.stdin = None;
+                        if let Some(reader) = self.stderr_reader.take() {
+                            join_within(reader, WORKER_END_WAIT);
+                        }
+                        (self.take_stderr(None).0, status.code())
+                    }
+                    _ => self.end(),
+                };
+                (Some(Outcome { code, timed_out: false, stdout: String::new(), stderr }), false)
+            }
+        }
+    }
+}
+
+impl Drop for RenderWorker {
+    /// Its stdin closes, which ends it after the render it is in; one that has not ended in two seconds is ended
+    fn drop(&mut self) {
+        self.stdin = None;
+        wait_within(&mut self.child, Duration::from_secs(2));
+        // (one that ended is not killed: its process id may be another process's by now)
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return;
+        }
+        kill_tree(&mut self.child);
+        wait_within(&mut self.child, WORKER_END_WAIT);
+    }
+}
+
 /// Ends `child` and every process it started
 fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
@@ -822,6 +1169,155 @@ fn kill_tree(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each render takes its own lines of a worker's stderr, however the pipe cut them, by the line that names it
+    #[test]
+    fn a_workers_stderr_is_split_by_render() {
+        let end = crate::story_render::WORKER_STDERR_END;
+        let mut kept = format!("rur: ok; 3 nodes\r\n\n{end} a1\r\nError: second").into_bytes();
+        assert_eq!(take_render_stderr(&mut kept, "a1").as_deref(), Some("rur: ok; 3 nodes\r\n"));
+        // (the second render's end has not come yet)
+        assert_eq!(take_render_stderr(&mut kept, "a2"), None);
+        kept.extend_from_slice(format!(" line\n\n{end} a2").as_bytes());
+        // (nor has it while its line has no ending: `a2` may be the start of another id)
+        assert_eq!(take_render_stderr(&mut kept, "a2"), None);
+        kept.extend_from_slice(b"\n");
+        assert_eq!(take_render_stderr(&mut kept, "a2").as_deref(), Some("Error: second line\n"));
+        assert!(kept.is_empty());
+        // A render that printed nothing
+        let mut kept = format!("\n{end} a3\n").into_bytes();
+        assert_eq!(take_render_stderr(&mut kept, "a3").as_deref(), Some(""));
+        // Another render's end, one without an id (a story printing the marker) and an id this one starts are not it
+        let mut kept = format!("x\n{end} a40\n{end}\n{end} b4\ny\n{end} a4\n").into_bytes();
+        assert_eq!(take_render_stderr(&mut kept, "a5"), None);
+        assert_eq!(take_render_stderr(&mut kept, "a4").as_deref(), Some(format!("x\n{end} a40\n{end}\n{end} b4\ny").as_str()));
+    }
+
+    /// Only whole answer lines leave a worker's stdout: other lines, a line without its ending, an overlong line and
+    /// bytes that are not UTF-8 neither stop the reading nor wait ahead of an answer
+    #[test]
+    fn a_workers_stdout_gives_only_whole_answer_lines() {
+        let reply = crate::story_render::WORKER_REPLY;
+        let mut printed = Vec::new();
+        printed.extend_from_slice(b"story output\n\xff\xfe not text \xc3\x28\n");
+        printed.extend_from_slice(format!("{reply}{{\"id\":\"1\"}}\r\n").as_bytes());
+        printed.extend_from_slice(&vec![b'x'; 3 * 8192 + 5]);
+        printed.extend_from_slice(format!("\n{reply}{{\"id\":\"2\",\"note\":\"").as_bytes());
+        printed.extend_from_slice(b"\xff\"}\n");
+        // (the start of the marker, then something else; and an answer cut off by the end of the output)
+        printed.extend_from_slice(format!("{}?\n{reply}{{\"id\":\"3\"}}", &reply[..5]).as_bytes());
+        let (send, lines) = std::sync::mpsc::channel();
+        forward_replies(std::io::Cursor::new(printed), send);
+        let got: Vec<String> = lines.iter().collect();
+        assert_eq!(got, ["{\"id\":\"1\"}", "{\"id\":\"2\",\"note\":\"\u{fffd}\"}"]);
+        // What it prints on stderr is kept up to a limit, the newest of it
+        let kept = std::sync::Mutex::new(Vec::new());
+        let mut noise = vec![b'n'; 3 * WORKER_STDERR_KEPT];
+        noise.extend_from_slice(b"the last line\n");
+        keep_stderr(std::io::Cursor::new(noise), &kept);
+        let kept = kept.into_inner().unwrap();
+        assert!(kept.len() <= WORKER_STDERR_KEPT + WORKER_STDERR_KEPT / 4 && kept.ends_with(b"the last line\n"), "{}", kept.len());
+    }
+
+    /// The deadline holds whatever is queued, and a reply that is not this job's is a worker out of step
+    #[test]
+    fn a_reply_is_this_jobs_or_the_worker_is_out_of_step() {
+        let (send, lines) = std::sync::mpsc::channel();
+        for _ in 0..1000 {
+            send.send("{\"id\":\"old\",\"code\":0}".to_string()).unwrap();
+        }
+        // (past its deadline: queued lines do not win over it)
+        assert!(matches!(await_reply(&lines, "new", Some(Instant::now())), Answer::TimedOut));
+        assert!(matches!(await_reply(&lines, "new", Some(Instant::now() + Duration::from_secs(30))), Answer::Desynced));
+        let (send, lines) = std::sync::mpsc::channel();
+        send.send("not json".to_string()).unwrap();
+        assert!(matches!(await_reply(&lines, "new", None), Answer::Desynced));
+        send.send("{\"code\":0}".to_string()).unwrap();
+        assert!(matches!(await_reply(&lines, "new", None), Answer::Desynced));
+        send.send("{\"id\":\"new\",\"code\":3}".to_string()).unwrap();
+        assert!(matches!(await_reply(&lines, "new", None), Answer::Reply(reply) if reply.get("code").as_f64() == Some(3.0)));
+        let started = Instant::now();
+        assert!(matches!(await_reply(&lines, "new", Some(started + Duration::from_millis(50))), Answer::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(send);
+        assert!(matches!(await_reply(&lines, "new", None), Answer::Closed));
+        // A thread that does not end (a pipe some process still holds) is not waited on
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let stuck = std::thread::spawn(move || {
+            let _ = held.recv();
+        });
+        let started = Instant::now();
+        assert!(!join_within(stuck, Duration::from_millis(50)));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(hold);
+    }
+
+    /// A stand-in for a render worker: a shell running a script (`windows`, `unix`), its pipes as a worker's
+    fn shell_worker(windows: &str, unix: &str) -> RenderWorker {
+        let mut command;
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = unix;
+            command = Command::new("cmd");
+            command.raw_arg(format!("/D /C \"{windows}\"")).creation_flags(0x0800_0000);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let _ = windows;
+            command = Command::new("sh");
+            command.args(["-c", unix]).process_group(0);
+        }
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        RenderWorker::new(command.spawn().expect("a shell"), None)
+    }
+
+    fn any_render() -> Render {
+        Render { out: PathBuf::from("out"), argv: strings(&["render", "--story", "x"]), png: false, git_ref: None, started: Instant::now() }
+    }
+
+    /// A worker that never answers is ended at the render's timeout, though it prints lines all the while (stdout
+    /// and stderr), and so is one that is stuck saying nothing
+    #[test]
+    fn a_worker_past_its_timeout_is_ended_whatever_it_prints() {
+        for (windows, unix) in [
+            ("for /L %i in (1,1,2147483647) do @(echo noise& echo noise 1>&2)", "while :; do echo noise; echo noise 1>&2; done"),
+            ("ping -n 120 127.0.0.1 >NUL", "sleep 120"),
+        ] {
+            let mut worker = shell_worker(windows, unix);
+            let started = Instant::now();
+            let (outcome, keep) = worker.render(&any_render(), Some(Duration::from_millis(400)));
+            let elapsed = started.elapsed();
+            let outcome = outcome.expect("a timed-out render has an outcome");
+            assert!(outcome.timed_out && !keep && outcome.result().is_none());
+            assert!(elapsed >= Duration::from_millis(400) && elapsed < Duration::from_secs(20), "{elapsed:?}");
+            assert!(outcome.stderr.len() <= WORKER_STDERR_KEPT + WORKER_STDERR_KEPT / 4);
+            assert!(matches!(worker.child.try_wait(), Ok(Some(_))), "the worker is gone");
+        }
+    }
+
+    /// A worker that answers something that is not this render (an earlier render's line, or a story's own) is
+    /// ended and never given another render; the render then runs in a process of its own (no outcome)
+    #[test]
+    fn a_worker_out_of_step_is_retired() {
+        let reply = crate::story_render::WORKER_REPLY;
+        let stale = format!("{reply}{{\"id\":\"stale\",\"code\":0,\"result\":{{}},\"retire\":false}}");
+        let mut worker = shell_worker(&format!("echo {stale}& ping -n 120 127.0.0.1 >NUL"), &format!("echo '{stale}'; sleep 120"));
+        let started = Instant::now();
+        let (outcome, keep) = worker.render(&any_render(), Some(Duration::from_secs(60)));
+        assert!(outcome.is_none() && !keep);
+        assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
+        assert!(matches!(worker.child.try_wait(), Ok(Some(_))), "the worker is gone");
+        // A worker that ended by itself gives its exit code, and is not reused either
+        let mut worker = shell_worker("exit 7", "exit 7");
+        let (outcome, keep) = worker.render(&any_render(), Some(Duration::from_secs(60)));
+        match outcome {
+            Some(outcome) => assert!(!keep && !outcome.timed_out && outcome.code == Some(7), "{:?}", outcome.code),
+            // (it was gone before the job could be written to it)
+            None => assert!(!keep),
+        }
+    }
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|arg| arg.to_string()).collect()

@@ -565,6 +565,14 @@ fn page_coverage(page: &crate::assets::TextureAsset, x: u32, y: u32, w: u32, h: 
         return Err(TextError("glyph lies outside atlas page".into()));
     }
     let mut coverage = Vec::with_capacity((w * h) as usize);
+    if page.coverage {
+        // (a page rasterized here: its bytes are the coverage)
+        for y in y..y + h {
+            let start = (y * page.width + x) as usize;
+            coverage.extend_from_slice(&page.rgba[start..start + w as usize]);
+        }
+        return Ok(coverage.into());
+    }
     for y in y..y + h {
         for x in x..x + w {
             coverage.push(page.rgba[((y * page.width + x) * 4 + 3) as usize]);

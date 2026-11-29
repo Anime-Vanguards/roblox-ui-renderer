@@ -9,9 +9,9 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use super::{
-    Carry, CarryEntry, Layout, Memo, MemoEntry, SizeArgs, Sized, Sticky, StickyKey,
-    ids::{E, Ids},
-    record::{Cells, Rect, Record, ScrollBars, TextInfo, Transform, absolute_position, compose, rotation_about},
+    Carry, CarryEntry, CarryList, Layout, Memo, MemoEntry, SizeArgs, Sized, Sticky, StickyProbe,
+    ids::{E, F, Ids},
+    record::{Cells, Opt, Rect, Record, ScrollBars, TextInfo, Transform, absolute_position, compose, rotation_about},
 };
 use crate::engine::{
     ClassId, Hooks, InstanceId, K, NameId, Reflection, State,
@@ -54,8 +54,8 @@ fn growth_space(available: f64, near: f64, anchor: f64) -> f64 {
 /// A record's content size in unscaled local units (what its children size and position against).
 fn local_content(record: &Record) -> (f64, f64) {
     let scale = record.scale;
-    let width = record.local_sizing_w.or(record.sizing_w.map(|v| v / scale)).or(record.local_w).unwrap_or(record.content.w / scale);
-    let height = record.local_sizing_h.or(record.sizing_h.map(|v| v / scale)).or(record.local_h).unwrap_or(record.content.h / scale);
+    let width = record.local_sizing_w.or(record.sizing_w.map(|v| v / scale)).or(record.local_w.get()).unwrap_or(record.content.w / scale);
+    let height = record.local_sizing_h.or(record.sizing_h.map(|v| v / scale)).or(record.local_h.get()).unwrap_or(record.content.h / scale);
     (width, height)
 }
 
@@ -76,8 +76,9 @@ impl ParentPlace {
 /// Moves a placed record's content origin to `start` local units below its top (an aspect holder whose box is shorter
 /// than its padding, ComputeSize's `start_y`).
 fn start_at(record: &mut Record, start: f64) {
-    if let Some(place) = record.place.as_mut() {
+    if let Some(mut place) = record.place() {
         place[5] = f32r(start * record.scale);
+        record.set_place(Some(place));
         record.content.y = f32r(record.y + place[5]);
     }
 }
@@ -86,7 +87,7 @@ fn start_at(record: &mut Record, start: f64) {
 /// rotation transforms (Locate). Measured (layout-probe-f32): the engine works in float32 and stores
 /// the centre; AbsolutePosition reads back through it.
 fn locate(record: &mut Record, origin_x: f64, origin_y: f64, parent: ParentPlace, visible: bool) {
-    let place = record.place.expect("placed record");
+    let place = record.place().expect("placed record");
     let half_w = f32r(record.w * 0.5);
     let half_h = f32r(record.h * 0.5);
     let x = f32r(f32r(f32r(f32r(origin_x + place[0]) - place[1]) + half_w) - half_w);
@@ -105,8 +106,8 @@ fn locate(record: &mut Record, origin_x: f64, origin_y: f64, parent: ParentPlace
             None => rotation,
         });
     }
-    record.outer = outer;
-    record.transform = inner;
+    record.set_cold(outer, |cold| &mut cold.outer);
+    record.set_cold(inner, |cold| &mut cold.transform);
     record.rotation = parent.rotation + own_rotation;
     record.visible = parent.visible && visible;
 }
@@ -116,10 +117,11 @@ fn locate(record: &mut Record, origin_x: f64, origin_y: f64, parent: ParentPlace
 fn locate_canvas(record: &mut Record) -> (f64, f64) {
     let place = record.canvas_place.expect("canvas place");
     let (x, y) = (record.x, record.y);
-    let window = record.window.get_or_insert_with(Rect::default);
+    let cold = record.cold_mut();
+    let window = cold.window.get_or_insert_with(Rect::default);
     window.x = x + place[0];
     window.y = y;
-    let canvas = record.canvas.get_or_insert_with(Rect::default);
+    let canvas = cold.canvas.get_or_insert_with(Rect::default);
     canvas.x = x + place[1] - place[2];
     canvas.y = y - place[3];
     (canvas.x + place[4], canvas.y + place[5])
@@ -456,7 +458,41 @@ impl<'a> Pass<'a> {
         class.is_a(c.TextLabel) || class.is_a(c.TextButton) || class.is_a(c.TextBox)
     }
 
+    /// The kinds of children `id` has ([`F`]): worked out from its children once per change of its child list (the
+    /// dom's `child_version`) and of the tree (its `structure_version`: a child given another class in place,
+    /// `Dom::set_class`, moves that and not its parent's child list), so the lookups below answer "none" without
+    /// walking the children again.
+    #[inline]
+    fn child_flags(&self, id: InstanceId) -> u16 {
+        let instance = self.state.dom.at(id);
+        if instance.children.is_empty() {
+            return 0;
+        }
+        let version = (instance.child_version, self.state.dom.structure_version);
+        #[cfg(test)]
+        let fresh = super::FRESH_CHILD_FLAGS.with(|flag| flag.get());
+        #[cfg(not(test))]
+        let fresh = false;
+        if !fresh {
+            if let Some(&(children, structure, flags)) = self.l.child_flags.borrow().get(id) {
+                if (children, structure) == version {
+                    return flags;
+                }
+            }
+        }
+        let mut flags = 0;
+        for &child in &instance.children {
+            flags |= self.l.ids.class_flags(self.class(child));
+        }
+        self.l.child_flags.borrow_mut().set(id, (version.0, version.1, flags));
+        flags
+    }
+
     fn first_child_of(&self, id: InstanceId, class: ClassId) -> Option<InstanceId> {
+        let bit = self.l.ids.child_bit(class);
+        if bit != 0 && self.child_flags(id) & bit == 0 {
+            return None;
+        }
         self.state.dom.at(id).children.iter().copied().find(|&child| self.is_a(child, class))
     }
 
@@ -467,6 +503,9 @@ impl<'a> Pass<'a> {
 
     /// OwnScale: float32 product of the UIScale children.
     fn own_scale(&self, id: InstanceId) -> f64 {
+        if self.child_flags(id) & F::UI_SCALE == 0 {
+            return 1.0;
+        }
         let mut factor = 1.0;
         let ui_scale = self.l.ids.c.UIScale;
         for &child in &self.state.dom.at(id).children {
@@ -479,6 +518,9 @@ impl<'a> Pass<'a> {
 
     /// GuiChildren: GuiObject children, looking through Folders.
     fn gui_children_into(&self, id: InstanceId, out: &mut Vec<InstanceId>) {
+        if self.child_flags(id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
+            return;
+        }
         let gui_object = self.l.ids.c.GuiObject;
         let folder = self.l.ids.c.Folder;
         for &child in &self.state.dom.at(id).children {
@@ -499,12 +541,15 @@ impl<'a> Pass<'a> {
 
     /// `#GuiChildren(Proxy) > 0`
     fn has_gui_children(&self, id: InstanceId) -> bool {
-        let gui_object = self.l.ids.c.GuiObject;
+        let flags = self.child_flags(id);
+        if flags & F::GUI_OBJECT != 0 {
+            return true;
+        }
+        if flags & F::FOLDER == 0 {
+            return false;
+        }
         let folder = self.l.ids.c.Folder;
-        self.state.dom.at(id).children.iter().any(|&child| {
-            let class = self.class(child);
-            self.reflection.class(class).is_a(gui_object) || (class == folder && self.has_gui_children(child))
-        })
+        self.state.dom.at(id).children.iter().any(|&child| self.class(child) == folder && self.has_gui_children(child))
     }
 
     // Computed property writes: only when the value differs, and through the change notification
@@ -515,6 +560,7 @@ impl<'a> Pass<'a> {
             .state
             .dom
             .at(id)
+            .cold()
             .signals
             .as_deref()
             .is_some_and(|signals| signals.event(K::Changed as NameId).is_some() || signals.property(name).is_some());
@@ -585,16 +631,17 @@ impl<'a> Pass<'a> {
         Rc::new(self.text.layout_text(&object, width, height, scale, dpi, auto_width))
     }
 
-    /// TextMeasureKey
-    fn text_measure_key(&self, id: InstanceId, scale: f64) -> StickyKey {
+    /// TextMeasureKey, its text and family borrowed from the object: compared with a kept key as it is
+    /// ([`StickyProbe::matches`]) and copied only to keep a new one ([`StickyProbe::into_key`])
+    fn text_measure_key(&self, id: InstanceId, scale: f64) -> StickyProbe<'_> {
         let n = self.l.ids.n;
         let (family, weight, italic) = font_of(self.state, &self.l.ids, self.reflection, id);
         let constraint = self.first_child_of(id, self.l.ids.c.UITextSizeConstraint).map(|constraint| {
             (self.num(constraint, n.MinTextSize).map(number_key), self.num(constraint, n.MaxTextSize).map(number_key))
         });
-        StickyKey {
-            text: display_text(self.state, &self.l.ids, self.reflection, id).into(),
-            family: family.into(),
+        StickyProbe {
+            text: display_text(self.state, &self.l.ids, self.reflection, id),
+            family,
             weight: number_key(weight),
             italic,
             text_size: self.num(id, n.TextSize).map(number_key),
@@ -660,6 +707,9 @@ impl<'a> Pass<'a> {
     /// Studio 0.747): a constraint whose MinSize exceeds its MaxSize on either axis constrains neither axis
     /// (MinSize (40, 25) with MaxSize (30, 100) leaves a 10 x 10 frame 10 x 10), whichever was set first.
     fn size_constraints(&self, id: InstanceId, mut visit: impl FnMut((f64, f64), (f64, f64))) {
+        if self.child_flags(id) & F::UI_SIZE_CONSTRAINT == 0 {
+            return;
+        }
         let class = self.l.ids.c.UISizeConstraint;
         let n = self.l.ids.n;
         for &child in &self.state.dom.at(id).children {
@@ -834,20 +884,20 @@ impl<'a> Pass<'a> {
                 }
                 let mut inner = child_record.clone();
                 if child_x {
-                    inner.size_w = Some(inner.content.w);
-                    inner.item_w = Some(inner.content.w);
-                    inner.sizing_w = Some(0.0);
-                    inner.local_sizing_w = Some(0.0);
+                    inner.cold_mut().size_w = Some(inner.content.w);
+                    inner.cold_mut().item_w = Some(inner.content.w);
+                    inner.cold_mut().sizing_w = Some(0.0);
+                    inner.cold_mut().local_sizing_w = Some(0.0);
                 }
                 if child_y {
-                    inner.size_h = Some(inner.content.h);
-                    inner.item_h = Some(inner.content.h);
-                    inner.sizing_h = Some(0.0);
-                    inner.local_sizing_h = Some(0.0);
+                    inner.cold_mut().size_h = Some(inner.content.h);
+                    inner.cold_mut().item_h = Some(inner.content.h);
+                    inner.cold_mut().sizing_h = Some(0.0);
+                    inner.cold_mut().local_sizing_h = Some(0.0);
                 }
                 // Measured (a slider prompt's amount buttons): a list in a container of offset size keeps its
                 // alignment; only scale-sized containers measure their list from the padding.
-                inner.align_start = Some((child_x && child_size[0] != 0.0, child_y && child_size[2] != 0.0));
+                inner.cold_mut().align_start = Some((child_x && child_size[0] != 0.0, child_y && child_size[2] != 0.0));
                 // Measured (fixtures/layout-autonested-scalepos.luau, a 0.747 client): inside a plain container the
                 // children that hold children size against its measured content box, but its childless children
                 // size against its own Size resolved against that box, as an automatic frame's children do in its
@@ -876,13 +926,13 @@ impl<'a> Pass<'a> {
                     let mut leaf = inner.clone();
                     if leaf_x {
                         let width = resolve(child_size[0], child_size[1], inner.content.w);
-                        leaf.size_w = Some(width);
-                        leaf.item_w = Some(width);
+                        leaf.cold_mut().size_w = Some(width);
+                        leaf.cold_mut().item_w = Some(width);
                     }
                     if leaf_y {
                         let height = resolve(child_size[2], child_size[3], inner.content.h);
-                        leaf.size_h = Some(height);
-                        leaf.item_h = Some(height);
+                        leaf.cold_mut().size_h = Some(height);
+                        leaf.cold_mut().item_h = Some(height);
                     }
                     leaf
                 });
@@ -925,17 +975,18 @@ impl<'a> Pass<'a> {
     fn held_width(&mut self, item: InstanceId, scale: f64, available: f64) -> f64 {
         let item_scale = f32r(scale * self.own_scale(item));
         let (pad_left, pad_right, _, _) = self.padding_offsets(item);
-        let probe = Record {
+        let mut probe = Record {
             scale: item_scale,
             content: Rect { x: pad_left * item_scale, y: 0.0, w: 0.0, h: 0.0 },
             visible: true,
-            available: if available < INF { Some(lmax(available - pad_left - pad_right, 0.0) * item_scale) } else { None },
-            measuring: Some((true, false)),
-            size_w: Some(0.0),
-            item_w: Some(0.0),
-            sizing_w: Some(0.0),
             ..Record::default()
         };
+        let cold = probe.cold_mut();
+        cold.available = if available < INF { Some(lmax(available - pad_left - pad_right, 0.0) * item_scale) } else { None };
+        cold.measuring = Some((true, false));
+        cold.size_w = Some(0.0);
+        cold.item_w = Some(0.0);
+        cold.sizing_w = Some(0.0);
         let (extent_x, _) = self.layout_children(item, &probe, true, None);
         let (deep_x, _) = self.descendant_extent(item, &probe, true, false, (false, false));
         lmax(extent_x, deep_x) + pad_left + pad_right
@@ -1055,19 +1106,16 @@ impl<'a> Pass<'a> {
                 // Measured (Studio invalidation probes): an unwrapped, untruncated, unscaled label keeps
                 // the width it was measured at until one of its text properties changes.
                 let n = self.l.ids.n;
-                let sticky_key = if auto_x
-                    && !self.is_true(id, n.TextWrapped)
-                    && !self.is_true(id, n.TextScaled)
-                    && self.code(id, n.TextTruncate) == E::NONE
-                {
-                    Some(self.text_measure_key(id, scale))
-                } else {
-                    None
-                };
-                let kept = match (&sticky_key, self.l.sticky.get(id)) {
-                    (Some(key), Some(sticky)) if sticky.key == *key => Some((sticky.info.clone(), sticky.text_box)),
-                    _ => None,
-                };
+                // (the key is copied out of the object only when the kept one is not it: a new measure follows)
+                let mut sticky_key = None;
+                let mut kept = None;
+                if auto_x && !self.is_true(id, n.TextWrapped) && !self.is_true(id, n.TextScaled) && self.code(id, n.TextTruncate) == E::NONE {
+                    let probe = self.text_measure_key(id, scale);
+                    match self.l.sticky.get(id) {
+                        Some(sticky) if probe.matches(&sticky.key) => kept = Some((sticky.info.clone(), sticky.text_box)),
+                        _ => sticky_key = Some(probe.into_key()),
+                    }
+                }
                 let text_info = match kept {
                     Some((info, kept_box)) => {
                         text_box = kept_box;
@@ -1124,18 +1172,22 @@ impl<'a> Pass<'a> {
 
             // Measured: children size and position against a stable size (see the Luau).
             let measuring = (auto_x, auto_y);
-            let probe = |content_w: f64, content_h: f64, measure_w: Option<f64>, measure_h: Option<f64>| Record {
-                w: width * scale,
-                h: height * scale,
-                scale,
-                content: Rect { x: pad_left * scale, y: pad_top * scale, w: content_w * scale, h: content_h * scale },
-                visible: true,
-                available: if auto_x { Some(inner_available * scale) } else { None },
-                available_h: if auto_y { Some(inner_available_h * scale) } else { None },
-                measuring: Some(measuring),
-                measure_w: measure_w.map(|v| v * scale),
-                measure_h: measure_h.map(|v| v * scale),
-                ..Record::default()
+            let probe = |content_w: f64, content_h: f64, measure_w: Option<f64>, measure_h: Option<f64>| {
+                let mut probe = Record {
+                    w: width * scale,
+                    h: height * scale,
+                    scale,
+                    content: Rect { x: pad_left * scale, y: pad_top * scale, w: content_w * scale, h: content_h * scale },
+                    visible: true,
+                    ..Record::default()
+                };
+                let cold = probe.cold_mut();
+                cold.available = if auto_x { Some(inner_available * scale) } else { None };
+                cold.available_h = if auto_y { Some(inner_available_h * scale) } else { None };
+                cold.measuring = Some(measuring);
+                cold.measure_w = measure_w.map(|v| v * scale);
+                cold.measure_h = measure_h.map(|v| v * scale);
+                probe
             };
             let flow = self.layout_object(id);
             let flow_class = flow.map(|flow| self.class(flow));
@@ -1144,7 +1196,7 @@ impl<'a> Pass<'a> {
             // Measured (round 3): text children with a scale width extend an AutomaticSize X
             // container by their text rather than by their box (see the Luau).
             let mut text_extent: f64 = 0.0;
-            let mut carry: Vec<(InstanceId, CarryEntry)> = Vec::new();
+            let mut carry = CarryList::default();
             if auto_x && flow.is_none() && inner_available < INF {
                 let children = self.gui_children(id);
                 for &child in &children {
@@ -1170,7 +1222,7 @@ impl<'a> Pass<'a> {
                             }
                             text_extent = lmax(text_extent, child_position[1] + text_w);
                             if child_auto_y {
-                                set_carry(&mut carry, child, CarryEntry {
+                                carry.set(child, CarryEntry {
                                     height: Some(lmax(base_h, info.bounds_y * child_scale)),
                                     width: None,
                                 });
@@ -1196,7 +1248,7 @@ impl<'a> Pass<'a> {
                                     let base_h = child_size[2] * inner_height + child_size[3];
                                     let space_h = if auto_y { inner_available_h } else { inner_height };
                                     let info = self.layout_text(child, box_w / child_scale, lmax(space_h, base_h) / child_scale, scale * child_scale, false);
-                                    set_carry(&mut carry, child, CarryEntry {
+                                    carry.set(child, CarryEntry {
                                         height: Some(lmax(base_h, info.bounds_y * child_scale)),
                                         width: None,
                                     });
@@ -1213,7 +1265,7 @@ impl<'a> Pass<'a> {
                                     full_w: Some(inner_available),
                                     full_h: Some(inner_height),
                                 });
-                                set_carry(&mut carry, child, CarryEntry { height: None, width: Some(item.w) });
+                                carry.set(child, CarryEntry { height: None, width: Some(item.w) });
                             }
                         }
                     }
@@ -1258,21 +1310,21 @@ impl<'a> Pass<'a> {
                 let size = self.udim2(id, self.l.ids.n.Size);
                 // (with nothing to grow into, only the offset)
                 if auto_x {
-                    first.size_w = Some(first_w.unwrap_or(lmax(size[1], 0.0)) * scale);
+                    first.cold_mut().size_w = Some(first_w.unwrap_or(lmax(size[1], 0.0)) * scale);
                 }
                 if auto_y {
-                    first.size_h = Some(first_h.unwrap_or(lmax(size[3], 0.0)) * scale);
+                    first.cold_mut().size_h = Some(first_h.unwrap_or(lmax(size[3], 0.0)) * scale);
                 }
             } else if list {
-                first.gap_w = first_w.map(|v| v * scale);
-                first.gap_h = first_h.map(|v| v * scale);
+                first.set_cold(first_w.map(|v| v * scale), |cold| &mut cold.gap_w);
+                first.set_cold(first_h.map(|v| v * scale), |cold| &mut cold.gap_h);
             }
             if flow_items {
                 if auto_x && inner_available < INF {
-                    first.item_w = Some(inner_available * scale);
+                    first.cold_mut().item_w = Some(inner_available * scale);
                 }
                 if auto_y && inner_available_h < INF {
-                    first.item_h = Some(inner_available_h * scale);
+                    first.cold_mut().item_h = Some(inner_available_h * scale);
                 }
             }
             // (scale-width items of a vertical list that hold children count by what they hold)
@@ -1292,7 +1344,7 @@ impl<'a> Pass<'a> {
                 }
                 self.l.give_vec(children);
                 if !held.is_empty() {
-                    first.held_w = Some(Rc::new(held));
+                    first.cold_mut().held_w = Some(Rc::new(held));
                 }
             }
             // Measured (layout-probe-autoaspect3, -autoaspect4, an options prompt): with a
@@ -1309,12 +1361,12 @@ impl<'a> Pass<'a> {
             // (at the base Size itself, not less the padding: a (1, 0.5) frame in a 240 x 60 frame of ratio 3 with 20 + 20 px
             // of side padding counts 240 wide, so beside a 70 px box the frame is 3 x 70 = 210 wide; aspect9 y_l20r20_*)
             if aspect_x && !flow_aspect {
-                first.size_w = Some(width * scale);
-                first.sizing_w = Some(0.0);
+                first.cold_mut().size_w = Some(width * scale);
+                first.cold_mut().sizing_w = Some(0.0);
             }
             if aspect_y && !flow_aspect {
-                first.size_h = Some(height * scale);
-                first.sizing_h = Some(0.0);
+                first.cold_mut().size_h = Some(height * scale);
+                first.cold_mut().sizing_h = Some(0.0);
             }
             let first_content = first.content;
             let (mut offset_x, mut offset_y) = if aspect && !flow_aspect {
@@ -1345,14 +1397,14 @@ impl<'a> Pass<'a> {
                 let deep_h = if !auto_y { inner_height } else if inner_available_h < INF { inner_available_h } else { 0.0 };
                 let mut deep = probe(deep_w, deep_h, None, None);
                 if auto_x || aspect_x {
-                    deep.size_w = Some(deep.content.w);
-                    deep.item_w = Some(deep.content.w);
-                    deep.sizing_w = Some(0.0);
+                    deep.cold_mut().size_w = Some(deep.content.w);
+                    deep.cold_mut().item_w = Some(deep.content.w);
+                    deep.cold_mut().sizing_w = Some(0.0);
                 }
                 if auto_y || aspect_y {
-                    deep.size_h = Some(deep.content.h);
-                    deep.item_h = Some(deep.content.h);
-                    deep.sizing_h = Some(0.0);
+                    deep.cold_mut().size_h = Some(deep.content.h);
+                    deep.cold_mut().item_h = Some(deep.content.h);
+                    deep.cold_mut().sizing_h = Some(0.0);
                 }
                 // (the leaf rule also on the axis a UIAspectRatioConstraint measures: a 0.8 item holding a (1, 0) frame
                 // in a 240 px frame counts 0.8 x 0.8 x 240, fixtures/layout-autosize-aspect5.luau)
@@ -1494,8 +1546,8 @@ impl<'a> Pass<'a> {
             second.w = box_w * scale;
             second.h = box_h * scale;
             if let Some((basis_w, basis_h)) = basis {
-                second.size_w = basis_w.map(|v| v * scale);
-                second.size_h = basis_h.map(|v| v * scale);
+                second.set_cold(basis_w.map(|v| v * scale), |cold| &mut cold.size_w);
+                second.set_cold(basis_h.map(|v| v * scale), |cold| &mut cold.size_h);
             }
             // Measured (fixtures/layout-autosize-aspect11.luau; a 0.747 client): the children of an automatic XY holder
             // whose ratio box is shorter than its top and bottom padding start where a plain frame's would, at the box
@@ -1511,8 +1563,8 @@ impl<'a> Pass<'a> {
             if list {
                 let (capped_w, capped_h) = self.apply_size_constraint(id, box_w, box_h);
                 let (left, right, top, bottom) = self.padding(id, capped_w, capped_h);
-                second.gap_w = if auto_x { Some(lmax(box_w - left - right, 0.0) * scale) } else { None };
-                second.gap_h = if auto_y { Some(lmax(box_h - top - bottom, 0.0) * scale) } else { None };
+                second.set_cold(if auto_x { Some(lmax(box_w - left - right, 0.0) * scale) } else { None }, |cold| &mut cold.gap_w);
+                second.set_cold(if auto_y { Some(lmax(box_h - top - bottom, 0.0) * scale) } else { None }, |cold| &mut cold.gap_h);
             }
             let (extent_x, extent_y) = self.layout_children(id, &second, true, None);
             // Measured (layout-probe-autocenter; fixtures/layout-autosize-constraint.luau): where children end
@@ -1669,24 +1721,28 @@ impl<'a> Pass<'a> {
             content: Rect { x: 0.0, y: 0.0, w: f32r(content_w * scale), h: f32r(content_h * scale) },
             visible: false,
             generation: self.l.generation,
-            own_rotation: Some(own_rotation),
-            parent_width: Some(parent.sizing_w.unwrap_or(parent.content.w)),
-            parent_height: Some(parent.sizing_h.unwrap_or(parent.content.h)),
-            sizing_w,
-            sizing_h,
-            local_w: Some(content_w),
-            local_h: Some(content_h),
-            local_sizing_w,
-            local_sizing_h,
-            local_outer_w: Some(if local_sizing_w.is_some() { base_w } else { unscaled_w }),
-            local_outer_h: Some(if local_sizing_h.is_some() { base_h } else { unscaled_h }),
+            own_rotation: Opt::some(own_rotation),
+            parent_width: Opt::some(parent.sizing_w.unwrap_or(parent.content.w)),
+            parent_height: Opt::some(parent.sizing_h.unwrap_or(parent.content.h)),
+            local_w: Opt::some(content_w),
+            local_h: Opt::some(content_h),
+            local_outer_w: Opt::some(if local_sizing_w.is_some() { base_w } else { unscaled_w }),
+            local_outer_h: Opt::some(if local_sizing_h.is_some() { base_h } else { unscaled_h }),
             // (the space children can grow into does not flip: a content box narrower than its padding
             // offers none, layout-probe-autoedge)
-            local_space_w: Some(lmax(raw_w, 0.0)),
-            local_space_h: Some(lmax(raw_h, 0.0)),
-            place: Some(place),
+            local_space_w: Opt::some(lmax(raw_w, 0.0)),
+            local_space_h: Opt::some(lmax(raw_h, 0.0)),
             ..Record::default()
         };
+        record.set_place(Some(place));
+        // (only an automatic object whose children pushed it past its base size has these)
+        if local_sizing_w.is_some() {
+            let cold = record.cold_mut();
+            cold.sizing_w = sizing_w;
+            cold.sizing_h = sizing_h;
+            cold.local_sizing_w = local_sizing_w;
+            cold.local_sizing_h = local_sizing_h;
+        }
         locate(&mut record, parent.content.x, parent.content.y, ParentPlace::of(parent), visible);
         record
     }
@@ -2327,7 +2383,7 @@ impl<'a> Pass<'a> {
                 full_h,
             });
             let (mut width, mut height, text_box, mut base_w, mut base_h) = (sized.w, sized.h, sized.text_box, sized.base_w, sized.base_h);
-            if let Some(kept) = text_carry.as_ref().and_then(|carry| carry.iter().find(|(c, _)| *c == child).map(|(_, e)| *e)) {
+            if let Some(kept) = text_carry.as_ref().and_then(|carry| carry.get(child)) {
                 // Measured (fixtures/layout-autotext-matrix.luau, a 0.747 client): a carried label keeps the measure's
                 // height but draws (and reports TextBounds for) its text laid out in its own box: "Which units would
                 // you like to unequip" measured 129.33 px wide is drawn wrapped in its 65 px label (TextBounds 57 x 20).
@@ -2546,34 +2602,34 @@ impl<'a> Pass<'a> {
             let by_centre = centred.as_ref().is_some_and(|centred| centred[index]);
             let mut child_record = self.place_child(child, record, width, height, offset, by_centre, Some((base_w, base_h)));
             if let Some((measure_w, measure_h)) = entry.measure {
-                child_record.measure_w = Some(measure_w * child_record.scale);
-                child_record.measure_h = Some(measure_h * child_record.scale);
+                child_record.cold_mut().measure_w = Some(measure_w * child_record.scale);
+                child_record.cold_mut().measure_h = Some(measure_h * child_record.scale);
             }
             // (an aspect holder's children grow into the room its constraint leaves, after the measure too)
             if let Some((grow_w, grow_h)) = entry.grow {
                 if let Some(grow_w) = grow_w {
-                    child_record.available = Some(grow_w * child_record.scale);
+                    child_record.cold_mut().available = Some(grow_w * child_record.scale);
                 }
                 if let Some(grow_h) = grow_h {
-                    child_record.available_h = Some(grow_h * child_record.scale);
+                    child_record.cold_mut().available_h = Some(grow_h * child_record.scale);
                 }
             }
             // (and its plain children size against the basis its constraint gives them)
             if let Some((basis_w, basis_h)) = entry.basis {
-                child_record.size_w = basis_w.map(|v| v * child_record.scale);
-                child_record.size_h = basis_h.map(|v| v * child_record.scale);
+                child_record.set_cold(basis_w.map(|v| v * child_record.scale), |cold| &mut cold.size_w);
+                child_record.set_cold(basis_h.map(|v| v * child_record.scale), |cold| &mut cold.size_h);
             }
             // (and its children start where its box puts them when the box is shorter than its padding, their Position's
             // scale resolving against the height basis too: a (0, 0.5) frame there is 10 + 0.5 x 50 down)
             if let Some(start) = entry.start_y {
                 start_at(&mut child_record, start);
                 if let Some((_, Some(basis_h))) = entry.basis {
-                    child_record.local_sizing_h = Some(basis_h);
-                    child_record.sizing_h = Some(f32r(basis_h * child_record.scale));
+                    child_record.cold_mut().local_sizing_h = Some(basis_h);
+                    child_record.cold_mut().sizing_h = Some(f32r(basis_h * child_record.scale));
                 }
             }
             if let Some(rects) = &cell_rects {
-                child_record.cells = rects[index].clone();
+                child_record.set_cold(rects[index].clone(), |cold| &mut cold.cells);
             }
 
             if !has_layout && self.visible(child) {
@@ -2612,8 +2668,8 @@ impl<'a> Pass<'a> {
         if let Some(mut old) = old {
             if old.same_output(&record) {
                 old.generation = record.generation;
-                old.place = record.place;
-                old.canvas_place = record.canvas_place;
+                old.copy_place(&record);
+                old.set_cold(record.canvas_place, |cold| &mut cold.canvas_place);
                 old.count = record.count;
                 self.l.records.set(id, old);
                 return;
@@ -2663,7 +2719,7 @@ impl<'a> Pass<'a> {
         for &child in &children {
             let visible = self.visible(child);
             let Some(child_record) = self.l.records.get_mut(child) else { continue };
-            if child_record.place.is_some() {
+            if child_record.place().is_some() {
                 locate(child_record, origin_x, origin_y, parent, visible);
                 if !from_scroll {
                     self.l.stats.moved += 1;
@@ -2700,8 +2756,8 @@ impl<'a> Pass<'a> {
         if place[2] == offset_x && place[3] == offset_y {
             return false;
         }
-        record.canvas_place = Some([place[0], place[1], offset_x, offset_y, place[4], place[5]]);
-        if let Some(bars) = record.scroll_bars.as_mut() {
+        record.cold_mut().canvas_place = Some([place[0], place[1], offset_x, offset_y, place[4], place[5]]);
+        if let Some(bars) = record.cold_mut().scroll_bars.as_mut() {
             bars.scroll_x = offset_x;
             bars.scroll_y = offset_y;
         }
@@ -2766,7 +2822,7 @@ impl<'a> Pass<'a> {
     /// moved one (SameShape) just moves the subtree. `text_box`: for AutomaticSize X text, the local
     /// width its text was measured in.
     pub(crate) fn store(&mut self, id: InstanceId, mut record: Record, text_box: Option<f64>) {
-        record.text_box = text_box;
+        record.text_box = (text_box).into();
         let stamp = self.l.stamps.get(id).copied().unwrap_or(0);
         let clean = match self.l.records.get(id) {
             Some(old) => self.l.stored_stamps.get(id).copied() == Some(stamp) && old.generation == self.l.generation,
@@ -2802,11 +2858,11 @@ impl<'a> Pass<'a> {
                 kept.y = record.y;
                 kept.content.x = record.content.x;
                 kept.content.y = record.content.y;
-                kept.outer = record.outer;
-                kept.transform = record.transform;
+                kept.set_cold(record.outer, |cold| &mut cold.outer);
+                kept.set_cold(record.transform, |cold| &mut cold.transform);
                 kept.rotation = record.rotation;
                 kept.visible = record.visible;
-                kept.place = record.place;
+                kept.copy_place(&record);
                 self.moved(id, false);
                 if self.l.track_churn {
                     let delta = self.l.stats.moved.saturating_sub(before_moved);
@@ -2963,20 +3019,20 @@ impl<'a> Pass<'a> {
                 let (canvas_left, canvas_right, canvas_top, canvas_bottom) = self.padding(id, canvas_base_w / scale, canvas_base_h / scale);
                 let (offset_left, offset_right, offset_top, offset_bottom) = self.padding_offsets(id);
                 let mut probe = record.clone();
-                probe.sizing_w = None;
-                probe.sizing_h = None;
-                probe.available = None;
-                probe.available_h = None;
-                probe.measure_w = None;
-                probe.measure_h = None;
-                probe.local_w = None;
-                probe.local_h = None;
-                probe.local_sizing_w = None;
-                probe.local_sizing_h = None;
-                probe.local_outer_w = None;
-                probe.local_outer_h = None;
-                probe.local_space_w = None;
-                probe.local_space_h = None;
+                probe.set_cold(None, |cold| &mut cold.sizing_w);
+                probe.set_cold(None, |cold| &mut cold.sizing_h);
+                probe.set_cold(None, |cold| &mut cold.available);
+                probe.set_cold(None, |cold| &mut cold.available_h);
+                probe.set_cold(None, |cold| &mut cold.measure_w);
+                probe.set_cold(None, |cold| &mut cold.measure_h);
+                probe.local_w = Opt::NONE;
+                probe.local_h = Opt::NONE;
+                probe.set_cold(None, |cold| &mut cold.local_sizing_w);
+                probe.set_cold(None, |cold| &mut cold.local_sizing_h);
+                probe.local_outer_w = Opt::NONE;
+                probe.local_outer_h = Opt::NONE;
+                probe.local_space_w = Opt::NONE;
+                probe.local_space_h = Opt::NONE;
                 let padded_w = lmax(canvas_base_w - (canvas_left + canvas_right) * scale, 0.0);
                 let padded_h = lmax(canvas_base_h - (canvas_top + canvas_bottom) * scale, 0.0);
                 let (box_w, box_h);
@@ -2991,18 +3047,18 @@ impl<'a> Pass<'a> {
                     // Size this is the frame, as the earlier probes had it.
                     let size = self.udim2(id, n.Size);
                     let basis = |scale_part: f64, offset: f64, measured: f64| f32r(f32r(scale_part * f32r(measured / scale)) + offset) * scale;
-                    probe.gap_w = if auto_x { Some(basis(size[0], size[1], box_w)) } else { None };
-                    probe.gap_h = if auto_y { Some(basis(size[2], size[3], box_h)) } else { None };
+                    probe.set_cold(if auto_x { Some(basis(size[0], size[1], box_w)) } else { None }, |cold| &mut cold.gap_w);
+                    probe.set_cold(if auto_y { Some(basis(size[2], size[3], box_h)) } else { None }, |cold| &mut cold.gap_h);
                 } else {
                     box_w = if auto_x { canvas_base_w } else { padded_w };
                     box_h = if auto_y { canvas_base_h } else { padded_h };
                     // Measured (round 3): along a non-automatic axis the measure sizes plain children
                     // against the padded canvas; only the final placement uses the frame.
-                    probe.size_w = if auto_x { Some(measure_w) } else { None };
-                    probe.size_h = if auto_y { Some(measure_h) } else { None };
+                    probe.set_cold(if auto_x { Some(measure_w) } else { None }, |cold| &mut cold.size_w);
+                    probe.set_cold(if auto_y { Some(measure_h) } else { None }, |cold| &mut cold.size_h);
                 }
                 // (an automatic canvas axis leaves its content unbounded room)
-                probe.available_h = if auto_y { Some(INF) } else { None };
+                probe.set_cold(if auto_y { Some(INF) } else { None }, |cold| &mut cold.available_h);
                 probe.content = Rect { x: 0.0, y: 0.0, w: box_w, h: box_h };
                 // (kept per frame across passes: a memoized object's descendants are not measured again)
                 let captured = match self.l.carry_stores.get(id) {
@@ -3066,7 +3122,7 @@ impl<'a> Pass<'a> {
         let scrollable_y = if direction == E::X { content_h > frame_h + 1e-6 } else { need_vertical };
         let max_x = if scrollable_x { lmax(canvas_w - window_w, 0.0) } else { 0.0 };
         let max_y = if scrollable_y { lmax(canvas_h - window_h, 0.0) } else { 0.0 };
-        record.scroll_max = Some([max_x, max_y]);
+        record.cold_mut().scroll_max = Some([max_x, max_y]);
         let position = self.vec2(id, n_canvas_position).unwrap_or((0.0, 0.0));
         // (a touch overscroll keeps its position past the range, input/touch.rs)
         let (scroll_x, scroll_y) = if self.l.overscroll.contains(&id) {
@@ -3099,10 +3155,10 @@ impl<'a> Pass<'a> {
 
         // Measured (layout-probe-autocanvas*): UIPadding scale resolves against the canvas.
         let (pad_left, pad_right, pad_top, pad_bottom) = self.padding(id, canvas_w / scale, canvas_h / scale);
-        record.canvas_place = Some([left_width, canvas_shift, offset_x, offset_y, pad_left * scale, pad_top * scale]);
-        record.window = Some(Rect { x: 0.0, y: 0.0, w: window_w, h: window_h });
-        record.canvas = Some(Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h });
-        record.scroll_bars = Some(ScrollBars {
+        record.cold_mut().canvas_place = Some([left_width, canvas_shift, offset_x, offset_y, pad_left * scale, pad_top * scale]);
+        record.cold_mut().window = Some(Rect { x: 0.0, y: 0.0, w: window_w, h: window_h });
+        record.cold_mut().canvas = Some(Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h });
+        record.cold_mut().scroll_bars = Some(ScrollBars {
             vertical: show_vertical,
             horizontal: show_horizontal,
             thickness,
@@ -3114,19 +3170,19 @@ impl<'a> Pass<'a> {
         let (origin_x, origin_y) = locate_canvas(record);
 
         let mut canvas_record = record.clone();
-        canvas_record.sizing_w = None;
-        canvas_record.sizing_h = None;
-        canvas_record.available = None;
-        canvas_record.measure_w = None;
-        canvas_record.measure_h = None;
-        canvas_record.local_w = None;
-        canvas_record.local_h = None;
-        canvas_record.local_sizing_w = None;
-        canvas_record.local_sizing_h = None;
-        canvas_record.local_outer_w = None;
-        canvas_record.local_outer_h = None;
-        canvas_record.local_space_w = None;
-        canvas_record.local_space_h = None;
+        canvas_record.set_cold(None, |cold| &mut cold.sizing_w);
+        canvas_record.set_cold(None, |cold| &mut cold.sizing_h);
+        canvas_record.set_cold(None, |cold| &mut cold.available);
+        canvas_record.set_cold(None, |cold| &mut cold.measure_w);
+        canvas_record.set_cold(None, |cold| &mut cold.measure_h);
+        canvas_record.local_w = Opt::NONE;
+        canvas_record.local_h = Opt::NONE;
+        canvas_record.set_cold(None, |cold| &mut cold.local_sizing_w);
+        canvas_record.set_cold(None, |cold| &mut cold.local_sizing_h);
+        canvas_record.local_outer_w = Opt::NONE;
+        canvas_record.local_outer_h = Opt::NONE;
+        canvas_record.local_space_w = Opt::NONE;
+        canvas_record.local_space_h = Opt::NONE;
         canvas_record.content = Rect {
             x: origin_x,
             y: origin_y,
@@ -3135,17 +3191,17 @@ impl<'a> Pass<'a> {
         };
         // (children of a canvas size against it in float32 local units, f32(canvas / scale))
         if !auto_x {
-            canvas_record.local_w = Some(f32r(canvas_record.content.w / scale));
+            canvas_record.local_w = Opt::some(f32r(canvas_record.content.w / scale));
         }
         if !auto_y {
-            canvas_record.local_h = Some(f32r(canvas_record.content.h / scale));
+            canvas_record.local_h = Opt::some(f32r(canvas_record.content.h / scale));
         }
         if (auto_x || auto_y) && !has_flow {
-            canvas_record.size_w = Some(min_w);
-            canvas_record.size_h = Some(min_h);
+            canvas_record.cold_mut().size_w = Some(min_w);
+            canvas_record.cold_mut().size_h = Some(min_h);
         }
         if auto_y {
-            canvas_record.available_h = Some(INF);
+            canvas_record.cold_mut().available_h = Some(INF);
         }
         // Measured (round 3, a clipped list of AutomaticSize cards): the automatic sizes the canvas measure gave its
         // descendants stay for the final placement.
@@ -3335,15 +3391,15 @@ impl<'a> Pass<'a> {
             if let Some(start) = sized.start_y {
                 start_at(&mut record, start);
                 if let Some((_, Some(basis_h))) = sized.basis {
-                    record.local_sizing_h = Some(basis_h);
-                    record.sizing_h = Some(f32r(basis_h * record.scale));
+                    record.cold_mut().local_sizing_h = Some(basis_h);
+                    record.cold_mut().sizing_h = Some(f32r(basis_h * record.scale));
                 }
             }
             // Measured (fixtures/layout-canvas-unparented.luau U_*, a 0.747 client): a ScrollingFrame with no GUI above it
             // (unparented, or in a Folder of ReplicatedStorage) takes its CanvasSize's scale against its own size, not
             // against the empty parent its Size's scale reads (100 x 80 with a (2, 3) canvas is 200 x 240).
-            record.parent_width = None;
-            record.parent_height = None;
+            record.parent_width = Opt::NONE;
+            record.parent_height = Opt::NONE;
             self.store(root, record, sized.text_box);
         }
         self.l.root_stamps.set(root, stamp);
@@ -3558,9 +3614,3 @@ impl<'a> Pass<'a> {
     }
 }
 
-fn set_carry(carry: &mut Vec<(InstanceId, CarryEntry)>, child: InstanceId, entry: CarryEntry) {
-    match carry.iter_mut().find(|(other, _)| *other == child) {
-        Some(existing) => existing.1 = entry,
-        None => carry.push((child, entry)),
-    }
-}

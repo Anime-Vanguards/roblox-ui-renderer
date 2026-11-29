@@ -89,7 +89,7 @@ pub(super) fn export(ctx: &Ctx, _out: &Export, id: InstanceId, record: &Record, 
         // What the model file held that the engine does not model. Without a MeshPart's InitialSize,
         // ror draws the mesh at its native size, so Size (ScaleTo, accessory sizing) is ignored and
         // a scaled model shows oversized parts.
-        if let Some(unmodeled) = &instance.unmodeled {
+        if let Some(unmodeled) = &instance.cold().unmodeled {
             for (name, property) in unmodeled.iter() {
                 if FORWARDED_UNMODELED.contains(&name) && !properties.contains_key(name) {
                     properties.insert(name.into(), serde_json::to_value(property).unwrap_or(Json::Null));

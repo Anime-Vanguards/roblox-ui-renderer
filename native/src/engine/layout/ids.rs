@@ -3,11 +3,55 @@
 //! every enum item gets a small name code (`E::*`) from a table indexed by its id: no string
 //! compares on the hot path, and the same result as the name comparison for any enum type.
 
+use std::cell::RefCell;
+use std::sync::Arc;
+
 use crate::engine::{
     ClassId, NameId, Reflection,
     reflection::EnumItemId,
     value::Value,
 };
+
+/// What kinds of children an object has (`Pass::child_flags`): one bit per class the layout looks for among an
+/// object's children, so an object without, say, a UIPadding answers `first_child_of(UIPadding)` without walking
+/// its children. A class's bits are in [`Ids::class_flags`].
+#[allow(non_snake_case)]
+pub mod F {
+    /// A GuiObject (any class that is one)
+    pub const GUI_OBJECT: u16 = 1 << 0;
+    /// A Folder itself (GuiChildren looks through Folders)
+    pub const FOLDER: u16 = 1 << 1;
+    /// A UIScale itself (OwnScale compares the class, not its descendants)
+    pub const UI_SCALE: u16 = 1 << 2;
+    pub const UI_PADDING: u16 = 1 << 3;
+    pub const UI_ASPECT: u16 = 1 << 4;
+    pub const UI_SIZE_CONSTRAINT: u16 = 1 << 5;
+    pub const UI_FLEX_ITEM: u16 = 1 << 6;
+    pub const UI_TEXT_SIZE_CONSTRAINT: u16 = 1 << 7;
+    /// A UIGridStyleLayout (UIListLayout, UIGridLayout, UIPageLayout, UITableLayout)
+    pub const UI_LAYOUT: u16 = 1 << 8;
+}
+
+/// A value worked out from a Reflection alone, kept by the thread for the Reflection it last asked about (a batch
+/// runner's jobs share one: every engine of a thread then takes a copy instead of resolving the names again). The
+/// kept `Arc` holds that Reflection, so its address names no other while the entry is there.
+pub(crate) fn per_reflection<T: Clone + 'static>(
+    kept: &'static std::thread::LocalKey<RefCell<Option<(Arc<Reflection>, T)>>>,
+    reflection: &Arc<Reflection>,
+    make: impl FnOnce(&Reflection) -> T,
+) -> T {
+    kept.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        match kept.as_ref() {
+            Some((of, value)) if Arc::ptr_eq(of, reflection) => value.clone(),
+            _ => {
+                let value = make(reflection);
+                *kept = Some((reflection.clone(), value.clone()));
+                value
+            }
+        }
+    })
+}
 
 /// Enum item name codes (`EnumName` results the layout compares against).
 #[allow(non_snake_case)]
@@ -243,9 +287,12 @@ classes!(
 );
 
 /// Everything the layout resolves once per engine.
+#[derive(Clone)]
 pub struct Ids {
     pub n: Names,
     pub c: Classes,
+    /// Class id -> the [`F`] bits a child of that class gives its parent
+    class_flags: Vec<u16>,
     /// Enum item id -> name code
     enum_codes: Vec<u8>,
     /// Name id -> P::* flags
@@ -259,6 +306,14 @@ pub struct Ids {
 }
 
 impl Ids {
+    /// [`Ids::new`], a copy of the thread's kept one when it is this Reflection's
+    pub fn of(reflection: &Arc<Reflection>) -> Ids {
+        thread_local! {
+            static KEPT: RefCell<Option<(Arc<Reflection>, Ids)>> = const { RefCell::new(None) };
+        }
+        per_reflection(&KEPT, reflection, Ids::new)
+    }
+
     pub fn new(reflection: &Reflection) -> Ids {
         let mut enum_codes = vec![E::OTHER; reflection.enum_items.len()];
         for (index, item) in reflection.enum_items.iter().enumerate() {
@@ -278,9 +333,27 @@ impl Ids {
                 }
             }
         }
+        let c = Classes::resolve(reflection);
+        let class_flags = (0..reflection.class_count() as ClassId)
+            .map(|class| {
+                let info = reflection.class(class);
+                let is = |ancestor: ClassId, flag: u16| if ancestor != ClassId::MAX && info.is_a(ancestor) { flag } else { 0 };
+                let exactly = |other: ClassId, flag: u16| if class == other { flag } else { 0 };
+                is(c.GuiObject, F::GUI_OBJECT)
+                    | exactly(c.Folder, F::FOLDER)
+                    | exactly(c.UIScale, F::UI_SCALE)
+                    | is(c.UIPadding, F::UI_PADDING)
+                    | is(c.UIAspectRatioConstraint, F::UI_ASPECT)
+                    | is(c.UISizeConstraint, F::UI_SIZE_CONSTRAINT)
+                    | is(c.UIFlexItem, F::UI_FLEX_ITEM)
+                    | is(c.UITextSizeConstraint, F::UI_TEXT_SIZE_CONSTRAINT)
+                    | is(c.UIGridStyleLayout, F::UI_LAYOUT)
+            })
+            .collect();
         Ids {
             n: Names::resolve(reflection),
-            c: Classes::resolve(reflection),
+            c,
+            class_flags,
             enum_codes,
             name_flags,
             automatic_none: reflection.enum_item("AutomaticSize", "None"),
@@ -302,5 +375,33 @@ impl Ids {
     #[inline]
     pub fn name_flags(&self, name: NameId) -> u8 {
         self.name_flags.get(name as usize).copied().unwrap_or(0)
+    }
+
+    /// The [`F`] bits a child of `class` gives its parent
+    #[inline]
+    pub fn class_flags(&self, class: ClassId) -> u16 {
+        self.class_flags.get(class as usize).copied().unwrap_or(0)
+    }
+
+    /// The [`F`] bit that says whether an object has a child that is a `class` (one of the classes `first_child_of`
+    /// is asked for), 0 for a class without a bit: its children are walked.
+    #[inline]
+    pub fn child_bit(&self, class: ClassId) -> u16 {
+        let c = &self.c;
+        if class == c.UIPadding {
+            F::UI_PADDING
+        } else if class == c.UIAspectRatioConstraint {
+            F::UI_ASPECT
+        } else if class == c.UIFlexItem {
+            F::UI_FLEX_ITEM
+        } else if class == c.UIGridStyleLayout {
+            F::UI_LAYOUT
+        } else if class == c.UITextSizeConstraint {
+            F::UI_TEXT_SIZE_CONSTRAINT
+        } else if class == c.UISizeConstraint {
+            F::UI_SIZE_CONSTRAINT
+        } else {
+            0
+        }
     }
 }

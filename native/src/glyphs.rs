@@ -36,7 +36,7 @@ unsafe extern "C" {
     fn rur_glyph_context_new() -> *mut c_void;
     fn rur_glyph_context_free(context: *mut c_void);
     fn rur_glyph_version(context: *mut c_void, major: *mut c_int, minor: *mut c_int, patch: *mut c_int);
-    fn rur_glyph_face_open(context: *mut c_void, bytes: *const u8, length: usize) -> *mut c_void;
+    fn rur_glyph_face_open_borrowed(context: *mut c_void, bytes: *const u8, length: usize) -> *mut c_void;
     fn rur_glyph_face_close(face: *mut c_void);
     fn rur_glyph_render(
         face: *mut c_void,
@@ -695,8 +695,24 @@ fn stamp(path: &str) -> Option<Stamp> {
 /// (ppem bits, glyph, stroke bits, style) within one font file
 type BitmapKey = (u64, u32, u64, Option<String>);
 
-struct Font {
+/// Owns an open `RurFace` borrowing a pinned `Arc<[u8]>` font buffer; `Drop` closes the FreeType
+/// face strictly before `_bytes` is dropped so the borrowed pointer is always valid.
+struct FaceHandle {
     face: *mut c_void,
+    _bytes: Arc<[u8]>,
+}
+
+impl Drop for FaceHandle {
+    fn drop(&mut self) {
+        if !self.face.is_null() {
+            unsafe { rur_glyph_face_close(self.face) };
+            self.face = std::ptr::null_mut();
+        }
+    }
+}
+
+struct Font {
+    handle: FaceHandle,
     stamp: Option<Stamp>,
     bitmaps: HashMap<BitmapKey, Arc<GlyphBitmap>>,
     layers: HashMap<u32, Layers>,
@@ -739,7 +755,7 @@ impl Rasterizer {
     fn close_font(&mut self, file: &str) {
         if let Some(font) = self.fonts.remove(file) {
             self.bytes -= font.bitmaps.values().map(|bitmap| bitmap.coverage.len()).sum::<usize>();
-            unsafe { rur_glyph_face_close(font.face) };
+            drop(font);
         }
     }
 
@@ -763,12 +779,21 @@ impl Rasterizer {
     fn font(&mut self, file: &str) -> Result<&mut Font> {
         if !self.fonts.contains_key(file) {
             let before = stamp(file);
-            let bytes = std::fs::read(file).with_context(|| format!("cannot open font {file}"))?;
-            let face = unsafe { rur_glyph_face_open(self.context, bytes.as_ptr(), bytes.len()) };
+            let bytes: Arc<[u8]> = std::fs::read(file).with_context(|| format!("cannot open font {file}"))?.into();
+            let face = unsafe { rur_glyph_face_open_borrowed(self.context, bytes.as_ptr(), bytes.len()) };
             if face.is_null() {
                 bail!("FreeType cannot open font {file}");
             }
-            self.fonts.insert(file.to_string(), Font { face, stamp: before, bitmaps: HashMap::new(), layers: HashMap::new(), color: false });
+            self.fonts.insert(
+                file.to_string(),
+                Font {
+                    handle: FaceHandle { face, _bytes: bytes },
+                    stamp: before,
+                    bitmaps: HashMap::new(),
+                    layers: HashMap::new(),
+                    color: false,
+                },
+            );
         }
         Ok(self.fonts.get_mut(file).unwrap())
     }
@@ -779,14 +804,14 @@ impl Rasterizer {
         if let Some(layers) = font.layers.get(&glyph) {
             return Ok(layers.clone());
         }
-        let count = unsafe { rur_glyph_layers(font.face, glyph, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        let count = unsafe { rur_glyph_layers(font.handle.face, glyph, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
         let count = count.max(0) as usize;
         let mut glyphs = vec![0 as c_uint; count];
         let mut rgba = vec![0u8; count * 4];
         let mut foreground = vec![0 as c_int; count];
         if count > 0 {
             unsafe {
-                rur_glyph_layers(font.face, glyph, count as c_int, glyphs.as_mut_ptr(), rgba.as_mut_ptr(), foreground.as_mut_ptr())
+                rur_glyph_layers(font.handle.face, glyph, count as c_int, glyphs.as_mut_ptr(), rgba.as_mut_ptr(), foreground.as_mut_ptr())
             };
         }
         let layers: Layers = (0..count)
@@ -871,7 +896,7 @@ impl Rasterizer {
         let mut out = RurGlyph { width: 0, rows: 0, left: 0, top: 0, buffer: std::ptr::null_mut() };
         let status = unsafe {
             rur_glyph_render(
-                font.face,
+                font.handle.face,
                 ppem,
                 glyph,
                 stroke_px,
@@ -913,8 +938,9 @@ impl Rasterizer {
         Ok(bitmap)
     }
 
-    /// rasterize.py: every entry's bitmap shelf-packed into one RGBA atlas (white, alpha = coverage); a
-    /// colour glyph's layers are packed after its own (empty) bitmap, in its row's `layers`.
+    /// rasterize.py: every entry's bitmap shelf-packed into one atlas of coverage bytes (rasterize.py's RGBA image is
+    /// white with this alpha: [`Atlas::png`] writes that); a colour glyph's layers are packed after its own (empty)
+    /// bitmap, in its row's `layers`.
     /// Fonts whose files changed since they were opened are reloaded first.
     pub fn build_atlas(&mut self, entries: &[AtlasEntry]) -> Result<Atlas> {
         let mut checked = std::collections::HashSet::new();
@@ -949,18 +975,13 @@ impl Rasterizer {
             shelf = shelf.max(h);
         }
         let height = (y + shelf + PADDING).max(1);
-        let stride = ATLAS_WIDTH as usize * 4;
-        let mut rgba = vec![255u8; stride * height as usize];
-        for alpha in rgba.iter_mut().skip(3).step_by(4) {
-            *alpha = 0;
-        }
+        let stride = ATLAS_WIDTH as usize;
+        let mut coverage = vec![0u8; stride * height as usize];
         for (bitmap, &(x, y)) in packed.iter().zip(&placements) {
+            let width = bitmap.width as usize;
             for row in 0..bitmap.rows as usize {
-                let source = &bitmap.coverage[row * bitmap.width as usize..(row + 1) * bitmap.width as usize];
-                let start = (y as usize + row) * stride + x as usize * 4;
-                for (column, value) in source.iter().enumerate() {
-                    rgba[start + column * 4 + 3] = *value;
-                }
+                let start = (y as usize + row) * stride + x as usize;
+                coverage[start..start + width].copy_from_slice(&bitmap.coverage[row * width..(row + 1) * width]);
             }
         }
         let mut glyphs = Vec::with_capacity(entries.len());
@@ -978,7 +999,7 @@ impl Rasterizer {
                 .collect();
             glyphs.push(AtlasGlyph { key: entry.key_json(), x, y, w: bitmap.width, h: bitmap.rows, left: bitmap.left, top: bitmap.top, layers });
         }
-        Ok(Atlas { width: ATLAS_WIDTH, height, rgba, glyphs, freetype: self.version.clone() })
+        Ok(Atlas { width: ATLAS_WIDTH, height, coverage, glyphs, freetype: self.version.clone() })
     }
 
     /// metrics.py: the truncation glyph (U+2026, else ".") and its hinted advances at physical sizes
@@ -990,9 +1011,7 @@ impl Rasterizer {
 
 impl Drop for Rasterizer {
     fn drop(&mut self) {
-        for (_, font) in self.fonts.drain() {
-            unsafe { rur_glyph_face_close(font.face) };
-        }
+        self.fonts.clear();
         unsafe { rur_glyph_context_free(self.context) };
     }
 }
@@ -1001,7 +1020,7 @@ fn truncation_advances_in(context: *mut c_void, bytes: &[u8], maximum: u32) -> R
     if maximum == 0 || maximum > c_int::MAX as u32 {
         bail!("maxSize must be a positive integer");
     }
-    let face = unsafe { rur_glyph_face_open(context, bytes.as_ptr(), bytes.len()) };
+    let face = unsafe { rur_glyph_face_open_borrowed(context, bytes.as_ptr(), bytes.len()) };
     if face.is_null() {
         bail!("FreeType cannot open the font");
     }
@@ -1096,8 +1115,9 @@ impl AtlasLayer {
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
-    /// Straight RGBA8, `width * height * 4`: white with alpha = coverage (rasterize.py's image)
-    pub rgba: Vec<u8>,
+    /// One coverage byte a texel, `width * height`: the alpha of rasterize.py's image, whose colour is white
+    /// everywhere
+    pub coverage: Vec<u8>,
     pub glyphs: Vec<AtlasGlyph>,
     pub freetype: String,
 }
@@ -1162,16 +1182,21 @@ impl Atlas {
         Value::Object(atlas)
     }
 
-    /// The atlas as an (uncompressed-fast) RGBA PNG
+    /// The atlas as a (fast-compressed) PNG of white with alpha = coverage, stored as grey with alpha (two bytes a
+    /// texel): it decodes to the RGBA image rasterize.py wrote
     pub fn png(&self) -> Result<Vec<u8>> {
         use image::ImageEncoder;
+        let mut grey_alpha = vec![255u8; self.coverage.len() * 2];
+        for (pixel, coverage) in grey_alpha.chunks_exact_mut(2).zip(&self.coverage) {
+            pixel[1] = *coverage;
+        }
         let mut bytes = Vec::new();
         image::codecs::png::PngEncoder::new_with_quality(
             &mut bytes,
             image::codecs::png::CompressionType::Fast,
             image::codecs::png::FilterType::Sub,
         )
-        .write_image(&self.rgba, self.width, self.height, image::ExtendedColorType::Rgba8)?;
+        .write_image(&grey_alpha, self.width, self.height, image::ExtendedColorType::La8)?;
         Ok(bytes)
     }
 }
@@ -1185,15 +1210,17 @@ pub fn write_atlas(atlas: &Atlas, png_path: &Path, json_path: &Path) -> Result<V
 }
 
 /// cli/rur.mjs buildAtlas: the scene's atlas written to `out_dir`/glyphs.png + glyphs.json, or None
-/// when the scene draws no glyphs.
-pub fn build_scene_atlas(rasterizer: &mut Rasterizer, scene: &Value, out_dir: &Path) -> Result<Option<Value>> {
+/// when the scene draws no glyphs. Returns the manifest's `atlas` value with the atlas itself, for a caller that
+/// draws the scene next (story_render.rs: the page is not read back from glyphs.png).
+pub fn build_scene_atlas(rasterizer: &mut Rasterizer, scene: &Value, out_dir: &Path) -> Result<Option<(Value, Atlas)>> {
     let entries = atlas_entries(scene);
     if entries.is_empty() {
         return Ok(None);
     }
     let atlas = rasterizer.build_atlas(&entries)?;
     let png: PathBuf = out_dir.join("glyphs.png");
-    write_atlas(&atlas, &png, &out_dir.join("glyphs.json")).map(Some)
+    let manifest = write_atlas(&atlas, &png, &out_dir.join("glyphs.json"))?;
+    Ok(Some((manifest, atlas)))
 }
 
 #[cfg(test)]
@@ -1203,6 +1230,19 @@ mod tests {
 
     /// A quarter-pixel text's glyph takes the bitmap of its pen's quarter, half up; rotated text the
     /// unshifted one at every pen; a scene saved before quarter pens has no phase.
+    /// glyphs.png keeps two bytes a texel and decodes to rasterize.py's image: white, alpha = coverage
+    #[test]
+    fn the_atlas_file_decodes_to_white_with_the_coverage_as_alpha() {
+        let coverage: Vec<u8> = (0..=255).collect();
+        let atlas = Atlas { width: 32, height: 8, coverage: coverage.clone(), glyphs: Vec::new(), freetype: String::new() };
+        let decoded = image::load_from_memory(&atlas.png().unwrap()).unwrap();
+        assert_eq!(decoded.color(), image::ColorType::La8);
+        let rgba = decoded.into_rgba8();
+        assert_eq!((rgba.width(), rgba.height()), (32, 8));
+        let expected: Vec<u8> = coverage.iter().flat_map(|alpha| [255, 255, 255, *alpha]).collect();
+        assert_eq!(rgba.into_raw(), expected);
+    }
+
     #[test]
     fn quarter_phase_of_a_pen() {
         let text = json!({ "subpixel": 4 });
@@ -1298,7 +1338,7 @@ mod tests {
             return;
         }
         let mut rasterizer = Rasterizer::new().unwrap();
-        let face = rasterizer.font(&file).unwrap().face;
+        let face = rasterizer.font(&file).unwrap().handle.face;
         let (mut real, mut height) = (0 as c_long, 0 as c_long);
         unsafe { rur_glyph_face_units(face, &mut real, &mut height) };
         assert_eq!((real, height), (566, 612));
