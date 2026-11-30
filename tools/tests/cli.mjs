@@ -1261,7 +1261,9 @@ end
 		assert.equal(first.status, 0, `golden in isolated RUR_STATE_DIR failed:\n${first.stdout}\n${first.stderr}`);
 		assert.match(first.stdout, /1\/1 identical to the golden output/, first.stdout);
 		assert.doesNotMatch(first.stdout, /could not get cloud font inputs/, first.stdout);
-		const hasFrozenFonts = fs.existsSync(path.join(root, "out", "golden", "fonts"));
+		// (the frozen inputs golden reads: RUR_GOLDEN_INPUTS's, as golden.mjs --inputs, else the checkout's)
+		const inputs = process.env.RUR_GOLDEN_INPUTS ? path.resolve(process.env.RUR_GOLDEN_INPUTS) : path.join(root, "out", "golden");
+		const hasFrozenFonts = fs.existsSync(path.join(inputs, "fonts"));
 		if (!hasFrozenFonts) {
 			assert.ok(fs.existsSync(path.join(stateDir, "assets")), "cloud fonts must be cached inside RUR_STATE_DIR/assets");
 		}

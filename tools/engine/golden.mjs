@@ -1055,13 +1055,18 @@ let FONT_PLACEHOLDERS = [];
 let DIGEST = null;
 
 function buildNormalization() {
+	// (a frozen inputs folder other than the checkout's reads as the checkout's out/golden, in each spelling's separators:
+	// a compares replay's file under it then names the path a checkout's run records)
+	const golden = ["<repo>", ...path.relative(ROOT, GOLDEN).split(path.sep)];
 	PLACEHOLDERS = [
 		...(isDefaultStateDir(STATE_DIR) ? [] : [[STATE_DIR, "<repo>/.cache"]]),
 		[PROJECT, "<project>"],
+		...(INPUTS !== GOLDEN ? [[INPUTS, golden]] : []),
 		[ROOT, "<repo>"],
-	].flatMap(([dir, name]) => [
-		[dir, name], [dir.split(path.sep).join("/"), name], [dir.split(path.sep).join("\\\\"), name],
-	]);
+	].flatMap(([dir, name]) => {
+		const named = separator => (Array.isArray(name) ? name.join(separator) : name);
+		return [[dir, named(path.sep)], [dir.split(path.sep).join("/"), named("/")], [dir.split(path.sep).join("\\\\"), named("\\\\")]];
+	});
 	FROZEN_FONTS = frozenFonts();
 	FONT_PLACEHOLDERS = [
 		[fontsPath("studio", "content"), "<studio-content>/"],

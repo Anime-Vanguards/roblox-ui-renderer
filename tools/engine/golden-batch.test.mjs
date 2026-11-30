@@ -838,10 +838,18 @@ test("configurePaths supports external read-only --inputs, --out, --recorded, --
 		assert.equal(normalizeText(path.join(cfg.project, "source", "a.story.luau")), "<project>/source/a.story.luau".replaceAll("/", path.sep));
 		assert.equal(normalizeText(path.join(cfg.fonts, "studio", "content", "fonts", "Arial.ttf")), "<studio-content>/fonts/Arial.ttf".replace("fonts/", `fonts${path.sep}`));
 		assert.equal(normalizeText(path.join(cfg.fonts, "assets", "123.ttf")), "<repo>/.cache/assets/123.ttf");
+		// (a compares replay's file under the frozen inputs reads as under the checkout's out/golden, in each spelling)
+		const replay = path.join(cfg.inputs, "compares-input", "text-idots", "replay.json");
+		const asCheckout = path.join("<repo>", "out", "golden", "compares-input", "text-idots", "replay.json");
+		assert.equal(normalizeText(replay), asCheckout);
+		assert.equal(normalizeText(replay.split(path.sep).join("/")), asCheckout.split(path.sep).join("/"));
+		assert.equal(normalizeText(JSON.stringify(replay)), JSON.stringify(asCheckout));
 	} finally {
 		configurePaths({});
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
+	const own = configurePaths({});
+	assert.equal(normalizeText(path.join(own.inputs, "compares-input", "text-idots", "replay.json")), path.join("<repo>", "out", "golden", "compares-input", "text-idots", "replay.json"));
 });
 
 test("golden-base-cache computes deterministic cache keys sensitive to baseId, mode, and frozen inputs", () => {
