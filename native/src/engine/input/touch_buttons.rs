@@ -35,7 +35,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use super::{Input, context_actions};
+use super::Input;
 use super::super::{Engine, InstanceId, lua as engine_lua};
 
 /// The core script's work, in Luau so its connections run among the scripts' in the engine's order.
@@ -220,12 +220,9 @@ fn module(lua: &Lua, engine: &Rc<Engine>, input: &Input) -> LuaResult<LuaTable> 
         return Ok(module.clone());
     }
     let weak = Rc::downgrade(engine);
-    let call = lua.create_function(move |lua, (name, state, object): (String, String, LuaValue)| {
+    let call = lua.create_function(move |lua, (name, state, object): (LuaString, String, LuaValue)| {
         let Some(engine) = weak.upgrade() else { return Ok(()) };
-        let Some(input) = super::get(&engine) else { return Ok(()) };
-        if let Some(handler) = input.actions.handler(&name) {
-            context_actions::call(lua, &engine, &name, &handler, &state, object)?;
-        }
+        super::super::services::context_actions::call(lua, &engine, &name, &state, object)?;
         Ok(())
     })?;
     let weak = Rc::downgrade(engine);

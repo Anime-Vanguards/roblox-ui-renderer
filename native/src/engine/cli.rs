@@ -2695,17 +2695,20 @@ mod device_tests {
     }
 
     /// PreferredInput and the glyph lookup follow the device; ContextActionService runs by priority,
-    /// Pass goes on and Sink stops (also the selected button's activation and gameProcessedEvent);
-    /// GuiService:Select takes a selectable descendant; a finger is one Touch InputObject.
+    /// Pass goes on and Sink stops (gameProcessedEvent), a bind cancels the top binding of its inputs,
+    /// and the selected button takes ButtonA before any binding (measured, U01); GuiService:Select takes
+    /// a selectable descendant; a finger is one Touch InputObject.
     #[test]
     fn controller_and_touch_input_reach_the_scripts() {
         let pad = flow("gamepad");
         assert!(pad.contains("preferred=Gamepad glyph=rbxasset://textures/ui/Controls/XboxController/ButtonRT@2x.png"), "{pad}");
-        assert!(pad.contains("selected=First"), "{pad}");
+        // (High's and Under's binds cancel Low and Sinks, the top bindings of their keys: ree's measured rule)
+        assert!(pad.contains("low:Cancel sinks selected=First"), "{pad}");
         assert!(pad.contains("high:Begin:Gamepad1 low:Begin down=true high:End:Gamepad1 low:End"), "{pad}");
         assert!(pad.contains("sinks processed=true sinks"), "{pad}");
-        // (UnbindAction("Low") calls Low with Cancel, as a 0.747 client does: notes/interaction.md "Touch buttons")
-        assert!(pad.contains("low:Begin low:End activated low:Cancel activated activated"), "{pad}");
+        // (ButtonA is the selected button's, Low never gets it; UnbindAction("Low") calls Low with Cancel, as a 0.747
+        // client does: notes/interaction.md "ContextActionService delivery")
+        assert!(pad.contains("sinks activated low:Cancel activated activated"), "{pad}");
         let phone = flow("touch");
         assert!(phone.contains("preferred=Touch"), "{phone}");
         assert!(phone.contains("touch=Touch same=true"), "{phone}");

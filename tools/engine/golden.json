@@ -273,7 +273,7 @@
 			"status": "ok"
 		},
 		"fast/edit/input-device-flow": {
-			"digest": "95caf62926c2a895e2831f3902338a3e6cd7cacb9ed9ff1cacef6317ed144d6e",
+			"digest": "88029df28175b1100a70525814592d5c7377def51ea765fdcf955f82125a6407",
 			"status": "ok"
 		},
 		"fast/edit/interaction-autobuttoncolor": {
@@ -305,7 +305,7 @@
 			"status": "ok"
 		},
 		"fast/edit/interaction-touch-buttons": {
-			"digest": "a4008098a18d55df89f79661dfb167cf0b4531a59769cda4ebbfd73d4fed8f48",
+			"digest": "00a941b29725c6cea1e47f2c5a40c21836c0ba32ec9afd830080b97b9e76c3cc",
 			"status": "ok"
 		},
 		"fast/edit/interaction-touch-scrollbars": {
@@ -1585,7 +1585,7 @@
 			"status": "ok"
 		},
 		"fast/live/input/60hz-input-probe": {
-			"digest": "e204e361652f78993a2a8805076d217b1aae3568cee116ba2846f5a95e49c27e",
+			"digest": "51c6c20877f99078bcb46f54ab3ced7bd1693d2396ec13dd18ceaf033de01167",
 			"status": "live"
 		},
 		"fast/live/interaction-textbox/120hz-click": {
@@ -1869,7 +1869,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/input-device-flow": {
-			"digest": "67dce4d6e789b0a3e3ec6b7a955c7e9e7f09c3e3b4ce927ad658ec3e1f16bf3c",
+			"digest": "b915cb78f33bf52ac34bfbe01d0ab2f64d1a0a1e39f3970d6fbcc76c8065a895",
 			"status": "ok"
 		},
 		"fixtures/edit/interaction-autobuttoncolor": {
@@ -1901,7 +1901,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/interaction-touch-buttons": {
-			"digest": "50c063cae6e4710e80b5645f7058965c291bb8dd7979904adc4d98735b95e85e",
+			"digest": "69365ebc770ed52e5e9f427588023d3b680943928ebc98b23ef67bd2b463a807",
 			"status": "ok"
 		},
 		"fixtures/edit/interaction-touch-scrollbars": {
@@ -3453,7 +3453,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/input-device-flow": {
-			"digest": "594cb8ff1dbacf81c3f68764bd26ac381853c627785eb9db3ff8b2c6b376e386",
+			"digest": "2cf4c62a87b42574a5094ebe282ef1b13e7478889647ef72683396ac931df2b7",
 			"status": "ok"
 		},
 		"fixtures/play/interaction-autobuttoncolor": {
@@ -3485,7 +3485,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/interaction-touch-buttons": {
-			"digest": "11bd325f45b232b0049d4ba28beb691b3fd559549fdf5f0cf75c869068cfa8a0",
+			"digest": "a875ee2cfa7d1c7267951769a2ae1aa0abd4ab21b4bf9cb970eff469df5220c5",
 			"status": "ok"
 		},
 		"fixtures/play/interaction-touch-scrollbars": {
@@ -4413,15 +4413,15 @@
 			"status": "ok"
 		},
 		"live/input/120hz-input-probe": {
-			"digest": "080806fbd8db92687fb6fe041ac35b60158b5a001650693585a7a5ca10903c3f",
+			"digest": "bcf215c94938dd1feb1436a12bfbb8458bffe4649d18882727ae40b7b1e429d8",
 			"status": "live"
 		},
 		"live/input/144hz-input-probe": {
-			"digest": "12034589ebb3c6021e82c336f075d50642b75b429ed0ac13f320faae4ca928c2",
+			"digest": "d46d96822b9728bc15611b86cc775c0960205d537426dd7356579673495dd7d3",
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
-			"digest": "0fdfb93379d63014e48442d8864dbdc61ac61c1f84768d727be813b8d4b8cd5f",
+			"digest": "6b3820d9aab1cacd2f57d2aa19b300a138e8a6b31b15d521877b23eed03305dd",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-click": {
@@ -4653,7 +4653,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-30T13:33:42.821Z",
+	"recorded": "2026-11-30T20:14:18.058Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

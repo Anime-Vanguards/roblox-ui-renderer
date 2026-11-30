@@ -719,6 +719,7 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
     // Measured: processed over an object it stops at, in a UIDragDetector's drag, or while a ScrollingFrame holds the finger (also
     // off the frame before the slop; not once it let the finger go, nor for a second finger on a frame another holds)
     let processed = list.iter().any(|&o| active(o)) || detected.is_some() || drag.is_some();
+    let processed = processed || super::context_actions::deliver(cx, object)?;
     cx.touch_signals(n.InputChanged, object, processed);
     cx.touch_signals(n.TouchMoved, object, processed);
     sync_overscroll(cx);
@@ -833,6 +834,8 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     });
     cx.refresh_touch_hover();
     cx.flush_states();
+    // A touch the GUI did not take goes to the bindings, which may sink it (measured, ree issue 74's kit)
+    let processed = processed || super::context_actions::deliver(cx, object)?;
     cx.touch_signals(n.InputBegan, object, processed);
     cx.touch_signals(n.TouchStarted, object, processed);
     if first && !processed {
@@ -903,7 +906,7 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
         .filter(|&o| finger.pressed.contains(&o) && !dragging && cx.is_true(o, n.Active));
     // Measured: the release is processed over an object it stops at, or when the finger dragged a
     // ScrollingFrame (a tap on one is not; nor one on an inactive button)
-    let processed = list.iter().any(|&o| active(o)) || detected.is_some() || dragging;
+    let mut processed = list.iter().any(|&o| active(o)) || detected.is_some() || dragging;
     let hovered: Vec<(InstanceId, Option<usize>)> = finger.hover.iter().map(|&o| (o, ranks.of(cx, o))).collect();
     let leave = |o: InstanceId, ended: bool| {
         cx.i.touches.shown.borrow_mut().remove(&o);
@@ -965,6 +968,8 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
                 }
             }
         }
+        // (a lift the GUI did not take goes to the bindings; a dragging or detected one is the GUI's)
+        processed = processed || super::context_actions::deliver(cx, object)?;
         cx.touch_signals(n.InputEnded, object, processed);
         // What it hovers in the ScreenGuis the release did not reach leaves after UIS InputEnded (measured)
         for &(o, rank) in &hovered {

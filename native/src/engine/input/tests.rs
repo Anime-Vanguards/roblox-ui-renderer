@@ -1057,11 +1057,12 @@ assert(CAS:GetBoundActionInfo("ActTouch").title == "true")
 CAS:SetTitle("ActTouch", {})
 assert(CAS:GetBoundActionInfo("ActTouch").title == "{}")
 
--- Rebinding clears title/image/description and increments stackOrder.
+-- Rebinding clears title/image/description; stackOrder is the binding's place in the list by priority (measured, ree
+-- issue 74: 1 here, below ActNoTouch's 3000)
 CAS:BindAction("ActTouch", noop, true, Enum.KeyCode.F)
 local rebound = CAS:GetBoundActionInfo("ActTouch")
 assert(rebound.title == nil and rebound.image == nil and rebound.description == nil, "rebind resets touch settings")
-assert(rebound.stackOrder == 3 and rebound.inputTypes[1] == Enum.KeyCode.F)
+assert(rebound.stackOrder == 1 and rebound.inputTypes[1] == Enum.KeyCode.F, tostring(rebound.stackOrder))
 
 -- Argument validation order and messages (arg 2 checked before arg 1).
 local function expectErr(expected, fn, ...)
@@ -5722,7 +5723,8 @@ local function Btn(Name, X, Y, W, H, Parent, Props)
 	return O
 end
 local function Clear()
-	GuiService.SelectedObject = nil
+	-- (as D3's st_ev clears: the buttons go, and the selected one with them; no script clears the selection, which keeps the
+	-- navigation holding Thumbstick1)
 	for _, Child in Gui:GetChildren() do
 		Child:Destroy()
 	end
@@ -6909,4 +6911,414 @@ f15 F.GuiState=Idle
 f16 STATE F touch end B=Idle/bt0 F=Idle/bt0
 f26 STATE later B=Idle/bt0 F=Idle/bt0"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+}
+
+/// The helpers of the U01 cases (data/studio/context-action-input.json): the kit's prelude with rur's Dispatch for
+/// VirtualInputManager; `take` flushes, steps two frames and logs what came since the last one
+const CONTEXT_ACTION_PRELUDE: &str = r##"
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local CAS = game:GetService("ContextActionService")
+local player = Players.LocalPlayer
+local PlayerGui = player:WaitForChild("PlayerGui")
+local Sink, Pass = Enum.ContextActionResult.Sink, Enum.ContextActionResult.Pass
+local Log, Events = {}, {}
+local function fmt(v)
+	local k = typeof(v)
+	if k == "number" then
+		return string.format("%g", v)
+	elseif k == "EnumItem" then
+		return v.Name
+	elseif k == "Instance" then
+		if v:IsA("InputObject") then
+			return string.format("%s %s %s", v.UserInputType.Name, v.KeyCode.Name, v.UserInputState.Name)
+		end
+		return v.Name
+	end
+	return tostring(v)
+end
+local function ev(...)
+	local parts = {}
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		table.insert(parts, type(v) == "string" and v or fmt(v))
+	end
+	table.insert(Events, table.concat(parts, " "))
+end
+local function log(line)
+	table.insert(Log, line)
+end
+local function frames(n)
+	for _ = 1, n or 1 do
+		StepDisplay(1 / 60)
+	end
+end
+local function take(label)
+	Flush()
+	frames(2)
+	Flush()
+	local kept = {}
+	for _, e in Events do
+		-- (as the kit's lines are kept: the wheel's actions going back to 0 drop out, and a selection's Cancels)
+		if not string.find(e, "^aWheel%.State %-?0$") and not string.find(e, "^CAS%.%w+:Cancel") then
+			table.insert(kept, e)
+		end
+	end
+	log(label .. " | " .. table.concat(kept, ", "))
+	table.clear(Events)
+end
+local function watchUIS()
+	for _, s in { "InputBegan", "InputChanged", "InputEnded" } do
+		UIS[s]:Connect(function(io, gp)
+			ev("UIS." .. s, io, "gp=" .. tostring(gp))
+		end)
+	end
+end
+local function screen(name)
+	local g = Instance.new("ScreenGui")
+	g.Name = name
+	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
+	g.ResetOnSpawn = false
+	g.Parent = PlayerGui
+	return g
+end
+local function make(class, parent, props)
+	local o = Instance.new(class)
+	for k, v in props or {} do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+local function move(x, y)
+	Dispatch({ type = "move", x = x, y = y })
+end
+local function button(down, x, y, b)
+	Dispatch({ type = if down then "down" else "up", x = x, y = y, button = (b or 0) + 1 })
+end
+local function key(down, code)
+	Dispatch({ type = "key", key = code.Name, down = down })
+end
+local function wheel(x, y, forward)
+	Dispatch({ type = "wheel", x = x, y = y, notches = if forward then 1 else -1 })
+end
+local function tap(label, code)
+	key(true, code)
+	take(label .. " down")
+	key(false, code)
+	take(label .. " up")
+end
+"##;
+
+/// Runs U01 case `name` of data/studio/context-action-input.json (the kit's lines, two 0.747 sessions agreeing) in an 800 x 600
+/// keyboard-and-mouse play client with `body` mirroring the kit's case, and compares the logs line by line
+fn context_action_case(name: &str, body: &str) -> Result<(), String> {
+    context_action_case_skipping(name, &[], body)
+}
+
+/// [`context_action_case`], the lines whose label is one of `skip` left out on both sides (a known difference, named where it
+/// is skipped)
+fn context_action_case_skipping(name: &str, skip: &[&str], body: &str) -> Result<(), String> {
+    let data: Json = serde_json::from_str(include_str!("../../../../data/studio/context-action-input.json")).expect("context-action-input.json");
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    let source = format!("{CONTEXT_ACTION_PRELUDE}\nResult = (function()\n{body}\nreturn Log\nend)()\n");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    hooks(&lua, &engine, &env).expect("hooks");
+    let function = lua.load(source).set_name("=Test").set_environment(env.clone()).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("{name}: script failed: {message}");
+    }
+    let kept = |line: &String| !skip.iter().any(|label| line.split(" | ").next() == Some(*label));
+    let got: Vec<String> = env.raw_get::<LuaTable>("Result").expect("Result").sequence_values::<String>().map(|l| l.unwrap()).filter(kept).collect();
+    let client: Vec<String> = data["cases"][name].as_array().expect("case").iter().map(|l| l.as_str().unwrap().to_string()).filter(kept).collect();
+    if let Ok(dir) = std::env::var("CONTEXT_ACTION_DUMP") {
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), got.join("\n"));
+    }
+    if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
+        let from = line.saturating_sub(4);
+        let context = |log: &[String]| log[from.min(log.len())..(line + 4).min(log.len())].join("\n");
+        return Err(format!("{name}: line {} differs\n--- rur:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
+    }
+    Ok(())
+}
+
+/// U01: a bound action, a selected button and a focused TextBox stacked, as a 0.747 client delivers keys, mouse buttons, the
+/// wheel and a pad's buttons (the kit's stack.luau): the GUI first (a focused TextBox a keyboard's keys, not a pad's or the wheel;
+/// a selected button its Return and ButtonA, a selection its D-pad), then the bindings, before the legacy Mouse and
+/// UserInputService; what a binding sinks reaches neither the legacy Mouse's button, wheel and key events nor an InputAction; a
+/// key released after the focus ended goes to the bindings; a click elsewhere runs them before the TextBox's FocusLost.
+#[test]
+fn context_actions_get_what_the_gui_leaves() {
+    let result = context_action_case(
+        "stack",
+        r##"
+local T = Enum.UserInputType
+local KC = Enum.KeyCode
+frames(10)
+watchUIS()
+local Mouse = player:GetMouse()
+for _, s in { "Button1Down", "Button1Up", "Button2Down", "Button2Up", "WheelForward", "WheelBackward", "KeyDown", "KeyUp" } do
+	Mouse[s]:Connect(function(a)
+		ev("Mouse." .. s .. (if type(a) == "string" then " " .. a else ""))
+	end)
+end
+local context = make("InputContext", PlayerGui, { Name = "Ctx" })
+local function action(name, kind, code)
+	local a = make("InputAction", context, { Name = name, Type = kind })
+	make("InputBinding", a, { KeyCode = code })
+	a.StateChanged:Connect(function(v)
+		ev(name .. ".State " .. fmt(v))
+	end)
+	return a
+end
+action("aK", Enum.InputActionType.Bool, KC.K)
+action("aRet", Enum.InputActionType.Bool, KC.Return)
+action("aLMB", Enum.InputActionType.Bool, KC.MouseLeftButton)
+action("aRMB", Enum.InputActionType.Bool, KC.MouseRightButton)
+action("aWheel", Enum.InputActionType.Direction1D, KC.MouseWheel)
+action("aA", Enum.InputActionType.Bool, KC.ButtonA)
+action("aUp", Enum.InputActionType.Bool, KC.DPadUp)
+local g = screen("S")
+local btn = make("TextButton", g, { Name = "Btn", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 100), Selectable = true })
+local box = make("TextBox", g, { Name = "Box", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 100), ClearTextOnFocus = false, Text = "" })
+make("ScrollingFrame", g, { Name = "SF", Position = UDim2.fromOffset(100, 300), Size = UDim2.fromOffset(100, 100), CanvasSize = UDim2.fromOffset(0, 400) })
+btn.Activated:Connect(function() ev("Btn.Activated") end)
+box.Focused:Connect(function() ev("Box.Focused") end)
+box.FocusLost:Connect(function(enter) ev("Box.FocusLost " .. tostring(enter)) end)
+box:GetPropertyChangedSignal("Text"):Connect(function() ev("Box.Text " .. box.Text) end)
+GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
+	ev("Selected " .. tostring(GuiService.SelectedObject))
+end)
+local function bind(result)
+	CAS:UnbindAllActions()
+	if result == "none" then
+		return
+	end
+	local r = if result == "pass" then Pass else Sink
+	for _, item in { KC.K, KC.Return, T.MouseButton1, T.MouseButton2, T.MouseWheel, KC.ButtonA, KC.DPadUp } do
+		CAS:BindAction(item.Name, function(name, state)
+			ev(`CAS.{name}:{state.Name}`)
+			return r
+		end, false, item)
+	end
+end
+local function padTap(label, code)
+	key(true, code)
+	take(label .. " down")
+	key(false, code)
+	take(label .. " up")
+end
+frames(5)
+table.clear(Events)
+for _, result in { "none", "pass", "sink" } do
+	bind(result)
+	GuiService.SelectedObject = btn
+	take(`{result} select`)
+	tap(`{result} selected: Return`, KC.Return)
+	tap(`{result} selected: K`, KC.K)
+	padTap(`{result} selected: A`, KC.ButtonA)
+	padTap(`{result} selected: DPadUp`, KC.DPadUp)
+	log(`{result} still selected: {tostring(GuiService.SelectedObject)}`)
+	GuiService.SelectedObject = btn
+	box:CaptureFocus()
+	take(`{result} selected + focus`)
+	tap(`{result} selected + focused: K`, KC.K)
+	padTap(`{result} selected + focused: A`, KC.ButtonA)
+	tap(`{result} selected + focused: Return`, KC.Return)
+	box:ReleaseFocus()
+	GuiService.SelectedObject = nil
+	take(`{result} cleared`)
+end
+-- (the kit's mouse sits where its phase B starts; rur's has not come in yet)
+move(600, 450)
+take("")
+table.remove(Log)
+for _, result in { "none", "pass", "sink" } do
+	bind(result)
+	box:CaptureFocus()
+	take(`{result} focus`)
+	tap(`{result} focused: K`, KC.K)
+	padTap(`{result} focused: A`, KC.ButtonA)
+	wheel(600, 450, true)
+	take(`{result} focused: wheel over nothing`)
+	key(true, KC.K)
+	take(`{result} focused: K down`)
+	box:ReleaseFocus()
+	take(`{result} release focus`)
+	key(false, KC.K)
+	take(`{result} after: K up`)
+	key(true, KC.K)
+	take(`{result} K down`)
+	box:CaptureFocus()
+	take(`{result} capture focus`)
+	key(false, KC.K)
+	take(`{result} focused: K up`)
+	key(true, KC.ButtonA)
+	take(`{result} focused: A down`)
+	box:ReleaseFocus()
+	take(`{result} release focus 2`)
+	key(false, KC.ButtonA)
+	take(`{result} after: A up`)
+	key(true, KC.Return)
+	take(`{result} Return down`)
+	box:CaptureFocus()
+	take(`{result} capture focus 3`)
+	key(false, KC.Return)
+	take(`{result} focused: Return up`)
+	button(true, 600, 450, 0)
+	take(`{result} focused: click over nothing down`)
+	button(false, 600, 450, 0)
+	take(`{result} click over nothing up`)
+	box:ReleaseFocus()
+	take(`{result} end B`)
+end
+for _, result in { "none", "pass", "sink" } do
+	bind(result)
+	for _, spot in { { "nothing", 600, 450 }, { "SF", 150, 350 }, { "Btn", 150, 150 }, { "Box", 350, 150 } } do
+		local name, x, y = spot[1], spot[2], spot[3]
+		move(x, y)
+		take(`{result} {name}: move`)
+		button(true, x, y, 0)
+		take(`{result} {name}: left down`)
+		button(false, x, y, 0)
+		take(`{result} {name}: left up`)
+		button(true, x, y, 1)
+		take(`{result} {name}: right down`)
+		button(false, x, y, 1)
+		take(`{result} {name}: right up`)
+		wheel(x, y, true)
+		take(`{result} {name}: wheel forward`)
+		wheel(x, y, false)
+		take(`{result} {name}: wheel back`)
+	end
+	box:ReleaseFocus()
+	move(600, 450)
+	take(`{result} end C`)
+end
+CAS:UnbindAllActions()
+"##,
+    );
+    if let Err(message) = result {
+        panic!("{message}");
+    }
+}
+
+/// U01: with a button selected, which navigation inputs the bindings still get (the kit's stack2.luau, two 0.747 sessions): the
+/// selection takes the presses of the arrows, WASD, the D-pad and Thumbstick1, and ButtonSelect's when it acts; their releases but
+/// the D-pad's go on; KeypadEnter activates nothing; Thumbstick1 is processed only while the navigation holds it (a selection made
+/// and not cleared since), Thumbstick2 never. Not followed: a selected button's Left release, which these sessions (an InputAction
+/// bound to Left) read unprocessed and P6's (nothing bound) processed (backlog NAV-RELEASE-LEFT).
+#[test]
+fn context_actions_meet_a_selection_as_in_a_client() {
+    let skip = ["selected none: Left up", "selected pass: Left up", "selected sink: Left up"];
+    let result = context_action_case_skipping(
+        "stack2",
+        &skip,
+        r##"
+local KC = Enum.KeyCode
+frames(10)
+watchUIS()
+local Mouse = player:GetMouse()
+for _, s in { "KeyDown", "KeyUp" } do
+	Mouse[s]:Connect(function(a)
+		ev("Mouse." .. s .. " " .. a)
+	end)
+end
+local context = make("InputContext", PlayerGui, { Name = "Ctx" })
+for _, code in { KC.Left, KC.Up, KC.W, KC.KeypadEnter, KC.ButtonB, KC.ButtonX, KC.ButtonSelect, KC.DPadRight } do
+	local a = make("InputAction", context, { Name = "a" .. code.Name, Type = Enum.InputActionType.Bool })
+	make("InputBinding", a, { KeyCode = code })
+	a.StateChanged:Connect(function(v)
+		ev("a" .. code.Name .. ".State " .. tostring(v))
+	end)
+end
+local g = screen("S")
+local one = make("TextButton", g, { Name = "One", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 100) })
+local two = make("TextButton", g, { Name = "Two", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 100) })
+for _, b in { one, two } do
+	b.Activated:Connect(function()
+		ev(b.Name .. ".Activated")
+	end)
+end
+GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
+	ev("Selected " .. tostring(GuiService.SelectedObject))
+end)
+local function bind(result)
+	CAS:UnbindAllActions()
+	if result == "none" then
+		return
+	end
+	local r = if result == "pass" then Pass else Sink
+	for _, item in { KC.Left, KC.Up, KC.W, KC.KeypadEnter, KC.ButtonB, KC.ButtonX, KC.ButtonSelect, KC.DPadRight, KC.Thumbstick1, KC.Thumbstick2 } do
+		CAS:BindAction(item.Name, function(name, state, io)
+			ev(`CAS.{name}:{state.Name}`, io)
+			return r
+		end, false, item)
+	end
+end
+local function padTap(label, code)
+	key(true, code)
+	take(label .. " down")
+	key(false, code)
+	take(label .. " up")
+end
+local function stick(x, y, code)
+	Dispatch({ type = "stick", x = x, y = y, stick = if code == KC.Thumbstick2 then 2 else 1 })
+end
+frames(5)
+table.clear(Events)
+for _, selected in { false, true } do
+	for _, result in { "none", "pass", "sink" } do
+		bind(result)
+		local label = (if selected then "selected " else "nothing selected ") .. result
+		local function reselect()
+			if selected then
+				GuiService.SelectedObject = one
+			else
+				GuiService.SelectedObject = nil
+			end
+			take(label .. " select")
+		end
+		reselect()
+		tap(label .. ": Left", KC.Left)
+		reselect()
+		tap(label .. ": Up", KC.Up)
+		reselect()
+		tap(label .. ": W", KC.W)
+		reselect()
+		tap(label .. ": KeypadEnter", KC.KeypadEnter)
+		reselect()
+		padTap(label .. ": ButtonB", KC.ButtonB)
+		reselect()
+		padTap(label .. ": ButtonX", KC.ButtonX)
+		reselect()
+		padTap(label .. ": DPadRight", KC.DPadRight)
+		reselect()
+		stick(0.9, 0)
+		take(label .. ": stick right")
+		stick(0, 0)
+		take(label .. ": stick rest")
+		stick(0, 0.5, KC.Thumbstick2)
+		take(label .. ": stick 2")
+		stick(0, 0, KC.Thumbstick2)
+		take(label .. ": stick 2 rest")
+		reselect()
+		padTap(label .. ": ButtonSelect", KC.ButtonSelect)
+	end
+end
+GuiService.SelectedObject = nil
+CAS:UnbindAllActions()
+"##,
+    );
+    if let Err(message) = result {
+        panic!("{message}");
+    }
 }

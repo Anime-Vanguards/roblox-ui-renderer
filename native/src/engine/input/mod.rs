@@ -111,7 +111,7 @@ macro_rules! classes {
 classes!(
     GuiObject, GuiButton, TextBox, ScrollingFrame, ImageButton, CanvasGroup, ScreenGui, LayerCollector, Folder,
     UIDragDetector, InputObject, GuiBase2d, UIComponent, UIBase, CoreGui, StarterGui, Players, PlayerGui, PluginGui,
-    DockWidgetPluginGui, UserInputService, GuiService, BasePlayerGui, ContextActionService, TextLabel,
+    DockWidgetPluginGui, UserInputService, GuiService, BasePlayerGui, ContextActionService, TextLabel, InputAction,
     TextButton, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIStroke, UIGradient, UIShadow,
 );
 
@@ -269,6 +269,10 @@ pub struct Input {
     /// Whether anything was selected this session yet, and whether the mouse sent input yet (a keyboard-and-mouse client's
     /// first selection by a script: `first_selection`)
     selected_once: Cell<bool>,
+    /// The client's GUI navigation holds its inputs (Thumbstick1 gameProcessed, the bindings below it): from a selection's start
+    /// until a script or ButtonSelect clears it; a selection dropped because its object went away leaves it holding (measured, U01
+    /// and D3's st_ev)
+    navigation: Cell<bool>,
     mouse_input: Cell<bool>,
     /// The session's first selection, made before any mouse input: it holds, Idle (`first_selection`)
     quiet_selection: Cell<Option<InstanceId>>,
@@ -532,6 +536,7 @@ impl Input {
             touched: RefCell::default(),
             selected: Cell::new(None),
             selected_once: Cell::new(false),
+            navigation: Cell::new(false),
             mouse_input: Cell::new(false),
             quiet_selection: Cell::new(None),
             key_pressed: Cell::new(None),
@@ -1027,8 +1032,12 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     }
 
     cx.set_last_input_type("MouseMovement");
+    // A move the GUI did not take goes to the bindings; the legacy Mouse.Move comes before UserInputService's event, sunk or
+    // not (measured, ree issue 74's kit and U01)
+    let processed = processed || context_actions::deliver(cx, movement)?;
+    cx.fire_legacy("Move", Vec::new())?;
     cx.fire_uis(if first { n.InputBegan } else { n.InputChanged }, vec![Value::Instance(movement), Value::Bool(processed)]);
-    cx.fire_legacy("Move", Vec::new())
+    Ok(())
 }
 
 /// What a move met: the objects as they lie after it, whether a ScrollingFrame or a UIDragDetector kept it, gameProcessed
@@ -1554,11 +1563,18 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
         presses.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     }
 
-    // Measured: a click elsewhere releases the focused TextBox first (FocusLost(false, input))
-    if let Some(focused) = textbox::focused_box(cx) {
-        if sink != Some(focused) && button <= 2.0 {
-            textbox::unfocus(cx, focused, false, Some(object), true);
+    // Measured: a click elsewhere releases the focused TextBox first (FocusLost(false, input)), before the InputBegan of what it
+    // reaches (T2's jump4); one that reaches no GUI object, after the bindings ran for it (below; U01's stack)
+    let release_focus = || {
+        if let Some(focused) = textbox::focused_box(cx) {
+            if sink != Some(focused) && button <= 2.0 {
+                textbox::unfocus(cx, focused, false, Some(object), true);
+            }
         }
+    };
+    let release_late = !processed && receivers.is_empty();
+    if !release_late {
+        release_focus();
     }
 
     // The sink's MouseButton*Down, focus or DragStart come with its ScreenGui's InputBegan (measured, P6d: a lower ScreenGui's
@@ -1592,14 +1608,20 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     cx.flush_states();
 
     cx.set_last_input_type(type_name);
+    // A press the GUI did not take goes to the bindings (measured, U01: before the focused TextBox's FocusLost)
+    let sunk = !processed && context_actions::deliver(cx, object)?;
+    if release_late {
+        release_focus();
+    }
+    let processed = processed || sunk;
     // Measured (a 0.747 client, P6e): the legacy Mouse gets Button1Down / Button2Down only for a press the GUI did not
     // process, before UserInputService's InputBegan
     if !processed {
         legacy_button(cx, button, true)?;
     }
     cx.fire_uis(n.InputBegan, vec![Value::Instance(object), Value::Bool(processed)]);
-    // Measured: a press the GUI processed (a GuiButton or TextBox takes it, an Active object is under it) never
-    // reaches an InputAction
+    // Measured: a press the GUI processed (a GuiButton or TextBox takes it, an Active object is under it) or a binding sank
+    // never reaches an InputAction
     if !processed {
         deliver_to_actions(cx, button_key(cx, button), true);
     }
@@ -1817,7 +1839,9 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     cx.set_last_input_type(type_name);
     // (a button or TextBox does not process the middle button, measured P6e)
     let processed = detected.is_some() || active_under(cx, &under, button) || (button <= 2.0 && sink.is_some());
-    // (the legacy Mouse's Button*Up as its Down: a release the GUI did not process, before UserInputService's, P6e)
+    let processed = processed || context_actions::deliver(cx, object)?;
+    // (the legacy Mouse's Button*Up as its Down: a release the GUI did not process nor a binding sank, before
+    // UserInputService's, P6e)
     if !processed {
         legacy_button(cx, button, false)?;
     }
@@ -1950,9 +1974,24 @@ fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
     // Measured (a 0.747 client, notes/interaction.md "Mouse wheel"): processed when an Active object or a
     // ScrollingFrame with ScrollingEnabled is under the cursor, whether or not anything scrolled (a frame with
     // nothing to scroll or at the end of its range counts, Active or not; ScrollingEnabled = false does not)
-    let processed = list.iter().any(|&id| sinks_mouse(cx, id)) || cx.scroller_under(&met);
+    // (the focused TextBox under the cursor does not take it: measured, U01 and ree issue 74's kit, four sessions)
+    let focused = textbox::focused_box(cx);
+    let processed = list.iter().any(|&id| sinks_mouse(cx, id) && Some(id) != focused) || cx.scroller_under(&met);
+    // What the GUI did not take goes to the bindings; what neither took fires the legacy Mouse's WheelForward / Backward before
+    // UserInputService's event and turns the InputActions bound to KeyCode.MouseWheel after it (measured, U01; ree's
+    // services::input_actions::deliver_wheel)
+    let processed = processed || context_actions::deliver(cx, object)?;
+    if !processed {
+        cx.fire_legacy(if notches > 0.0 { "WheelForward" } else { "WheelBackward" }, Vec::new())?;
+    }
     cx.fire_uis(n.InputChanged, vec![Value::Instance(object), Value::Bool(processed)]);
-    cx.fire_legacy(if notches > 0.0 { "WheelForward" } else { "WheelBackward" }, Vec::new())
+    // (the engine looks for the actions with a walk over the DataModel: a place without an InputAction skips it, so a wheel
+    // costs what it did before the wheel reached actions)
+    let any_action = || cx.i.c.InputAction.is_some_and(|class| cx.engine.state.borrow_mut().dom.count_of_class(class) > 0);
+    if !processed && any_action() {
+        services::input_actions::deliver_wheel(cx.engine, notches);
+    }
+    Ok(())
 }
 
 // Keyboard
@@ -1995,11 +2034,14 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
     let position = vector3(mouse.x, mouse.y - cx.inset(), 0.0);
     cx.set_last_input_type(input_type);
 
-    let activation_key = code_name == "Return" || code_name == "KeypadEnter" || code_name == "ButtonA";
+    // A focused TextBox takes a keyboard's keys, not a gamepad's (measured, U01: ButtonA reaches the bindings and the
+    // InputActions with gameProcessed false, the box keeps its focus)
+    let typing = input_type == "Keyboard" && textbox::focused_box(cx).is_some();
+    // (KeypadEnter is no activation: the selected button stays, the bindings and InputActions get it, measured U01)
+    let activation_key = code_name == "Return" || code_name == "ButtonA";
     let selected = cx.i.selected.get();
-    let can_activate = activation_key
-        && selected.is_some_and(|s| cx.is(s, cx.i.c.GuiButton) && cx.alive(s))
-        && textbox::focused_box(cx).is_none();
+    // (a selected button's ButtonA activates it over a focused TextBox too; Return goes to the box: measured, U01)
+    let can_activate = activation_key && selected.is_some_and(|s| cx.is(s, cx.i.c.GuiButton) && cx.alive(s)) && !typing;
     let is_down = event.get("down") != Some(&Json::Bool(false));
     let center = |id: InstanceId| {
         cx.record(id, |r| (r.x + r.w / 2.0, r.y + r.h / 2.0)).unwrap_or((mouse.x, mouse.y))
@@ -2007,7 +2049,6 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
     if is_down {
         let repeat = cx.i.keys_down.borrow().iter().any(|(k, _)| *k == code);
         let mut used = false;
-        let typing = textbox::focused_box(cx).is_some();
         if typing {
             let modifiers = modifiers(cx, event);
             textbox::key(cx, &code_name, &modifiers, object)?;
@@ -2016,10 +2057,9 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         if repeat {
             return Ok(());
         }
-        // (Tab shows and hides Roblox's player list, as a client's core scripts bind it: its press is processed)
-        if code_name == "Tab" && !typing {
-            used = crate::engine::chrome::tab_pressed(cx.engine) || used;
-        }
+        // (Tab shows and hides Roblox's player list, as a client's core scripts bind it: its press is processed; whether the
+        // game's bindings still get it is not measured, they do)
+        let chrome = code_name == "Tab" && !typing && crate::engine::chrome::tab_pressed(cx.engine);
         cx.i.keys_down.borrow_mut().push((code, object));
         // Measured (a connected gamepad's button in a client): Position (0, 0, 1) and Delta (0, 0, 1) going
         // down, (0, 0, 0) and (0, 0, -1) coming up; a keyboard key's Position is the mouse's
@@ -2028,12 +2068,12 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         } else {
             cx.set_input(object, "Begin", position.clone(), Some(vector3(0.0, 0.0, 0.0)));
         }
-        let sunk = context_actions::run(cx, code, input_type, "Begin", object)?;
-        used = used || sunk;
-        if !sunk && !typing {
+        // The GUI takes a key before the bindings (measured, U01): a focused TextBox a keyboard's keys, a selection its
+        // navigation presses, a selected button its Return / ButtonA
+        if !typing {
             used = navigate_key(cx, &code_name) || used;
         }
-        let activation = can_activate && !sunk;
+        let activation = can_activate;
         let mut receivers = Vec::new();
         // Measured: Return on a selected button fires MouseButton1Down at the button's centre and
         // the button gets the key's InputBegan; the key is processed
@@ -2056,14 +2096,17 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         }
         cx.i.key_receivers.borrow_mut().insert(code, receivers);
         cx.flush_states();
-        cx.fire_uis(n.InputBegan, vec![Value::Instance(object), Value::Bool(used)]);
-        // Measured: a key a focused TextBox, a sinking ContextActionService bind or the selected button took
-        // (gameProcessed true) never reaches an InputAction
-        if !used {
-            deliver_to_actions(cx, Some(code), true);
+        // What the GUI left goes to the bindings, which may sink it
+        let sunk = !used && context_actions::deliver(cx, object)?;
+        let used = used || sunk;
+        // Measured (U01): the legacy Mouse's KeyDown for a key nothing took, before UserInputService's event; a key a focused
+        // TextBox, a selection or a sinking binding took (gameProcessed true) reaches neither it nor an InputAction
+        if !used && !chrome && input_type == "Keyboard" {
+            cx.fire_legacy("KeyDown", vec![legacy_key(cx, code)])?;
         }
-        if code_name.len() == 1 {
-            cx.fire_legacy("KeyDown", vec![Value::String(Str::from(code_name.to_lowercase()))])?;
+        cx.fire_uis(n.InputBegan, vec![Value::Instance(object), Value::Bool(used || chrome)]);
+        if !used && !chrome {
+            deliver_to_actions(cx, Some(code), true);
         }
     } else {
         let index = cx.i.keys_down.borrow().iter().position(|(k, _)| *k == code);
@@ -2074,9 +2117,11 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         } else {
             cx.set_input(object, "End", position, Some(vector3(0.0, 0.0, 0.0)));
         }
-        let sunk = context_actions::run(cx, code, input_type, "End", object)?;
-        let mut processed = textbox::focused_box(cx).is_some() || sunk || navigation_release_processed(cx, &code_name);
         let pressed = if activation_key { cx.i.key_pressed.get() } else { None };
+        // The GUI's releases (measured, U01): a focused TextBox's keyboard keys (one pressed before the focus too), the
+        // selected button's activation, the navigation keys with a selection; a key released after the focus ended goes on
+        // (with a button selected Return's release is the button's, also when the press went to a TextBox: U01)
+        let taken = typing || pressed.is_some() || can_activate || navigation_release_processed(cx, &code_name);
         if let Some(button) = pressed {
             // Measured order: MouseButton1Up (centre), InputEnded, MouseButton1Click, Activated
             cx.i.key_pressed.set(None);
@@ -2096,17 +2141,24 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
                 let count = activation_count(cx, button);
                 cx.fire(button, n.Activated, vec![Value::Instance(object), Value::Number(count)]);
             }
-            processed = true;
         }
         cx.flush_states();
+        let processed = taken || context_actions::deliver(cx, object)?;
+        if !processed && input_type == "Keyboard" {
+            cx.fire_legacy("KeyUp", vec![legacy_key(cx, code)])?;
+        }
         cx.fire_uis(n.InputEnded, vec![Value::Instance(object), Value::Bool(processed)]);
         // (a release reaches only what the key holds, so one a TextBox took releases nothing)
         deliver_to_actions(cx, Some(code), false);
-        if code_name.len() == 1 {
-            cx.fire_legacy("KeyUp", vec![Value::String(Str::from(code_name.to_lowercase()))])?;
-        }
     }
     Ok(())
+}
+
+/// The legacy Mouse's KeyDown / KeyUp argument: one byte, the KeyCode's value's low byte (measured, U01: K "k", Return
+/// "\r", Left (276) "\x14", Up "\x11", KeypadEnter "\x0f"; a gamepad's buttons fire neither)
+fn legacy_key(cx: &Cx, code: EnumItemId) -> Value {
+    let byte = (cx.engine.reflection.enum_item_info(code).value as i64 & 0xFF) as u8;
+    Value::String(Str::new(&[byte]))
 }
 
 /// A key press going down with a selection (or ButtonSelect), as a 0.747 client takes it (measured: notes/interaction.md
@@ -2126,6 +2178,7 @@ fn navigate_key(cx: &Cx, code_name: &str) -> bool {
         }
         if selected.is_some() {
             set_selected(cx, gui_service, None, "None");
+            cx.i.navigation.set(false);
             return true;
         }
         let pick = cx.auto_select();
@@ -2180,7 +2233,10 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     let released = x == 0.0 && y == 0.0;
     cx.set_input(object, if released { "End" } else { "Change" }, vector3(f64::from(x), f64::from(y), 0.0), Some(delta));
     cx.flush_states();
-    cx.fire_uis(if released { n.InputEnded } else { n.InputChanged }, vec![Value::Instance(object), Value::Bool(index == 0)]);
+    // Thumbstick1 is the selection's navigation's while it holds the stick ([`Input::navigation`]); what it leaves, Thumbstick2
+    // always, goes to the bindings (measured, U01)
+    let processed = (index == 0 && cx.i.navigation.get()) || context_actions::deliver(cx, object)?;
+    cx.fire_uis(if released { n.InputEnded } else { n.InputChanged }, vec![Value::Instance(object), Value::Bool(processed)]);
     Ok(())
 }
 
@@ -2713,6 +2769,7 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
     i.selected.set(target);
     if target.is_some() {
         i.selected_once.set(true);
+        i.navigation.set(true);
     }
     if i.quiet_selection.get().is_some_and(|quiet| Some(quiet) != target) {
         i.quiet_selection.set(None);
@@ -3024,9 +3081,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
     }
 
     // ContextActionService dispatch (context_actions.rs)
-    if let Some(actions) = c.ContextActionService {
-        context_actions::install(&mut behaviors, input, actions);
-    }
+    context_actions::install(engine, input);
 
     // The device (--device): what scripts branch on for controller and touch paths
     if let Some(uis) = c.UserInputService {
@@ -3098,6 +3153,10 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                 return raise("Unable to assign property SelectedObject. GuiObject expected");
             }
             let cx = Cx { lua, engine, i: &i };
+            // (a script's clear of a selection lets the navigation go; one of a selection already gone does not)
+            if target.is_none() && i.selected.get().is_some_and(|s| cx.alive(s)) {
+                i.navigation.set(false);
+            }
             if !target.is_some_and(|target| first_selection(&cx, id, target)) {
                 set_selected(&cx, id, target, "None");
             }
