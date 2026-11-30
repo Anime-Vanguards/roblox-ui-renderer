@@ -1585,7 +1585,7 @@
 			"status": "ok"
 		},
 		"fast/live/input/60hz-input-probe": {
-			"digest": "6a6fa939c70c36454774478bfdd83be43f5dd97da03814951258e1bad9924ea8",
+			"digest": "e204e361652f78993a2a8805076d217b1aae3568cee116ba2846f5a95e49c27e",
 			"status": "live"
 		},
 		"fast/live/interaction-textbox/120hz-click": {
@@ -3733,7 +3733,7 @@
 			"status": "error"
 		},
 		"fixtures/play/probe-input": {
-			"digest": "bccc0f83e307d8f42f6b58cc70a664fe529338da764a993f8a76654b6cfe88fc",
+			"digest": "0296f5a59a7464a93e8ddc4ac789d42f2ddfb5e7a6868162bcd1758fb6385b94",
 			"status": "ok"
 		},
 		"fixtures/play/probe-scheduler": {
@@ -4413,15 +4413,15 @@
 			"status": "ok"
 		},
 		"live/input/120hz-input-probe": {
-			"digest": "93f3a157eb97f3740e52edbb1c27e49086c33bdb8c88280106dd477651a8a707",
+			"digest": "080806fbd8db92687fb6fe041ac35b60158b5a001650693585a7a5ca10903c3f",
 			"status": "live"
 		},
 		"live/input/144hz-input-probe": {
-			"digest": "8454109c7386ce7e8ff41752d76fb2f6c04f0a2a5cf9f97c1e9c3a96cdbc6f8f",
+			"digest": "12034589ebb3c6021e82c336f075d50642b75b429ed0ac13f320faae4ca928c2",
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
-			"digest": "7d30b4601df8f41d70042bf96badaf26d508ff2d849d42d2a92b9aca13fe2eed",
+			"digest": "0fdfb93379d63014e48442d8864dbdc61ac61c1f84768d727be813b8d4b8cd5f",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-click": {
@@ -4653,7 +4653,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-30T09:53:20.830Z",
+	"recorded": "2026-11-30T13:33:42.821Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

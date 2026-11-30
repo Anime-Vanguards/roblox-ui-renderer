@@ -232,7 +232,8 @@ pub struct Input {
     /// enters them or a press reaches them (measured, P6d)
     released_idle: RefCell<FxHashSet<InstanceId>>,
     /// Hovered objects a change hid (their Visible, or an ancestor's): Idle at once, and still Idle when shown again until
-    /// the mouse moves (`visibility_changed`)
+    /// the mouse moves (`visibility_changed`); likewise a hovered object a keyboard-and-mouse client's script deselects
+    /// (`set_selected`)
     hidden_idle: RefCell<FxHashSet<InstanceId>>,
     /// Hovered objects the cursor came to below a ScrollingFrame that keeps the movement: Idle until the cursor leaves them,
     /// or a press they got ends on them (measured, T1)
@@ -265,6 +266,12 @@ pub struct Input {
     touched: RefCell<Vec<InstanceId>>,
     /// GuiService.SelectedObject and a selected button held by Return
     selected: Cell<Option<InstanceId>>,
+    /// Whether anything was selected this session yet, and whether the mouse sent input yet (a keyboard-and-mouse client's
+    /// first selection by a script: `first_selection`)
+    selected_once: Cell<bool>,
+    mouse_input: Cell<bool>,
+    /// The session's first selection, made before any mouse input: it holds, Idle (`first_selection`)
+    quiet_selection: Cell<Option<InstanceId>>,
     key_pressed: Cell<Option<InstanceId>>,
     /// GuiService.GuiNavigationEnabled and AutoSelectGuiEnabled as a script last wrote them (the engine answers
     /// both true until then, as a client does)
@@ -524,6 +531,9 @@ impl Input {
             last_input_type: Cell::new(None),
             touched: RefCell::default(),
             selected: Cell::new(None),
+            selected_once: Cell::new(false),
+            mouse_input: Cell::new(false),
+            quiet_selection: Cell::new(None),
             key_pressed: Cell::new(None),
             navigation_enabled: Cell::new(true),
             auto_select_enabled: Cell::new(true),
@@ -661,7 +671,7 @@ impl Input {
             && ![&self.stale, &self.released_idle, &self.below_held, &self.hidden_idle].iter().any(|set| set.borrow().contains(&id));
         if hovered && self.pressed_by(id) {
             "Press"
-        } else if hovered || self.selected.get() == Some(id) {
+        } else if hovered || (self.selected.get() == Some(id) && self.quiet_selection.get() != Some(id)) {
             "Hover"
         } else {
             "Idle"
@@ -2228,6 +2238,9 @@ impl Input {
             return Ok(());
         }
         let cx = Cx { lua, engine, i: self };
+        if !cx.touch_device() && matches!(event.get("type").and_then(Json::as_str), Some("move" | "down" | "up" | "wheel")) {
+            self.mouse_input.set(true);
+        }
         let result = (|| -> LuaResult<bool> {
             match event.get("type").and_then(Json::as_str) {
                 // With --device touch, `move` / `down` / `up` (button 1) of `finger` N (0 when left out) are that
@@ -2284,7 +2297,24 @@ impl Input {
         Ok(())
     }
 
-    /// Per frame (PreRender, virtual time): presented poses, the pending move, smooth scrolling,
+    /// Per frame at the engine's input phase (`Phase::Input`: after the frame's style pass, before the render-step bindings):
+    /// the mouse's pending move, as a client takes the frame's input there. Measured in a 0.747 client with native mouse input
+    /// (two sessions; ree notes/engine.md "ST4b"): MouseEnter, InputChanged and Changed "GuiState" run before the bindings,
+    /// which and RenderStepped still read the styled values of before; the state stored here restyles at the engine's state
+    /// pass, after the PreRender handlers, in this frame. A touch screen's fingers stay in the PreRender step.
+    fn take_movement(self: &Rc<Self>, lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+        let cx = Cx { lua, engine, i: self };
+        if cx.touch_device() {
+            return Ok(());
+        }
+        let (x, y) = self.mouse_location();
+        drag::settle(&cx, x, y);
+        let result = profiled("pointer", || process_move(&cx));
+        self.sync_pins(engine);
+        result
+    }
+
+    /// Per frame (PreRender, virtual time): presented poses, a touch screen's pending moves, smooth scrolling,
     /// caret blink, hidden hovered objects.
     fn step(self: &Rc<Self>, lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         let cx = Cx { lua, engine, i: self };
@@ -2307,9 +2337,12 @@ impl Input {
             if engine.options.profile.device.kind().touch() {
                 touch::step_bars(&cx);
             }
-            let (x, y) = self.mouse_location();
-            drag::settle(&cx, x, y);
-            profiled("pointer", || process_move(&cx))?;
+            // (a mouse's move was taken at the input phase: take_movement)
+            if cx.touch_device() {
+                let (x, y) = self.mouse_location();
+                drag::settle(&cx, x, y);
+                profiled("pointer", || process_move(&cx))?;
+            }
             profiled("scrolling", || scrolling::step(&cx, delta))?;
             profiled("hover", || {
                 textbox::step(&cx);
@@ -2480,8 +2513,8 @@ impl Input {
 // Install
 
 /// Input.Install: behaviours (UserInputService live state, GuiService.SelectedObject, GuiState,
-/// GetGuiObjectsAtPosition, ScrollingFrame and TextBox methods), the invalidation hooks and the
-/// PreRender step. Idempotent.
+/// GetGuiObjectsAtPosition, ScrollingFrame and TextBox methods), the invalidation hooks, the
+/// input phase's step and the PreRender step. Idempotent.
 pub fn install(engine: &Rc<Engine>) {
     if engine.input().borrow().is_some() {
         return;
@@ -2494,6 +2527,14 @@ pub fn install(engine: &Rc<Engine>) {
     }
     install_hooks(engine, &input);
     install_behaviors(engine, &input);
+    let weak = Rc::downgrade(&input);
+    engine.state.borrow_mut().sched.add_hook(
+        Phase::Input,
+        Rc::new(move |lua, engine, _| match weak.upgrade() {
+            Some(input) => input.take_movement(lua, engine),
+            None => Ok(()),
+        }),
+    );
     let weak = Rc::downgrade(&input);
     engine.state.borrow_mut().sched.add_hook(
         Phase::PreRender,
@@ -2659,10 +2700,24 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
     }
     cx.set(gui_service, i.n.SelectedObject, target.map_or(Value::Nil, Value::Instance));
     i.selected.set(target);
+    if target.is_some() {
+        i.selected_once.set(true);
+    }
+    if i.quiet_selection.get().is_some_and(|quiet| Some(quiet) != target) {
+        i.quiet_selection.set(None);
+    }
     if i.key_pressed.get().is_some() && i.key_pressed.get() != target {
         i.key_pressed.set(None);
     }
     let old = old.filter(|&o| cx.alive(o));
+    // (a hovered object deselected is Idle until the mouse moves: measured in a 0.747 client with native mouse input, two
+    // sessions, ST4b st4_select2's last case, a button selected while hovered; not measured with the D-pad)
+    if let Some(old) = old
+        && keyboard_and_mouse_play(cx)
+        && i.hovered_set.borrow().contains(&old)
+    {
+        i.hidden_idle.borrow_mut().insert(old);
+    }
     let way = cx.item("GuiNavigationDirection", direction);
     if let Some(old) = old {
         cx.fire(old, i.n.SelectionLost, vec![way.clone()]);
@@ -2694,6 +2749,49 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
         cx.update_state(target);
     }
     i.sync_pins(cx.engine);
+}
+
+/// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run is its own (measured in
+/// a 0.747 client, two sessions each; ST4b st4_select, st4_select2, st4_select3 with roblox-sim's native mouse input,
+/// st4_select3n without it): after the mouse's input (a click before it, or a move 20 frames before it) it does not hold
+/// ([`drop_first_selection`]); before any (a sim client without native input; rur's input is a real mouse's), it holds and
+/// shows Idle, with no Changed "GuiState" either way. Every later selection holds and shows Hover, in the same script or a
+/// later one (select-press measured it after keys). Whether it was such a first one.
+fn first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) -> bool {
+    let i = cx.i;
+    if i.selected_once.get() || !keyboard_and_mouse_play(cx) {
+        return false;
+    }
+    if i.mouse_input.get() {
+        drop_first_selection(cx, gui_service, target);
+    } else {
+        i.quiet_selection.set(Some(target));
+        set_selected(cx, gui_service, Some(target), "None");
+    }
+    true
+}
+
+/// A play run on a keyboard-and-mouse device (`--device desktop`), where the measured selection rules hold
+fn keyboard_and_mouse_play(cx: &Cx) -> bool {
+    !cx.engine.options.edit_mode() && cx.engine.options.profile.device.kind() == crate::engine::client_profile::DeviceKind::Desktop
+}
+
+/// A keyboard-and-mouse client's first selection after the mouse's input: SelectionGained, then SelectionLost, then Changed
+/// "GuiState" twice on the object, both reading Idle, and SelectedObject reads nil ([`first_selection`]). Not measured, chosen
+/// here: SelectedObject's Changed fires for both writes, no SelectionChanged.
+fn drop_first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) {
+    let i = cx.i;
+    i.selected_once.set(true);
+    let way = cx.item("GuiNavigationDirection", "None");
+    cx.set(gui_service, i.n.SelectedObject, Value::Instance(target));
+    cx.fire(target, i.n.SelectionGained, vec![way.clone()]);
+    cx.set(gui_service, i.n.SelectedObject, Value::Nil);
+    cx.fire(target, i.n.SelectionLost, vec![way]);
+    // (Hover as it is selected, then its own state again: two Changed "GuiState", whose handlers read the second)
+    if i.interactable(&cx.engine.state.borrow(), target) {
+        cx.set(target, i.n.GuiState, cx.item("GuiState", "Hover"));
+    }
+    cx.update_state(target);
 }
 
 fn lowest_selectable(cx: &Cx, parent: InstanceId) -> Option<InstanceId> {
@@ -2975,7 +3073,8 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
     }
 
     // GuiService.SelectedObject (measured, select-press.mjs): selecting fires SelectionGained on
-    // the new object, SelectionLost on the old one; the selected object shows GuiState Hover.
+    // the new object, SelectionLost on the old one; the selected object shows GuiState Hover. A keyboard-and-mouse
+    // client's first selection of the session is its own (first_selection).
     if let (Some(gui_service), true) = (c.GuiService, valid(n.SelectedObject)) {
         let i = input.clone();
         let setter: SetterFn = Rc::new(move |lua, engine, id, value| {
@@ -2988,7 +3087,9 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                 return raise("Unable to assign property SelectedObject. GuiObject expected");
             }
             let cx = Cx { lua, engine, i: &i };
-            set_selected(&cx, id, target, "None");
+            if !target.is_some_and(|target| first_selection(&cx, id, target)) {
+                set_selected(&cx, id, target, "None");
+            }
             Ok(())
         });
         behaviors.add_setter(gui_service, n.SelectedObject, setter);

@@ -5974,8 +5974,14 @@ assert(table.concat(Got, "\n") == table.concat(Expected, "\n"), table.concat(Got
 }
 
 /// The ST0 input cases' helpers (the styling captures' input prelude) on rur's input: `move`, `button` and `touch` send
-/// their events in the next frame, after its Heartbeat count, as a client's VirtualInputManager events arrive; `frames`
-/// steps the display (each frame runs the engine's style pass)
+/// their events in the next frame, after its Heartbeat count, as a client's VirtualInputManager events arrive; `frames` waits
+/// for Heartbeats as the captures' prelude does, while [`run_stepping`] steps the display (each frame runs the engine's style
+/// passes). A case starts between two frames, as the captures' jobs did in the sessions these tests compare with (ree's ST4b
+/// st4_order and st4_interact each have a session that started a frame later in the client's frame and logged its first pass
+/// at f0, a frame early). The Heartbeat count and the input it sends run after the deferred events of what the job did at
+/// that Heartbeat: in the captures a selection or an Interactable written right after `frames` logs its Changed "GuiState"
+/// with the count before (the client ran them before the counting handler; ree runs a Heartbeat:Wait resumption's deferred
+/// events after the Heartbeat handlers)
 const STYLE_INPUT_PRELUDE: &str = r##"
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -5983,21 +5989,22 @@ local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
--- (a client's Heartbeat:Wait() resumes before the frame's counting handler, so a line logged after frames(n) carries the
--- count of the frames before the last: counting from -1 here gives the client's numbers)
-local Frame = -1
+local Frame = 0
 local Conns = {}
 local Guis = {}
 local Log = {}
--- (input arrives in the frame it is sent in, after its Heartbeat count, as the client's VirtualInputManager events did)
+-- (input arrives in the frame it is sent in, after its Heartbeat count, as the client's VirtualInputManager events did; both
+-- after the deferred events of what the job did at that Heartbeat, as the client ran them)
 local Pending = {}
 table.insert(Conns, RunService.Heartbeat:Connect(function()
-	Frame += 1
-	local Events = Pending
-	Pending = {}
-	for _, Event in Events do
-		Dispatch(Event)
-	end
+	task.defer(function()
+		Frame += 1
+		local Events = Pending
+		Pending = {}
+		for _, Event in Events do
+			Dispatch(Event)
+		end
+	end)
 end))
 local function fmt(v)
 	local k = typeof(v)
@@ -6020,7 +6027,7 @@ local function log(...)
 end
 local function frames(n)
 	for _ = 1, n or 1 do
-		StepDisplay(1 / 60)
+		RunService.Heartbeat:Wait()
 	end
 end
 local function connect(signal, fn)
@@ -6070,6 +6077,30 @@ local function finish()
 end
 "##;
 
+/// Runs `source` with the test hooks as a client runs a job: the display steps at 60 Hz while the script waits (at most 4,000
+/// frames); panics with the script's error, else returns what it returns, as text
+fn run_stepping(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(lua, engine, script).expect("environment");
+    hooks(lua, engine, &env).expect("hooks");
+    let function = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(lua, engine, function, LuaMultiValue::new()).expect("call");
+    for _ in 0..4000 {
+        match call.outcome().unwrap() {
+            CallOutcome::Finished(values) => return values.into_iter().next().and_then(|value| value.as_string().map(|text| text.to_string_lossy())).unwrap_or_default(),
+            CallOutcome::Failed(message, _) => panic!("test script failed: {message}"),
+            CallOutcome::Pending => {
+                scheduler::step_display_duration(lua, engine, 1.0 / 60.0).expect("step");
+            }
+        }
+    }
+    panic!("test script did not finish")
+}
+
 /// Runs `source` with the test hooks; panics with the script's error, else returns what it returns, as text
 fn run_returning(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
     let script = {
@@ -6088,38 +6119,12 @@ fn run_returning(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
     }
 }
 
-/// The st_states log without its two open differences from the client (parity-backlog rur.md, ST4):
-/// - a client changes GuiState from the frame's input before that frame's style pass, so its :Hover / :Press styles apply in
-///   the frame the input arrives (MouseEnter, GuiState and StyledPropertiesChanged share a frame); rur's input takes the
-///   frame's movement in its PreRender step, after the engine's style pass, so they apply a frame later: the `.Styled` lines
-///   and the states read one frame after an input (`+1`) are left out;
-/// - a keyboard-and-mouse client's GuiService.SelectedObject leaves the object Idle (Changed "GuiState" twice, reading Idle),
-///   where rur's input shows Hover (select-press.mjs, measured with keys): B's lines while it is selected are left out.
-fn without_open_items(log: &str) -> String {
-    let mut selected = false;
-    let mut kept = Vec::new();
-    for line in log.lines() {
-        if line.contains(" STATE away ") {
-            selected = true;
-        } else if line.contains(" STATE unselected ") {
-            selected = false;
-        }
-        let lag = line.contains(".Styled ") || (line.contains(" STATE ") && line.contains(" +1 "));
-        let selection = selected && (line.contains(" B.GuiState=") || line.contains(" STATE B selected "));
-        if !lag && !selection {
-            kept.push(line);
-        }
-    }
-    kept.join("\n")
-}
-
 /// GuiState and :Hover / :Press / :NonInteractable / :Idle state styles under the mouse, as a 0.747 client runs them (ST0's
 /// st_states case with injected mouse input, captured in two roblox-sim sessions that agree): every object under the
 /// cursor is Hover, a press makes the hovered objects without a hovered descendant Press, leaving while held is Idle and
 /// coming back Press, a TextBox, an Active frame and a label take states as buttons do, Interactable false is
-/// NonInteractable under the cursor, a hidden object is Idle. Two things are open (parity-backlog rur.md, ST4), left out of
-/// the comparison by `without_open_items`: the client restyles in the frame the input arrives, rur a frame later; and a
-/// keyboard-and-mouse client's selection leaves the object Idle.
+/// NonInteractable under the cursor, a hidden object is Idle; the state styles apply in the frame the input arrives, and the
+/// session's first selection does not hold.
 #[test]
 fn style_states_states_match_a_client() {
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
@@ -6373,7 +6378,138 @@ f50 STATE B hidden while hovered B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=I
 f52 STATE B shown again B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
 f54 STATE B Active false B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
 f55 B.MouseLeave"##;
-    assert_eq!(without_open_items(&run_returning(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend"))), without_open_items(client));
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+}
+
+
+/// A keyboard-and-mouse client's selections (ree's st4_select2 case, two roblox-sim sessions with native mouse input that
+/// agree): the session's first one does not hold (SelectionGained, SelectionLost, two Changed "GuiState" reading Idle;
+/// SelectedObject nil), every later one holds and shows Hover, a frame or ten after a move, hovered or not
+#[test]
+fn style_states_selection_match_a_client() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    let case = r##"
+-- ST4b selection 2: which keyboard-and-mouse selections the client drops (SelectionGained then SelectionLost at once):
+-- the first one of a session long after the last mouse move, one a frame after a move, one ten frames after a move
+local RunService = game:GetService("RunService")
+local g = screen("ST4S2")
+local B = make("TextButton", g, { Name = "B", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 50), Text = "B" })
+local C = make("TextButton", g, { Name = "C", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 50), Text = "C" })
+for _, o in { B, C } do
+	connect(o.Changed, function(p)
+		if p == "GuiState" then
+			log(o.Name .. ".GuiState=" .. o.GuiState.Name)
+		end
+	end)
+	connect(o.SelectionGained, function() log(o.Name .. ".SelectionGained") end)
+	connect(o.SelectionLost, function() log(o.Name .. ".SelectionLost") end)
+end
+local function state(label)
+	local Selected = GuiService.SelectedObject
+	log("STATE " .. label, B.GuiState.Name, C.GuiState.Name, Selected and Selected.Name or "nil", UIS:GetLastInputType().Name,
+		tostring(GuiService.GuiNavigationEnabled), tostring(GuiService.AutoSelectGuiEnabled), tostring(UIS.KeyboardEnabled), tostring(UIS.MouseEnabled))
+end
+move(10, 10)
+frames(20)
+log("-- the session's first selection, 20 frames after the last move")
+GuiService.SelectedObject = B
+frames(3)
+state("B")
+GuiService.SelectedObject = nil
+frames(3)
+log("-- a move, then a selection the next frame")
+move(20, 20)
+frames(1)
+GuiService.SelectedObject = C
+frames(3)
+state("C a frame after a move")
+GuiService.SelectedObject = nil
+frames(3)
+log("-- a move, then a selection ten frames after")
+move(30, 30)
+frames(10)
+GuiService.SelectedObject = B
+frames(3)
+state("B ten frames after a move")
+GuiService.SelectedObject = nil
+frames(3)
+log("-- the mouse over C, then C selected")
+move(350, 125)
+frames(3)
+GuiService.SelectedObject = C
+frames(3)
+state("C hovered and selected")
+GuiService.SelectedObject = nil
+frames(3)
+move(10, 10)
+frames(2)
+return table.concat(finish(), "\n")
+"##;
+    let client = r##"f19 -- the session's first selection, 20 frames after the last move
+f19 B.SelectionGained
+f19 B.SelectionLost
+f19 B.GuiState=Idle
+f19 B.GuiState=Idle
+f22 STATE B Idle Idle nil MouseMovement true true true true
+f25 -- a move, then a selection the next frame
+f26 C.SelectionGained
+f26 C.GuiState=Hover
+f29 STATE C a frame after a move Idle Hover C MouseMovement true true true true
+f29 C.SelectionLost
+f29 C.GuiState=Idle
+f32 -- a move, then a selection ten frames after
+f42 B.SelectionGained
+f42 B.GuiState=Hover
+f45 STATE B ten frames after a move Hover Idle B MouseMovement true true true true
+f45 B.SelectionLost
+f45 B.GuiState=Idle
+f48 -- the mouse over C, then C selected
+f49 C.GuiState=Hover
+f51 C.SelectionGained
+f54 STATE C hovered and selected Idle Hover C MouseMovement true true true true
+f54 C.SelectionLost
+f54 C.GuiState=Idle"##;
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+}
+
+/// The first selection is the session's, not a script's (ree's st4_select3 case run twice in one roblox-sim session, two
+/// sessions that agree): the first run's selection does not hold, the second's, the same code, holds and shows Hover
+#[test]
+fn style_states_first_selection_is_the_sessions() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    let case = r##"
+-- ST4b selection 3: a job that selects one button of its own ScreenGui; run twice in one session (is the drop per session?)
+local g = screen("ST4S3")
+local X = make("TextButton", g, { Name = "X", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 50), Text = "X" })
+connect(X.Changed, function(p)
+	if p == "GuiState" then
+		log("X.GuiState=" .. X.GuiState.Name)
+	end
+end)
+connect(X.SelectionGained, function() log("X.SelectionGained") end)
+connect(X.SelectionLost, function() log("X.SelectionLost") end)
+move(10, 10)
+frames(5)
+GuiService.SelectedObject = X
+frames(3)
+local Selected = GuiService.SelectedObject
+log("STATE", X.GuiState.Name, Selected and Selected.Name or "nil")
+GuiService.SelectedObject = nil
+frames(3)
+return table.concat(finish(), "\n")
+"##;
+    let first = r##"f4 X.SelectionGained
+f4 X.SelectionLost
+f4 X.GuiState=Idle
+f4 X.GuiState=Idle
+f7 STATE Idle nil"##;
+    let second = r##"f4 X.SelectionGained
+f4 X.GuiState=Hover
+f7 STATE Hover X
+f7 X.SelectionLost
+f7 X.GuiState=Idle"##;
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), first);
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
 
 /// Press with stacked objects, as a 0.747 client gives it (ST0's st_states2 case, two roblox-sim sessions): a label over a
@@ -6519,7 +6655,7 @@ f48 Scroll.GuiState=Hover
 f49 STATE scrolling frame up Scroll=Hover/bt0.25
 f50 Scroll.GuiState=Idle
 f51 STATE away "##;
-    assert_eq!(run_returning(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
 /// GuiState under a finger, as a 0.747 touch client gives it (ST0's st_touch case, a --device-input touch roblox-sim client,
@@ -6610,5 +6746,5 @@ f14 STATE F touch begin B=Idle/bt0 F=Press/bt0.5
 f15 F.GuiState=Idle
 f16 STATE F touch end B=Idle/bt0 F=Idle/bt0
 f26 STATE later B=Idle/bt0 F=Idle/bt0"##;
-    assert_eq!(run_returning(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
