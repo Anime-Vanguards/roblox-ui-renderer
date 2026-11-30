@@ -177,6 +177,31 @@ end
 		"globtext.project.json": "not a valid Rojo project (globIgnorePaths: not a list of strings)",
 	};
 	for (const [file, reason] of Object.entries(refused)) assert.throws(() => rojoMounts(path.join(nested, file)), { message: `${path.join(nested, file)}: ${reason}` });
+	// An emitLegacyScripts that is no boolean, as rojo build 7.6.1 refuses it; false and null change no mount's text (nor an
+	// instance's name: the classes a `.server` / `.client` file gets are the engine's). (The engine refuses that project from
+	// its next pin on, when the case joins `refused`.) A folder's own default.project.json of that kind is no project: the
+	// folder mounts as it is (the engine's nested_project), and one of either setting names its scripts as any other.
+	const emitting = (file, value) => write(path.join("nested", file), JSON.stringify({ name: "e", emitLegacyScripts: value, tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
+	emitting("emitoff.project.json", false);
+	emitting("emitnull.project.json", null);
+	emitting("emittext.project.json", "no");
+	for (const file of ["emitoff", "emitnull"]) assert.deepEqual(rojoMounts(path.join(nested, `${file}.project.json`)), [{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") }]);
+	assert.throws(() => rojoMounts(path.join(nested, "emittext.project.json")), { message: `${path.join(nested, "emittext.project.json")}: not a valid Rojo project (emitLegacyScripts is not a boolean)` });
+	{
+		const { instancePathOf } = await import("../../cli/rojo.mjs");
+		for (const [kit, value] of [["off", false], ["on", true], ["bad", "no"]]) {
+			write(`nested/kits/${kit}/default.project.json`, JSON.stringify({ name: `Kit-${kit}`, emitLegacyScripts: value, tree: { $path: "lib" } }));
+			write(`nested/kits/${kit}/lib/Main.client.luau`, "print(1)");
+			write(`nested/kits/${kit}/lib/Run/init.server.luau`, "print(1)");
+		}
+		const kits = [{ kind: "mount", path: "ReplicatedStorage/Kits", value: path.join(nested, "kits") }];
+		const named = (kit, file) => instancePathOf(path.join(nested, "kits", kit, "lib", file), { mounts: kits })?.join(".");
+		for (const kit of ["off", "on"]) {
+			assert.equal(named(kit, "Main.client.luau"), `ReplicatedStorage.Kits.Kit-${kit}.Main`);
+			assert.equal(named(kit, path.join("Run", "init.server.luau")), `ReplicatedStorage.Kits.Kit-${kit}.Run`);
+		}
+		assert.equal(named("bad", "Main.client.luau"), "ReplicatedStorage.Kits.bad.lib.Main");
+	}
 
 	// A Wally package's own default.project.json (not a DataModel) gives way to the one DataModel project beside it that
 	// mounts the story (native/src/rojo.rs project_for_source); with two, it stays and the line names them
@@ -208,7 +233,7 @@ end
 		const engine = await ensureEngine();
 		const example = path.join(root, "examples", "rojo-wally", "default.project.json");
 		const projects = [[path.join(dir, "plugin.project.json")], [path.join(dir, "plugin.project.json"), "ServerStorage/P"], [path.join(dir, "game.project.json")], [example],
-			...["game", "full", "chain", "classes", "order", "globbed"].map(name => [path.join(nested, `${name}.project.json`)])];
+			...["game", "full", "chain", "classes", "order", "globbed", "emitoff", "emitnull"].map(name => [path.join(nested, `${name}.project.json`)])];
 		for (const [file, at] of projects) {
 			const result = spawnSync(engine, ["rojo-mounts", file, ...(at ? ["--rojo-at", at] : [])], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 0, result.stderr);

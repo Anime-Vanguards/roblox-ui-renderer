@@ -20,6 +20,10 @@
 //   below it. A `$path`'s own target and the files Rojo opens by path (a folder's init script and default.project.json)
 //   are kept. A project inside the project adds its own globs, from its own folder, for its part of the tree; a glob
 //   globset refuses refuses the project.
+// - `emitLegacyScripts` (each project file's own, true when absent or null) changes no instance's name, only the class of
+//   a `.server` / `.client` file and its init files (a Script of RunContext Server / Client when it is false, else a Script and
+//   a LocalScript), which the engine gives (the emulator's src/project.rs ScriptKind::class); one that is no boolean refuses
+//   the project, as `rojo build` 7.6.1 and the engine refuse it.
 //
 // `--mount Service/Name=<dir|file>` (repeatable, `;`-separated too) adds explicit mounts. instancePathOf names the
 // instance a run mounts a story file at, for `rur compare` to ask Studio for.
@@ -228,8 +232,10 @@ export function globMatcher(pattern) {
 }
 
 // The globs of a project file's `globIgnorePaths` (none when it names none), or the project refused as the engine
-// refuses it
+// refuses it: for those, and for an `emitLegacyScripts` that is no boolean (the emulator's emits_legacy_scripts)
 function projectGlobs(project, file) {
+	const emit = project.emitLegacyScripts;
+	if (emit !== undefined && emit !== null && typeof emit !== "boolean") throw new Error(`${file}: not a valid Rojo project (emitLegacyScripts is not a boolean)`);
 	if (project.globIgnorePaths === undefined) return [];
 	const list = project.globIgnorePaths;
 	if (!Array.isArray(list) || list.some(item => typeof item !== "string")) throw new Error(`${file}: not a valid Rojo project (globIgnorePaths: not a list of strings)`);
