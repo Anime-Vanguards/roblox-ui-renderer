@@ -597,7 +597,7 @@
 			"status": "ok"
 		},
 		"fast/edit/probe-scheduler": {
-			"digest": "2364b5ff61b79cd576d7888e295f35b0a5f8a84503cb9b7bc470ce2891278977",
+			"digest": "1540ebb5054e7bdeb556e0ab4e1c3db1235614e9df5214d8a204a8fc3cd641cc",
 			"status": "ok"
 		},
 		"fast/edit/probe-services": {
@@ -2185,7 +2185,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/probe-scheduler": {
-			"digest": "234c6dc3908e6b80d8578c4685fde915b0cfb6b7e585928cd8b89b819213b793",
+			"digest": "ba417507dd31b56d7b274f180b0af497a4dfba45225d79ae87770c40cd9fd187",
 			"status": "ok"
 		},
 		"fixtures/edit/probe-services": {
@@ -3713,19 +3713,19 @@
 			"status": "ok"
 		},
 		"fixtures/play/probe-ids": {
-			"digest": "d0607022f4eb8e5eb65d2055bbf2e7a1f2bc66a2dcfc048cc07e1f8a39038a2b",
-			"status": "ok"
+			"digest": "55ae9bbceb6f624219d0b3b792ccd7a8d069ac578d8299fdb75fa18a8180c481",
+			"status": "error"
 		},
 		"fixtures/play/probe-input": {
 			"digest": "bccc0f83e307d8f42f6b58cc70a664fe529338da764a993f8a76654b6cfe88fc",
 			"status": "ok"
 		},
 		"fixtures/play/probe-scheduler": {
-			"digest": "afdabd3ca0b7ad6ea72ef39d4aac8ba09a7e6cc3695fb286df32b36954442bf5",
+			"digest": "7adaa58f1e84df6198efd4d3a8dfa95fee93b0804a3e8f3f50e99a6a2c2ca8df",
 			"status": "ok"
 		},
 		"fixtures/play/probe-services": {
-			"digest": "e3b05b9e2c3b2c9da157dfcb05e173d93033bea6d8310cac05179e4bc037b4ff",
+			"digest": "7a01d066af53f3f2b82a2fb3cbb143859fc09ad4ff0ad0c867d9f8462c4b3401",
 			"status": "ok"
 		},
 		"fixtures/play/rects": {
@@ -4629,7 +4629,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-29T08:54:49.904Z",
+	"recorded": "2026-11-29T23:39:49.038Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

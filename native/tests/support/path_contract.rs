@@ -365,12 +365,12 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn accept(",
         0x2c016210d2cbb5dd,
     ),
-    // (options alone: `--max-output-bytes` among them, a byte count)
+    // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id)
     (
         Crate::Engine,
         "src/record/run.rs",
         "pub fn parse(",
-        0x26601053b5371ea4,
+        0xa7d73984c88ba2bb,
     ),
     (
         Crate::Engine,

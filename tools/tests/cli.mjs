@@ -164,10 +164,17 @@ end
 	writeProject("clash.project.json", { $className: "DataModel", ReplicatedStorage: { Kit: { $className: "Model", $path: "tool.project.json" } } });
 	writeProject("cycle/a.project.json", { $className: "DataModel", ReplicatedStorage: { B: { $path: "b/b.project.json" } } });
 	writeProject("cycle/b/b.project.json", { $path: "../a.project.json" });
+	// (and globIgnorePaths a glob reader refuses, as rojo build 7.6.1 refuses them; ones it reads change no mount's text)
+	const globbed = (file, globs) => write(path.join("nested", file), JSON.stringify({ name: "g", globIgnorePaths: globs, tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
+	globbed("badglob.project.json", ["**/*.spec.luau", "src/[a"]);
+	globbed("globtext.project.json", "src");
+	globbed("globbed.project.json", ["**/*.spec.luau", "src/shared/{a,b}/**"]);
 	const refused = {
 		"lower.project.json": "lower at the top of a DataModel tree is not a service",
 		"clash.project.json": `Kit has "$className": "Model" and a $path to tool.project.json, whose tree is a Tool: Rojo takes both only when the $path is a Folder`,
 		"cycle/a.project.json": `the project files' $paths form a cycle (${["a.project.json", path.join("b", "b.project.json"), "a.project.json"].join(" -> ")}): a project can't include itself`,
+		"badglob.project.json": "not a valid Rojo project (globIgnorePaths: error parsing glob 'src/[a': unclosed character class; missing ']')",
+		"globtext.project.json": "not a valid Rojo project (globIgnorePaths: not a list of strings)",
 	};
 	for (const [file, reason] of Object.entries(refused)) assert.throws(() => rojoMounts(path.join(nested, file)), { message: `${path.join(nested, file)}: ${reason}` });
 
@@ -201,7 +208,7 @@ end
 		const engine = await ensureEngine();
 		const example = path.join(root, "examples", "rojo-wally", "default.project.json");
 		const projects = [[path.join(dir, "plugin.project.json")], [path.join(dir, "plugin.project.json"), "ServerStorage/P"], [path.join(dir, "game.project.json")], [example],
-			...["game", "full", "chain", "classes", "order"].map(name => [path.join(nested, `${name}.project.json`)])];
+			...["game", "full", "chain", "classes", "order", "globbed"].map(name => [path.join(nested, `${name}.project.json`)])];
 		for (const [file, at] of projects) {
 			const result = spawnSync(engine, ["rojo-mounts", file, ...(at ? ["--rojo-at", at] : [])], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 0, result.stderr);

@@ -105,6 +105,8 @@ struct Launch {
     repo: PathBuf,
     place: Vec<String>,
     story: PathBuf,
+    /// The Rojo project's mounts as text (`place` names the project with `--rojo`), for the standby key and the hints
+    rojo: Vec<crate::rojo::Mount>,
 }
 
 impl RuntimeOptions {
@@ -158,8 +160,9 @@ impl RuntimeOptions {
         if let Some(selected) = selected_place {
             place.extend(["--place".into(), selected.name]);
         }
-        for mount in rojo_mounts.iter().flatten() {
-            place.extend(mount.arguments());
+        // (the project's tree is read again where the VM starts, with what its globIgnorePaths leave out: engine/cli.rs prepare)
+        if let (Some(file), Some(_)) = (&self.rojo, &rojo_mounts) {
+            place.extend(["--rojo".into(), std::path::absolute(file).unwrap_or_else(|_| file.clone()).to_string_lossy().into_owned()]);
         }
         if self.margin > 0 {
             place.extend(["--margin".into(), self.margin.to_string()]);
@@ -175,13 +178,15 @@ impl RuntimeOptions {
                 snapshot.to_string_lossy().into_owned(),
             ]);
         }
-        Ok(Launch { repo, place, story })
+        let rojo = rojo_mounts.unwrap_or_default();
+        Ok(Launch { repo, place, story, rojo })
     }
 
     /// The roots and mounts a run of this story gets, for a failure's hint (crate::hints)
     pub fn sources(&self) -> crate::hints::Sources {
         let Ok(launch) = self.launch() else { return Default::default() };
         let mut sources = crate::hints::Sources::default();
+        sources.mounts.extend(launch.rojo.iter().filter(|mount| !mount.instance).map(|mount| (mount.path.clone(), PathBuf::from(&mount.value))));
         for pair in launch.place.windows(2) {
             match pair[0].as_str() {
                 "--roots" => sources.roots.extend(pair[1].split(';').filter(|root| !root.is_empty()).map(PathBuf::from)),
@@ -200,6 +205,8 @@ impl RuntimeOptions {
     pub fn standby_key(&self) -> Option<StandbyKey> {
         let launch = self.launch().ok()?;
         let mut key = launch.place;
+        // (what the Rojo project mounts now: a project file edited to mount more is another project)
+        key.extend(launch.rojo.iter().flat_map(crate::rojo::Mount::arguments));
         key.push(launch.repo.to_string_lossy().into_owned());
         Some(StandbyKey(key))
     }

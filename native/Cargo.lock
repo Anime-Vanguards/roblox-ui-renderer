@@ -2077,7 +2077,7 @@ dependencies = [
 [[package]]
 name = "luau0-src"
 version = "0.22.0+luau748"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "cc",
 ]
@@ -2085,7 +2085,7 @@ dependencies = [
 [[package]]
 name = "lune-roblox"
 version = "0.3.4"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "glam",
  "lune-utils",
@@ -2102,7 +2102,7 @@ dependencies = [
 [[package]]
 name = "lune-utils"
 version = "0.3.4"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "console",
  "dunce",
@@ -2249,7 +2249,7 @@ dependencies = [
 [[package]]
 name = "mlua-sys"
 version = "0.13.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "cc",
  "cfg-if 1.0.5",
@@ -2330,6 +2330,15 @@ name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
+
+[[package]]
+name = "num-complex"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "num-conv"
@@ -3299,8 +3308,8 @@ dependencies = [
 
 [[package]]
 name = "ree-profile-view"
-version = "0.15.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+version = "0.16.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "fontdue",
  "png 0.18.1",
@@ -3309,6 +3318,12 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "renderdoc-sys"
@@ -3377,8 +3392,8 @@ dependencies = [
 
 [[package]]
 name = "roblox-engine-emulator"
-version = "0.15.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34#4a8fa93a05b57d6857f38e7fcbc3b3c44f645c34"
+version = "0.16.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=59f414b4b764dc25af7e77a7d8f3d76838b396ca#59f414b4b764dc25af7e77a7d8f3d76838b396ca"
 dependencies = [
  "base64 0.13.1",
  "cc",
@@ -3401,6 +3416,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "symphonia",
  "toml",
  "yaml-rust2",
  "zstd",
@@ -3419,8 +3435,8 @@ dependencies = [
 
 [[package]]
 name = "ror-archive"
-version = "0.10.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=36dac94d178130c05dd4b5e95aea69009609c9e6#36dac94d178130c05dd4b5e95aea69009609c9e6"
+version = "0.13.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=b3b58776965bfe52704dec7b922b120acaaa7584#b3b58776965bfe52704dec7b922b120acaaa7584"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -3433,8 +3449,8 @@ dependencies = [
 
 [[package]]
 name = "ror-mesh"
-version = "0.10.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=36dac94d178130c05dd4b5e95aea69009609c9e6#36dac94d178130c05dd4b5e95aea69009609c9e6"
+version = "0.13.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=b3b58776965bfe52704dec7b922b120acaaa7584#b3b58776965bfe52704dec7b922b120acaaa7584"
 dependencies = [
  "draco-core",
  "lz4_flex 0.13.2",
@@ -3930,6 +3946,68 @@ checksum = "68c7541fff44b35860c1a7a47a7cadf3e4a304c457b58f9870d9706ece028afc"
 dependencies = [
  "kurbo",
  "siphasher",
+]
+
+[[package]]
+name = "symphonia"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7edef6a96b696d4e0cab5ee9ebb7ca155ed95f30a6b45bbb8b97d2727f02424"
+dependencies = [
+ "lazy_static",
+ "symphonia-core",
+ "symphonia-format-ogg",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-common"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acc3fcc18ec9b8cdd48614e259c4cf0d27b71d41e5d9b120b42c5adab12d7c4"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-core"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01c412864d599d4750d0c3d684d7e093ec05e5309681ef5252cc1096a437f6e0"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "lazy_static",
+ "log",
+ "num-complex",
+ "smallvec",
+]
+
+[[package]]
+name = "symphonia-format-ogg"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5495e7f7e3c7035328d82b6d6e377eef289bb0c4105bdeb557fc93a833f994"
+dependencies = [
+ "log",
+ "symphonia-common",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-metadata"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83713a97705d77bdef7cdbc0768fd6e5a54e4cd7e48d60a806ae85639e2c87c6"
+dependencies = [
+ "lazy_static",
+ "log",
+ "regex-lite",
+ "smallvec",
+ "symphonia-core",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 //! Rojo project files (`*.project.json`) for the native commands: `--rojo <file>`, `--project <file.project.json>`
 //! and, with no project options at all, a `default.project.json` found beside the story ([`resolve_arguments`]).
-//! The project becomes engine mounts (`--mount Service/Name=<path>`, `--instance Service/Name=<ClassName>`).
+//! The project becomes engine mounts: its tree as the engine reads it ([`tree_with`]), whose mounts carry the project
+//! files' `globIgnorePaths`, in front of the run's `--mount` / `--instance` ones (engine/cli.rs `prepare`).
 //!
 //! The reader is the engine's, `roblox_engine_emulator::rojo` (`ree run --rojo` reads projects with it too),
 //! re-exported here: its rules are the Node CLI's cli/rojo.mjs, and tools/tests/cli.mjs compares the two through
@@ -10,8 +11,34 @@ use std::path::{Path, PathBuf};
 
 pub(crate) use roblox_engine_emulator::rojo::resolve;
 pub use roblox_engine_emulator::rojo::{
-    DEFAULT_PROJECT_FILE, Mount, dotted, is_project_file, mappings, missing_path, mounted_list, project_file_in, project_files_in, several_projects, wally_advice,
+    DEFAULT_PROJECT_FILE, Mount, Tree, dotted, is_project_file, mappings, missing_path, mounted_list, project_file_in, project_files_in, several_projects,
+    wally_advice,
 };
+
+/// The tree of a project file as the engine mounts it (`rojo::Tree::read_with`): its mounts in Rojo's order, each with
+/// what the project files' `globIgnorePaths` leave out of it, which [`mounts`]' text has no place for. `at` is
+/// `--rojo-at Service/Name`; each `$path` is first handed to `source` (`--git-ref`). A non-optional `$path` that is missing
+/// is skipped and reported in `warnings`, with `rur: ` in front.
+pub fn tree_with(
+    project_file: &Path,
+    at: Option<&str>,
+    warnings: &mut Vec<String>,
+    source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
+) -> Result<Tree, String> {
+    let tree = Tree::read_with(project_file, at, source)?;
+    warnings.extend(tree.missing.iter().map(|warning| format!("rur: {warning}")));
+    Ok(tree)
+}
+
+/// A mount of a [`Tree`] as text (`--mount` / `--instance`), as [`mounts`] lists it; what it leaves out is not in the text
+pub fn text_mount(mount: &crate::engine::project::Mount) -> Mount {
+    use crate::engine::project::MountTarget;
+    let (instance, value) = match &mount.target {
+        MountTarget::Path(path) => (false, path.clone()),
+        MountTarget::Class(class) => (true, class.clone()),
+    };
+    Mount { instance, path: mount.segments.join("/"), value }
+}
 
 /// The mounts of a project file, in the order cli/rojo.mjs gives them (the engine's reader). `at` is
 /// `--rojo-at Service/Name` (for a tree that is not a DataModel). A non-optional `$path` that is missing is skipped
@@ -157,7 +184,7 @@ pub enum Chosen {
     Found { why: Option<String> },
 }
 
-/// What [`resolve_arguments`] did: the arguments for the engine, and the project it mounted
+/// What [`resolve_arguments`] did: the arguments for the engine, and the project it mounted (with its mounts as text)
 #[derive(Debug)]
 pub struct Resolved {
     pub arguments: Vec<String>,
@@ -186,14 +213,17 @@ fn option<'a>(argv: &'a [String], key: &str) -> Option<&'a String> {
 /// The options that choose a run's project: with any of them nothing is detected
 const PROJECT_OPTIONS: [&str; 6] = ["--roots", "--mount", "--instance", "--project", "--place", "--rojo-at"];
 
-/// The command line of a native story command (`render`, `sequence`, `engine`, `record`) with its Rojo project as
-/// mounts: `--rojo <file>` [`--rojo-at Service/Name`], or `--project <file.project.json>` (then `--project` names the
+/// The command line of a native story command (`render`, `sequence`, `engine`, `record`) with its Rojo project resolved:
+/// `--rojo <file>` [`--rojo-at Service/Name`], or `--project <file.project.json>` (then `--project` names the
 /// project's folder, for content paths relative to it). Without any project option (`--roots`, `--mount`,
 /// `--instance`, `--project`, `--place`) and without RUR_PROJECT, a run of a `--story` or `--module` mounts the
 /// project file nearest the source (its folder or a parent of it: [`project_file_in`]), else the current directory's, unless the
 /// folder rur would take as the project already describes the run: a checkout build's default project holding the
 /// source, or a `rur.json` that declares places in the current directory (a release build's project).
-/// The project's mounts come before the `--mount`s of the command line, as in cli/rojo.mjs.
+/// The project stays `--rojo <file>` (absolute) [`--rojo-at`], after the command's own words, with no roots beside it and
+/// its folder as `--project`: the engine's options put its tree's mounts, which carry the project files'
+/// `globIgnorePaths`, before the `--mount`s of the command line (engine/cli.rs `prepare`; `rur-native record` hands it to
+/// the recorder, which reads it alike).
 pub fn resolve_arguments(argv: &[String]) -> Result<Resolved, String> {
     // `--key=value` as two arguments, for the keys read here
     let argv: Vec<String> = argv
@@ -244,20 +274,26 @@ pub fn resolve_arguments(argv: &[String]) -> Result<Resolved, String> {
         return Err(format!("Rojo project {}: no such file", file.display()));
     }
     let mut warnings = Vec::new();
-    let mounts = mounts(&file, at.as_deref(), &mut warnings)?;
-    let mut arguments: Vec<String> = mounts.iter().flat_map(Mount::arguments).collect();
+    let tree = tree_with(&file, at.as_deref(), &mut warnings, &mut |path| Ok(path))?;
+    let mounts: Vec<Mount> = tree.mounts.iter().map(text_mount).collect();
+    // (after the command's own words: the engine's parser takes a leading `engine` only first)
+    let (roots, project) = (option(&rest, "--roots").is_some(), option(&rest, "--project").is_some());
+    let mut arguments = rest;
+    arguments.extend(["--rojo".to_string(), file.to_string_lossy().into_owned()]);
+    if let Some(at) = &at {
+        arguments.extend(["--rojo-at".to_string(), at.clone()]);
+    }
     // No project roots beside the project's mounts (as the Node CLI passes them), even when it mounts nothing
-    if option(&rest, "--roots").is_none() {
+    if !roots {
         arguments.extend(["--roots".into(), String::new()]);
     }
     // The project's folder for content paths relative to it, unless the command names one
-    if option(&rest, "--project").is_none() {
+    if !project {
         let dir = project_dir.or_else(|| file.parent().map(Path::to_path_buf));
         if let Some(dir) = dir {
             arguments.extend(["--project".into(), dir.to_string_lossy().into_owned()]);
         }
     }
-    arguments.extend(rest);
     Ok(Resolved { arguments, project: Some((file, chosen, mounts)), warnings })
 }
 
@@ -334,25 +370,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `--rojo`, `--rojo=<file>` and `--project <file.project.json>` become mounts ahead of the command's own, with the
-    /// project's folder as `--project`; `--rojo-at` alone is refused
+    /// `--rojo`, `--rojo=<file>` and `--project <file.project.json>` become the run's `--rojo <file>` (absolute), with no
+    /// roots and the project's folder as `--project`, after the command's own words (a leading `engine` stays first);
+    /// resolving it again changes nothing; `--rojo-at` alone is refused
     #[test]
-    fn rojo_options_become_engine_mounts() {
+    fn rojo_options_become_the_runs_project() {
         let dir = temp_dir("arguments");
         write(&dir.join("Packages/Fusion.luau"), "return {}");
         write(&dir.join("default.project.json"), r#"{"name":"g","tree":{"$className":"DataModel","ReplicatedStorage":{"Packages":{"$path":"Packages"}}}}"#);
         let file = dir.join("default.project.json").to_string_lossy().into_owned();
         let strings = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-        for argv in [strings(&["--rojo", &file, "--mount", "Workspace/X=y"]), strings(&[&format!("--rojo={file}"), "--mount", "Workspace/X=y"]), strings(&["--project", &file, "--mount", "Workspace/X=y"])] {
+        for argv in [
+            strings(&["engine", "--rojo", &file, "--mount", "Workspace/X=y"]),
+            strings(&["engine", &format!("--rojo={file}"), "--mount", "Workspace/X=y"]),
+            strings(&["engine", "--project", &file, "--mount", "Workspace/X=y"]),
+        ] {
             let resolved = resolve_arguments(&argv).unwrap();
             let arguments = &resolved.arguments;
-            assert_eq!(arguments[0], "--mount");
-            assert!(arguments[1].starts_with("ReplicatedStorage/Packages="), "{arguments:?}");
-            assert_eq!((arguments[2].as_str(), arguments[3].as_str()), ("--roots", ""));
-            assert_eq!((arguments[4].as_str(), arguments[5].as_str()), ("--project", dir.to_string_lossy().as_ref()));
-            assert_eq!(&arguments[6..], &strings(&["--mount", "Workspace/X=y"])[..]);
+            assert_eq!(&arguments[..3], &strings(&["engine", "--mount", "Workspace/X=y"])[..]);
+            assert_eq!(arguments[3], "--rojo");
+            assert_eq!(Path::new(&arguments[4]), resolve(Path::new(""), &file), "{arguments:?}");
+            assert_eq!((arguments[5].as_str(), arguments[6].as_str()), ("--roots", ""));
+            assert_eq!((arguments[7].as_str(), arguments[8].as_str()), ("--project", dir.to_string_lossy().as_ref()));
+            assert_eq!(arguments.len(), 9);
+            let (_, _, mounts) = resolved.project.as_ref().unwrap();
+            assert_eq!(mounts.iter().map(|mount| mount.path.as_str()).collect::<Vec<_>>(), ["ReplicatedStorage/Packages"]);
             assert!(resolved.note().unwrap().ends_with(": mounted ReplicatedStorage.Packages"), "{:?}", resolved.note());
+            let parsed = |arguments: &[String]| format!("{:?}", crate::engine::cli::parse_command(arguments).unwrap());
+            assert_eq!(parsed(&resolve_arguments(arguments).unwrap().arguments), parsed(arguments));
         }
+        let at = resolve_arguments(&strings(&["--rojo", &file, "--rojo-at", "ServerStorage/Kit"])).unwrap();
+        assert_eq!(&at.arguments[2..4], &strings(&["--rojo-at", "ServerStorage/Kit"])[..]);
         assert!(resolve_arguments(&strings(&["--rojo-at", "ServerStorage/X"])).unwrap_err().contains("needs --rojo"));
         assert!(resolve_arguments(&strings(&["--rojo", &dir.join("nope.project.json").to_string_lossy()])).unwrap_err().contains("no such file"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -371,7 +419,7 @@ mod tests {
             let resolved = resolve_arguments(&strings(&["--story", &story])).unwrap();
             let (file, chosen, _) = resolved.project.as_ref().unwrap();
             assert_eq!((crate::paths::canonical_path(file).unwrap(), chosen), (crate::paths::canonical_path(&dir.join("default.project.json")).unwrap(), &Chosen::Found { why: None }));
-            assert!(resolved.arguments.iter().any(|arg| arg.starts_with("ReplicatedStorage/Packages=")));
+            assert!(resolved.arguments.windows(2).any(|pair| pair[0] == "--rojo" && pair[1].ends_with("default.project.json")), "{:?}", resolved.arguments);
             assert!(resolved.note().unwrap().contains("found beside the story"));
         }
         for option in [["--roots", ""], ["--mount", "Workspace/X=y"], ["--place", "client"]] {
@@ -410,7 +458,7 @@ mod tests {
         let strings = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
         let resolved = resolve_arguments(&strings(&["--story", &story])).unwrap();
         assert!(resolved.project.as_ref().unwrap().0.ends_with("dev.project.json"), "{:?}", resolved.project);
-        assert!(resolved.arguments.iter().any(|arg| arg.starts_with("ReplicatedStorage/Packages/Kit=")), "{:?}", resolved.arguments);
+        assert!(resolved.project.as_ref().unwrap().2.iter().any(|mount| mount.path == "ReplicatedStorage/Packages/Kit"), "{:?}", resolved.project);
         let note = resolved.note().unwrap();
         assert!(
             note.contains("(found beside the story; default.project.json beside it is the package's own tree, not a DataModel, and this is the one DataModel project there that mounts Thing.story.lua; --rojo picks another): mounted ReplicatedStorage.Packages, ReplicatedStorage.Packages.Kit"),

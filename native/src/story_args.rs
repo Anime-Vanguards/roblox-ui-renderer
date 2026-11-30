@@ -355,6 +355,25 @@ impl Context {
         Ok(mounts)
     }
 
+    /// The engine arguments of a run's mounts: its Rojo project as `--rojo <file>` [`--rojo-at`], which the engine reads
+    /// with the project files' globIgnorePaths (engine/cli.rs `prepare`), then the `--mount` entries
+    pub fn mount_args(&self, args: &Args) -> Result<Vec<String>, String> {
+        let mut result = Vec::new();
+        if let Some(file) = self.rojo_file(args) {
+            result.extend(["--rojo".to_string(), self.resolve(&file).display().to_string()]);
+            if let Some(at) = args.value("--rojo-at") {
+                result.extend(["--rojo-at".to_string(), at]);
+            }
+        }
+        for item in args.list("--mount").iter().flat_map(|value| value.split(';')).filter(|item| !item.is_empty()) {
+            match item.split_once('=').filter(|(at, _)| !at.is_empty()) {
+                Some((at, value)) => result.extend(["--mount".to_string(), format!("{at}={}", self.resolve(value).display())]),
+                None => return Err(format!("--mount {item}: expected Service/Name=<dir|file>")),
+            }
+        }
+        Ok(result)
+    }
+
     /// `--load Service/Name=<file.rbxm>` (repeatable, or `;`-separated) as engine arguments
     pub fn load_args(&self, args: &Args) -> Result<Vec<String>, Failure> {
         let mut result = Vec::new();
@@ -461,9 +480,7 @@ impl Context {
             Some(project) => result.extend(project),
             None => {
                 result.extend(["--roots".to_string(), self.project_roots(args).join(";")]);
-                for mount in self.run_mounts(args, &mut |path| Ok(path))? {
-                    result.extend(mount.arguments());
-                }
+                result.extend(self.mount_args(args)?);
             }
         }
         // A release build's run names its project, as its `rur-native render` chooses one: the Rojo project's folder, else
@@ -580,12 +597,30 @@ impl Context {
         let mut project = vec!["--roots".to_string(), mapped.join(";")];
         if let Some(file) = self.rojo_file(args) {
             let mapped = git_ref.map(&self.resolve(&file), &[], true)?;
-            let mut warnings = Vec::new();
-            let mounts = crate::rojo::mounts_with(&mapped, args.value("--rojo-at").as_deref(), &mut warnings, &mut |source| git_ref.map(&source, &[], false))?;
-            for warning in warnings {
-                crate::term::project_line(&warning);
+            let at = args.value("--rojo-at");
+            // Each `$path` extracted at the ref, beside the project file's own copy, where the engine reading that copy
+            // finds it: then the run takes `--rojo <copy>` and the engine reads its tree there, globIgnorePaths and all.
+            // A `$path` the ref's copy cannot hold (missing at the ref, so the working tree's; another repository's)
+            // keeps the project's mounts as text, which carry no globIgnorePaths.
+            let mut elsewhere = false;
+            let real = |path: &Path| crate::paths::canonical_path(path).unwrap_or_else(|_| path.to_path_buf());
+            let tree = crate::rojo::tree_with(&mapped, at.as_deref(), &mut Vec::new(), &mut |source| {
+                let found = git_ref.map(&source, &[], false)?;
+                elsewhere |= real(&found) != real(&source);
+                Ok(found)
+            })?;
+            if elsewhere {
+                // (the engine reads no project then, so the `$path`s that don't exist are said here)
+                for warning in &tree.missing {
+                    crate::term::project_line(&format!("rur: {warning}"));
+                }
+                project.extend(tree.mounts.iter().map(crate::rojo::text_mount).flat_map(|mount| mount.arguments()));
+            } else {
+                project.extend(["--rojo".to_string(), mapped.display().to_string()]);
+                if let Some(at) = at {
+                    project.extend(["--rojo-at".to_string(), at]);
+                }
             }
-            project.extend(mounts.iter().flat_map(crate::rojo::Mount::arguments));
         }
         for item in args.list("--mount").iter().flat_map(|value| value.split(';')).filter(|item| !item.is_empty()) {
             match item.split_once('=').filter(|(at, _)| !at.is_empty()) {

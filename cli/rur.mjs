@@ -89,7 +89,7 @@ import { fileURLToPath } from "node:url";
 import { fileName, OUT_DIR, sharedStatePath, stateDir } from "./paths.mjs";
 import { accountAccess, studioContentRoots, withoutCookie, CACHE_DIR } from "./assets.mjs";
 import { engineBaseArgs, ensureEngine } from "./engine.mjs";
-import { detectRojoProject, mountArgs, rojoFileOf, runMounts } from "./rojo.mjs";
+import { detectRojoProject, projectArgs, rojoFileOf, runMounts } from "./rojo.mjs";
 import { readActions, UsageError } from "./actions.mjs";
 import { diagnosticLines, missingFonts, sceneDiagnostics } from "./diagnostics.mjs";
 import { emulatorLink, pinnedCommit } from "../tools/emulator.mjs";
@@ -218,7 +218,7 @@ export function loadArgs(args) {
 // --dependencies (a bare engine run); `rur-native render` writes both into its --dir itself. `project`: the
 // roots and mounts as engine arguments, already resolved (--git-ref: cli/gitref.mjs).
 export function runtimeArgs(args, scenePath = null, project = null) {
-	const result = [...engineBaseArgs(), ...(project || ["--roots", projectRoots(args).join(";"), ...mountArgs(runMounts(args))]), ...loadArgs(args)];
+	const result = [...engineBaseArgs(), ...(project || ["--roots", projectRoots(args).join(";"), ...projectArgs(args)]), ...loadArgs(args)];
 	if (scenePath) result.push("--out", scenePath);
 	args = { ...args, viewport: resolveViewport(args) };
 	if (args.plugin !== undefined && args.plugin !== false) {
@@ -298,7 +298,7 @@ export async function record(args) {
 	const outDir = renderOutDir(args, path.join("record", name));
 	const place = args.place && args.place !== true ? String(args.place) : readPlaces(path.resolve(args.project && args.project !== true ? String(args.project) : DEFAULT_PROJECT))[0].name;
 	const runArgs = { ...args, place };
-	const argv = ["record", "--repo", ROOT, "--roots", projectRoots(runArgs).join(";"), ...mountArgs(runMounts(runArgs)), "--harness", harness, "--out", outDir];
+	const argv = ["record", "--repo", ROOT, "--roots", projectRoots(runArgs).join(";"), ...projectArgs(runArgs), "--harness", harness, "--out", outDir];
 	for (const key of ["seconds", "fps", "assets-at", "assets", "mode", "player", "place-id"]) {
 		if (args[key] !== undefined && args[key] !== true) argv.push(`--${key}`, String(args[key]));
 	}

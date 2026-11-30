@@ -254,7 +254,8 @@ pub fn parse_command(args: &[String]) -> Result<Args, String> {
 }
 
 /// The command line of a native story command with its Rojo project resolved ([`crate::rojo::resolve_arguments`]):
-/// a project given or found becomes mounts, and a line on stderr says which project was mounted where
+/// a project given or found is the run's (`--rojo`, whose tree [`prepare`] mounts), and a line on stderr says which
+/// project was mounted where
 pub fn with_rojo_project(args: &[String]) -> Result<Vec<String>, String> {
     with_rojo_project_noted(args).map(|(arguments, _)| arguments)
 }
@@ -810,6 +811,13 @@ pub const TOPBAR_HEIGHT: f64 = 58.0;
 /// default repo).
 pub fn prepare(args: &Args) -> Result<Prepared, String> {
     let mut engine = args.engine.clone();
+    // A Rojo project (`--rojo`, as rojo.rs resolve_arguments leaves it): its tree's mounts, which carry what the project
+    // files' globIgnorePaths leave out, go before the command line's `--mount`s, beside the roots it names (none unless
+    // given): the engine's own `--rojo` would also make the project's folder the place's root
+    if let Some(file) = engine.rojo.take() {
+        let tree = crate::rojo::tree_with(std::path::Path::new(&file), engine.rojo_at.take().as_deref(), &mut Vec::new(), &mut |path| Ok(path))?;
+        engine.mounts = tree.mounts.into_iter().chain(std::mem::take(&mut engine.mounts)).collect();
+    }
     // (`--glyph-scale`: the engine lays out at the glyph scale; the picture keeps `--scale`, `draw_scale`)
     if let Some(glyph_scale) = args.glyph_scale {
         engine.scale = Some(glyph_scale);
@@ -3320,5 +3328,61 @@ end
         }
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod rojo_tests {
+    use super::*;
+
+    /// A `--rojo` run mounts the project's tree as the engine reads it: what the project's globIgnorePaths match makes
+    /// nothing (a folder's init file, which Rojo opens by path, stays), and the project's mounts come before the command
+    /// line's `--mount`s, as rojo build 7.6.1 and `ree run --rojo` leave them out
+    #[test]
+    fn a_rojo_runs_glob_ignore_paths_leave_out_what_they_match() {
+        let dir = std::env::temp_dir().join(format!("rur-rojo-globs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let write = |file: &str, text: &str| {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "default.project.json",
+            r#"{"name":"g","globIgnorePaths":["**/*.spec.luau","src/tests","src/Deep/init.luau"],"tree":{"$className":"DataModel","ReplicatedStorage":{"Shared":{"$path":"src"}}}}"#,
+        );
+        for file in ["src/Card.luau", "src/Card.spec.luau", "src/tests/Run.luau", "src/Deep/init.luau", "src/Deep/Inner.spec.luau", "src/Deep/Kept.luau", "extra/Extra.spec.luau"] {
+            write(file, "return {}");
+        }
+        let repo = crate::engine::default_repo();
+        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+        let argv = vec![
+            "--repo".to_string(), text(repo.clone()),
+            "--rojo".into(), text(dir.join("default.project.json")),
+            "--mount".into(), format!("ReplicatedStorage/Extra={}", text(dir.join("extra"))),
+            "--fixture".into(), text(repo.join("fixtures/canvasgroup.luau")),
+            "--viewport".into(), "400x300".into(), "--time".into(), "0".into(), "--no-snapshots".into(),
+        ];
+        let args = parse_command(&with_rojo_project(&argv).unwrap()).unwrap();
+        let prepared = prepare(&args).unwrap();
+        let order: Vec<String> = prepared.mounts.iter().map(|mount| mount.segments.join("/")).collect();
+        assert_eq!(order, ["ReplicatedStorage/Shared", "ReplicatedStorage/Extra"]);
+        let preloaded = Preloaded::load(&args).unwrap();
+        let names: Vec<String> = {
+            let state = preloaded.engine.state.borrow();
+            (0..state.dom.slot_count())
+                .filter_map(|index| state.dom.id_at_slot(index as u32))
+                .map(|id| format!("{} {}", preloaded.engine.reflection.class(state.dom.at(id).class).name, state.dom.full_name(&preloaded.engine.reflection, id)))
+                .filter(|line| line.contains(" ReplicatedStorage."))
+                .collect()
+        };
+        for kept in ["ModuleScript ReplicatedStorage.Shared.Card", "ModuleScript ReplicatedStorage.Shared.Deep", "ModuleScript ReplicatedStorage.Shared.Deep.Kept", "ModuleScript ReplicatedStorage.Extra.Extra.spec"] {
+            assert!(names.iter().any(|name| name == kept), "{kept} is mounted: {names:?}");
+        }
+        for left_out in ["Shared.Card.spec", "Shared.tests", "Inner.spec"] {
+            assert!(!names.iter().any(|name| name.contains(left_out)), "{left_out} is left out: {names:?}");
+        }
+        drop(preloaded);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

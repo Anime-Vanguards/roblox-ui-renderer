@@ -2,8 +2,9 @@
 // instancePathOf, cli/compare.mjs storyInstancePath): Rojo projects (--rojo, --project <file.project.json>, the one
 // found beside the story), --mount, --roots and a project's rur.json places. A story no mount holds is refused before
 // Studio is asked (exit 64), and a story that does not mount in Studio is not scored against an empty capture (exit 2).
-// The names are checked against the engine's own (a render that prints every mounted script), and the command against
-// a stand-in Studio MCP bridge.
+// What a project's globIgnorePaths leave out is in no mount, as rojo build 7.6.1 leaves it out. The names are checked
+// against the engine's own (a render that prints every mounted script), and the command against a stand-in Studio MCP
+// bridge.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
@@ -30,8 +31,9 @@ const STORY = "return function(Target)\n\tlocal Frame = Instance.new(\"Frame\")\
 let server;
 try {
 	// A DataModel project (the issue's layout: the client folder under StarterPlayerScripts), a plugin's own tree, a
-	// folder mounted as a service's contents, a nested default.project.json, --mount folders and files, layout roots
-	write("game.project.json", JSON.stringify({ name: "Game", tree: { $className: "DataModel",
+	// folder mounted as a service's contents, a nested default.project.json, --mount folders and files, layout roots;
+	// globIgnorePaths that leave out spec files anywhere, a folder, and a folder's init script (which Rojo keeps)
+	write("game.project.json", JSON.stringify({ name: "Game", globIgnorePaths: ["**/*.spec.luau", "src/shared/Skip", "src/shared/Panel/init.luau"], tree: { $className: "DataModel",
 		ReplicatedStorage: { Shared: { $path: "src/shared" } },
 		StarterPlayer: { $className: "StarterPlayer", StarterPlayerScripts: { $className: "StarterPlayerScripts", Client: { $path: "src/client" } } },
 		ServerStorage: { $path: "src/server" } } }));
@@ -53,8 +55,12 @@ try {
 		"src/shared/Odd.Server.luau": STORY,
 		"src/shared/Helper.plugin.luau": "-- a plugin's script\n",
 		"src/shared/Upper.LUAU": STORY,
-		"src/shared/Kit/default.project.json": JSON.stringify({ name: "UiKit", tree: { $path: "lib" } }),
+		"src/shared/Kit/default.project.json": JSON.stringify({ name: "UiKit", globIgnorePaths: ["lib/Secret.story.luau"], tree: { $path: "lib" } }),
 		"src/shared/Kit/lib/Button.story.luau": STORY,
+		"src/shared/Kit/lib/Button.spec.luau": STORY,
+		"src/shared/Kit/lib/Secret.story.luau": STORY,
+		"src/shared/Card/Card.spec.luau": STORY,
+		"src/shared/Skip/Gone.story.luau": STORY,
 		"src/shared/Kit/Other.story.luau": STORY,
 		"src/server/Tool.story.luau": STORY,
 		"src/server/init.luau": "return {}\n",
@@ -97,8 +103,10 @@ try {
 	for (const [file, full] of Object.entries(expected)) assert.equal(name(file), full, file);
 	// Not mounted: an init script after the folder's first one, what a .git holds (an empty Folder), a script suffix in
 	// upper case, what a nested project doesn't map, a service folder's own init script, a file at a root's top, a file
-	// outside every mount
-	for (const file of ["src/shared/Panel/init.server.luau", "src/shared/.git/Inside.story.luau", "src/shared/Upper.LUAU", "src/shared/Kit/Other.story.luau", "src/server/init.luau", "layout/Loose.story.luau", "stories/Outside.story.luau"]) {
+	// outside every mount, what globIgnorePaths leave out (the project's, also inside the nested project, and the nested
+	// project's own)
+	const ignored = ["src/shared/Card/Card.spec.luau", "src/shared/Skip/Gone.story.luau", "src/shared/Kit/lib/Button.spec.luau", "src/shared/Kit/lib/Secret.story.luau"];
+	for (const file of ["src/shared/Panel/init.server.luau", "src/shared/.git/Inside.story.luau", "src/shared/Upper.LUAU", "src/shared/Kit/Other.story.luau", "src/server/init.luau", "layout/Loose.story.luau", "stories/Outside.story.luau", ...ignored]) {
 		assert.equal(name(file), null, file);
 	}
 
@@ -160,7 +168,7 @@ return function() end
 	const scripts = output.map(entry => String(entry.message)).filter(message => message.startsWith("MOUNTED ")).map(message => message.slice("MOUNTED ".length).split(/ (.*)/s));
 	const mounted = new Set(scripts.map(([, full]) => full));
 	for (const [file, full] of Object.entries(expected)) assert.ok(mounted.has(full), `the engine mounts ${file} at ${full} (it mounted ${[...mounted].join(", ")})`);
-	for (const unmounted of ["Inside.story", "Upper", "Other.story", "Loose.story"]) assert.ok(![...mounted].some(full => full.endsWith(unmounted)), unmounted);
+	for (const unmounted of ["Inside.story", "Upper", "Other.story", "Loose.story", "Card.spec", "Gone.story", "Skip", "Button.spec", "Secret.story"]) assert.ok(![...mounted].some(full => full.endsWith(unmounted)), unmounted);
 	// (the folder's first init script alone makes Panel; the plugin's is a Script, `.Server.luau` a module)
 	const classes = full => scripts.filter(([, name]) => name === full).map(([kind]) => kind);
 	assert.deepEqual(classes("ReplicatedStorage.Shared.Panel"), ["ModuleScript"]);
@@ -259,4 +267,4 @@ return function() end
 	server?.close();
 	fs.rmSync(dir, { recursive: true, force: true });
 }
-console.log("compare projects: ok (Rojo projects, nested projects, --mount, --roots, places, detection, the engine's names, exit 2 and 64)");
+console.log("compare projects: ok (Rojo projects, nested projects, globIgnorePaths, --mount, --roots, places, detection, the engine's names, exit 2 and 64)");

@@ -13,6 +13,13 @@
 //   DataModel tree. Chains are followed; project files whose `$path`s form a cycle are refused.
 // - `{ "optional": path }` is skipped when missing; `$properties`, `$attributes` and
 //   `$ignoreUnknownInstances` are ignored.
+// - `globIgnorePaths` leaves out what `rojo build` 7.6.1 leaves out (the emulator's src/project/ignore_paths.rs):
+//   each glob (globset 0.4.14's syntax: `*` and `?` cross `/`, `**/` any folders, `/**` what is below) is matched
+//   with the path of each file or folder a mounted folder lists, from the project file's folder on and spelled as the
+//   `$path`s spell it (`../shared/a.luau` below `"$path": "../shared"`); what matches makes nothing, nor does anything
+//   below it. A `$path`'s own target and the files Rojo opens by path (a folder's init script and default.project.json)
+//   are kept. A project inside the project adds its own globs, from its own folder, for its part of the tree; a glob
+//   globset refuses refuses the project.
 //
 // `--mount Service/Name=<dir|file>` (repeatable, `;`-separated too) adds explicit mounts. instancePathOf names the
 // instance a run mounts a story file at, for `rur compare` to ask Studio for.
@@ -98,22 +105,197 @@ function readProject(file) {
 	}
 }
 
+// Whether `c` separates a path's names, as globset and Rust's Path take it (`\` too on Windows)
+const isSeparator = c => c === "/" || (path.sep === "\\" && c === "\\");
+
+// A glob of `globIgnorePaths` as `rojo build` 7.6.1 reads one (globset 0.4.14's Glob::new, the emulator's
+// src/project/ignore_paths.rs): a function telling whether it matches a whole `/`-separated path, byte by byte (`?` one
+// byte, `*` any bytes, `/` too, `**` between separators any folders, `/**` at the end what is below, `[a-c]` / `[!a-c]` one
+// byte, `{a,b}` either; `\` a separator on Windows, else an escape). Throws globset's words for a glob it refuses.
+export function globMatcher(pattern) {
+	const open = [[]];
+	const chars = [...pattern];
+	let index = 0;
+	let last, before;
+	const next = () => {
+		before = last;
+		last = chars[index++];
+		return last;
+	};
+	const push = part => open[open.length - 1].push(part);
+	const stars = () => {
+		const prior = before;
+		if (chars[index] !== "*") return push({ kind: "star" });
+		next();
+		const following = chars[index];
+		const parts = open[open.length - 1];
+		const first = parts.length === 0;
+		if (first && (following === undefined || isSeparator(following))) {
+			push({ kind: "folders" });
+			next();
+			return;
+		}
+		const inGroup = open.length > 1;
+		// (`**` not between separators is two `*`)
+		if (!first && ((prior !== undefined && isSeparator(prior)) || (inGroup && (prior === "," || prior === "{")))) {
+			const end = following === undefined || (inGroup && (following === "," || following === "}"));
+			if (end || isSeparator(following)) {
+				// (what is before it is the separator, or a `**/` before that one, which this one adds nothing to)
+				const popped = parts.pop();
+				parts.push(popped && (popped.kind === "folders" || popped.kind === "below") ? popped : { kind: end ? "below" : "between" });
+				if (!inGroup || !end) next();
+				return;
+			}
+		}
+		push({ kind: "star" });
+		push({ kind: "star" });
+	};
+	const characterClass = () => {
+		const negated = chars[index] === "!" || chars[index] === "^";
+		if (negated) next();
+		const ranges = [];
+		let first = true, inRange = false;
+		for (;;) {
+			const c = next();
+			if (c === undefined) throw new Error("unclosed character class; missing ']'");
+			if (c === "]" && !first) break;
+			if (c === "-" && !first && !inRange) inRange = true;
+			else if (inRange) {
+				inRange = false;
+				const range = ranges[ranges.length - 1];
+				if (range) {
+					range[1] = c;
+					if (range[1].codePointAt(0) < range[0].codePointAt(0)) throw new Error(`invalid range; '${range[0]}' > '${range[1]}'`);
+				}
+			} else ranges.push([c, c]);
+			first = false;
+		}
+		if (inRange) ranges.push(["-", "-"]);
+		push({ kind: "class", negated, ranges });
+	};
+	for (let c; (c = next()) !== undefined;) {
+		if (c === "?") push({ kind: "any" });
+		else if (c === "*") stars();
+		else if (c === "[") characterClass();
+		else if (c === "{" && open.length > 1) throw new Error("nested alternate groups are not allowed");
+		else if (c === "{") open.push([]);
+		// (a `}` without a `{` is nothing)
+		else if (c === "}") push({ kind: "either", groups: open.splice(1) });
+		else if (c === "," && open.length > 1) open.push([]);
+		else if (c === "\\" && path.sep === "\\") push({ kind: "literal", c: "/" });
+		else if (c === "\\") {
+			const escaped = next();
+			if (escaped === undefined) throw new Error("dangling '\\'");
+			push({ kind: "literal", c: escaped });
+		} else push({ kind: "literal", c });
+	}
+	if (open.length !== 1) throw new Error("unclosed alternate group; missing '}' (maybe escape '{' with '[{]'?)");
+	// As a regular expression over the path's UTF-8 bytes, each a latin1 character
+	const byte = value => `\\x${value.toString(16).padStart(2, "0")}`;
+	const bytes = text => [...Buffer.from(text, "utf8")];
+	const emit = parts => parts.map(part => {
+		switch (part.kind) {
+			case "literal": return bytes(part.c).map(byte).join("");
+			case "any": return "[\\s\\S]";
+			case "star": return "[\\s\\S]*";
+			case "folders": return "(?:|[\\s\\S]*/)";
+			case "below": return "/[\\s\\S]*";
+			case "between": return "/(?:|[\\s\\S]*/)";
+			case "class": {
+				// (globset writes a class's characters out as their bytes: `[é]` is either byte of é, and a range runs
+				// from its first character's last byte to its last character's first)
+				const set = new Array(256).fill(part.negated);
+				for (const [first, lastChar] of part.ranges) {
+					const low = bytes(first), high = bytes(lastChar);
+					if (first === lastChar) {
+						for (const value of low) set[value] = !part.negated;
+						continue;
+					}
+					for (const value of [...low.slice(0, -1), ...high.slice(1)]) set[value] = !part.negated;
+					for (let value = low[low.length - 1]; value <= high[0]; value++) set[value] = !part.negated;
+				}
+				const members = set.flatMap((on, value) => (on ? [byte(value)] : []));
+				return members.length ? `[${members.join("")}]` : "(?!)";
+			}
+			// (an empty alternative is none: `{,a}` is `a`)
+			case "either": return `(?:${part.groups.filter(group => group.length).map(emit).join("|")})`;
+		}
+		return "";
+	}).join("");
+	const parts = open[0];
+	const regex = new RegExp(`^(?:${parts.length === 1 && parts[0].kind === "folders" ? "[\\s\\S]*" : emit(parts)})$`);
+	return text => regex.test(Buffer.from(text, "utf8").toString("latin1"));
+}
+
+// The globs of a project file's `globIgnorePaths` (none when it names none), or the project refused as the engine
+// refuses it
+function projectGlobs(project, file) {
+	if (project.globIgnorePaths === undefined) return [];
+	const list = project.globIgnorePaths;
+	if (!Array.isArray(list) || list.some(item => typeof item !== "string")) throw new Error(`${file}: not a valid Rojo project (globIgnorePaths: not a list of strings)`);
+	return list.map(pattern => {
+		try {
+			return { pattern, matches: globMatcher(pattern) };
+		} catch (error) {
+			throw new Error(`${file}: not a valid Rojo project (globIgnorePaths: error parsing glob '${pattern}': ${error.message})`);
+		}
+	});
+}
+
+// Paths spelled as Rust's Path spells them, where the engine matches globs with them: joined without normalizing
+// (`a/./b` stays), names compared one by one (`.` names and repeated separators skipped)
+const spelling = {
+	// Each name of `text` with where it ends: `.` names after the first are skipped, as Path::components does
+	names(text) {
+		const names = [];
+		let start = 0;
+		for (let at = 0; at <= text.length; at++) {
+			if (at < text.length && !isSeparator(text[at])) continue;
+			const name = text.slice(start, at);
+			if (name && !(name === "." && names.length)) names.push({ name, start, end: at });
+			start = at + 1;
+		}
+		return names;
+	},
+	join: (base, relative) => (path.isAbsolute(relative) ? relative : !base ? relative : isSeparator(base[base.length - 1]) ? base + relative : base + path.sep + relative),
+	parent(text) {
+		const names = spelling.names(text);
+		return names.length > 1 ? text.slice(0, names[names.length - 2].end) : "";
+	},
+	// `text` past `base`'s names, from its next name on; null when it doesn't start with them (a drive letter's case aside)
+	strip(text, base) {
+		const names = spelling.names(text), prefix = spelling.names(base);
+		const same = (a, b, at) => a === b || (at === 0 && /^[A-Za-z]:$/.test(a) && a.toLowerCase() === b.toLowerCase());
+		if (prefix.length > names.length || prefix.some((part, at) => !same(part.name, names[at].name, at))) return null;
+		return names.length === prefix.length ? "" : text.slice(names[prefix.length].start);
+	},
+	// The prefix a glob's paths start with below `folder`: its path from `base` on, up to the separator before a name
+	prefix(base, folder) {
+		const entry = spelling.strip(spelling.join(folder, "x"), base);
+		return entry === null ? null : entry.slice(0, -1).replaceAll("\\", "/");
+	},
+};
+
 // [{ kind: "mount" | "instance", path: "Service/Name", value }] for a project file, in the order Rojo builds its tree
 // (`onPath(source)` sees every $path before it is checked: --git-ref extracts it there; `quiet` leaves out the
-// warnings for $paths that don't exist)
+// warnings for $paths that don't exist; `ignored`: each mount also lists what the project files' globIgnorePaths leave
+// out of it, as `ignored: [{ pattern, matches, prefix }]`, each glob with the path its entries start with, which
+// `rur-native rojo-mounts` has no place for)
 //
 // The tree is built first, then placed (the engine's rojo.rs walk): a node is { className, source, children },
-// its source { kind: "found" | "missing" | "skipped", path } for a `$path` that isn't a project file, else null.
-export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
+// its source { kind: "found" | "missing" | "skipped", path, ignored } for a `$path` that isn't a project file, else null.
+export function rojoMounts(projectFile, { at, onPath, quiet, ignored: listIgnored } = {}) {
 	const file = path.resolve(projectFile);
 	const project = readProject(file);
 	if (!isObject(project) || !isObject(project.tree)) throw new Error(`${file}: not a Rojo project (no "tree")`);
 	// The project files the node being built sits in, the outermost first
 	const files = [{ file, real: identity(file) }];
-	// Node `name` (its `$path`s relative to `base`) as Rojo builds it (snapshot_project_node in Rojo's
-	// src/snapshot_middleware/project.rs): a `$path` to another project file makes the node that project's tree, and
-	// the node's own children follow its children, by name (byName)
-	const build = (node, name, base) => {
+	// Their globIgnorePaths, each with its project file's folder as the `$path`s to it spell it
+	const globs = projectGlobs(project, file).map(glob => ({ ...glob, folder: path.dirname(file) }));
+	// Node `name` (its `$path`s relative to `base`, which the project files' `$path`s spell `spelled`) as Rojo builds it
+	// (snapshot_project_node in Rojo's src/snapshot_middleware/project.rs): a `$path` to another project file makes the
+	// node that project's tree, and the node's own children follow its children, by name (byName)
+	const build = (node, name, base, spelled) => {
 		const built = { className: typeof node.$className === "string" ? node.$className : undefined, source: null, children: [] };
 		const optional = isObject(node.$path);
 		const pathValue = optional ? node.$path.optional : node.$path;
@@ -123,21 +305,26 @@ export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
 			if (!fs.existsSync(source)) {
 				built.source = { kind: optional ? "skipped" : "missing", path: source };
 			} else if (isRojoProject(source)) {
-				const referenced = buildProject(source);
+				const referenced = buildProject(source, spelling.join(spelled, pathValue));
 				built.className = combinedClass(name, built.className, referenced.className, source);
 				built.source = referenced.source;
 				built.children = referenced.children;
 			} else {
-				built.source = { kind: "found", path: source };
+				const at = spelling.join(spelled, pathValue);
+				const ignored = globs.flatMap(glob => {
+					const prefix = spelling.prefix(glob.folder, at);
+					return prefix === null ? [] : [{ pattern: glob.pattern, matches: glob.matches, prefix }];
+				});
+				built.source = { kind: "found", path: source, ignored, spelled: at };
 			}
 		}
 		const own = Object.entries(node).filter(([childName, child]) => !childName.startsWith("$") && isObject(child));
-		for (const [childName, child] of own.sort(byName)) built.children.push([childName, build(child, childName, base)]);
+		for (const [childName, child] of own.sort(byName)) built.children.push([childName, build(child, childName, base, spelled)]);
 		return built;
 	};
-	// The tree of project file `source`, which a `$path` names; nothing for a file without a tree. A file already
-	// among `files` is refused: a project can't include itself.
-	const buildProject = source => {
+	// The tree of project file `source`, which a `$path` names (`spelled`: as the `$path`s to it spell it); nothing for a
+	// file without a tree. A file already among `files` is refused: a project can't include itself.
+	const buildProject = (source, spelled) => {
 		const real = identity(source);
 		const first = files.findIndex(seen => seen.real === real);
 		if (first >= 0) {
@@ -147,11 +334,15 @@ export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
 		if (files.length > MAX_PROJECT_NESTING) throw new Error(`${file}: project nesting too deep`);
 		const referenced = readProject(source);
 		if (!isObject(referenced) || !isObject(referenced.tree)) return { className: undefined, source: null, children: [] };
+		const folder = spelling.parent(spelled) || path.dirname(source);
+		const outer = globs.length;
+		globs.push(...projectGlobs(referenced, source).map(glob => ({ ...glob, folder })));
 		files.push({ file: source, real });
 		try {
-			return build(referenced.tree, "tree", path.dirname(source));
+			return build(referenced.tree, "tree", path.dirname(source), folder);
 		} finally {
 			files.pop();
+			globs.length = outer;
 		}
 	};
 	// Rojo's rule for a node whose `$path` names a project: the project root's class, or the node's own `$className`
@@ -168,13 +359,13 @@ export function rojoMounts(projectFile, { at, onPath, quiet } = {}) {
 	// The mounts of built node `node` at instance path `segments`, then its children's below it
 	const place = (node, segments) => {
 		const at = segments.join("/");
-		if (node.source?.kind === "found") mounts.push({ kind: "mount", path: at, value: node.source.path });
+		if (node.source?.kind === "found") mounts.push({ kind: "mount", path: at, value: node.source.path, ...(listIgnored ? { ignored: node.source.ignored, spelled: node.source.spelled } : {}) });
 		else if (node.source?.kind === "missing") missing.push([at, node.source.path]);
 		else if (!node.source && node.className !== undefined && segments.length > 1) mounts.push({ kind: "instance", path: at, value: node.className });
 		for (const [name, child] of node.children) place(child, [...segments, name]);
 	};
 	// (the root's class is the one its project files give: a tree that is a `$path` to a DataModel project is one)
-	const tree = build(project.tree, "tree", path.dirname(file));
+	const tree = build(project.tree, "tree", path.dirname(file), path.dirname(file));
 	if (tree.className === "DataModel") {
 		for (const [name, child] of tree.children) {
 			if (!isService(name)) throw new Error(`${file}: ${name} at the top of a DataModel tree is not a service`);
@@ -239,11 +430,18 @@ export function rojoFileOf(args) {
 	return args.rojo && args.rojo !== true ? String(args.rojo) : isRojoProject(args.project) ? String(args.project) : null;
 }
 
-// Every mount of a run: --rojo <file> (or --project <file.project.json>) and --mount entries (`quiet`: rojoMounts')
+// Every mount of a run: --rojo <file> (or --project <file.project.json>) and --mount entries (`quiet`: rojoMounts'); a
+// Rojo project's mounts list what its globIgnorePaths leave out (rojoMounts' `ignored`)
 export function runMounts(args, { onPath, quiet } = {}) {
 	const mounts = [];
 	const rojo = rojoFileOf(args);
-	if (rojo) mounts.push(...rojoMounts(rojo, { at: args["rojo-at"], onPath, quiet }));
+	if (rojo) mounts.push(...rojoMounts(rojo, { at: args["rojo-at"], onPath, quiet, ignored: true }));
+	return [...mounts, ...explicitMounts(args)];
+}
+
+// A run's --mount entries
+function explicitMounts(args) {
+	const mounts = [];
 	const explicit = args.mount === undefined || args.mount === true ? [] : (Array.isArray(args.mount) ? args.mount : [args.mount]);
 	for (const item of explicit.flatMap(value => String(value).split(";")).filter(Boolean)) {
 		const index = item.indexOf("=");
@@ -349,12 +547,27 @@ function initNames(dir) {
 	}
 }
 
+// The path a glob rule's entries start with in folder `dir` (the emulator's IgnoreRule::prefix_of): its prefix, then the
+// folder's path below the rule's `root`; null for a folder outside it
+function prefixOf(rule, dir) {
+	const relative = path.relative(rule.root, dir);
+	if (relative === "") return rule.prefix;
+	return relative.startsWith("..") || path.isAbsolute(relative) ? null : `${rule.prefix}${relative.split(path.sep).join("/")}/`;
+}
+
+// Whether globIgnorePaths `rules` leave entry `name` of folder `dir` out (the emulator's LeftOut)
+const leftOut = (rules, dir, name) => rules.some(rule => {
+	const prefix = prefixOf(rule, dir);
+	return prefix !== null && rule.matches(prefix + name);
+});
+
 // Where `target` is when folder `dir`, which holds a default.project.json, mounts as that project (Rojo mounts such a
 // folder as its project "instead of anything else in it"; the engine's nested_project): below its mounts (rojoMounts),
 // placed at `parent` and then the project's `name`, else `name` (`named`: the name the folder mounts under, kept).
 // undefined when the engine mounts the folder as it is (no project there, an unreadable one, a DataModel tree, nested
-// too deep); null when the project doesn't mount `target`.
-function nestedPath(target, dir, parent, name, depth, named) {
+// too deep); null when the project doesn't mount `target`. `rules`, the globIgnorePaths around the folder, go on
+// below the project's `$path`s, beside the project's own.
+function nestedPath(target, dir, parent, name, depth, named, rules = []) {
 	let file;
 	try {
 		file = fs.readdirSync(dir).find(entry => entry.toLowerCase() === "default.project.json");
@@ -369,14 +582,22 @@ function nestedPath(target, dir, parent, name, depth, named) {
 		const project = readProject(file);
 		if (!isObject(project) || !isObject(project.tree)) return undefined;
 		const at = [...parent, named || typeof project.name !== "string" ? name : project.name];
-		mounts = rojoMounts(file, { at: at.join("/"), quiet: true });
+		mounts = rojoMounts(file, { at: at.join("/"), quiet: true, ignored: true });
 	} catch {
 		return undefined;
 	}
 	for (const mount of mounts) {
 		if (mount.kind !== "mount") continue;
+		const root = path.resolve(mount.value);
+		// (the rules around the folder, their paths going on along the `$path`, then the project's own)
+		const along = spelling.prefix(dir, mount.spelled);
+		const carried = along === null ? [] : rules.flatMap(rule => {
+			const before = prefixOf(rule, dir);
+			return before === null ? [] : [{ ...rule, root, prefix: before + along }];
+		});
+		const own = mount.ignored.map(rule => ({ ...rule, root }));
 		// (a `$path` of "." is the folder itself, mounted as it is)
-		const found = mountedPath(target, mount.path.split("/"), path.resolve(mount.value), depth + 1, path.resolve(mount.value) === path.resolve(dir));
+		const found = mountedPath(target, mount.path.split("/"), root, depth + 1, root === path.resolve(dir), [...carried, ...own]);
 		if (found) return found;
 	}
 	return null;
@@ -384,8 +605,10 @@ function nestedPath(target, dir, parent, name, depth, named) {
 
 // The instance path of `target` when the engine mounts `value` (a file or folder) at instance path `at` (the emulator's
 // src/project.rs mount_at: a folder at a service gives the service its contents, else it becomes the instance named
-// last), or null when it doesn't mount it there. `plain`: the folder's own default.project.json is not read.
-function mountedPath(target, at, value, depth = 0, plain = false) {
+// last), or null when it doesn't mount it there. `plain`: the folder's own default.project.json is not read. `rules`:
+// the globIgnorePaths that reach the folder ({ matches, prefix, root }), which leave out the entries they match and
+// what is below them, but not a file Rojo opens by path (the folder's init script).
+function mountedPath(target, at, value, depth = 0, plain = false, rules = []) {
 	const parts = partsBelow(value, target);
 	if (!parts) return null;
 	// A file mounts under its mount's name (never as a service)
@@ -393,7 +616,7 @@ function mountedPath(target, at, value, depth = 0, plain = false) {
 	// (names starting with a dot mount as any other, but nothing in a .git below the mount: it mounts as an empty Folder)
 	if (parts.slice(0, -1).includes(".git")) return null;
 	if (at.length > 1 && !plain) {
-		const nested = nestedPath(target, value, at.slice(0, -1), at[at.length - 1], depth, true);
+		const nested = nestedPath(target, value, at.slice(0, -1), at[at.length - 1], depth, true, rules);
 		if (nested !== undefined) return nested;
 	}
 	const segments = [...at];
@@ -407,13 +630,15 @@ function mountedPath(target, at, value, depth = 0, plain = false) {
 				const names = initNames(dir);
 				if (INIT_SCRIPTS.find(init => names.includes(init)) === key) return segments;
 			}
+			if (leftOut(rules, dir, part)) return null;
 			// Any other script is a child by its own rule (init.story.luau a ModuleScript "init.story"), but an init file
 			// spelled exactly makes no child of its own (an Init.luau its folder found is also a child "Init")
 			const name = scriptName(part);
 			return name === null || INIT_SCRIPTS.includes(part) ? null : [...segments, name];
 		}
+		if (leftOut(rules, dir, part)) return null;
 		dir = path.join(dir, part);
-		const nested = nestedPath(target, dir, segments, part, depth, false);
+		const nested = nestedPath(target, dir, segments, part, depth, false, rules);
 		if (nested !== undefined) return nested;
 		segments.push(part);
 	}
@@ -437,7 +662,9 @@ export function instancePathOf(file, { roots = [], mounts = [] } = {}) {
 	for (const target of new Set([resolved, real])) {
 		for (const mount of mounts) {
 			if (mount.kind !== "mount") continue;
-			const found = mountedPath(target, String(mount.path).split(/[/\\]/).filter(Boolean), path.resolve(mount.value));
+			const root = path.resolve(mount.value);
+			const rules = (mount.ignored || []).map(rule => ({ ...rule, root }));
+			const found = mountedPath(target, String(mount.path).split(/[/\\]/).filter(Boolean), root, 0, false, rules);
 			if (found) return found;
 		}
 		for (const root of roots) {
@@ -453,4 +680,16 @@ export function instancePathOf(file, { roots = [], mounts = [] } = {}) {
 // Engine arguments for the mounts
 export function mountArgs(mounts) {
 	return mounts.flatMap(mount => [mount.kind === "instance" ? "--instance" : "--mount", `${mount.path}=${mount.value}`]);
+}
+
+// Engine arguments for a run's mounts: its Rojo project as `--rojo <file>` [`--rojo-at Service/Name`], whose tree the
+// engine reads with what its globIgnorePaths leave out (native/src/rojo.rs; a project it refuses is refused here first,
+// runMounts), then the --mount entries
+export function projectArgs(args) {
+	const explicit = mountArgs(explicitMounts(args));
+	const rojo = rojoFileOf(args);
+	if (!rojo) return explicit;
+	rojoMounts(rojo, { at: args["rojo-at"], quiet: true });
+	const at = args["rojo-at"] && args["rojo-at"] !== true ? ["--rojo-at", String(args["rojo-at"])] : [];
+	return ["--rojo", path.resolve(rojo), ...at, ...explicit];
 }
