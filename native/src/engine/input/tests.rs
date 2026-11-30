@@ -5976,12 +5976,11 @@ assert(table.concat(Got, "\n") == table.concat(Expected, "\n"), table.concat(Got
 /// The ST0 input cases' helpers (the styling captures' input prelude) on rur's input: `move`, `button` and `touch` send
 /// their events in the next frame, after its Heartbeat count, as a client's VirtualInputManager events arrive; `frames` waits
 /// for Heartbeats as the captures' prelude does, while [`run_stepping`] steps the display (each frame runs the engine's style
-/// passes). A case starts between two frames, as the captures' jobs did in the sessions these tests compare with (ree's ST4b
-/// st4_order and st4_interact each have a session that started a frame later in the client's frame and logged its first pass
-/// at f0, a frame early). The Heartbeat count and the input it sends run after the deferred events of what the job did at
-/// that Heartbeat: in the captures a selection or an Interactable written right after `frames` logs its Changed "GuiState"
-/// with the count before (the client ran them before the counting handler; ree runs a Heartbeat:Wait resumption's deferred
-/// events after the Heartbeat handlers)
+/// passes). A case starts between two frames. The expected logs are roblox-sim captures of the same jobs in sessions whose
+/// job resumes from Heartbeat:Wait inside the Heartbeat, as a game script does (the probe kit's recapture, two rounds that
+/// agree line for line; each session's first job, wait_shape, logs `f2 HB` before `f3 changed1`): what a job writes after
+/// `frames` fires its events after the Heartbeat's counting handler, at the next count, as ree runs them (ree's
+/// signal_wait_flush probe)
 const STYLE_INPUT_PRELUDE: &str = r##"
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -5993,18 +5992,15 @@ local Frame = 0
 local Conns = {}
 local Guis = {}
 local Log = {}
--- (input arrives in the frame it is sent in, after its Heartbeat count, as the client's VirtualInputManager events did; both
--- after the deferred events of what the job did at that Heartbeat, as the client ran them)
+-- (input arrives in the frame it is sent in, after its Heartbeat count, as the client's VirtualInputManager events did)
 local Pending = {}
 table.insert(Conns, RunService.Heartbeat:Connect(function()
-	task.defer(function()
-		Frame += 1
-		local Events = Pending
-		Pending = {}
-		for _, Event in Events do
-			Dispatch(Event)
-		end
-	end)
+	Frame += 1
+	local Events = Pending
+	Pending = {}
+	for _, Event in Events do
+		Dispatch(Event)
+	end
 end))
 local function fmt(v)
 	local k = typeof(v)
@@ -6360,19 +6356,19 @@ f39 TB.MouseLeave
 f39 TB.GuiState=Idle
 f39 TB.Styled bt=0
 f40 STATE away B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
-f40 B.GuiState=Idle
-f40 B.GuiState=Idle
+f41 B.GuiState=Idle
+f41 B.GuiState=Idle
 f42 STATE B selected B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
 f44 STATE unselected B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
-f44 B.GuiState=NonInteractable
+f45 B.GuiState=NonInteractable
 f45 B.Styled bt=0.75
 f46 STATE B not interactable B=NonInteractable/bt0.75/b1 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
-f46 B.GuiState=Idle
+f47 B.GuiState=Idle
 f47 B.MouseEnter
 f47 B.GuiState=Hover
 f47 B.Styled bt=0.25
 f48 STATE B interactable, hovered B=Hover/bt0.25/b1 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
-f48 B.GuiState=Idle
+f49 B.GuiState=Idle
 f49 B.Styled bt=0
 f50 STATE B hidden while hovered B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
 f52 STATE B shown again B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
@@ -6383,10 +6379,9 @@ f55 B.MouseLeave"##;
 
 
 /// A rule's Interactable false, as a 0.747 client takes it (ree's st4_interact case, two roblox-sim sessions with native mouse
-/// input that agree but for the frames: the second session's, whose job started where these tests start theirs): the button
-/// and its child are NonInteractable with the :NonInteractable style, the mouse neither hovers nor presses them
-/// (GetGuiObjectsAtPosition still lists the button), and with the rule gone both are Idle under the cursor until the mouse
-/// comes back
+/// input that agree): the button and its child are NonInteractable with the :NonInteractable style, the mouse neither hovers
+/// nor presses them (GetGuiObjectsAtPosition still lists the button), and with the rule gone both are Idle under the cursor
+/// until the mouse comes back
 #[test]
 fn style_states_styled_interactable_match_a_client() {
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
@@ -6536,29 +6531,29 @@ frames(2)
 return table.concat(finish(), "\n")
 "##;
     let client = r##"f19 -- the session's first selection, 20 frames after the last move
-f19 B.SelectionGained
-f19 B.SelectionLost
-f19 B.GuiState=Idle
-f19 B.GuiState=Idle
+f20 B.SelectionGained
+f20 B.SelectionLost
+f20 B.GuiState=Idle
+f20 B.GuiState=Idle
 f22 STATE B Idle Idle nil MouseMovement true true true true
 f25 -- a move, then a selection the next frame
-f26 C.SelectionGained
-f26 C.GuiState=Hover
+f27 C.SelectionGained
+f27 C.GuiState=Hover
 f29 STATE C a frame after a move Idle Hover C MouseMovement true true true true
-f29 C.SelectionLost
-f29 C.GuiState=Idle
+f30 C.SelectionLost
+f30 C.GuiState=Idle
 f32 -- a move, then a selection ten frames after
-f42 B.SelectionGained
-f42 B.GuiState=Hover
+f43 B.SelectionGained
+f43 B.GuiState=Hover
 f45 STATE B ten frames after a move Hover Idle B MouseMovement true true true true
-f45 B.SelectionLost
-f45 B.GuiState=Idle
+f46 B.SelectionLost
+f46 B.GuiState=Idle
 f48 -- the mouse over C, then C selected
 f49 C.GuiState=Hover
-f51 C.SelectionGained
+f52 C.SelectionGained
 f54 STATE C hovered and selected Idle Hover C MouseMovement true true true true
-f54 C.SelectionLost
-f54 C.GuiState=Idle"##;
+f55 C.SelectionLost
+f55 C.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
@@ -6588,16 +6583,16 @@ GuiService.SelectedObject = nil
 frames(3)
 return table.concat(finish(), "\n")
 "##;
-    let first = r##"f4 X.SelectionGained
-f4 X.SelectionLost
-f4 X.GuiState=Idle
-f4 X.GuiState=Idle
+    let first = r##"f5 X.SelectionGained
+f5 X.SelectionLost
+f5 X.GuiState=Idle
+f5 X.GuiState=Idle
 f7 STATE Idle nil"##;
-    let second = r##"f4 X.SelectionGained
-f4 X.GuiState=Hover
+    let second = r##"f5 X.SelectionGained
+f5 X.GuiState=Hover
 f7 STATE Hover X
-f7 X.SelectionLost
-f7 X.GuiState=Idle"##;
+f8 X.SelectionLost
+f8 X.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), first);
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
