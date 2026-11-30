@@ -3385,4 +3385,105 @@ mod rojo_tests {
         drop(preloaded);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A `--rojo` run's `.server` / `.client` files mount as rojo build 7.6.1 makes them for the project's emitLegacyScripts:
+    /// false gives Scripts of RunContext Server and Client; a folder's own default.project.json without the setting is true
+    /// inside it (a Script of RunContext Legacy and a LocalScript)
+    #[test]
+    fn a_rojo_runs_emit_legacy_scripts_decides_its_script_classes() {
+        let dir = std::env::temp_dir().join(format!("rur-rojo-emit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let write = |file: &str, text: &str| {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "default.project.json",
+            r#"{"name":"e","emitLegacyScripts":false,"tree":{"$className":"DataModel","ReplicatedStorage":{"Shared":{"$path":"src"}}}}"#,
+        );
+        write("src/Main.client.luau", "return nil");
+        write("src/Run.server.luau", "return nil");
+        write("src/Kit/default.project.json", r#"{"name":"Kit","tree":{"$path":"lib"}}"#);
+        write("src/Kit/lib/Inner.client.luau", "return nil");
+        write("src/Kit/lib/Boot.server.luau", "return nil");
+        let repo = crate::engine::default_repo();
+        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+        let argv = vec![
+            "--repo".to_string(), text(repo.clone()),
+            "--rojo".into(), text(dir.join("default.project.json")),
+            "--fixture".into(), text(repo.join("fixtures/canvasgroup.luau")),
+            "--viewport".into(), "400x300".into(), "--time".into(), "0".into(), "--no-snapshots".into(),
+        ];
+        let args = parse_command(&with_rojo_project(&argv).unwrap()).unwrap();
+        let preloaded = Preloaded::load(&args).unwrap();
+        let lines: Vec<String> = {
+            let state = preloaded.engine.state.borrow();
+            let reflection = &preloaded.engine.reflection;
+            let run_context = reflection.name_id("RunContext").unwrap();
+            (0..state.dom.slot_count())
+                .filter_map(|index| state.dom.id_at_slot(index as u32))
+                .filter(|&id| state.dom.full_name(reflection, id).starts_with("ReplicatedStorage.Shared."))
+                .map(|id| {
+                    let context = match state.dom.raw_get(id, run_context) {
+                        Some(crate::engine::value::Value::EnumItem(item)) => format!(" {}", reflection.enum_item_info(*item).name),
+                        _ => String::new(),
+                    };
+                    format!("{} {}{context}", reflection.class(state.dom.at(id).class).name, state.dom.full_name(reflection, id))
+                })
+                .collect()
+        };
+        for expected in [
+            "Script ReplicatedStorage.Shared.Main Client",
+            "Script ReplicatedStorage.Shared.Run Server",
+            "LocalScript ReplicatedStorage.Shared.Kit.Inner Legacy",
+            "Script ReplicatedStorage.Shared.Kit.Boot Legacy",
+        ] {
+            assert!(lines.iter().any(|line| line == expected), "{expected}: {lines:?}");
+        }
+        drop(preloaded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `--rojo` run gives a node's `$properties` and `$attributes` to its instance, as rojo build 7.6.1 writes them (the
+    /// engine's rojo::Tree::read_with carries them to its mounts)
+    #[test]
+    fn a_rojo_runs_properties_and_attributes_apply() {
+        let dir = std::env::temp_dir().join(format!("rur-rojo-values-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/Card.luau"), "return {}").unwrap();
+        std::fs::write(
+            dir.join("default.project.json"),
+            r#"{"name":"v","tree":{"$className":"DataModel","ReplicatedStorage":{"Shared":{"$path":"src","$attributes":{"Tier":3}},"Label":{"$className":"StringValue","$properties":{"Value":"kept"}}}}}"#,
+        )
+        .unwrap();
+        let repo = crate::engine::default_repo();
+        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+        let argv = vec![
+            "--repo".to_string(), text(repo.clone()),
+            "--rojo".into(), text(dir.join("default.project.json")),
+            "--fixture".into(), text(repo.join("fixtures/canvasgroup.luau")),
+            "--viewport".into(), "400x300".into(), "--time".into(), "0".into(), "--no-snapshots".into(),
+        ];
+        let args = parse_command(&with_rojo_project(&argv).unwrap()).unwrap();
+        let preloaded = Preloaded::load(&args).unwrap();
+        {
+            let state = preloaded.engine.state.borrow();
+            let reflection = &preloaded.engine.reflection;
+            let find = |name: &str| {
+                (0..state.dom.slot_count())
+                    .filter_map(|index| state.dom.id_at_slot(index as u32))
+                    .find(|&id| state.dom.full_name(reflection, id) == name)
+                    .unwrap_or_else(|| panic!("{name} is mounted"))
+            };
+            let label = find("ReplicatedStorage.Label");
+            let value = state.dom.raw_get(label, reflection.name_id("Value").unwrap());
+            assert!(matches!(value, Some(crate::engine::value::Value::String(text)) if text.as_bytes() == b"kept"), "{value:?}");
+            let shared = find("ReplicatedStorage.Shared");
+            assert_eq!(state.dom.at(shared).attribute(b"Tier").and_then(crate::engine::value::Value::as_number), Some(3.0));
+        }
+        drop(preloaded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

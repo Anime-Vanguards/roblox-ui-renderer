@@ -585,7 +585,7 @@
 			"status": "ok"
 		},
 		"fast/edit/probe-errors": {
-			"digest": "9843084b14529e4b7f54c5843d947aefc48c53ab9ffcf2d3fca03e44f51bddb0",
+			"digest": "9d0d5df8be724156502860b37704e9306b409da6f01943d194c636542764f726",
 			"status": "ok"
 		},
 		"fast/edit/probe-ids": {
@@ -1577,7 +1577,7 @@
 			"status": "ok"
 		},
 		"fast/live/input/60hz-input-probe": {
-			"digest": "d9d872b8e71c41c60e032dbfcf8649a24ebaca7aa0ca74b6ada215a6e5b572c9",
+			"digest": "6a6fa939c70c36454774478bfdd83be43f5dd97da03814951258e1bad9924ea8",
 			"status": "live"
 		},
 		"fast/live/interaction-textbox/120hz-click": {
@@ -2173,7 +2173,7 @@
 			"status": "ok"
 		},
 		"fixtures/edit/probe-errors": {
-			"digest": "994bee603f46e43a84a5f1fc39299868fa1ae82a41e9b037dd04ce54ec56846e",
+			"digest": "f783de1aefbf40b09546a57bb4687e42672d367a01dc7e6984a8b8f5cf4af98a",
 			"status": "ok"
 		},
 		"fixtures/edit/probe-ids": {
@@ -4397,7 +4397,7 @@
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
-			"digest": "36fc036ad4d7e72d1ec074b685dc2238a7c718ca7e32b7a6eb48434069b63d89",
+			"digest": "7d30b4601df8f41d70042bf96badaf26d508ff2d849d42d2a92b9aca13fe2eed",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-click": {
@@ -4629,7 +4629,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-11-29T23:39:49.038Z",
+	"recorded": "2026-11-30T08:28:30.136Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

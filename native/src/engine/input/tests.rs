@@ -5908,3 +5908,67 @@ Check("eligibility", Covered .. " " .. Push(C, 0), "T2 T2")
 "##,
     );
 }
+
+/// Interactable's flips fire Changed "GuiState" once on each object whose GuiState they move, before Interactable's own: the
+/// core's (ree styles/mod.rs before_changed), not again from the input state this layer stores. Measured in a 0.747 client
+/// (ree tools/parity/probes/style_reach.luau, expected/style_reach.txt): "2 2 2 Top.GuiState,Child.GuiState,Deep.GuiState,
+/// Top.Interactable,Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable", and "2 0 0" once the child is not Interactable
+/// itself.
+#[test]
+fn interactable_flips_fire_one_gui_state_change_per_object() {
+    let (lua, engine) = start(800.0, 600.0);
+    run(
+        &lua,
+        &engine,
+        r##"
+local Gui = Instance.new("ScreenGui")
+Gui.Parent = game:GetService("CoreGui")
+local Top = Instance.new("Frame")
+Top.Name = "Top"
+Top.Size = UDim2.fromOffset(200, 200)
+Top.Parent = Gui
+local Child = Instance.new("TextButton")
+Child.Name = "Child"
+Child.Size = UDim2.fromOffset(100, 100)
+Child.Parent = Top
+local Deep = Instance.new("TextLabel")
+Deep.Name = "Deep"
+Deep.Parent = Child
+UpdateAll()
+-- the mouse over all three: their input state is Hover, which GuiState hides while they get no input
+Dispatch({ type = "move", x = 50, y = 50 })
+Flush()
+local Counts, Order = {}, {}
+for _, O in { Top, Child, Deep } do
+	Counts[O] = 0
+	O:GetPropertyChangedSignal("GuiState"):Connect(function() Counts[O] += 1 end)
+	O.Changed:Connect(function(Name)
+		if Name == "GuiState" or Name == "Interactable" then
+			table.insert(Order, O.Name .. "." .. Name)
+		end
+	end)
+end
+local function Flip(Label)
+	table.clear(Order)
+	for O in Counts do
+		Counts[O] = 0
+	end
+	Top.Interactable = false
+	local Off = Top.GuiState.Name .. "," .. Child.GuiState.Name .. "," .. Deep.GuiState.Name
+	Flush()
+	Top.Interactable = true
+	Flush()
+	return `{Label} {Counts[Top]} {Counts[Child]} {Counts[Deep]} {table.concat(Order, ",")} off:{Off}`
+end
+local Got = { Flip("both") }
+Child.Interactable = false
+Flush()
+table.insert(Got, Flip("child off"))
+local Expected = {
+	"both 2 2 2 Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable,Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable off:NonInteractable,NonInteractable,NonInteractable",
+	"child off 2 0 0 Top.GuiState,Top.Interactable,Top.GuiState,Top.Interactable off:NonInteractable,NonInteractable,NonInteractable",
+}
+assert(table.concat(Got, "\n") == table.concat(Expected, "\n"), table.concat(Got, "\n"))
+"##,
+    );
+}

@@ -752,9 +752,11 @@ impl Cx<'_> {
         list.iter().any(|&id| self.class_name_is(id, self.i.c.ScrollingFrame) && !self.is_false(id, self.i.n.ScrollingEnabled))
     }
 
+    /// The input state the core's GuiState getter reads (`styles::gui_state`: NonInteractable while the object or a GuiObject
+    /// above it is not Interactable, else this stored state): Idle for an object that gets no input
     fn compute_state(&self, id: InstanceId) -> &'static str {
         if !self.i.interactable(&self.engine.state.borrow(), id) {
-            return "NonInteractable";
+            return "Idle";
         }
         // Measured: hiding a hovered object sets Idle at once (MouseLeave waits for the next move)
         let shown = self.record(id, |r| r.visible).unwrap_or(true);
@@ -777,6 +779,8 @@ impl Cx<'_> {
         self.i.mouse_state(id)
     }
 
+    /// Stores `id`'s input state: a change fires Changed "GuiState" where the object gets input; below a GuiObject that is not
+    /// Interactable GuiState reads NonInteractable whatever is stored, so the Idle stored there changes nothing a script sees
     pub fn update_state(&self, id: InstanceId) {
         if !self.alive(id) || !self.is(id, self.i.c.GuiObject) {
             return;
@@ -784,7 +788,11 @@ impl Cx<'_> {
         let item = self.item("GuiState", self.compute_state(id));
         let current = self.get(id, self.i.n.GuiState).unwrap_or(Value::Nil);
         if !current.same(&item) {
-            self.set(id, self.i.n.GuiState, item);
+            if self.i.interactable(&self.engine.state.borrow(), id) {
+                self.set(id, self.i.n.GuiState, item);
+            } else {
+                self.set_silent(id, self.i.n.GuiState, item);
+            }
         }
     }
 
@@ -2495,8 +2503,9 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         let Some(instance) = state.dom.get(id) else { return };
         let class = instance.class;
         let n = &input.n;
-        // (behaviour Changed hooks: GuiObject Interactable, TextBox Text)
-        if name == n.Interactable && input.class_is(class, input.c.GuiObject) {
+        // (behaviour Changed hooks: GuiObject Interactable, TextBox Text; a styled Interactable changes no GuiState, as the
+        // core's getter reads the own value: ree styles/mod.rs gui_state)
+        if name == n.Interactable && !state.styled_write && input.class_is(class, input.c.GuiObject) {
             interactable_changed(&engine, &input, state, id);
         }
         if name == n.Text && input.class_is(class, input.c.TextBox) {
@@ -2533,14 +2542,16 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
     }));
 }
 
-/// UpdateState from inside a hook (the state is borrowed by the caller).
+/// UpdateState from inside Interactable's hook (the state is borrowed by the caller): the input state is stored without a
+/// Changed, which the core fired already for every object whose GuiState the change moved (ree styles/mod.rs before_changed:
+/// one Changed "GuiState" per object and flip, measured in a 0.747 client, ree tools/parity/probes/style_reach.luau)
 pub(crate) fn update_state_in(engine: &Engine, input: &Input, state: &mut State, id: InstanceId) {
     let Some(instance) = state.dom.get(id) else { return };
     if instance.has(flags::DESTROYED) || !input.class_is(instance.class, input.c.GuiObject) {
         return;
     }
     let name = if !input.interactable(state, id) {
-        "NonInteractable"
+        "Idle"
     } else {
         let shown = engine
             .layout()
@@ -2567,8 +2578,7 @@ pub(crate) fn update_state_in(engine: &Engine, input: &Input, state: &mut State,
     let Some(item) = engine.reflection.enum_item("GuiState", name) else { return };
     let same = matches!(state.dom.raw_get(id, input.n.GuiState), Some(Value::EnumItem(current)) if *current == item);
     if !same {
-        let hooks = engine.hooks.borrow();
-        core::raw_set(state, &engine.reflection, &hooks, id, input.n.GuiState, Value::EnumItem(item));
+        core::raw_set_silent(state, &engine.reflection, id, input.n.GuiState, Value::EnumItem(item));
     }
 }
 
@@ -2978,28 +2988,9 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
         }
     }
 
-    // GuiState: stored (RawSet by the state machine); measured: an Interactable = false object and
-    // its descendants report NonInteractable
-    if let Some(gui_object) = c.GuiObject {
-        let i = input.clone();
-        let getter: GetterFn = Rc::new(move |lua, engine, id| {
-            let (interactable, stored) = {
-                let state = engine.state.borrow();
-                (i.interactable(&state, id), state.dom.raw_get(id, i.n.GuiState).cloned())
-            };
-            if !interactable {
-                return Ok(match engine.reflection.enum_item("GuiState", "NonInteractable") {
-                    Some(item) => enum_item_value(lua, engine, item)?,
-                    None => LuaValue::Nil,
-                });
-            }
-            Ok(match stored {
-                Some(value) => convert::to_lua(lua, engine, &value)?,
-                None => LuaValue::Nil,
-            })
-        });
-        behaviors.add_getter(gui_object, n.GuiState, getter);
-    }
+    // GuiState is the core's getter (ree styles/mod.rs gui_state, which the style pass's :Hover and :Press read too):
+    // NonInteractable while the object or a GuiObject above it is not Interactable, else the input state this layer
+    // stores (update_state: Hover, Press, Idle). The core also fires Changed "GuiState" when Interactable flips.
 
     // BasePlayerGui / LayerCollector:GetGuiObjectsAtPosition: every GuiObject at the point,
     // topmost first (measured on Studio's CoreGui)

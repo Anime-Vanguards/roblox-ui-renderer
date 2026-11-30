@@ -359,11 +359,12 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn parse(",
         0x73d661f9db8ad9ac,
     ),
+    // (`--identity <2|4|5>` a number)
     (
         Crate::Engine,
         "src/launch.rs",
         "pub fn accept(",
-        0x2c016210d2cbb5dd,
+        0x6d8a7843ea3f2b26,
     ),
     // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id)
     (

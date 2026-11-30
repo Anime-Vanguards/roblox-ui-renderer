@@ -599,9 +599,10 @@ impl Context {
             let mapped = git_ref.map(&self.resolve(&file), &[], true)?;
             let at = args.value("--rojo-at");
             // Each `$path` extracted at the ref, beside the project file's own copy, where the engine reading that copy
-            // finds it: then the run takes `--rojo <copy>` and the engine reads its tree there, globIgnorePaths and all.
-            // A `$path` the ref's copy cannot hold (missing at the ref, so the working tree's; another repository's)
-            // keeps the project's mounts as text, which carry no globIgnorePaths.
+            // finds it: then the run takes `--rojo <copy>` and the engine reads its tree there, globIgnorePaths and
+            // emitLegacyScripts and all. A `$path` the ref's copy cannot hold (missing at the ref, so the working tree's;
+            // another repository's) keeps the project's mounts as text, which carry neither: its `.server` / `.client`
+            // files mount as a Script and a LocalScript (docs/projects.md).
             let mut elsewhere = false;
             let real = |path: &Path| crate::paths::canonical_path(path).unwrap_or_else(|_| path.to_path_buf());
             let tree = crate::rojo::tree_with(&mapped, at.as_deref(), &mut Vec::new(), &mut |source| {

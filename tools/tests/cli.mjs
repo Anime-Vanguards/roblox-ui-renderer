@@ -169,24 +169,25 @@ end
 	globbed("badglob.project.json", ["**/*.spec.luau", "src/[a"]);
 	globbed("globtext.project.json", "src");
 	globbed("globbed.project.json", ["**/*.spec.luau", "src/shared/{a,b}/**"]);
+	// (and an emitLegacyScripts that is no boolean, as rojo build 7.6.1 refuses it; false and null change no mount's text)
+	const emitting = (file, value) => write(path.join("nested", file), JSON.stringify({ name: "e", emitLegacyScripts: value, tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
+	emitting("emitoff.project.json", false);
+	emitting("emitnull.project.json", null);
+	emitting("emittext.project.json", "no");
 	const refused = {
 		"lower.project.json": "lower at the top of a DataModel tree is not a service",
 		"clash.project.json": `Kit has "$className": "Model" and a $path to tool.project.json, whose tree is a Tool: Rojo takes both only when the $path is a Folder`,
 		"cycle/a.project.json": `the project files' $paths form a cycle (${["a.project.json", path.join("b", "b.project.json"), "a.project.json"].join(" -> ")}): a project can't include itself`,
 		"badglob.project.json": "not a valid Rojo project (globIgnorePaths: error parsing glob 'src/[a': unclosed character class; missing ']')",
 		"globtext.project.json": "not a valid Rojo project (globIgnorePaths: not a list of strings)",
+		"emittext.project.json": "not a valid Rojo project (emitLegacyScripts is not a boolean)",
 	};
 	for (const [file, reason] of Object.entries(refused)) assert.throws(() => rojoMounts(path.join(nested, file)), { message: `${path.join(nested, file)}: ${reason}` });
-	// An emitLegacyScripts that is no boolean, as rojo build 7.6.1 refuses it; false and null change no mount's text (nor an
-	// instance's name: the classes a `.server` / `.client` file gets are the engine's). (The engine refuses that project from
-	// its next pin on, when the case joins `refused`.) A folder's own default.project.json of that kind is no project: the
-	// folder mounts as it is (the engine's nested_project), and one of either setting names its scripts as any other.
-	const emitting = (file, value) => write(path.join("nested", file), JSON.stringify({ name: "e", emitLegacyScripts: value, tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
-	emitting("emitoff.project.json", false);
-	emitting("emitnull.project.json", null);
-	emitting("emittext.project.json", "no");
+	// emitLegacyScripts false and null change no mount's text, nor an instance's name: the classes a `.server` / `.client`
+	// file gets are the engine's (one that is no boolean is refused above, by both readers). A folder's own
+	// default.project.json of that kind is no project: the folder mounts as it is (the engine's nested_project), and one of
+	// either setting names its scripts as any other.
 	for (const file of ["emitoff", "emitnull"]) assert.deepEqual(rojoMounts(path.join(nested, `${file}.project.json`)), [{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") }]);
-	assert.throws(() => rojoMounts(path.join(nested, "emittext.project.json")), { message: `${path.join(nested, "emittext.project.json")}: not a valid Rojo project (emitLegacyScripts is not a boolean)` });
 	{
 		const { instancePathOf } = await import("../../cli/rojo.mjs");
 		for (const [kit, value] of [["off", false], ["on", true], ["bad", "no"]]) {
@@ -204,9 +205,9 @@ end
 	}
 
 	// `$properties` and `$attributes` change no mount's text (the engine gives them to the instances: the emulator's
-	// rojo_tests.rs); a project whose values Rojo can't parse is refused in the engine's words, as rojo build 7.6.1 refuses it.
-	// (rur-native refuses these from its next pin on, when they join `refused`.) A folder's own default.project.json of that
-	// kind is no project: the folder mounts as it is (the engine's nested_project).
+	// rojo_tests.rs); a project whose values Rojo can't parse is refused in the engine's words, as rojo build 7.6.1 refuses it
+	// (they join `refused`, which rur-native is checked against too). A folder's own default.project.json of that kind is no
+	// project: the folder mounts as it is (the engine's nested_project).
 	const valued = (file, tree) => write(path.join("nested", file), JSON.stringify({ name: "v", tree: { $className: "DataModel", ...tree } }));
 	valued("values.project.json", { Workspace: { $properties: { Gravity: 100 } }, ReplicatedStorage: { Shared: { $path: "src/shared", $properties: { Tags: ["a"] }, $attributes: { n: 1 } }, Kit: { $className: "Folder", $properties: { Size: { UDim2: [[0, 1], [0, 2]] } } } } });
 	valued("valuesnot.project.json", { ReplicatedStorage: { Shared: { $path: "src/shared", $properties: 5 } } });
@@ -218,8 +219,9 @@ end
 		["valuesnull", "Shared's $attributes: n: data did not match any variant of untagged enum UnresolvedValue"],
 		["valuesarray", "Shared's $properties: Size: data did not match any variant of untagged enum UnresolvedValue"],
 	]) {
+		refused[`${file}.project.json`] = `not a valid Rojo project (Failed to deserialize JSON: ${reason})`;
 		const project = path.join(nested, `${file}.project.json`);
-		assert.throws(() => rojoMounts(project), { message: `${project}: not a valid Rojo project (Failed to deserialize JSON: ${reason})` });
+		assert.throws(() => rojoMounts(project), { message: `${project}: ${refused[`${file}.project.json`]}` });
 	}
 	{
 		const { instancePathOf } = await import("../../cli/rojo.mjs");
