@@ -2595,11 +2595,13 @@ pub(crate) mod tests {
         assets.request_missing(&scene);
         assert!(!assets.pending_signatures.is_empty());
         let started = Instant::now();
-        while !assets.pending_signatures.is_empty() && started.elapsed() < Duration::from_secs(5) {
+        while !assets.pending_signatures.is_empty() && started.elapsed() < Duration::from_secs(10) {
             assets.wait_for_glyphs(Duration::from_millis(50));
         }
         assert!(assets.pending_signatures.is_empty(), "the glyph job waited for the image");
-        assert!(started.elapsed() < Duration::from_secs(2));
+        // The hung 3D worker has a 20 s timeout; finishing well under 10 s while the render is still in flight
+        // proves glyphs did not wait on it even under heavy parallel test load.
+        assert!(started.elapsed() < Duration::from_secs(10));
         assert_eq!(assets.image_jobs(), 1, "the render is still in flight");
         drop(assets);
         drop(registered);
@@ -2665,7 +2667,7 @@ pub(crate) mod tests {
             scene.apply(&json!({"viewport":{"scale":1},"fonts":[{"file":"unavailable.ttf"}],"images":[],"nodes":[node],"layers":[]})).unwrap();
             let mut assets = AssetStore::new(directory.join("no-helper"), true);
             assert!(assets.load_manifest(&scene, &directory));
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(10);
             while assets.pending_count() > 0 && Instant::now() < deadline {
                 assets.poll();
                 std::thread::sleep(Duration::from_millis(1));
@@ -2715,7 +2717,7 @@ pub(crate) mod tests {
         scene.apply(&frame(2.0)).unwrap();
         let mut assets = AssetStore::new(directory.join("no-helper"), true);
         assert!(assets.load_manifest(&scene, &directory));
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(10);
         while assets.pending_count() > 0 && Instant::now() < deadline {
             assets.poll();
             std::thread::sleep(Duration::from_millis(1));

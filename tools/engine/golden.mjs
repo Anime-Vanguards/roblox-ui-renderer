@@ -7,7 +7,7 @@
 //
 //   node tools/engine/golden.mjs [--corpus fixtures,stories,compares,live | --all] [--fast]
 //        [--filter text] [--jobs N] [--timeout s] [--verbose] [--rerun] [--write] [--freeze] [--no-batch]
-//        [--no-threads] [--check-digests]
+//        [--no-threads] [--check-digests] [--inputs <dir>] [--out <dir>] [--recorded <dir>] [--manifest <file>]
 //
 //   --corpus   fixtures: fixtures/*.luau and tools/engine/probes/*.luau in edit and play mode (a
 //                fixture with a sibling <name>.actions.json also runs its actions);
@@ -91,10 +91,16 @@ import { placeOf, placeRoots, readPlaces } from "../../cli/places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GOLDEN = path.join(ROOT, "out", "golden");
-const PROJECT = path.join(GOLDEN, "project");
-const SNAPSHOTS = path.join(GOLDEN, "snapshots", "default");
-const FONTS = path.join(GOLDEN, "fonts");
-const MANIFEST = path.join(ROOT, "tools", "engine", "golden.json");
+const DEFAULT_MANIFEST = path.join(ROOT, "tools", "engine", "golden.json");
+const SNAPSHOT_NAME = "default";
+
+let INPUTS = GOLDEN;
+let OUT = GOLDEN;
+let RECORDED = GOLDEN;
+let PROJECT = path.join(INPUTS, "project");
+let SNAPSHOTS = path.join(INPUTS, "snapshots", SNAPSHOT_NAME);
+let FONTS = path.join(INPUTS, "fonts");
+let MANIFEST = DEFAULT_MANIFEST;
 // The project --freeze copies: RUR_PROJECT (there is no default)
 const SOURCE_PROJECT = process.env.RUR_PROJECT ? path.resolve(process.env.RUR_PROJECT) : null;
 // The place fixtures and live runs mount beside them: the frozen project's first
@@ -171,7 +177,7 @@ function freeze(studio) {
 
 	// Compare replays: options, recorded clock, order dump and sources outside fixtures/ and the project
 	const compares = [];
-	const replays = path.join(GOLDEN, "compares-input");
+	const replays = path.join(INPUTS, "compares-input");
 	fs.rmSync(replays, { recursive: true, force: true });
 	const root = path.join(ROOT, "out", "compare");
 	for (const name of fs.existsSync(root) ? fs.readdirSync(root).sort() : []) {
@@ -215,10 +221,10 @@ function freeze(studio) {
 			snapshots: false, // a compare's Studio snapshots are not frozen
 		});
 	}
-	fs.writeFileSync(path.join(GOLDEN, "compares.json"), JSON.stringify(compares, null, 1));
+	fs.writeFileSync(path.join(INPUTS, "compares.json"), JSON.stringify(compares, null, 1));
 	const state = { frozen: new Date().toISOString(), project: SOURCE_PROJECT, git: gitState(SOURCE_PROJECT), files: counts.files, skipped: counts.skipped, compares: compares.length };
-	fs.writeFileSync(path.join(GOLDEN, "frozen.json"), JSON.stringify(state, null, 1));
-	console.log(`frozen ${counts.files} files (${counts.skipped} unreadable names skipped) and ${compares.length} compare replays in ${((Date.now() - started) / 1000).toFixed(0)} s -> ${path.relative(ROOT, GOLDEN)}`);
+	fs.writeFileSync(path.join(INPUTS, "frozen.json"), JSON.stringify(state, null, 1));
+	console.log(`frozen ${counts.files} files (${counts.skipped} unreadable names skipped) and ${compares.length} compare replays in ${((Date.now() - started) / 1000).toFixed(0)} s -> ${path.relative(ROOT, INPUTS)}`);
 	freezeFonts(studio);
 }
 
@@ -272,8 +278,10 @@ function frozenFonts() {
 	}
 }
 
-// A cloud font the frozen set did not get (the cache lacked it when it was frozen)
+// A cloud font the frozen set did not get (the cache lacked it when it was frozen). Never mutates an external
+// read-only --inputs folder.
 function addFrozenFont(file) {
+	if (INPUTS !== OUT) return;
 	const relative = path.posix.join("assets", path.basename(file));
 	const temporary = path.join(FONTS, `${relative}.${process.pid}.tmp`);
 	fs.mkdirSync(path.dirname(temporary), { recursive: true });
@@ -385,7 +393,7 @@ async function runEntry(entry, worker, recorded, write = false, hooks = {}) {
 
 const projectRoots = place => placeRoots(PROJECT, place).filter(dir => fs.existsSync(dir));
 const snapshotsFor = () => null;
-const frozen = () => fs.existsSync(path.join(GOLDEN, "frozen.json")) && fs.existsSync(PROJECT);
+const frozen = () => fs.existsSync(path.join(INPUTS, "frozen.json")) && fs.existsSync(PROJECT);
 
 function listStories(place) {
 	const files = [];
@@ -446,9 +454,9 @@ function storyEntries() {
 }
 
 function compareEntries() {
-	const list = JSON.parse(fs.readFileSync(path.join(GOLDEN, "compares.json"), "utf8"));
+	const list = JSON.parse(fs.readFileSync(path.join(INPUTS, "compares.json"), "utf8"));
 	return list.map(item => {
-		const dir = path.join(GOLDEN, "compares-input", item.name.replace(/^compare-/, ""));
+		const dir = path.join(INPUTS, "compares-input", item.name.replace(/^compare-/, ""));
 		const file = item.file.project ? path.join(PROJECT, item.file.project) : item.file.repo ? path.join(ROOT, item.file.repo) : path.join(dir, item.file.replay);
 		const options = { ...item.options };
 		if (options.controls && !options.controls.trim().startsWith("{")) options.controls = path.resolve(ROOT, options.controls);
@@ -1028,13 +1036,6 @@ function dirPlaceholder(dir) {
 	return new RegExp(`${leading}${body}[\\\\/]+`, "gi");
 }
 const STATE_PLACEHOLDER = isDefaultStateDir(STATE_DIR) ? null : [dirPlaceholder(STATE_DIR), "<repo>/.cache/"];
-const PLACEHOLDERS = [
-	...(isDefaultStateDir(STATE_DIR) ? [] : [[STATE_DIR, "<repo>/.cache"]]),
-	[PROJECT, "<project>"],
-	[ROOT, "<repo>"],
-].flatMap(([dir, name]) => [
-	[dir, name], [dir.split(path.sep).join("/"), name], [dir.split(path.sep).join("\\\\"), name],
-]);
 
 // The Studio install's version folder changes with every Studio update
 // (…/Roblox/Versions/version-<hash>/content/, with or without a doubled slash): outputs name its content
@@ -1046,20 +1047,32 @@ const STUDIO_CONTENT = new RegExp(`${STUDIO}content[\\\\/]+`, "gi");
 const STUDIO_ROOT = new RegExp(STUDIO, "gi");
 
 // The frozen fonts read as the files they froze: studio/ as the install, assets/ as the default cache
-let FROZEN_FONTS = frozenFonts();
 const fontsPath = (...parts) => new RegExp(path.join(FONTS, ...parts).split(/[\\/]+/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(String.raw`[\\/]+`) + String.raw`[\\/]+`, "gi");
-const FONT_PLACEHOLDERS = [
-	[fontsPath("studio", "content"), "<studio-content>/"],
-	[fontsPath("studio"), "<studio>/"],
-	[fontsPath("assets"), "<repo>/.cache/assets/"],
-];
 
-// The same folders and texts for the engine's own digest of a scene (native/src/engine/golden.rs normalizes as
-// normalizeText does): each folder a regular expression above names, as what its spelling starts with (0 nothing,
-// 1 separators, 2 exactly two), its parts and its placeholder, in the order they are replaced; then PLACEHOLDERS.
-// null when a part is not plain ASCII (how a regular expression matches other letters in any case is its own):
-// the scenes are digested here then.
-const DIGEST = (() => {
+let PLACEHOLDERS = [];
+let FROZEN_FONTS = null;
+let FONT_PLACEHOLDERS = [];
+let DIGEST = null;
+
+function buildNormalization() {
+	PLACEHOLDERS = [
+		...(isDefaultStateDir(STATE_DIR) ? [] : [[STATE_DIR, "<repo>/.cache"]]),
+		[PROJECT, "<project>"],
+		[ROOT, "<repo>"],
+	].flatMap(([dir, name]) => [
+		[dir, name], [dir.split(path.sep).join("/"), name], [dir.split(path.sep).join("\\\\"), name],
+	]);
+	FROZEN_FONTS = frozenFonts();
+	FONT_PLACEHOLDERS = [
+		[fontsPath("studio", "content"), "<studio-content>/"],
+		[fontsPath("studio"), "<studio>/"],
+		[fontsPath("assets"), "<repo>/.cache/assets/"],
+	];
+	// The same folders and texts for the engine's own digest of a scene (native/src/engine/golden.rs normalizes as
+	// normalizeText does): each folder a regular expression above names, as what its spelling starts with (0 nothing,
+	// 1 separators, 2 exactly two), its parts and its placeholder, in the order they are replaced; then PLACEHOLDERS.
+	// null when a part is not plain ASCII (how a regular expression matches other letters in any case is its own):
+	// the scenes are digested here then.
 	const fonts = (to, ...parts) => {
 		const names = path.join(FONTS, ...parts).split(/[\\/]+/);
 		return names[0] === "" ? { lead: 1, parts: names.slice(1), to } : { lead: 0, parts: names, to };
@@ -1069,9 +1082,28 @@ const DIGEST = (() => {
 		const lead = STATE_DIR.startsWith("\\\\") ? 2 : STATE_DIR.startsWith("/") || STATE_DIR.startsWith("\\") ? 1 : 0;
 		folders.push({ lead, parts: STATE_DIR.split(/[\\/]+/).filter(Boolean), to: STATE_PLACEHOLDER[1] });
 	}
-	if (folders.some(folder => !folder.parts.length || folder.parts.some(part => !part || /[^\x20-\x7e]/.test(part)))) return null;
-	return { folders, literals: PLACEHOLDERS };
-})();
+	DIGEST = folders.some(folder => !folder.parts.length || folder.parts.some(part => !part || /[^\x20-\x7e]/.test(part)))
+		? null
+		: { folders, literals: PLACEHOLDERS };
+}
+
+function configurePaths({ inputs, out, recorded, manifest } = {}) {
+	const rawInputs = inputs && inputs !== true ? inputs : process.env.RUR_GOLDEN_INPUTS;
+	const rawOut = out && out !== true ? out : process.env.RUR_GOLDEN_OUT;
+	const rawRecorded = recorded && recorded !== true ? recorded : process.env.RUR_GOLDEN_RECORDED;
+	const rawManifest = manifest && manifest !== true ? manifest : process.env.RUR_GOLDEN_MANIFEST;
+	INPUTS = rawInputs ? path.resolve(rawInputs) : GOLDEN;
+	OUT = rawOut ? path.resolve(rawOut) : GOLDEN;
+	RECORDED = rawRecorded ? path.resolve(rawRecorded) : OUT;
+	MANIFEST = rawManifest ? path.resolve(rawManifest) : DEFAULT_MANIFEST;
+	PROJECT = path.join(INPUTS, "project");
+	SNAPSHOTS = path.join(INPUTS, "snapshots", SNAPSHOT_NAME);
+	FONTS = path.join(INPUTS, "fonts");
+	VERIFIED = path.join(OUT, "verified.json");
+	DURATIONS = path.join(OUT, "durations.json");
+	buildNormalization();
+	return { inputs: INPUTS, out: OUT, recorded: RECORDED, manifest: MANIFEST, project: PROJECT, snapshots: SNAPSHOTS, fonts: FONTS, digest: DIGEST };
+}
 // --check-digests: how the engine's digests compared with this script's
 function createDigestCheck() {
 	return { equal: 0, differ: [], unmade: new Map(), fallbacks: new Map() };
@@ -1271,7 +1303,7 @@ async function runScene(entry, worker, expected = null) {
 	} else if (DIGEST_CHECK && expected) {
 		noteDigestFallback("no batch worker (--no-batch)");
 	}
-	const scratch = path.join(GOLDEN, "tmp", String(process.pid), `${entry.corpus}-${entry.name.replace(/[\\/:*?"<>|]/g, "_")}.json`);
+	const scratch = path.join(OUT, "tmp", String(process.pid), `${entry.corpus}-${entry.name.replace(/[\\/:*?"<>|]/g, "_")}.json`);
 	fs.mkdirSync(path.dirname(scratch), { recursive: true });
 	fs.rmSync(scratch, { force: true });
 	const result = await run(engineArgs(entry, ["--out", scratch]), { env: entryEnv(entry) });
@@ -1622,7 +1654,14 @@ function keysDiffering(a, b) {
 
 // Golden files
 
-const goldenFile = entry => path.join(GOLDEN, entry.corpus, `${entry.name}.json.gz`);
+const goldenFile = entry => path.join(OUT, entry.corpus, `${entry.name}.json.gz`);
+function recordedGoldenFile(entry) {
+	for (const base of new Set([RECORDED, OUT, INPUTS])) {
+		const candidate = path.join(base, entry.corpus, `${entry.name}.json.gz`);
+		if (fs.existsSync(candidate)) return candidate;
+	}
+	return goldenFile(entry);
+}
 const keyOf = entry => `${entry.corpus}/${entry.name}`;
 
 // Unchanged entries (out/golden/verified.json): an entry whose output was identical to its golden output is
@@ -1630,10 +1669,11 @@ const keyOf = entry => `${entry.corpus}/${entry.name}`;
 // the entry (its file, options, environment, the files they name, a live run's script), its golden digest,
 // the frozen project, snapshots and fonts (frozen.json, compares.json, the fonts manifest), data/, fixtures/,
 // the probes and the Studio install (the engine looks for its @2x textures). --rerun runs every entry.
-const VERIFIED = path.join(GOLDEN, "verified.json");
+let VERIFIED = path.join(OUT, "verified.json");
 // Each entry's last run time (out/golden/durations.json): the longest start first, so the run does not end
 // waiting on a few long ones
-const DURATIONS = path.join(GOLDEN, "durations.json");
+let DURATIONS = path.join(OUT, "durations.json");
+configurePaths();
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -1646,6 +1686,7 @@ function readJson(file, fallback) {
 }
 
 function writeJson(file, value) {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
 	const temporary = `${file}.${process.pid}.tmp`;
 	fs.writeFileSync(temporary, JSON.stringify(value));
 	fs.renameSync(temporary, file);
@@ -1681,7 +1722,7 @@ function treeDigest(dir) {
 // The engine binary's digest, kept in out/golden/engine.json while the file's size and times stay the same: the
 // binary is about a hundred megabytes, read and hashed by every run before
 function engineDigest() {
-	const cache = path.join(GOLDEN, "engine.json");
+	const cache = path.join(OUT, "engine.json");
 	let stamp = null;
 	try {
 		const stat = fs.statSync(ENGINE, { bigint: true });
@@ -1693,7 +1734,7 @@ function engineDigest() {
 	if (kept && typeof kept.digest === "string" && Object.keys(stamp).every(key => kept[key] === stamp[key])) return kept.digest;
 	const value = fileDigest(ENGINE);
 	try {
-		fs.mkdirSync(GOLDEN, { recursive: true });
+		fs.mkdirSync(OUT, { recursive: true });
 		if (value) writeJson(cache, { ...stamp, digest: value });
 	} catch {}
 	return value;
@@ -1712,8 +1753,8 @@ function runContext() {
 		engine: engineDigest(),
 		arguments: engineBaseArgs(),
 		script: fileDigest(fileURLToPath(import.meta.url)),
-		frozen: text(path.join(GOLDEN, "frozen.json")),
-		compares: text(path.join(GOLDEN, "compares.json")),
+		frozen: text(path.join(INPUTS, "frozen.json")),
+		compares: text(path.join(INPUTS, "compares.json")),
 		fonts: text(path.join(FONTS, "manifest.json")),
 		data: treeDigest(path.join(ROOT, "data")),
 		fixtures: treeDigest(path.join(ROOT, "fixtures")),
@@ -1743,6 +1784,7 @@ function readManifest() {
 }
 
 function writeManifest(manifest) {
+	fs.mkdirSync(path.dirname(MANIFEST), { recursive: true });
 	const entries = Object.fromEntries(Object.keys(manifest.entries).sort().map(key => [key, manifest.entries[key]]));
 	fs.writeFileSync(MANIFEST, JSON.stringify({ ...manifest, entries }, null, "\t") + "\n");
 }
@@ -1763,11 +1805,13 @@ const liveMismatchVerdict = found => (found.afterCloudFonts
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
+	configurePaths({ inputs: args.inputs, out: args.out, recorded: args.recorded, manifest: args.manifest });
 	if (args.timeout && args.timeout !== true) TIMEOUT = Number(args.timeout);
 	if (args["no-batch"]) BATCH = false;
 	const threaded = BATCH && !args["no-threads"];
 	if (args["check-digests"]) DIGEST_CHECK = createDigestCheck();
 	if (args.freeze || args["freeze-fonts"]) {
+		if (INPUTS !== OUT) throw new Error("--freeze / --freeze-fonts cannot write to an external --inputs folder; run in that checkout or omit --inputs");
 		const studio = typeof args["freeze-fonts"] === "string" ? args["freeze-fonts"] : undefined;
 		if (args.freeze) freeze(studio);
 		else freezeFonts(studio);
@@ -1776,7 +1820,8 @@ async function main() {
 	}
 	ENGINE = await ensureEngine();
 	RUNNER = threaded ? describeRunner() : null;
-	console.log(FROZEN_FONTS ? `fonts: ${path.relative(ROOT, FONTS)} (frozen ${FROZEN_FONTS.frozen} from ${path.basename(FROZEN_FONTS.studio)})`
+	const shownFonts = path.relative(ROOT, FONTS).startsWith("..") ? FONTS : path.relative(ROOT, FONTS);
+	console.log(FROZEN_FONTS ? `fonts: ${shownFonts} (frozen ${FROZEN_FONTS.frozen} from ${path.basename(FROZEN_FONTS.studio)})`
 		: `fonts: the Studio install's and the asset cache's (${path.join(STATE_DIR, "assets")}; not frozen: --freeze-fonts)`);
 	const corpora = args.all ? ["fixtures", "stories", "compares", "live"]
 		: args.corpus && args.corpus !== true ? String(args.corpus).split(",") : ["fixtures", "live"];
@@ -1786,7 +1831,8 @@ async function main() {
 	for (const corpus of fast ? ["fixtures", "live"] : corpora) {
 		if (!fast && !frozen()) {
 			skippedCorpora.push(corpus);
-			console.log(`${corpus}: skipped (no frozen project in ${path.relative(ROOT, GOLDEN)}; record one with --write --freeze)`);
+			const shownInputs = path.relative(ROOT, INPUTS).startsWith("..") ? INPUTS : path.relative(ROOT, INPUTS);
+			console.log(`${corpus}: skipped (no frozen project in ${shownInputs}; record one with --write --freeze or pass --inputs <dir>)`);
 			continue;
 		}
 		if (corpus === "fixtures") entries.push(...fixtureEntries(fast));
@@ -1799,7 +1845,7 @@ async function main() {
 	if (filter) entries = entries.filter(entry => keyOf(entry).toLowerCase().includes(filter));
 	const manifest = readManifest();
 	const write = Boolean(args.write);
-	if (!write) fs.rmSync(path.join(GOLDEN, "failed"), { recursive: true, force: true });
+	if (!write) fs.rmSync(path.join(OUT, "failed"), { recursive: true, force: true });
 	const limit = args.verbose ? 40 : 4;
 	// Engine runs are separate processes: about half the cores by default (RUR_JOBS / --jobs override)
 	const jobs = Math.max(1, Number(args.jobs) || Number(process.env.RUR_JOBS) || Math.max(6, Math.min(16, Math.floor(os.availableParallelism() / 2))));
@@ -1821,8 +1867,8 @@ async function main() {
 	const context = runContext();
 	const digests = entries.map(entry => (manifest.entries[keyOf(entry)] ? entryDigest(entry, context, manifest.entries[keyOf(entry)].digest) : null));
 	// Longest first by the last run's times, live sessions first among entries never timed (results are
-	// still reported in entry order)
-	const durations = readJson(DURATIONS, {});
+	// still reported in entry order). Fall back to INPUTS/durations.json on a first run in a fresh output dir.
+	const durations = readJson(DURATIONS, null) ?? (INPUTS !== OUT ? readJson(path.join(INPUTS, "durations.json"), {}) : {});
 	const estimate = index => durations[keyOf(entries[index])] ?? (entries[index].live ? Infinity : 0);
 	const order = entries.map((_, index) => index).sort((a, b) => estimate(b) - estimate(a) || a - b);
 	await Promise.all(Array.from({ length: Math.min(jobs, entries.length) }, async () => {
@@ -1869,7 +1915,7 @@ async function main() {
 				if (digests[index]) verified.entries[key] = digests[index];
 			} else {
 				differ++;
-				const file = goldenFile(entry);
+				const file = recordedGoldenFile(entry);
 				if (fs.existsSync(file)) {
 					const golden = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString("utf8"));
 					const found = explain(golden, now);
@@ -1894,8 +1940,8 @@ async function main() {
 						: "DIFFERS (digest; no recorded output in out/golden to explain it)";
 				}
 				if (absent.length) verdict += `; cloud fonts it could not get: ${absent.join(", ")}`;
-				fs.mkdirSync(path.join(GOLDEN, "failed", entry.corpus), { recursive: true });
-				fs.writeFileSync(path.join(GOLDEN, "failed", entry.corpus, `${entry.name.replace(/[\\/]/g, "__")}.json.gz`), zlib.gzipSync(JSON.stringify(now)));
+				fs.mkdirSync(path.join(OUT, "failed", entry.corpus), { recursive: true });
+				fs.writeFileSync(path.join(OUT, "failed", entry.corpus, `${entry.name.replace(/[\\/]/g, "__")}.json.gz`), zlib.gzipSync(JSON.stringify(now)));
 			}
 			results[index] = { entry, verdict, detail };
 			print();
@@ -1909,11 +1955,11 @@ async function main() {
 	for (const end of await Promise.all([...POOLS.values()].map(pool => pool.close()))) if (end) badEnds.push(end);
 	if (write) {
 		manifest.recorded = new Date().toISOString();
-		if (frozen()) manifest.frozen = JSON.parse(fs.readFileSync(path.join(GOLDEN, "frozen.json"), "utf8"));
+		if (frozen()) manifest.frozen = JSON.parse(fs.readFileSync(path.join(INPUTS, "frozen.json"), "utf8"));
 		if (FROZEN_FONTS) manifest.fonts = { frozen: FROZEN_FONTS.frozen, studio: path.basename(FROZEN_FONTS.studio), files: Object.keys(FROZEN_FONTS.files).length };
 		writeManifest(manifest);
 	}
-	fs.rmSync(path.join(GOLDEN, "tmp", String(process.pid)), { recursive: true, force: true });
+	fs.rmSync(path.join(OUT, "tmp", String(process.pid)), { recursive: true, force: true });
 	writeJson(VERIFIED, verified);
 	writeJson(DURATIONS, durations);
 	const seconds = ((Date.now() - started) / 1000).toFixed(1);
@@ -1943,7 +1989,8 @@ async function main() {
 		digestSummary = summarizeDigestCheck(DIGEST_CHECK, { supported, unsupportedReason, limit: limit * 3 });
 		console.log(`\n${digestSummary.text}`);
 	}
-	console.log(`\n${write ? `${same} recorded` : `${same}/${entries.length} identical to the golden output${differ ? `, ${differ} differ (now: out/golden/failed)` : ""}${missing ? `, ${missing} without golden` : ""}`} in ${seconds} s`
+	const failedDir = path.relative(ROOT, path.join(OUT, "failed")).startsWith("..") ? path.join(OUT, "failed") : path.relative(ROOT, path.join(OUT, "failed"));
+	console.log(`\n${write ? `${same} recorded` : `${same}/${entries.length} identical to the golden output${differ ? `, ${differ} differ (now: ${failedDir})` : ""}${missing ? `, ${missing} without golden` : ""}`} in ${seconds} s`
 		+ (notes.length ? ` (${notes.join("; ")})` : ""));
 	process.exit(differ || missing || badEnds.length || (digestSummary && !digestSummary.ok) ? 1 : 0);
 }
@@ -1955,6 +2002,7 @@ export {
 	BatchWorker,
 	LIVE_MISMATCH,
 	SESSION_TAG,
+	configurePaths,
 	createDigestCheck,
 	digest,
 	digestOf,

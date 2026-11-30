@@ -73,12 +73,17 @@ function tryAcquire(owner) {
 
 export async function acquireStudioLock(owner = "rur") {
 	const started = Date.now();
-	let announced = false;
+	let lastNotice = null;
 	while (!tryAcquire(owner)) {
 		if (Date.now() - started > WAIT_MS) throw new Error("timed out waiting for the Studio lock");
-		if (!announced) {
-			process.stderr.write(`rur: waiting for the Studio lock (${LOCK_FILE})\n`);
-			announced = true;
+		const holder = studioLockHolder();
+		const detail = holder
+			? ` held by ${holder.owner || "unknown"} (pid ${holder.pid}, ${Math.max(0, Math.round((Date.now() - holder.since) / 1000))} s ago)`
+			: "";
+		const key = holder ? `${holder.pid}:${holder.owner}:${holder.since}` : "unknown";
+		if (key !== lastNotice) {
+			process.stderr.write(`rur: waiting for the Studio lock${detail} (${LOCK_FILE})\n`);
+			lastNotice = key;
 		}
 		await sleep(1000);
 	}

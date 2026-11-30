@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import {
@@ -9,6 +12,7 @@ import {
 	BatchWorker,
 	LIVE_MISMATCH,
 	SESSION_TAG,
+	configurePaths,
 	createDigestCheck,
 	digest,
 	digestOf,
@@ -25,6 +29,7 @@ import {
 	summarizeDigestCheck,
 	withCloudFonts,
 } from "./golden.mjs";
+import { computeCacheKey, corpusTag } from "./golden-base-cache.mjs";
 
 function slowNormalizeValue(value) {
 	if (typeof value === "string") return normalizeText(value);
@@ -813,4 +818,55 @@ test("BatchPool.close and BatchWorker.close report a runner that does not end wi
 	const stuck = new BatchWorker({ timeoutMs: 2000, spawnCommand: () => new FakeChild((self, job) => self.stdout.write(`${BATCH_ANSWER}${JSON.stringify({ id: job.id, code: 0 })}\n`)) });
 	assert.equal((await stuck.run(["job"], {}))?.code, 0);
 	assert.equal((await stuck.close(50))?.timedOut, true);
+});
+
+test("configurePaths supports external read-only --inputs, --out, --recorded, --manifest and normalizes external project and font paths", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-paths-"));
+	const extInputs = path.join(dir, "main-golden");
+	const extOut = path.join(dir, "wt-out");
+	const extRecorded = path.join(dir, "base-cache");
+	const extManifest = path.join(extRecorded, "golden.json");
+	try {
+		const cfg = configurePaths({ inputs: extInputs, out: extOut, recorded: extRecorded, manifest: extManifest });
+		assert.equal(cfg.inputs, path.resolve(extInputs));
+		assert.equal(cfg.out, path.resolve(extOut));
+		assert.equal(cfg.recorded, path.resolve(extRecorded));
+		assert.equal(cfg.manifest, path.resolve(extManifest));
+		assert.equal(cfg.project, path.join(path.resolve(extInputs), "project"));
+		assert.equal(cfg.fonts, path.join(path.resolve(extInputs), "fonts"));
+		assert.ok(cfg.digest && Array.isArray(cfg.digest.folders) && Array.isArray(cfg.digest.literals));
+		assert.equal(normalizeText(path.join(cfg.project, "source", "a.story.luau")), "<project>/source/a.story.luau".replaceAll("/", path.sep));
+		assert.equal(normalizeText(path.join(cfg.fonts, "studio", "content", "fonts", "Arial.ttf")), "<studio-content>/fonts/Arial.ttf".replace("fonts/", `fonts${path.sep}`));
+		assert.equal(normalizeText(path.join(cfg.fonts, "assets", "123.ttf")), "<repo>/.cache/assets/123.ttf");
+	} finally {
+		configurePaths({});
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("golden-base-cache computes deterministic cache keys sensitive to baseId, mode, and frozen inputs", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-cache-key-"));
+	try {
+		fs.mkdirSync(path.join(dir, "fonts"), { recursive: true });
+		fs.writeFileSync(path.join(dir, "frozen.json"), '{"files":1}');
+		fs.writeFileSync(path.join(dir, "compares.json"), "[]");
+		fs.writeFileSync(path.join(dir, "fonts", "manifest.json"), '{"files":{}}');
+		assert.equal(corpusTag({ all: true }), "all");
+		assert.equal(corpusTag({ fast: true }), "fast");
+		assert.equal(corpusTag({ corpus: "live,fixtures" }), "fixtures,live");
+
+		const k1 = computeCacheKey({ inputs: dir, baseId: "abc12345", mode: "all" });
+		const k2 = computeCacheKey({ inputs: dir, baseId: "abc12345", mode: "all" });
+		const k3 = computeCacheKey({ inputs: dir, baseId: "def67890", mode: "all" });
+		const k4 = computeCacheKey({ inputs: dir, baseId: "abc12345", mode: "fast" });
+		assert.equal(k1.digest, k2.digest);
+		assert.notEqual(k1.digest, k3.digest);
+		assert.notEqual(k1.digest, k4.digest);
+
+		fs.writeFileSync(path.join(dir, "frozen.json"), '{"files":2}');
+		const k5 = computeCacheKey({ inputs: dir, baseId: "abc12345", mode: "all" });
+		assert.notEqual(k1.digest, k5.digest);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
