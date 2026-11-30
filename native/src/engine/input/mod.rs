@@ -1936,6 +1936,16 @@ fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
         }
     }
 
+    // (the innermost frame with a UIPageLayout, real or pseudo, that the wheel reaches turns its pages when no ScrollingFrame
+    // took it: layout/install.rs turn_page)
+    if taker.is_none() {
+        let step = if notches > 0.0 { -1 } else { 1 };
+        for &id in &wheeled {
+            if super::layout::turn_page(cx.engine, id, step).is_some() {
+                break;
+            }
+        }
+    }
     cx.set_last_input_type("MouseWheel");
     // Measured (a 0.747 client, notes/interaction.md "Mouse wheel"): processed when an Active object or a
     // ScrollingFrame with ScrollingEnabled is under the cursor, whether or not anything scrolled (a frame with

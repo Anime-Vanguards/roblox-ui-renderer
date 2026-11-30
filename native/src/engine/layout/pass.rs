@@ -2297,7 +2297,7 @@ impl<'a> Pass<'a> {
         let stride = main_size + gap;
 
         let mut current = 1.0;
-        let current_page = self.get(layout_ref, n.CurrentPage).and_then(Value::as_instance);
+        let current_page = self.current_page(layout);
         for (index, item) in items.iter().enumerate() {
             if Some(*item) == current_page {
                 current = (index + 1) as f64;
@@ -3779,11 +3779,52 @@ impl<'a> Pass<'a> {
     /// `Layout.Pages`: pages of a UIPageLayout in order.
     pub(crate) fn pages(&mut self, layout: InstanceId) -> Vec<InstanceId> {
         let Some(parent) = self.parent(layout) else { return Vec::new() };
+        self.page_list(parent, Part::Instance(layout))
+    }
+
+    /// The pages `layout` (a UIPageLayout of `parent`, real or pseudo) lays out, in order
+    fn page_list(&mut self, parent: InstanceId, layout: Part) -> Vec<InstanceId> {
         let children = self.gui_children(parent);
         let mut pages: Vec<InstanceId> = children.iter().copied().filter(|&child| self.visible(child) && self.parent(child) == Some(parent)).collect();
         self.l.give_vec(children);
-        self.sort_items(Part::Instance(layout), &mut pages);
+        self.sort_items(layout, &mut pages);
         pages
+    }
+
+    /// A UIPageLayout's current page: its CurrentPage, a pseudo-instance's the page the wheel turned it to (none: the first)
+    fn current_page(&self, layout: Part) -> Option<InstanceId> {
+        match layout {
+            Part::Instance(id) => self.get(id, self.l.ids.n.CurrentPage).and_then(Value::as_instance),
+            Part::Pseudo(of, _) => self.l.pseudo_pages.get(&of).copied(),
+        }
+    }
+
+    /// The page the wheel turns `owner`'s UIPageLayout (its layout object, real or pseudo) to, `step` pages on (1 the next, -1
+    /// the one before; past either end only when Circular): None when it has none, Some(None) when the page stays
+    /// (ScrollWheelInputEnabled false, an end)
+    pub(crate) fn wheel_page(&mut self, owner: InstanceId, step: i64) -> Option<Option<(Part, InstanceId)>> {
+        let layout = self.layout_object(owner).filter(|layout| layout.class(self.state) == self.l.ids.c.UIPageLayout)?;
+        let n = self.l.ids.n;
+        let (wheel_off, circular) = {
+            let layout_ref = styled::resolve(self.state, layout);
+            (matches!(self.get(layout_ref, n.ScrollWheelInputEnabled), Some(Value::Bool(false))), matches!(self.get(layout_ref, n.Circular), Some(Value::Bool(true))))
+        };
+        if wheel_off {
+            return Some(None);
+        }
+        let list = self.page_list(owner, layout);
+        let current = self.current_page(layout);
+        let index = list.iter().position(|&page| Some(page) == current).unwrap_or(0) as i64;
+        let wanted = index + step;
+        let target = if wanted >= 0 && (wanted as usize) < list.len() {
+            list[wanted as usize]
+        } else if circular && !list.is_empty() {
+            if step > 0 { list[0] } else { list[list.len() - 1] }
+        } else {
+            return Some(None);
+        };
+        // (the page shown: CurrentPage, else the first)
+        Some((list.get(index as usize) != Some(&target)).then_some((layout, target)))
     }
 
     /// ClampCanvasPosition's clamp (after the frame was laid out).

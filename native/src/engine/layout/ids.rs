@@ -277,7 +277,7 @@ names!(
     ScrollingDirection, AutomaticCanvasSize, VerticalScrollBarInset, HorizontalScrollBarInset,
     VerticalScrollBarPosition, CanvasPosition, ScreenInsets, Enabled, DisplayOrder, ClipsDescendants,
     AbsolutePosition, AbsoluteSize, AbsoluteRotation, TextBounds, TextFits, AbsoluteContentSize,
-    AbsoluteCellSize, AbsoluteCellCount, AbsoluteCanvasSize, AbsoluteWindowSize, Circular,
+    AbsoluteCellSize, AbsoluteCellCount, AbsoluteCanvasSize, AbsoluteWindowSize, Circular, ScrollWheelInputEnabled,
 );
 
 macro_rules! classes {

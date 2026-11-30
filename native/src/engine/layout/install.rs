@@ -431,6 +431,34 @@ pub fn pages(engine: &Engine, layout: InstanceId) -> Vec<InstanceId> {
     with_pass(engine, |pass| pass.pages(layout)).unwrap_or_default()
 }
 
+/// The mouse wheel over `owner` turns its UIPageLayout's pages by `step` (1 the next page: the wheel turned backward; -1 the
+/// one before), the layout a real child or the pseudo-instance a `::UIPageLayout` rule gives it. Measured in a 0.747 client
+/// (ST4b st4_page, two sessions): a wheel turned backward over a frame of three pages showed its second page, for a real
+/// UIPageLayout and a pseudo one, horizontal or vertical (ScrollWheelInputEnabled true, the default). Not measured, chosen
+/// here: forward goes back a page, an end stops it but for Circular, one page a wheel event; pages switch at once, as JumpTo
+/// does here, and a pseudo-instance's page is kept by its object (`Layout::pseudo_pages`). None when `owner` has no
+/// UIPageLayout, else whether a page turned.
+pub fn turn_page(engine: &Engine, owner: InstanceId, step: i64) -> Option<bool> {
+    let Some((layout, page)) = with_pass(engine, |pass| pass.wheel_page(owner, step)).flatten()? else { return Some(false) };
+    match layout {
+        crate::engine::styled::Part::Instance(layout) => {
+            if let Some(current_page) = engine.reflection.name_id("CurrentPage") {
+                set_property(engine, layout, current_page, Value::Instance(page));
+            }
+            mark_changed(engine, layout);
+        }
+        crate::engine::styled::Part::Pseudo(of, _) => {
+            if let Ok(mut guard) = engine.layout().try_borrow_mut() {
+                if let Some(layout) = guard.as_mut() {
+                    layout.pseudo_pages.insert(of, page);
+                    layout.mark_changed(&engine.state.borrow(), of);
+                }
+            }
+        }
+    }
+    Some(true)
+}
+
 /// Ensures `id`'s tree is laid out so its records (e.g. `scroll_max`) are current, without flushing
 /// pending `CanvasPosition` scrolls that are about to be superseded.
 fn ensure_laid_out(engine: &Engine, id: InstanceId) {

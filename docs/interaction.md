@@ -90,6 +90,8 @@ On `--device touch`, `ContextActionService:BindAction(name, handler, true, ...)`
 
 ## Mouse wheel and smooth scrolling
 
+- **Pages:** the wheel over a frame with a `UIPageLayout` (a child, or one a `::UIPageLayout` style rule gives it) turns its pages, one a wheel event: back to the next page, forward to the one before (past an end only when `Circular`), unless `ScrollWheelInputEnabled` is false or a `ScrollingFrame` takes the wheel. The page switches at once, as `JumpTo` does here.
+
 - Each wheel notch shifts target `CanvasPosition` by **100 logical pixels** regardless of frame size; consecutive notches accumulate onto the target.
 - **Scroll spring:** Critically damped spring in `f32` with `omega = f32(9 * pi)`:
   ```text

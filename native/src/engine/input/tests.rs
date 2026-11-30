@@ -6602,6 +6602,83 @@ f7 X.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
 
+/// A pseudo UIPageLayout, as a 0.747 client lays it out and turns it (ree's st4_page case, two roblox-sim sessions that
+/// agree): its pages from the first, horizontal or vertical with its Padding, like a real one beside it; a wheel turned backward
+/// over each shows its next page
+#[test]
+fn style_pseudo_page_layout_matches_a_client() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    let case = r##"
+-- ST4b pseudo UIPageLayout: a ::UIPageLayout rule on frames of three pages, beside a real UIPageLayout: where the pages lie,
+-- after a wheel over each, and its styled values read with GetStyled(name, "::UIPageLayout")
+local g = screen("ST4P")
+local Sheet = Instance.new("StyleSheet")
+Sheet.Parent = g
+local Link = Instance.new("StyleLink")
+Link.StyleSheet = Sheet
+Link.Parent = g
+local function rule(sel, props)
+	local r = Instance.new("StyleRule")
+	r.Selector = sel
+	r:SetProperties(props)
+	r.Parent = Sheet
+end
+rule("#P::UIPageLayout", { TweenTime = 0.1 })
+rule("#V::UIPageLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 10), TweenTime = 0.1 })
+local function pages(name, x)
+	local P = make("Frame", g, { Name = name, Position = UDim2.fromOffset(x, 100), Size = UDim2.fromOffset(150, 80), ClipsDescendants = true })
+	for i, n in { "A", "B", "C" } do
+		make("Frame", P, { Name = n, LayoutOrder = i, Size = UDim2.fromScale(1, 1) })
+	end
+	return P
+end
+local P = pages("P", 50)
+local V = pages("V", 250)
+local R = pages("R", 450)
+local Real = Instance.new("UIPageLayout")
+Real.TweenTime = 0.1
+Real.Parent = R
+local function where(label)
+	local Parts = {}
+	for _, F in { P, V, R } do
+		local Each = {}
+		for _, n in { "A", "B", "C" } do
+			local c = F[n]
+			table.insert(Each, string.format("%s(%g,%g %gx%g)", n, c.AbsolutePosition.X - F.AbsolutePosition.X, c.AbsolutePosition.Y - F.AbsolutePosition.Y, c.AbsoluteSize.X, c.AbsoluteSize.Y))
+		end
+		table.insert(Parts, F.Name .. " " .. table.concat(Each, " "))
+	end
+	log("WHERE " .. label, table.concat(Parts, " | "))
+end
+frames(3)
+where("start")
+local ok, err = pcall(function()
+	log("styled", tostring(P:GetStyled("TweenTime", "::UIPageLayout")), tostring(V:GetStyled("FillDirection", "::UIPageLayout")), tostring(V:GetStyled("ScrollWheelInputEnabled", "::UIPageLayout")))
+end)
+if not ok then log("styled error", err) end
+for _, F in { P, V, R } do
+	local Center = F.AbsolutePosition + F.AbsoluteSize / 2
+	move(Center.X, Center.Y)
+	frames(2)
+	-- (VirtualInputManager:SendMouseWheelEvent(x, y, false, game) in the capture: the wheel turned backward)
+	table.insert(Pending, { type = "wheel", x = Center.X, y = Center.Y, notches = -1 })
+	frames(20)
+	where("wheel over " .. F.Name)
+end
+log("CurrentPage of the real one", Real.CurrentPage and Real.CurrentPage.Name or "nil")
+move(10, 10)
+frames(2)
+return table.concat(finish(), "\n")
+"##;
+    let client = r##"f2 WHERE start P A(0,0 150x80) B(150,0 150x80) C(300,0 150x80) | V A(0,0 150x80) B(0,90 150x80) C(0,180 150x80) | R A(0,0 150x80) B(150,0 150x80) C(300,0 150x80)
+f2 styled 0.10000000149011612 Enum.FillDirection.Vertical true
+f24 WHERE wheel over P P A(-150,0 150x80) B(0,0 150x80) C(150,0 150x80) | V A(0,0 150x80) B(0,90 150x80) C(0,180 150x80) | R A(0,0 150x80) B(150,0 150x80) C(300,0 150x80)
+f46 WHERE wheel over V P A(-150,0 150x80) B(0,0 150x80) C(150,0 150x80) | V A(0,-90 150x80) B(0,0 150x80) C(0,90 150x80) | R A(0,0 150x80) B(150,0 150x80) C(300,0 150x80)
+f68 WHERE wheel over R P A(-150,0 150x80) B(0,0 150x80) C(150,0 150x80) | V A(0,-90 150x80) B(0,0 150x80) C(0,90 150x80) | R A(-150,0 150x80) B(0,0 150x80) C(150,0 150x80)
+f68 CurrentPage of the real one B"##;
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+}
+
 /// Press with stacked objects, as a 0.747 client gives it (ST0's st_states2 case, two roblox-sim sessions): a label over a
 /// button and an Active frame over a button are both Press, a higher ScreenGui's frame takes the input, a clipped-out part
 /// hovers nothing, a ScrollingFrame and its button are both Hover, each with its :Hover / :Press style.

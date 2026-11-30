@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub use install::{displayed_roots, ensure, ensure_uncharged, ensure_with_state, install, invalidate, mark_changed, pages, set_track_churn, stats_snapshot, take_churn, update_all};
+pub use install::{displayed_roots, ensure, ensure_uncharged, ensure_with_state, install, invalidate, mark_changed, pages, set_track_churn, stats_snapshot, take_churn, turn_page, update_all};
 pub use record::{Rect, Record, ScrollBars, TextInfo, Transform, absolute_position};
 
 use crate::engine::GuiEngine;
@@ -512,6 +512,9 @@ pub struct Layout {
     /// Whether a style changed anything here yet (styled.rs [`super::styled::Seen`]: until then the pass reads own values
     /// behind one test, and no object has a pseudo-instance)
     pub styled: super::styled::Seen,
+    /// By object, the page the wheel turned the pseudo UIPageLayout a style gives it to (a pseudo-instance has no CurrentPage:
+    /// install.rs `turn_page`); none: its first page
+    pub pseudo_pages: FxHashMap<InstanceId, InstanceId>,
     /// Counters already flushed by `print_stats` so [`Self::total_stats`] stays monotonic
     cumulative: Stats,
     pub print_stats: bool,
@@ -591,6 +594,7 @@ impl Layout {
             open: Vec::new(),
             stats: Stats::default(),
             styled: Default::default(),
+            pseudo_pages: FxHashMap::default(),
             cumulative: Stats::default(),
             frame_layout_clock: 0,
             scroll_marks: FxHashMap::default(),
@@ -955,6 +959,7 @@ impl Layout {
         }
         self.unmark_scrolled(id);
         self.overscroll.remove(&id);
+        self.pseudo_pages.remove(&id);
         self.changed.remove(&id);
         self.churn.remove(&id);
         self.dirty_sources.remove(&id);
