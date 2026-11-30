@@ -11,7 +11,9 @@
 //   the node's `$className` wins only over a Folder, and any other pair is refused. The tree's root
 //   too, so a root that is a `$path` to a DataModel project, with more services beside it, is a
 //   DataModel tree. Chains are followed; project files whose `$path`s form a cycle are refused.
-// - `{ "optional": path }` is skipped when missing; `$ignoreUnknownInstances` is ignored.
+// - `{ "optional": path }` that is missing leaves a node with a `$className` (or a service, or a place's own instance:
+//   StarterPlayerScripts, StarterCharacterScripts, Terrain) as an instance of its class, with its children, and leaves out a
+//   node with neither and its children, as rojo build 7.6.1 builds it; `$ignoreUnknownInstances` is ignored.
 // - A node's `$properties` and `$attributes` change no mount: the engine gives them to the node's instance when it reads the
 //   project itself (the emulator's project::apply_node_values: `ree run --rojo`, and rur-native's --rojo once it reads through
 //   rojo::Tree::read_with), as `rojo build` 7.6.1 writes them; the mounts given here carry none, as they carry no globs. A
@@ -39,6 +41,10 @@ import path from "node:path";
 
 // Services a DataModel tree names at its top level (the engine checks the rest)
 const isService = name => /^[A-Z]/.test(name);
+// Instance path `segments` names a service, or a place's own instance Rojo names by its parent's class (the engine's
+// rojo.rs is_place_instance, project.rs place_class): a node there needs no `$className` to be built
+const PLACE_INSTANCES = new Set(["StarterPlayer/StarterPlayerScripts", "StarterPlayer/StarterCharacterScripts", "Workspace/Terrain"]);
+const isPlaceInstance = segments => (segments.length === 1 && isService(segments[0])) || (segments.length === 2 && PLACE_INSTANCES.has(segments.join("/")));
 
 // The folders Wally installs packages into
 const WALLY_FOLDERS = ["Packages", "ServerPackages", "DevPackages"];
@@ -387,9 +393,13 @@ export function rojoMounts(projectFile, { at, onPath, quiet, ignored: listIgnore
 	// The mounts of built node `node` at instance path `segments`, then its children's below it
 	const place = (node, segments) => {
 		const at = segments.join("/");
+		// (a node whose optional `$path` is missing is one with no `$path` when Rojo can give it a class; else it is left out with
+		// its children: rojo build 7.6.1, the engine's rojo.rs from d58e8b93 on)
+		const skipped = node.source?.kind === "skipped";
+		if (skipped && node.className === undefined && !isPlaceInstance(segments)) return;
 		if (node.source?.kind === "found") mounts.push({ kind: "mount", path: at, value: node.source.path, ...(listIgnored ? { ignored: node.source.ignored, spelled: node.source.spelled } : {}) });
 		else if (node.source?.kind === "missing") missing.push([at, node.source.path]);
-		else if (!node.source && node.className !== undefined && segments.length > 1) mounts.push({ kind: "instance", path: at, value: node.className });
+		else if ((!node.source || skipped) && node.className !== undefined && segments.length > 1) mounts.push({ kind: "instance", path: at, value: node.className });
 		for (const [name, child] of node.children) place(child, [...segments, name]);
 	};
 	// (the root's class is the one its project files give: a tree that is a `$path` to a DataModel project is one)

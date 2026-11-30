@@ -234,6 +234,22 @@ end
 		assert.equal(named("good"), "ReplicatedStorage.Valued.Kit-good.Main");
 		assert.equal(named("bad"), "ReplicatedStorage.Valued.bad.lib.Main");
 	}
+	// A node whose optional $path is missing: with a $className (or as a place's own instance) it is still built, with its
+	// children; with neither it is left out with its children (rojo build 7.6.1; the engine from d58e8b93 on, which
+	// rur-native rojo-mounts is checked against below)
+	writeProject("optional.project.json", { $className: "DataModel",
+		ReplicatedStorage: {
+			Kept: { $className: "Folder", $path: { optional: "nowhere" }, Inner: { $className: "Model" } },
+			Gone: { $path: { optional: "nowhere" }, Lost: { $className: "Folder" } },
+			Shared: { $path: "src/shared" },
+		},
+		StarterPlayer: { StarterPlayerScripts: { $path: { optional: "nowhere" }, Boot: { $className: "Folder" } } } });
+	assert.deepEqual(rojoMounts(path.join(nested, "optional.project.json")), [
+		{ kind: "instance", path: "ReplicatedStorage/Kept", value: "Folder" },
+		{ kind: "instance", path: "ReplicatedStorage/Kept/Inner", value: "Model" },
+		{ kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") },
+		{ kind: "instance", path: "StarterPlayer/StarterPlayerScripts/Boot", value: "Folder" },
+	]);
 
 	// A Wally package's own default.project.json (not a DataModel) gives way to the one DataModel project beside it that
 	// mounts the story (native/src/rojo.rs project_for_source); with two, it stays and the line names them
@@ -265,7 +281,7 @@ end
 		const engine = await ensureEngine();
 		const example = path.join(root, "examples", "rojo-wally", "default.project.json");
 		const projects = [[path.join(dir, "plugin.project.json")], [path.join(dir, "plugin.project.json"), "ServerStorage/P"], [path.join(dir, "game.project.json")], [example],
-			...["game", "full", "chain", "classes", "order", "globbed", "emitoff", "emitnull", "values"].map(name => [path.join(nested, `${name}.project.json`)])];
+			...["game", "full", "chain", "classes", "order", "globbed", "emitoff", "emitnull", "values", "optional"].map(name => [path.join(nested, `${name}.project.json`)])];
 		for (const [file, at] of projects) {
 			const result = spawnSync(engine, ["rojo-mounts", file, ...(at ? ["--rojo-at", at] : [])], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 0, result.stderr);
