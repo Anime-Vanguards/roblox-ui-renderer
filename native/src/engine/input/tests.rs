@@ -6382,6 +6382,96 @@ f55 B.MouseLeave"##;
 }
 
 
+/// A rule's Interactable false, as a 0.747 client takes it (ree's st4_interact case, two roblox-sim sessions with native mouse
+/// input that agree but for the frames: the second session's, whose job started where these tests start theirs): the button
+/// and its child are NonInteractable with the :NonInteractable style, the mouse neither hovers nor presses them
+/// (GetGuiObjectsAtPosition still lists the button), and with the rule gone both are Idle under the cursor until the mouse
+/// comes back
+#[test]
+fn style_states_styled_interactable_match_a_client() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    let case = r##"
+-- ST4b styled Interactable: a rule gives a button Interactable = false (its own value stays true). Its GuiState and state
+-- styles, its hover and press events, and whether GetGuiObjectsAtPosition and a click reach it; then the rule goes.
+local g = screen("ST4I")
+local Sheet = Instance.new("StyleSheet")
+Sheet.Parent = g
+local Link = Instance.new("StyleLink")
+Link.StyleSheet = Sheet
+Link.Parent = g
+local function rule(sel, props)
+	local r = Instance.new("StyleRule")
+	r.Selector = sel
+	r:SetProperties(props)
+	r.Parent = Sheet
+	return r
+end
+rule(":Hover", { BackgroundTransparency = 0.25 })
+rule(":Press", { BackgroundTransparency = 0.5 })
+rule(":NonInteractable", { BackgroundTransparency = 0.75 })
+local Off = rule("#S", { Interactable = false })
+local S = make("TextButton", g, { Name = "S", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 50), Text = "S" })
+local Kid = make("TextButton", S, { Name = "Kid", Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(30, 30), Text = "" })
+for _, o in { S, Kid } do
+	connect(o.Changed, function(p)
+		if p == "GuiState" or p == "Interactable" then
+			log(o.Name .. "." .. p .. "=" .. tostring(o[p]))
+		end
+	end)
+	for _, s in { "MouseEnter", "MouseLeave", "InputBegan", "MouseButton1Down", "MouseButton1Click", "Activated" } do
+		connect(o[s], function() log(o.Name .. "." .. s) end)
+	end
+end
+local function state(label)
+	local At = {}
+	for _, o in PlayerGui:GetGuiObjectsAtPosition(150, 125) do
+		table.insert(At, o.Name)
+	end
+	log("STATE " .. label, "S", S.Interactable, tostring(S:GetStyled("Interactable")), S.GuiState.Name, string.format("%g", S:GetStyled("BackgroundTransparency")),
+		"Kid", Kid.GuiState.Name, "at", table.concat(At, ","))
+end
+move(10, 10)
+frames(3)
+state("start")
+move(150, 125)
+frames(3)
+state("hovered")
+button(true)
+frames(3)
+state("down")
+button(false)
+frames(3)
+state("up")
+Off.Parent = nil
+frames(3)
+state("rule gone")
+move(10, 10)
+frames(2)
+move(150, 125)
+frames(3)
+state("hovered again")
+move(10, 10)
+frames(2)
+return table.concat(finish(), "\n")
+"##;
+    let client = r##"f1 S.GuiState=Enum.GuiState.NonInteractable
+f1 Kid.GuiState=Enum.GuiState.NonInteractable
+f2 STATE start S true false NonInteractable 0.75 Kid NonInteractable at S
+f5 STATE hovered S true false NonInteractable 0.75 Kid NonInteractable at S
+f8 STATE down S true false NonInteractable 0.75 Kid NonInteractable at S
+f11 STATE up S true false NonInteractable 0.75 Kid NonInteractable at S
+f12 S.GuiState=Enum.GuiState.Idle
+f12 Kid.GuiState=Enum.GuiState.Idle
+f14 STATE rule gone S true true Idle 0 Kid Idle at S
+f17 S.MouseEnter
+f17 S.InputBegan
+f17 S.GuiState=Enum.GuiState.Hover
+f19 STATE hovered again S true true Hover 0.25 Kid Idle at S
+f20 S.MouseLeave
+f20 S.GuiState=Enum.GuiState.Idle"##;
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
+}
+
 /// A keyboard-and-mouse client's selections (ree's st4_select2 case, two roblox-sim sessions with native mouse input that
 /// agree): the session's first one does not hold (SelectionGained, SelectionLost, two Changed "GuiState" reading Idle;
 /// SelectedObject nil), every later one holds and shows Hover, a frame or ten after a move, hovered or not

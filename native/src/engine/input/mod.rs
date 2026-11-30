@@ -2563,9 +2563,9 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
             }
             return;
         }
-        // (behaviour Changed hooks: GuiObject Interactable, TextBox Text; a styled Interactable changes no GuiState, as the
-        // core's getter reads the own value: ree styles/mod.rs gui_state; a styled Text is no edit of the box's text)
-        if name == n.Interactable && !state.styled_write && input.class_is(class, input.c.GuiObject) {
+        // (behaviour Changed hooks: GuiObject Interactable, own or styled (the engine fires the GuiState changes of both: ree
+        // styles/mod.rs flip_gui_state), TextBox Text; a styled Text is no edit of the box's text)
+        if name == n.Interactable && input.class_is(class, input.c.GuiObject) {
             interactable_changed(&engine, &input, state, id);
         }
         if name == n.Visible && input.class_is(class, input.c.GuiObject) {
@@ -2677,7 +2677,8 @@ pub(crate) fn update_state_in(engine: &Engine, input: &Input, state: &mut State,
     }
 }
 
-/// GuiObject.Changed("Interactable"): the object and its descendants recompute GuiState.
+/// GuiObject.Changed("Interactable"), own or styled: the object and its descendants recompute GuiState (Idle while not
+/// Interactable, which the hit test also leaves out: hit.rs `interactable`).
 fn interactable_changed(engine: &Engine, input: &Input, state: &mut State, id: InstanceId) {
     let mut stack = vec![id];
     while let Some(current) = stack.pop() {

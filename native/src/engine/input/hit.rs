@@ -630,7 +630,9 @@ impl Input {
             if !self.class_is(instance.class, self.c.GuiObject) {
                 return true;
             }
-            if matches!(state.dom.raw_get(node, self.n.Interactable), Some(Value::Bool(false))) {
+            // (own or styled: a rule's Interactable false keeps the mouse off the object and those below it, measured in a
+            // 0.747 client, ST4b st4_interact)
+            if matches!(styled::get(state, node, self.n.Interactable), Some(Value::Bool(false))) {
                 return false;
             }
             current = instance.parent;
