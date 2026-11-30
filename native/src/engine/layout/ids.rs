@@ -18,18 +18,35 @@ use crate::engine::{
 #[allow(non_snake_case)]
 pub mod F {
     /// A GuiObject (any class that is one)
-    pub const GUI_OBJECT: u16 = 1 << 0;
+    pub const GUI_OBJECT: u32 = 1 << 0;
     /// A Folder itself (GuiChildren looks through Folders)
-    pub const FOLDER: u16 = 1 << 1;
+    pub const FOLDER: u32 = 1 << 1;
     /// A UIScale itself (OwnScale compares the class, not its descendants)
-    pub const UI_SCALE: u16 = 1 << 2;
-    pub const UI_PADDING: u16 = 1 << 3;
-    pub const UI_ASPECT: u16 = 1 << 4;
-    pub const UI_SIZE_CONSTRAINT: u16 = 1 << 5;
-    pub const UI_FLEX_ITEM: u16 = 1 << 6;
-    pub const UI_TEXT_SIZE_CONSTRAINT: u16 = 1 << 7;
+    pub const UI_SCALE: u32 = 1 << 2;
+    pub const UI_PADDING: u32 = 1 << 3;
+    pub const UI_ASPECT: u32 = 1 << 4;
+    pub const UI_SIZE_CONSTRAINT: u32 = 1 << 5;
+    pub const UI_FLEX_ITEM: u32 = 1 << 6;
+    pub const UI_TEXT_SIZE_CONSTRAINT: u32 = 1 << 7;
     /// A UIGridStyleLayout (UIListLayout, UIGridLayout, UIPageLayout, UITableLayout)
-    pub const UI_LAYOUT: u16 = 1 << 8;
+    pub const UI_LAYOUT: u32 = 1 << 8;
+    pub(crate) const UI_CORNER: u32 = 1 << 9;
+    pub(crate) const UI_STROKE: u32 = 1 << 10;
+    pub(crate) const UI_SHADOW: u32 = 1 << 11;
+    pub(crate) const UI_GRADIENT: u32 = 1 << 12;
+    pub(crate) const UI_LIST_LAYOUT: u32 = 1 << 13;
+    pub(crate) const UI_GRID_LAYOUT: u32 = 1 << 14;
+    pub(crate) const UI_PAGE_LAYOUT: u32 = 1 << 15;
+    pub(crate) const UI_TABLE_LAYOUT: u32 = 1 << 16;
+    pub(crate) const STYLE_QUERY: u32 = 1 << 17;
+    pub(crate) const PATH_2D: u32 = 1 << 18;
+
+    /// Any concrete layout class that export / hit-testing checks for grid/list layout presence
+    pub(crate) const GRID_LAYOUTS: u32 = UI_LIST_LAYOUT | UI_GRID_LAYOUT | UI_PAGE_LAYOUT | UI_TABLE_LAYOUT;
+    /// Any drawing decoration (`export::decorations`)
+    pub(crate) const DECORATION: u32 = UI_CORNER | UI_STROKE | UI_SHADOW | UI_GRADIENT;
+    /// Decorations that can extend paint margins (`export::paint_margins`)
+    pub(crate) const MARGIN_DECORATION: u32 = UI_STROKE | UI_SHADOW;
 }
 
 /// A value worked out from a Reflection alone, kept by the thread for the Reflection it last asked about (a batch
@@ -283,7 +300,7 @@ classes!(
     UIScale, UIPadding, UISizeConstraint, UIAspectRatioConstraint, UITextSizeConstraint, UIFlexItem,
     UIComponent, UIBase, CanvasGroup, PlayerGui, CoreGui, StarterGui, PluginGui,
     DockWidgetPluginGui, Players, UICorner, UIDragDetector, UIGradient, UIStroke, ImageLabel,
-    ImageButton, ViewportFrame, UIShadow, GuiButton,
+    ImageButton, ViewportFrame, UIShadow, GuiButton, StyleQuery, Path2D,
 );
 
 /// Everything the layout resolves once per engine.
@@ -292,7 +309,10 @@ pub struct Ids {
     pub n: Names,
     pub c: Classes,
     /// Class id -> the [`F`] bits a child of that class gives its parent
-    class_flags: Vec<u16>,
+    class_flags: Vec<u32>,
+    /// Class id -> the single exact [`F`] bit for a pseudo-capable concrete class (0 for others),
+    /// used to test whether a real child of that exact class shadows a pseudo-instance in O(1).
+    exact_pseudo_bit: Vec<u32>,
     /// Enum item id -> name code
     enum_codes: Vec<u8>,
     /// Name id -> P::* flags
@@ -334,11 +354,33 @@ impl Ids {
             }
         }
         let c = Classes::resolve(reflection);
-        let class_flags = (0..reflection.class_count() as ClassId)
+        let class_count = reflection.class_count() as ClassId;
+        let mut exact_pseudo_bit = vec![0u32; class_count as usize];
+        for (class, bit) in [
+            (c.UIScale, F::UI_SCALE),
+            (c.UIPadding, F::UI_PADDING),
+            (c.UIAspectRatioConstraint, F::UI_ASPECT),
+            (c.UISizeConstraint, F::UI_SIZE_CONSTRAINT),
+            (c.UIFlexItem, F::UI_FLEX_ITEM),
+            (c.UITextSizeConstraint, F::UI_TEXT_SIZE_CONSTRAINT),
+            (c.UICorner, F::UI_CORNER),
+            (c.UIStroke, F::UI_STROKE),
+            (c.UIShadow, F::UI_SHADOW),
+            (c.UIGradient, F::UI_GRADIENT),
+            (c.UIListLayout, F::UI_LIST_LAYOUT),
+            (c.UIGridLayout, F::UI_GRID_LAYOUT),
+            (c.UIPageLayout, F::UI_PAGE_LAYOUT),
+            (c.UITableLayout, F::UI_TABLE_LAYOUT),
+        ] {
+            if class != ClassId::MAX && (class as usize) < exact_pseudo_bit.len() {
+                exact_pseudo_bit[class as usize] = bit;
+            }
+        }
+        let class_flags = (0..class_count)
             .map(|class| {
                 let info = reflection.class(class);
-                let is = |ancestor: ClassId, flag: u16| if ancestor != ClassId::MAX && info.is_a(ancestor) { flag } else { 0 };
-                let exactly = |other: ClassId, flag: u16| if class == other { flag } else { 0 };
+                let is = |ancestor: ClassId, flag: u32| if ancestor != ClassId::MAX && info.is_a(ancestor) { flag } else { 0 };
+                let exactly = |other: ClassId, flag: u32| if class == other { flag } else { 0 };
                 is(c.GuiObject, F::GUI_OBJECT)
                     | exactly(c.Folder, F::FOLDER)
                     | exactly(c.UIScale, F::UI_SCALE)
@@ -348,12 +390,23 @@ impl Ids {
                     | is(c.UIFlexItem, F::UI_FLEX_ITEM)
                     | is(c.UITextSizeConstraint, F::UI_TEXT_SIZE_CONSTRAINT)
                     | is(c.UIGridStyleLayout, F::UI_LAYOUT)
+                    | exactly(c.UICorner, F::UI_CORNER)
+                    | exactly(c.UIStroke, F::UI_STROKE)
+                    | exactly(c.UIShadow, F::UI_SHADOW)
+                    | exactly(c.UIGradient, F::UI_GRADIENT)
+                    | exactly(c.UIListLayout, F::UI_LIST_LAYOUT)
+                    | exactly(c.UIGridLayout, F::UI_GRID_LAYOUT)
+                    | exactly(c.UIPageLayout, F::UI_PAGE_LAYOUT)
+                    | exactly(c.UITableLayout, F::UI_TABLE_LAYOUT)
+                    | exactly(c.StyleQuery, F::STYLE_QUERY)
+                    | exactly(c.Path2D, F::PATH_2D)
             })
             .collect();
         Ids {
             n: Names::resolve(reflection),
             c,
             class_flags,
+            exact_pseudo_bit,
             enum_codes,
             name_flags,
             automatic_none: reflection.enum_item("AutomaticSize", "None"),
@@ -379,14 +432,20 @@ impl Ids {
 
     /// The [`F`] bits a child of `class` gives its parent
     #[inline]
-    pub fn class_flags(&self, class: ClassId) -> u16 {
+    pub fn class_flags(&self, class: ClassId) -> u32 {
         self.class_flags.get(class as usize).copied().unwrap_or(0)
+    }
+
+    /// The single exact [`F`] bit for a concrete pseudo-capable class (0 for others)
+    #[inline]
+    pub(crate) fn exact_pseudo_bit(&self, class: ClassId) -> u32 {
+        self.exact_pseudo_bit.get(class as usize).copied().unwrap_or(0)
     }
 
     /// The [`F`] bit that says whether an object has a child that is a `class` (one of the classes `first_child_of`
     /// is asked for), 0 for a class without a bit: its children are walked.
     #[inline]
-    pub fn child_bit(&self, class: ClassId) -> u16 {
+    pub fn child_bit(&self, class: ClassId) -> u32 {
         let c = &self.c;
         if class == c.UIPadding {
             F::UI_PADDING

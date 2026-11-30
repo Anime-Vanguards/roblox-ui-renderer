@@ -112,7 +112,7 @@ classes!(
     GuiObject, GuiButton, TextBox, ScrollingFrame, ImageButton, CanvasGroup, ScreenGui, LayerCollector, Folder,
     UIDragDetector, InputObject, GuiBase2d, UIComponent, UIBase, CoreGui, StarterGui, Players, PlayerGui, PluginGui,
     DockWidgetPluginGui, UserInputService, GuiService, BasePlayerGui, ContextActionService, TextLabel,
-    TextButton, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout,
+    TextButton, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIStroke, UIGradient, UIShadow,
 );
 
 /// The latest mouse position (GetMouseLocation); the hover state follows it once per frame
@@ -2442,9 +2442,9 @@ impl Input {
             return None;
         }
         // (GuiState's input state as this layer stores it; the colours and images as drawn: styled.rs)
-        let state_name = match state.dom.raw_get(id, self.n.GuiState) {
-            Some(Value::EnumItem(item)) => engine.reflection.enum_item_info(*item).name.to_string(),
-            _ => "Idle".to_string(),
+        let state_name: &str = match state.dom.raw_get(id, self.n.GuiState) {
+            Some(Value::EnumItem(item)) => &engine.reflection.enum_item_info(*item).name,
+            _ => "Idle",
         };
         if state_name != "Hover" && state_name != "Press" {
             return None;
@@ -2513,9 +2513,13 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         let Some(instance) = state.dom.get(id) else { return };
         let class = instance.class;
         let n = &input.n;
-        // (a pseudo-instance a style gives `id` changed: its shape or layout may have, styled.rs)
-        if state.styled_pseudo.is_some() {
-            input.invalidate_hit();
+        // (a pseudo-instance a style gives `id` changed: its shape or layout may have, styled.rs;
+        // UIStroke, UIGradient and UIShadow only draw and never affect hit shapes or layout)
+        if let Some(pseudo) = state.styled_pseudo {
+            let c = &input.c;
+            if ![c.UIStroke, c.UIGradient, c.UIShadow].contains(&Some(pseudo)) {
+                input.invalidate_hit();
+            }
             return;
         }
         // (behaviour Changed hooks: GuiObject Interactable, TextBox Text; a styled Interactable changes no GuiState, as the
@@ -2566,6 +2570,9 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
 /// is still on them (measured in a 0.747 client: the styling captures' st_states case, two sessions; MouseLeave waits for the
 /// next move)
 fn visibility_changed(engine: &Engine, input: &Input, state: &mut State, id: InstanceId) {
+    if input.hovered.borrow().is_empty() {
+        return;
+    }
     if !matches!(styled::get(state, id, input.n.Visible), Some(Value::Bool(false))) {
         return;
     }

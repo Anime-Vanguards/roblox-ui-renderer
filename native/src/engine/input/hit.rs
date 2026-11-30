@@ -29,8 +29,9 @@ use std::rc::Rc;
 use crate::engine::GuiEngine;
 use crate::engine::{
     ClassId, Engine, InstanceId, NameId, Reflection, State,
-    layout::{Layout, Record, Transform, absolute_position, record::{compose, rotation_about}},
-    styled::{self, Part},
+    layout::{Layout, Record, Transform, absolute_position, ids::F, record::{compose, rotation_about}},
+    styled::{self, Part, PartRef},
+    styles,
     value::Value,
 };
 
@@ -240,8 +241,8 @@ struct Inherit {
 impl Collect<'_> {
     /// A property as a client draws it (styled.rs: the own value behind one test while no style changed anything)
     #[inline]
-    fn get(&self, id: impl Into<Part>, name: NameId) -> Option<&Value> {
-        styled::seen_get(self.state, self.layout.styled.get(), id.into(), name)
+    fn get<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> Option<&'s Value> {
+        styled::seen_ref_get(self.state, self.layout.styled.get(), id.into(), name)
     }
 
     fn z(&self, id: InstanceId) -> f64 {
@@ -250,23 +251,34 @@ impl Collect<'_> {
 
     /// OrderedChildren: GuiChildren, sorted by ZIndex (stable) unless Global.
     fn ordered_children(&self, id: InstanceId) -> Vec<InstanceId> {
+        if self.layout.real_child_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
+            return Vec::new();
+        }
         let mut children = self.input.gui_children(self.state, id);
         if !self.global && children.len() > 1 {
-            let mut keyed: Vec<(f64, usize, InstanceId)> = children.iter().enumerate().map(|(i, &c)| (self.z(c), i, c)).collect();
-            keyed.sort_by(|a, b| {
-                if a.0 == b.0 { a.1.cmp(&b.1) } else { a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal) }
-            });
-            children = keyed.into_iter().map(|k| k.2).collect();
+            let mut prev = f64::NEG_INFINITY;
+            let mut sorted = true;
+            for &child in &children {
+                let z = self.z(child);
+                if prev > z || z.is_nan() {
+                    sorted = false;
+                    break;
+                }
+                prev = z;
+            }
+            if !sorted {
+                let mut keyed: Vec<(f64, usize, InstanceId)> = children.iter().enumerate().map(|(i, &c)| (self.z(c), i, c)).collect();
+                keyed.sort_by(|a, b| {
+                    if a.0 == b.0 { a.1.cmp(&b.1) } else { a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal) }
+                });
+                children = keyed.into_iter().map(|k| k.2).collect();
+            }
         }
         children
     }
 
     fn has_layout(&self, id: InstanceId) -> bool {
-        let c = &self.input.c;
-        styled::parts(self.state, self.layout.styled.get(), id).any(|part| {
-            let class = Some(part.class(self.state));
-            [c.UIListLayout, c.UIGridLayout, c.UIPageLayout, c.UITableLayout].iter().any(|layout| layout.is_some() && *layout == class)
-        })
+        self.layout.part_flags(self.state, id) & F::GRID_LAYOUTS != 0
     }
 
     /// The radii `id`'s first UICorner child (or the pseudo-instance a style gives it, styled.rs) gives its corners: each
@@ -274,13 +286,20 @@ impl Collect<'_> {
     /// without one)
     fn corners(&self, id: InstanceId, record: &Record) -> [f64; 4] {
         let Some(corner) = self.corner else { return [0.0; 4] };
-        let part = match self.state.dom.find_child_of_class(id, corner.class) {
-            Some(child) => Part::Instance(child),
-            None if self.layout.styled.get() => match styled::pseudo_parts(self.state, id).find(|part| part.class(self.state) == corner.class) {
-                Some(part) => part,
+        let (real, pseudo) = self.layout.child_and_pseudo_flags(self.state, id);
+        if (real | pseudo) & F::UI_CORNER == 0 {
+            return [0.0; 4];
+        }
+        let part = if real & F::UI_CORNER != 0 {
+            match self.state.dom.find_child_of_class(id, corner.class) {
+                Some(child) => PartRef::Instance(child),
                 None => return [0.0; 4],
-            },
-            None => return [0.0; 4],
+            }
+        } else {
+            match styles::pseudo(self.state, id).iter().find(|p| p.class == corner.class) {
+                Some(p) => PartRef::Pseudo(p),
+                None => return [0.0; 4],
+            }
         };
         let short = record.w.abs().min(record.h.abs());
         corner.radii.map(|name| match self.get(part, name) {

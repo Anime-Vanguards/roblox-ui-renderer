@@ -165,24 +165,55 @@ pub fn ensure_with_state(engine: &Engine, state: &mut crate::engine::State, id: 
 /// this lays out of a change since the frame's layout point stays owed to the tree's next read (as in [`update_all`]). One
 /// count a frame while no StyleQuery exists; a change made later (Heartbeat's handlers, deferred work) shows a pass later.
 fn query_layout(engine: &Engine, query: ClassId) {
-    let queries = {
-        let mut state = engine.state.borrow_mut();
-        if state.dom.tracked_count(query) == 0 {
+    let version = {
+        let state = engine.state.borrow();
+        let count = state.dom.tracked_count(query);
+        if count == 0 {
             return;
         }
-        state.dom.instances_of_class(query)
+        (state.dom.structure_version, count)
     };
-    let _memory = crate::memtrace::scope(crate::memtrace::Tag::Layout);
-    with_pass(engine, |pass| {
-        let mut roots: Vec<InstanceId> = Vec::new();
-        for query in queries {
-            let Some(parent) = pass.state.dom.get(query).and_then(|query| query.parent) else { continue };
-            let root = pass.find_root(parent);
-            if !roots.contains(&root) {
-                roots.push(root);
+    // Calm-frame fast path: the set of roots holding a StyleQuery is unchanged and every one
+    // of them was already laid out at the current layout clock and generation (zero allocations,
+    // no DOM enumeration and no Pass borrow).
+    {
+        let Ok(mut guard) = engine.layout().try_borrow_mut() else { return };
+        let Some(layout) = guard.as_mut() else { return };
+        if layout.query_roots_version == Some(version) {
+            let clock = (layout.clock, layout.generation);
+            if layout.query_checked == Some(clock) {
+                return;
+            }
+            if layout.query_roots.iter().all(|&root| layout.is_laid_out(root)) {
+                layout.query_checked = Some(clock);
+                return;
             }
         }
-        for root in roots {
+    }
+    let _memory = crate::memtrace::scope(crate::memtrace::Tag::Layout);
+    with_pass(engine, |pass| {
+        if pass.l.query_roots_version != Some(version) {
+            let queries = pass.state.dom.instances_of_class(query);
+            pass.l.query_roots.clear();
+            let mut seen_parents = rustc_hash::FxHashSet::default();
+            let mut seen_roots = rustc_hash::FxHashSet::default();
+            for q in queries {
+                let Some(parent) = pass.state.dom.get(q).and_then(|q| q.parent) else { continue };
+                if !seen_parents.insert(parent) {
+                    continue;
+                }
+                let root = pass.find_root(parent);
+                if seen_roots.insert(root) {
+                    pass.l.query_roots.push(root);
+                }
+            }
+            pass.l.query_roots_version = Some(version);
+            pass.l.query_checked = None;
+        }
+        let mut index = 0;
+        while index < pass.l.query_roots.len() {
+            let root = pass.l.query_roots[index];
+            index += 1;
             if !pass.is_laid_out(root) {
                 let owed = pass.l.changed_since_frame_layout(root);
                 let before = pass.l.stats;
@@ -192,6 +223,7 @@ fn query_layout(engine: &Engine, query: ClassId) {
                 }
             }
         }
+        pass.l.query_checked = Some((pass.l.clock, pass.l.generation));
     });
 }
 

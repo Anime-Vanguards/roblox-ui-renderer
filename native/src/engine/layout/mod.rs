@@ -27,7 +27,7 @@ pub use install::{displayed_roots, ensure, ensure_uncharged, ensure_with_state, 
 pub use record::{Rect, Record, ScrollBars, TextInfo, Transform, absolute_position};
 
 use crate::engine::GuiEngine;
-use super::{InstanceId, NameId, Reflection, State};
+use super::{InstanceId, K, NameId, Reflection, State, styles};
 use ids::{Ids, P};
 
 /// Per-instance storage indexed by arena slot, guarded by the id's generation (slots may be reused
@@ -478,7 +478,7 @@ pub struct Layout {
     pub clips_descendants_supports_rotation: bool,
     /// `Layout.Generation` (Invalidate forces a full pass)
     pub generation: u64,
-    clock: u64,
+    pub(crate) clock: u64,
     stamps: Slots<u64>,
     stored_stamps: Slots<u64>,
     size_memo: BoxSlots<Memo>,
@@ -493,9 +493,12 @@ pub struct Layout {
     changed: FxHashSet<InstanceId>,
     record_version: u64,
     records: BoxSlots<Record>,
-    /// By object: its child list's version, the tree's structure version and the kinds of children it had then
-    /// (`Pass::child_flags`)
-    child_flags: std::cell::RefCell<Slots<(u32, u64, u16)>>,
+    /// By object: its child list's version, the tree's structure version and the kinds of real children it had then
+    /// (`Layout::real_child_flags`)
+    child_flags: std::cell::RefCell<Slots<(u32, u64, u32)>>,
+    /// By object: the [`ids::F`] bits of the pseudo-instances a style gives it (`Layout::pseudo_flags`), cleared on
+    /// `property_changed` when `styled_pseudo` changes with `Parent` (pseudo added or removed) and on `forget`
+    pseudo_flags: std::cell::RefCell<Slots<u32>>,
     sticky: BoxSlots<Sticky>,
     text_carries: Slots<Option<Carry>>,
     carry_stores: Slots<usize>,
@@ -546,6 +549,11 @@ pub struct Layout {
     resort_roots: FxHashSet<InstanceId>,
     /// The record counts of the children laid out so far, one entry per object being laid out (`Record::count`)
     pub(crate) count_stack: Vec<u32>,
+    /// Cached roots holding at least one StyleQuery (`install::query_layout`), keyed by `(dom.structure_version, tracked_count(StyleQuery))`
+    pub(crate) query_roots: Vec<InstanceId>,
+    pub(crate) query_roots_version: Option<(u64, usize)>,
+    /// `(clock, generation)` at which every root in `query_roots` was already verified laid out
+    pub(crate) query_checked: Option<(u64, u64)>,
 }
 
 impl Layout {
@@ -573,6 +581,7 @@ impl Layout {
             record_version: 0,
             records: BoxSlots::default(),
             child_flags: Default::default(),
+            pseudo_flags: Default::default(),
             sticky: BoxSlots::default(),
             text_carries: Slots::default(),
             carry_stores: Slots::default(),
@@ -601,6 +610,9 @@ impl Layout {
             relaying: None,
             resort_roots: FxHashSet::default(),
             count_stack: Vec::new(),
+            query_roots: Vec::new(),
+            query_roots_version: None,
+            query_checked: None,
         }
     }
 
@@ -646,6 +658,68 @@ impl Layout {
         self.records.get(id)
     }
 
+    /// The [`ids::F`] bits of `id`'s real children: worked out once per change of its child list (`child_version`) and
+    /// of the tree (`structure_version`), shared across layout, export and hit testing.
+    #[inline]
+    pub(crate) fn real_child_flags(&self, state: &State, id: InstanceId) -> u32 {
+        let instance = state.dom.at(id);
+        if instance.children.is_empty() {
+            return 0;
+        }
+        let version = (instance.child_version, state.dom.structure_version);
+        #[cfg(test)]
+        let fresh = FRESH_CHILD_FLAGS.with(|flag| flag.get());
+        #[cfg(not(test))]
+        let fresh = false;
+        if !fresh {
+            if let Some(&(children, structure, flags)) = self.child_flags.borrow().get(id) {
+                if (children, structure) == version {
+                    return flags;
+                }
+            }
+        }
+        let mut flags = 0;
+        for &child in &instance.children {
+            flags |= self.ids.class_flags(state.dom.at(child).class);
+        }
+        self.child_flags.borrow_mut().set(id, (version.0, version.1, flags));
+        flags
+    }
+
+    /// The [`ids::F`] bits of the pseudo-instances a style gives `id`: cached until a pseudo-instance is added or
+    /// removed (`property_changed` with `styled_pseudo` and `Parent`). Always 0 while `self.styled` is false.
+    #[inline]
+    pub(crate) fn pseudo_flags(&self, state: &State, id: InstanceId) -> u32 {
+        if !self.styled.get() {
+            return 0;
+        }
+        #[cfg(test)]
+        let fresh = FRESH_CHILD_FLAGS.with(|flag| flag.get());
+        #[cfg(not(test))]
+        let fresh = false;
+        if !fresh {
+            if let Some(&flags) = self.pseudo_flags.borrow().get(id) {
+                return flags;
+            }
+        }
+        let flags = styles::pseudo(state, id).iter().fold(0, |flags, pseudo| flags | self.ids.class_flags(pseudo.class));
+        self.pseudo_flags.borrow_mut().set(id, flags);
+        flags
+    }
+
+    /// Separate `(real, pseudo)` [`ids::F`] bits for `id`.
+    #[inline]
+    pub(crate) fn child_and_pseudo_flags(&self, state: &State, id: InstanceId) -> (u32, u32) {
+        (self.real_child_flags(state, id), self.pseudo_flags(state, id))
+    }
+
+    /// Union of real-child and pseudo-instance [`ids::F`] bits for `id`.
+    #[inline]
+    pub(crate) fn part_flags(&self, state: &State, id: InstanceId) -> u32 {
+        let real = self.real_child_flags(state, id);
+        if self.styled.get() { real | self.pseudo_flags(state, id) } else { real }
+    }
+
     /// Monotonic lifetime layout pass counters (unaffected by `RUR_LAYOUT_STATS=1` resets)
     pub fn total_stats(&self) -> Stats {
         let mut total = self.cumulative;
@@ -666,6 +740,13 @@ impl Layout {
     /// `Layout.Invalidate()`
     pub fn invalidate(&mut self) {
         self.generation += 1;
+    }
+
+    /// Whether `root`'s tree is already laid out at the current generation and stamp (`Pass::is_laid_out`).
+    #[inline]
+    pub(crate) fn is_laid_out(&self, root: InstanceId) -> bool {
+        self.root_generations.get(root).copied() == Some(self.generation)
+            && self.root_stamps.get(root).copied() == Some(self.stamps.get(root).copied().unwrap_or(0))
     }
 
     /// The frame's layout point: a client lays every changed GUI out once a frame, after the render step's bindings and before
@@ -776,6 +857,9 @@ impl Layout {
         // A pseudo-instance a style gives `id` was made, went, or changed a value (ree styles::pseudo): as its real
         // component child's write would, it lays `id`'s tree out again, but for the classes that only draw
         if let Some(class) = state.styled_pseudo {
+            if name == K::Parent as NameId {
+                self.pseudo_flags.get_mut().take(id);
+            }
             if [c.UICorner, c.UIGradient, c.UIStroke, c.UIShadow].contains(&class) {
                 return;
             }
@@ -858,6 +942,7 @@ impl Layout {
     pub fn forget(&mut self, id: InstanceId) {
         self.records.take(id);
         self.child_flags.get_mut().take(id);
+        self.pseudo_flags.get_mut().take(id);
         self.stamps.take(id);
         self.stored_stamps.take(id);
         self.size_memo.take(id);
@@ -876,6 +961,11 @@ impl Layout {
         self.pass_churn.remove(&id);
         self.relay.remove(&id);
         self.resort_roots.remove(&id);
+        if self.query_roots.contains(&id) {
+            self.query_roots.clear();
+            self.query_roots_version = None;
+            self.query_checked = None;
+        }
     }
 
     /// install.luau's HierarchyChanged hook.

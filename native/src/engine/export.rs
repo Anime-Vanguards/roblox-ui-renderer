@@ -29,10 +29,11 @@ use crate::engine::GuiEngine;
 use super::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
     dom::Children,
-    layout::{BoxSlots, Layout, Record, absolute_position, record::{Transform, compose, rotation_about}},
+    layout::{BoxSlots, Layout, Record, absolute_position, ids::F, record::{Transform, compose, rotation_about}},
     path2d::{self, Segment},
     path2d_layout,
-    styled::{self, Part},
+    styled::{self, PartRef},
+    styles,
     text::{FaceId, Line, TextEngine, TextLayout, XAlign, is_space, line_pen_cut, ppem, reveal::LineReveal},
     value::{ContentValue, Value},
 };
@@ -196,7 +197,6 @@ pub(crate) struct Classes {
     ui_gradient: Option<ClassId>,
     player_gui: Option<ClassId>,
     path2d: Option<ClassId>,
-    grid_layouts: [Option<ClassId>; 4],
 }
 
 impl Classes {
@@ -228,7 +228,6 @@ impl Classes {
             ui_gradient: id("UIGradient"),
             player_gui: id("PlayerGui"),
             path2d: id("Path2D"),
-            grid_layouts: [id("UIListLayout"), id("UIGridLayout"), id("UIPageLayout"), id("UITableLayout")],
         }
     }
 }
@@ -294,26 +293,20 @@ impl Ctx<'_> {
         class.is_some() && Some(self.class(id)) == class
     }
 
-    /// A property as a client draws it: the styled value where a style gives one, a pseudo-instance's for a [`Part`]
+    /// A property as a client draws it: the styled value where a style gives one, a pseudo-instance's for a [`PartRef`]
     /// that is one (styled.rs; the own value behind one test while no style changed anything)
     #[inline]
-    fn get(&self, id: impl Into<Part>, name: NameId) -> Option<&Value> {
-        styled::seen_get(self.state, self.layout.styled.get(), id.into(), name)
+    fn get<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> Option<&'s Value> {
+        styled::seen_ref_get(self.state, self.layout.styled.get(), id.into(), name)
     }
 
-    fn get_opt(&self, id: impl Into<Part>, name: Option<NameId>) -> Option<&Value> {
+    fn get_opt<'s>(&'s self, id: impl Into<PartRef<'s>>, name: Option<NameId>) -> Option<&'s Value> {
         let part = id.into();
         name.and_then(|n| self.get(part, n))
     }
 
-    fn number(&self, id: impl Into<Part>, name: NameId) -> Option<f64> {
+    fn number<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> Option<f64> {
         self.get(id, name).and_then(Value::as_number)
-    }
-
-    /// The components `id` draws with: its children, then the pseudo-instances a style gives it (a real child of the
-    /// class winning: styled.rs)
-    fn parts(&self, id: InstanceId) -> impl Iterator<Item = Part> + '_ {
-        styled::parts(self.state, self.layout.styled.get(), id)
     }
 
     fn enum_name(&self, value: Option<&Value>) -> Option<&str> {
@@ -331,7 +324,7 @@ impl Ctx<'_> {
         &self.state.dom.at(id).children
     }
 
-    fn enabled(&self, id: impl Into<Part>) -> bool {
+    fn enabled<'s>(&'s self, id: impl Into<PartRef<'s>>) -> bool {
         !matches!(self.get(id, K::Enabled as NameId), Some(Value::Bool(false)))
     }
 
@@ -346,6 +339,9 @@ impl Ctx<'_> {
 
     /// GuiChildren: GuiObject children, looking through Folders.
     fn gui_children_into(&self, id: InstanceId, out: &mut Vec<InstanceId>) {
+        if self.layout.real_child_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
+            return;
+        }
         for &child in self.children(id) {
             if self.is(child, self.c.gui_object) {
                 out.push(child);
@@ -361,18 +357,35 @@ impl Ctx<'_> {
     /// and over an earlier path of the same ZIndex; under a Global root it takes its place by ZIndex among
     /// every descendant, as if it were its parent's first child.
     fn ordered_children(&self, id: InstanceId, global: bool) -> Vec<InstanceId> {
+        let flags = self.layout.real_child_flags(self.state, id);
+        if flags & (F::PATH_2D | F::GUI_OBJECT | F::FOLDER) == 0 {
+            return Vec::new();
+        }
         let mut children = Vec::new();
-        if self.c.path2d.is_some() {
+        if flags & F::PATH_2D != 0 && self.c.path2d.is_some() {
             children.extend(self.children(id).iter().copied().filter(|&child| self.is_exactly(child, self.c.path2d)));
         }
-        self.gui_children_into(id, &mut children);
-        if !global {
-            // (stable: equal ZIndex keeps the child order)
-            children.sort_by(|a, b| {
-                let za = self.number(*a, K::ZIndex as NameId).unwrap_or(1.0);
-                let zb = self.number(*b, K::ZIndex as NameId).unwrap_or(1.0);
-                za.partial_cmp(&zb).unwrap_or(std::cmp::Ordering::Equal)
-            });
+        if flags & (F::GUI_OBJECT | F::FOLDER) != 0 {
+            self.gui_children_into(id, &mut children);
+        }
+        if !global && children.len() > 1 {
+            let mut prev = f64::NEG_INFINITY;
+            let mut sorted = true;
+            for &child in &children {
+                let z = self.number(child, K::ZIndex as NameId).unwrap_or(1.0);
+                if prev > z || z.is_nan() {
+                    sorted = false;
+                    break;
+                }
+                prev = z;
+            }
+            if !sorted {
+                // (stable: equal ZIndex keeps the child order; key read once per child)
+                let mut keyed: Vec<(f64, InstanceId)> = children.iter().map(|&c| (self.number(c, K::ZIndex as NameId).unwrap_or(1.0), c)).collect();
+                keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                children.clear();
+                children.extend(keyed.into_iter().map(|(_, c)| c));
+            }
         }
         children
     }
@@ -433,7 +446,7 @@ fn number_sequence(value: Option<&Value>) -> Json {
     }
 }
 
-fn gradient(ctx: &Ctx, id: Part) -> Json {
+fn gradient(ctx: &Ctx, id: PartRef<'_>) -> Json {
     let offset = ctx.get(id, K::Offset as NameId).and_then(Value::as_vector2);
     let mut gradient = json!({
         "color": color_sequence(ctx.get(id, K::Color as NameId)),
@@ -461,32 +474,37 @@ fn f32r(value: f64) -> f64 {
 }
 
 fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String, Json>) {
+    let (real, pseudo) = ctx.layout.child_and_pseudo_flags(ctx.state, id);
+    if (real | pseudo) & F::DECORATION == 0 {
+        return;
+    }
     let mut corner: Option<Json> = None;
     let mut strokes: Vec<(f64, Json)> = Vec::new();
     let mut shadows = Vec::new();
     let mut fill_gradient: Option<Json> = None;
-    for child in ctx.parts(id) {
-        let class = Some(child.class(ctx.state));
+    let mut visit = |child: PartRef<'_>, class: ClassId| {
+        let class = Some(class);
         if class == ctx.c.ui_corner {
             if corner.is_some() {
-                continue;
+                return;
             }
             // Negative sizes draw nothing, and their corners collapse to 0
             let shortest = record.w.min(record.h).max(0.0);
-            let mut radii = Vec::new();
-            for name in [K::TopLeftRadius, K::TopRightRadius, K::BottomRightRadius, K::BottomLeftRadius] {
+            let mut radii = [0.0; 4];
+            for (slot, name) in [K::TopLeftRadius, K::TopRightRadius, K::BottomRightRadius, K::BottomLeftRadius].into_iter().enumerate() {
                 let radius = ctx.get(child, name as NameId).and_then(Value::as_udim);
                 let value = radius.map_or(0.0, |r| r.scale as f64 * shortest + r.offset as f64 * record.scale);
-                radii.push(round(value.clamp(0.0, shortest / 2.0), 4));
+                radii[slot] = round(value.clamp(0.0, shortest / 2.0), 4);
             }
-            corner = Some(if radii.iter().all(|r| *r == radii[0]) { number(radii[0]) } else { numbers(&radii) });
+            corner = Some(if radii[1] == radii[0] && radii[2] == radii[0] && radii[3] == radii[0] { number(radii[0]) } else { numbers(&radii) });
         } else if class == ctx.c.ui_stroke {
             if !ctx.enabled(child) {
-                continue;
+                return;
             }
             // (a pseudo-instance has no children)
             let stroke_gradient = child
                 .instance()
+                .filter(|&stroke| ctx.layout.real_child_flags(ctx.state, stroke) & F::UI_GRADIENT != 0)
                 .and_then(|stroke| ctx.children(stroke).iter().copied().filter(|&g| ctx.is_exactly(g, ctx.c.ui_gradient) && ctx.enabled(g)).last())
                 .map(|g| gradient(ctx, g.into()));
             // Measured (fixtures/stroke-misc.luau, stroke-text-e.luau): ScaledSize thickness is a
@@ -501,7 +519,8 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             let sizing = ctx.enum_name(ctx.get(child, K::StrokeSizingMode as NameId));
             let thickness = f32r(ctx.number(child, K::Thickness as NameId).unwrap_or(1.0));
             let border_offset = ctx.get(child, K::BorderOffset as NameId).and_then(Value::as_udim);
-            let on_text = ctx.enum_name(ctx.get(child, K::ApplyStrokeMode as NameId)) == Some("Contextual") && record.text.is_some();
+            let apply_mode = ctx.enum_name(ctx.get(child, K::ApplyStrokeMode as NameId));
+            let on_text = apply_mode == Some("Contextual") && record.text.is_some();
             let reference = if sizing != Some("ScaledSize") {
                 record.scale
             } else if on_text {
@@ -515,7 +534,7 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             stroke.insert("color".into(), ctx.color(ctx.get(child, K::Color as NameId)));
             stroke.insert("transparency".into(), number(ctx.number(child, K::Transparency as NameId).unwrap_or(0.0)));
             insert_str(&mut stroke, "joins", ctx.enum_name(ctx.get(child, K::LineJoinMode as NameId)));
-            insert_str(&mut stroke, "mode", ctx.enum_name(ctx.get(child, K::ApplyStrokeMode as NameId)));
+            insert_str(&mut stroke, "mode", apply_mode);
             insert_str(&mut stroke, "position", ctx.enum_name(ctx.get(child, K::BorderStrokePosition as NameId)));
             insert_str(&mut stroke, "sizing", sizing);
             if let Some(offset) = border_offset {
@@ -533,7 +552,7 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             strokes.insert(at, (z_index, Json::Object(stroke)));
         } else if class == ctx.c.ui_shadow {
             if !ctx.enabled(child) {
-                continue;
+                return;
             }
             let shortest = record.w.min(record.h);
             let blur = ctx.get(child, K::BlurRadius as NameId).and_then(Value::as_udim);
@@ -569,6 +588,22 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             shadows.push(Json::Object(shadow));
         } else if class == ctx.c.ui_gradient && ctx.enabled(child) && fill_gradient.is_none() {
             fill_gradient = Some(gradient(ctx, child));
+        }
+    };
+    if real & F::DECORATION != 0 {
+        for &child in ctx.children(id) {
+            let class = ctx.class(child);
+            if ctx.layout.ids.class_flags(class) & F::DECORATION != 0 {
+                visit(PartRef::Instance(child), class);
+            }
+        }
+    }
+    if pseudo & F::DECORATION != 0 {
+        for p in styles::pseudo(ctx.state, id) {
+            let bit = ctx.layout.ids.exact_pseudo_bit(p.class);
+            if bit & F::DECORATION != 0 && real & bit == 0 {
+                visit(PartRef::Pseudo(p), p.class);
+            }
         }
     }
     if let Some(corner) = corner {
@@ -1247,8 +1282,22 @@ fn tallest_space(line: &Line, size: f64) -> Option<(f64, FaceId, u32)> {
 
 /// Whether a text object glows: an enabled UIShadow child with Mode = Text.
 fn text_glow(ctx: &Ctx, id: InstanceId) -> bool {
-    ctx.parts(id)
-        .any(|child| Some(child.class(ctx.state)) == ctx.c.ui_shadow && ctx.enabled(child) && ctx.enum_name(ctx.get(child, K::Mode as NameId)) == Some("Text"))
+    let (real, pseudo) = ctx.layout.child_and_pseudo_flags(ctx.state, id);
+    if (real | pseudo) & F::UI_SHADOW == 0 {
+        return false;
+    }
+    if real & F::UI_SHADOW != 0 {
+        return ctx.children(id).iter().any(|&child| {
+            Some(ctx.class(child)) == ctx.c.ui_shadow
+                && ctx.enabled(child)
+                && ctx.enum_name(ctx.get(child, K::Mode as NameId)) == Some("Text")
+        });
+    }
+    styles::pseudo(ctx.state, id).iter().any(|p| {
+        Some(p.class) == ctx.c.ui_shadow
+            && ctx.enabled(PartRef::Pseudo(p))
+            && ctx.enum_name(ctx.get(PartRef::Pseudo(p), K::Mode as NameId)) == Some("Text")
+    })
 }
 
 /// MaxVisibleGraphemes per line (text/reveal.rs); None when it hides nothing. Measured (fixtures/
@@ -1751,10 +1800,7 @@ fn node_images(node: &Map<String, Json>, known: &FxHashSet<String>, images: &mut
 }
 
 fn has_grid_layout(ctx: &Ctx, id: InstanceId) -> bool {
-    ctx.parts(id).any(|child| {
-        let class = Some(child.class(ctx.state));
-        ctx.c.grid_layouts.iter().any(|layout| layout.is_some() && *layout == class)
-    })
+    ctx.layout.part_flags(ctx.state, id) & F::GRID_LAYOUTS != 0
 }
 
 /// AutoCulled: an AutomaticSize object whose centre is not strictly inside its clip.
@@ -1791,37 +1837,56 @@ fn clip_rect(record: &Record) -> [f64; 4] {
 /// shadows, and text that overflows the box. Unknown text bounds cannot be culled.
 fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
     let mut margin: f64 = 4.0;
-    let longest = record.w.max(record.h).max(0.0);
-    for child in ctx.parts(id) {
-        let class = Some(child.class(ctx.state));
-        if class == ctx.c.ui_stroke {
-            let thickness = ctx.number(child, K::Thickness as NameId).unwrap_or(0.0);
-            let mut extent = if ctx.enum_name(ctx.get(child, K::StrokeSizingMode as NameId)) == Some("ScaledSize") {
-                thickness * longest
-            } else {
-                thickness * record.scale
-            };
-            if let Some(offset) = ctx.get(child, K::BorderOffset as NameId).and_then(Value::as_udim) {
-                extent += (offset.scale as f64).abs() * longest + (offset.offset as f64).abs() * record.scale;
+    let (real, pseudo) = ctx.layout.child_and_pseudo_flags(ctx.state, id);
+    if (real | pseudo) & F::MARGIN_DECORATION != 0 {
+        let longest = record.w.max(record.h).max(0.0);
+        let mut visit = |child: PartRef<'_>, class: ClassId| {
+            let class = Some(class);
+            if class == ctx.c.ui_stroke {
+                let thickness = ctx.number(child, K::Thickness as NameId).unwrap_or(0.0);
+                let mut extent = if ctx.enum_name(ctx.get(child, K::StrokeSizingMode as NameId)) == Some("ScaledSize") {
+                    thickness * longest
+                } else {
+                    thickness * record.scale
+                };
+                if let Some(offset) = ctx.get(child, K::BorderOffset as NameId).and_then(Value::as_udim) {
+                    extent += (offset.scale as f64).abs() * longest + (offset.offset as f64).abs() * record.scale;
+                }
+                margin = margin.max(extent + 4.0);
+            } else if class == ctx.c.ui_shadow {
+                let blur = ctx.get(child, K::BlurRadius as NameId).and_then(Value::as_udim);
+                let spread = ctx.get(child, K::Spread as NameId).and_then(Value::as_udim2).unwrap_or_default_udim2();
+                let offset = ctx.get(child, K::Offset as NameId).and_then(Value::as_udim2).unwrap_or_default_udim2();
+                let mut extent = 1.5 * blur.map_or(0.0, |b| (b.scale as f64).abs() * longest + (b.offset as f64).abs());
+                for u in [spread, offset] {
+                    extent += (u.x.scale as f64).abs() * longest
+                        + (u.x.offset as f64).abs() * record.scale
+                        + (u.y.scale as f64).abs() * longest
+                        + (u.y.offset as f64).abs() * record.scale;
+                }
+                margin = margin.max(extent + 4.0);
             }
-            margin = margin.max(extent + 4.0);
-        } else if class == ctx.c.ui_shadow {
-            let blur = ctx.get(child, K::BlurRadius as NameId).and_then(Value::as_udim);
-            let spread = ctx.get(child, K::Spread as NameId).and_then(Value::as_udim2).unwrap_or_default_udim2();
-            let offset = ctx.get(child, K::Offset as NameId).and_then(Value::as_udim2).unwrap_or_default_udim2();
-            let mut extent = 1.5 * blur.map_or(0.0, |b| (b.scale as f64).abs() * longest + (b.offset as f64).abs());
-            for u in [spread, offset] {
-                extent += (u.x.scale as f64).abs() * longest
-                    + (u.x.offset as f64).abs() * record.scale
-                    + (u.y.scale as f64).abs() * longest
-                    + (u.y.offset as f64).abs() * record.scale;
+        };
+        if real & F::MARGIN_DECORATION != 0 {
+            for &child in ctx.children(id) {
+                let class = ctx.class(child);
+                if ctx.layout.ids.class_flags(class) & F::MARGIN_DECORATION != 0 {
+                    visit(PartRef::Instance(child), class);
+                }
             }
-            margin = margin.max(extent + 4.0);
+        }
+        if pseudo & F::MARGIN_DECORATION != 0 {
+            for p in styles::pseudo(ctx.state, id) {
+                let bit = ctx.layout.ids.exact_pseudo_bit(p.class);
+                if bit & F::MARGIN_DECORATION != 0 && real & bit == 0 {
+                    visit(PartRef::Pseudo(p), p.class);
+                }
+            }
         }
     }
     let (mut x, mut y) = (margin, margin);
     if let Some(info) = &record.text {
-        let Some(bounds) = ctx.get(id, K::TextBounds as NameId).and_then(Value::as_vector2) else {
+        let Some(bounds) = ctx.state.dom.raw_get(id, K::TextBounds as NameId).and_then(Value::as_vector2) else {
             return (f64::INFINITY, f64::INFINITY);
         };
         // Glyphs overhang their bounds by less than a text size

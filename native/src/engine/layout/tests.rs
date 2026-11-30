@@ -1670,3 +1670,304 @@ fn child_kinds_follow_a_child_given_another_class_in_place() {
     let printed: Vec<&str> = kept.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
     assert_eq!(printed, ["scale 202,120", "folder 102,60", "scale again 206,120", "folder again 104,60"]);
 }
+
+/// Cached `Layout::pseudo_flags` matches fresh recomputation (`FRESH_CHILD_FLAGS = true`) across layout and
+/// appearance-only pseudo-instances, tag toggles, real-child shadowing add/remove, and StyleLink detach/reattach.
+#[test]
+fn pseudo_flags_cache_matches_fresh_across_pseudo_add_remove_and_tag_toggle() {
+    fn run_sequence(fresh: bool) -> (Vec<String>, Vec<String>) {
+        use crate::engine::GuiEngine;
+        super::FRESH_CHILD_FLAGS.with(|flag| flag.set(fresh));
+        let mut options = Options { mode: "play".into(), pixel_scale: 1.0, ..crate::engine::options() };
+        options.profile.device.viewport = Some((800.0, 600.0));
+        let engine = crate::engine::new_engine(options).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        let script = {
+            let mut state = engine.state.borrow_mut();
+            let class = engine.reflection.class_id("ModuleScript").unwrap();
+            crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+        };
+        let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+        let exports = lua.create_table().expect("exports");
+        env.set("Exports", exports.clone()).expect("set Exports");
+        let source = r#"
+            local Players = game:GetService("Players")
+            local PlayerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            local Gui = Instance.new("ScreenGui")
+            Gui.Name = "PseudoTest"
+            Gui.Parent = PlayerGui
+            local Sheet = Instance.new("StyleSheet")
+            Sheet.Parent = Gui
+            local Link = Instance.new("StyleLink")
+            Link.StyleSheet = Sheet
+            Link.Parent = Gui
+            local function Rule(Selector, Props)
+                local R = Instance.new("StyleRule")
+                R.Selector = Selector
+                R:SetProperties(Props)
+                R.Parent = Sheet
+                return R
+            end
+            Rule(".Card", { BackgroundColor3 = Color3.fromRGB(30, 40, 50) })
+            Rule(".Card::UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingTop = UDim.new(0, 8) })
+            Rule(".Card::UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+            Rule(".Card::UIScale", { Scale = 1.5 })
+            Rule(".Card::UISizeConstraint", { MaxSize = Vector2.new(260, 260) })
+            Rule(".Card::UICorner", { CornerRadius = UDim.new(0, 10) })
+            Rule(".Card::UIStroke", { Thickness = 2, Color = Color3.fromRGB(200, 100, 50) })
+            Rule(".Card::UIShadow", { BlurRadius = UDim.new(0, 6) })
+            Rule(".Card::UIGradient", { Rotation = 45 })
+            Rule(".Hot::UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingTop = UDim.new(0, 4) })
+            Rule(".Hot::UICorner", { CornerRadius = UDim.new(0, 4) })
+            Rule(".Hot::UIStroke", { Thickness = 5, Color = Color3.fromRGB(10, 220, 80) })
+
+            local Box = Instance.new("Frame")
+            Box.Name = "Box"
+            Box.Size = UDim2.fromOffset(200, 120)
+            Box:AddTag("Card")
+            Box.Parent = Gui
+            local A = Instance.new("TextLabel")
+            A.Name = "A"
+            A.LayoutOrder = 1
+            A.Size = UDim2.fromOffset(60, 20)
+            A.Text = "A"
+            A.Parent = Box
+            local B = Instance.new("TextLabel")
+            B.Name = "B"
+            B.LayoutOrder = 2
+            B.Size = UDim2.fromOffset(60, 20)
+            B.Text = "B"
+            B.Parent = Box
+
+            local RealPad, RealCorner
+            local function V(P) return `{P.X},{P.Y}` end
+            Exports.report = function(Tag)
+                print(Tag, V(Box.AbsoluteSize), V(A.AbsolutePosition), V(B.AbsolutePosition))
+            end
+            Exports.step = function(Which)
+                if Which == "shadow" then
+                    RealPad = Instance.new("UIPadding")
+                    RealPad.PaddingLeft = UDim.new(0, 3)
+                    RealPad.PaddingTop = UDim.new(0, 2)
+                    RealPad.Parent = Box
+                    RealCorner = Instance.new("UICorner")
+                    RealCorner.CornerRadius = UDim.new(0, 18)
+                    RealCorner.Parent = Box
+                elseif Which == "unshadow" then
+                    RealPad:Destroy()
+                    RealCorner:Destroy()
+                elseif Which == "retag" then
+                    Box:RemoveTag("Card")
+                    Box:AddTag("Hot")
+                elseif Which == "unlink" then
+                    Link.Parent = nil
+                elseif Which == "relink" then
+                    Link.Parent = Gui
+                end
+            end
+        "#;
+        let setup = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+        let call = |f: LuaFunction, args: LuaMultiValue| {
+            let c = engine_lua::globals::call(&lua, &engine, f, args).expect("call");
+            if let CallOutcome::Failed(message, _) = c.outcome().unwrap() {
+                panic!("script failed: {message}");
+            }
+        };
+        call(setup, LuaMultiValue::new());
+        let report_fn: LuaFunction = exports.get("report").expect("report");
+        let step_fn: LuaFunction = exports.get("step").expect("step");
+
+        let mut t = 0.0;
+        let mut scenes = Vec::new();
+        let mut snapshot = |label: &str| {
+            t += 0.05;
+            scheduler::run_until(&lua, &engine, t).expect("frames");
+            call(report_fn.clone(), LuaMultiValue::from_vec(vec![LuaValue::String(lua.create_string(label).unwrap())]));
+            let roots = super::displayed_roots(&engine);
+            let mut scene = crate::engine::story::build_scene(&engine, &roots, serde_json::Map::new());
+            if let Some(diag) = scene.get_mut("diagnostics").and_then(serde_json::Value::as_object_mut) {
+                diag.remove("timings");
+            }
+            scenes.push(serde_json::to_string(&scene).unwrap());
+        };
+        snapshot("card");
+        for step in ["shadow", "unshadow", "retag", "unlink", "relink"] {
+            call(step_fn.clone(), LuaMultiValue::from_vec(vec![LuaValue::String(lua.create_string(step).unwrap())]));
+            snapshot(step);
+        }
+        assert!(engine.layout().borrow().as_ref().unwrap().styled.get(), "styles should be seen");
+        let lines = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
+        super::FRESH_CHILD_FLAGS.with(|flag| flag.set(false));
+        drop(lua);
+        (lines, scenes)
+    }
+
+    let (cached_lines, cached_scenes) = run_sequence(false);
+    let (fresh_lines, fresh_scenes) = run_sequence(true);
+    assert_eq!(cached_lines, fresh_lines, "cached pseudo_flags must match fresh layout");
+    assert_eq!(cached_scenes, fresh_scenes, "cached pseudo_flags must match fresh scene export");
+    // Non-vacuous: shadowing, retagging, and unlinking each visibly changed the scene.
+    assert_ne!(cached_scenes[0], cached_scenes[1], "real UICorner/UIPadding should shadow pseudos");
+    assert_eq!(cached_scenes[0], cached_scenes[2], "destroying shadowing children should restore pseudos");
+    assert_ne!(cached_scenes[2], cached_scenes[3], "retagging .Card -> .Hot should update pseudos");
+    assert_ne!(cached_scenes[3], cached_scenes[4], "detaching StyleLink should remove pseudos");
+    assert_eq!(cached_scenes[3], cached_scenes[5], "reattaching StyleLink should restore pseudos");
+}
+
+/// `install::query_layout` caches the set of roots holding a `StyleQuery` across calm frames, skips
+/// re-laying out queried trees when an unrelated tree changes, updates when a queried frame resizes or a
+/// `StyleQuery` is reparented across `ScreenGui`s, and returns cleanly when all queries are destroyed.
+#[test]
+fn query_layout_cache_updates_across_calm_dirty_reparent_and_destroy_frames() {
+    use crate::engine::GuiEngine;
+    let mut options = Options { mode: "play".into(), pixel_scale: 1.0, ..crate::engine::options() };
+    options.profile.device.viewport = Some((800.0, 600.0));
+    let engine = crate::engine::new_engine(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let exports = lua.create_table().expect("exports");
+    env.set("Exports", exports.clone()).expect("set Exports");
+    let source = r#"
+        local Players = game:GetService("Players")
+        local PlayerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = PlayerGui
+        local R1 = Instance.new("StyleRule")
+        R1.Selector = ".Card"
+        R1:SetProperty("BackgroundTransparency", 0.25)
+        R1.Parent = Sheet
+        local R2 = Instance.new("StyleRule")
+        R2.Selector = ".Card@Compact"
+        R2:SetProperty("BackgroundTransparency", 0.75)
+        R2.Parent = Sheet
+
+        local Gui1 = Instance.new("ScreenGui")
+        Gui1.Name = "Gui1"
+        Gui1.Parent = PlayerGui
+        local Link1 = Instance.new("StyleLink")
+        Link1.StyleSheet = Sheet
+        Link1.Parent = Gui1
+        local Card1 = Instance.new("Frame")
+        Card1.Name = "Card1"
+        Card1.Size = UDim2.fromOffset(300, 40)
+        Card1:AddTag("Card")
+        Card1.Parent = Gui1
+        local Query = Instance.new("StyleQuery")
+        Query.Name = "Compact"
+        Query:SetCondition("MaxSize", Vector2.new(250, 1000))
+        Query.Parent = Card1
+
+        local Gui2 = Instance.new("ScreenGui")
+        Gui2.Name = "Gui2"
+        Gui2.Parent = PlayerGui
+        local Link2 = Instance.new("StyleLink")
+        Link2.StyleSheet = Sheet
+        Link2.Parent = Gui2
+        local Card2 = Instance.new("Frame")
+        Card2.Name = "Card2"
+        Card2.Size = UDim2.fromOffset(180, 40)
+        Card2:AddTag("Card")
+        Card2.Parent = Gui2
+
+        Exports.state = function()
+            return Query.IsActive, Card1:GetStyled("BackgroundTransparency"), Card2:GetStyled("BackgroundTransparency")
+        end
+        Exports.resize1 = function(W) Card1.Size = UDim2.fromOffset(W, 40) end
+        Exports.resize2 = function(W) Card2.Size = UDim2.fromOffset(W, 40) end
+        Exports.reparent = function() Query.Parent = Card2 end
+        Exports.destroy = function() Query:Destroy() end
+    "#;
+    let setup = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = |f: LuaFunction, args: LuaMultiValue| -> LuaMultiValue {
+        let c = engine_lua::globals::call(&lua, &engine, f, args).expect("call");
+        match c.outcome().unwrap() {
+            CallOutcome::Finished(values) => values,
+            CallOutcome::Failed(message, _) => panic!("script failed: {message}"),
+            CallOutcome::Pending => panic!("script yielded unexpectedly"),
+        }
+    };
+    call(setup, LuaMultiValue::new());
+    let state_fn: LuaFunction = exports.get("state").expect("state");
+    let resize1: LuaFunction = exports.get("resize1").expect("resize1");
+    let resize2: LuaFunction = exports.get("resize2").expect("resize2");
+    let reparent: LuaFunction = exports.get("reparent").expect("reparent");
+    let destroy: LuaFunction = exports.get("destroy").expect("destroy");
+
+    let read_state = || -> (bool, f64, f64) {
+        let mut vals = call(state_fn.clone(), LuaMultiValue::new()).into_iter();
+        let active = matches!(vals.next(), Some(LuaValue::Boolean(true)));
+        let t1 = match vals.next() {
+            Some(LuaValue::Number(v)) => v,
+            other => panic!("unexpected t1: {other:?}"),
+        };
+        let t2 = match vals.next() {
+            Some(LuaValue::Number(v)) => v,
+            other => panic!("unexpected t2: {other:?}"),
+        };
+        (active, t1, t2)
+    };
+
+    // Initial settle: Card1 is 300px (> 250), so Compact is inactive; query cache populated for Gui1.
+    let mut t = 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("initial");
+    assert_eq!(read_state(), (false, 0.25, 0.25));
+    let (v_init, roots_init) = {
+        let l = engine.layout().borrow();
+        let l = l.as_ref().unwrap();
+        assert!(l.query_checked.is_some(), "query_checked should be cached after calm pass");
+        assert_eq!(l.query_roots.len(), 1, "expected 1 queried root (Gui1)");
+        (l.query_roots_version, l.query_roots.clone())
+    };
+
+    // Calm frames: 0 layout passes, cached version stays identical.
+    let before_calm = super::stats_snapshot(&engine);
+    t += 0.1;
+    scheduler::run_until(&lua, &engine, t).expect("calm");
+    assert_eq!(super::stats_snapshot(&engine).delta_since(&before_calm).passes, 0);
+    assert_eq!(engine.layout().borrow().as_ref().unwrap().query_roots_version, v_init);
+
+    // Dirty unrelated Gui2: clock moves, query_roots_version stays identical, Card1 query unaffected.
+    call(resize2.clone(), LuaMultiValue::from_vec(vec![LuaValue::Number(190.0)]));
+    t += 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("unrelated dirty");
+    assert_eq!(read_state(), (false, 0.25, 0.25));
+    assert_eq!(engine.layout().borrow().as_ref().unwrap().query_roots_version, v_init);
+
+    // Resize Card1 below 250px: query_layout lays out Gui1 before style pass -> Compact activates!
+    call(resize1, LuaMultiValue::from_vec(vec![LuaValue::Number(200.0)]));
+    t += 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("resize1");
+    assert_eq!(read_state(), (true, 0.75, 0.25));
+
+    // Reparent StyleQuery to Card2 (Gui2, width 190px): query_roots invalidates and moves to Gui2.
+    call(reparent, LuaMultiValue::new());
+    t += 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("reparent");
+    assert_eq!(read_state(), (true, 0.25, 0.75));
+    {
+        let l = engine.layout().borrow();
+        let l = l.as_ref().unwrap();
+        assert_ne!(l.query_roots_version, v_init, "reparent must invalidate query_roots_version");
+        assert_eq!(l.query_roots.len(), 1);
+        assert_ne!(l.query_roots, roots_init, "query_roots must now point to Gui2");
+    }
+
+    // Resize Card2 above 250px: Compact deactivates on Gui2.
+    call(resize2, LuaMultiValue::from_vec(vec![LuaValue::Number(360.0)]));
+    t += 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("resize2");
+    assert_eq!(read_state(), (false, 0.25, 0.25));
+
+    // Destroy StyleQuery: tracked_count drops to 0 and calm frames run cleanly.
+    call(destroy, LuaMultiValue::new());
+    t += 0.05;
+    scheduler::run_until(&lua, &engine, t).expect("destroy");
+    drop(lua);
+}

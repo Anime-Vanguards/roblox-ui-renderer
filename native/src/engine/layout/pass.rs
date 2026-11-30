@@ -17,7 +17,7 @@ use crate::engine::{
     ClassId, Hooks, InstanceId, K, NameId, Reflection, State,
     cache_counts::{self, Cache},
     instance as core,
-    styled::{self, Part},
+    styled::{self, Part, PartRef},
     styles,
     text::{
         SizeConstraint, TextEngine, TextObject, Truncate,
@@ -293,12 +293,18 @@ fn font_of<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: bool,
     }
 }
 
-/// The text properties LayoutText reads (the first UITextSizeConstraint child included, or the pseudo-instance a style
-/// gives it).
-fn text_object<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> TextObject<'s> {
+/// The text properties LayoutText reads (`constraint` resolved once by the caller from `first_part_of`).
+fn text_object<'s>(
+    state: &'s State,
+    ids: &Ids,
+    reflection: &Reflection,
+    seen: bool,
+    id: InstanceId,
+    constraint: Option<SizeConstraint>,
+) -> TextObject<'s> {
     let n = &ids.n;
     let get = |name: NameId| read(state, seen, id, name);
-    let number = |target: Part, name: NameId| styled::seen_get(state, seen, target, name).and_then(Value::as_number);
+    let number = |name: NameId| get(name).and_then(Value::as_number);
     let is_true = |name: NameId| matches!(get(name), Some(Value::Bool(true)));
     let (family, weight, italic) = font_of(state, ids, reflection, seen, id);
     let truncate = match ids.code(get(n.TextTruncate)) {
@@ -306,27 +312,22 @@ fn text_object<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: b
         E::SPLIT_WORD => Truncate::SplitWord,
         _ => Truncate::None,
     };
-    let constraint = styled::parts(state, seen, id)
-        .find(|part| reflection.class(part.class(state)).is_a(ids.c.UITextSizeConstraint))
-        .map(|constraint| SizeConstraint {
-            min_text_size: number(constraint, n.MinTextSize).unwrap_or(1.0),
-            max_text_size: number(constraint, n.MaxTextSize).unwrap_or(100.0),
-        });
+    let rich = lays_out_rich(state, ids, reflection, seen, id);
     TextObject {
         text: display_text(state, ids, reflection, seen, id),
-        rich: lays_out_rich(state, ids, reflection, seen, id),
+        rich,
         family: std::str::from_utf8(family).unwrap_or(""),
         weight,
         style: if italic { "italic" } else { "normal" },
         wrapped: is_true(n.TextWrapped),
         scaled: is_true(n.TextScaled),
-        text_size: number(Part::Instance(id), n.TextSize).unwrap_or(14.0),
-        line_height: number(Part::Instance(id), n.LineHeight).unwrap_or(1.0),
+        text_size: number(n.TextSize).unwrap_or(14.0),
+        line_height: number(n.LineHeight).unwrap_or(1.0),
         truncate,
         constraint,
         // Measured (fixtures/text-probe-boxwrap.luau, 0.747 client): a TextBox wraps its plain text (its placeholder too)
         // keeping only the whitespace that fits on a line; rich text wraps as in a label
-        box_wrap: reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox) && !lays_out_rich(state, ids, reflection, seen, id),
+        box_wrap: !rich && reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox),
     }
 }
 
@@ -366,6 +367,9 @@ pub(crate) struct Resolved {
     h: f64,
     base_w: f64,
     base_h: f64,
+    own_scale: f64,
+    is_automatic: bool,
+    visible: bool,
     measure: Option<(f64, f64)>,
     grow: Option<(Option<f64>, Option<f64>)>,
     basis: Option<(Option<f64>, Option<f64>)>,
@@ -386,10 +390,10 @@ impl<'a> Pass<'a> {
     // Property access
 
     /// A property as a client lays it out: the styled value where a style gives one, and a pseudo-instance's for a
-    /// [`Part`] that is one (styled.rs; while no style changed anything, the own value behind one test)
+    /// [`PartRef`] that is one (styled.rs; while no style changed anything, the own value behind one test)
     #[inline]
-    fn get(&self, part: impl Into<Part>, name: NameId) -> Option<&Value> {
-        styled::seen_get(self.state, self.l.styled.get(), part.into(), name)
+    fn get<'s>(&'s self, part: impl Into<PartRef<'s>>, name: NameId) -> Option<&'s Value> {
+        styled::seen_ref_get(self.state, self.l.styled.get(), part.into(), name)
     }
 
     /// A property the layout computes and stores (AbsoluteSize, AbsoluteContentSize, TextBounds): never styled
@@ -399,19 +403,19 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn num(&self, id: impl Into<Part>, name: NameId) -> Option<f64> {
+    fn num<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> Option<f64> {
         self.get(id, name).and_then(Value::as_number)
     }
 
     /// `RawGet(...) == true`
     #[inline]
-    fn is_true(&self, id: impl Into<Part>, name: NameId) -> bool {
+    fn is_true<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> bool {
         matches!(self.get(id, name), Some(Value::Bool(true)))
     }
 
     /// `RawGet(...) ~= false`
     #[inline]
-    fn not_false(&self, id: impl Into<Part>, name: NameId) -> bool {
+    fn not_false<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> bool {
         !matches!(self.get(id, name), Some(Value::Bool(false)))
     }
 
@@ -421,13 +425,13 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn code(&self, id: impl Into<Part>, name: NameId) -> u8 {
+    fn code<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> u8 {
         self.l.ids.code(self.get(id, name))
     }
 
     /// UDim2Terms: { X.Scale, X.Offset, Y.Scale, Y.Offset }
     #[inline]
-    fn udim2(&self, id: impl Into<Part>, name: NameId) -> [f64; 4] {
+    fn udim2<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> [f64; 4] {
         match self.get(id, name) {
             Some(Value::UDim2(u)) => [u.x.scale as f64, u.x.offset as f64, u.y.scale as f64, u.y.offset as f64],
             _ => [0.0; 4],
@@ -435,7 +439,7 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn udim(&self, id: impl Into<Part>, name: NameId) -> (f64, f64) {
+    fn udim<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> (f64, f64) {
         match self.get(id, name) {
             Some(Value::UDim(u)) => (u.scale as f64, u.offset as f64),
             _ => (0.0, 0.0),
@@ -443,7 +447,7 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn vec2(&self, id: impl Into<Part>, name: NameId) -> Option<(f64, f64)> {
+    fn vec2<'s>(&'s self, id: impl Into<PartRef<'s>>, name: NameId) -> Option<(f64, f64)> {
         match self.get(id, name) {
             Some(Value::Vector2(v)) => Some((v.x as f64, v.y as f64)),
             _ => None,
@@ -480,62 +484,43 @@ impl<'a> Pass<'a> {
         class.is_a(c.TextLabel) || class.is_a(c.TextButton) || class.is_a(c.TextBox)
     }
 
-    /// The kinds of children `id` has ([`F`]): worked out from its children once per change of its child list (the
-    /// dom's `child_version`) and of the tree (its `structure_version`: a child given another class in place,
-    /// `Dom::set_class`, moves that and not its parent's child list), so the lookups below answer "none" without
-    /// walking the children again.
-    #[inline]
-    fn child_flags(&self, id: InstanceId) -> u16 {
-        let flags = self.real_child_flags(id);
-        if self.l.styled.get() { flags | self.pseudo_flags(id) } else { flags }
-    }
-
-    /// The [`F`] bits of the pseudo-instances a style gives `id` (styled.rs): not kept, as no child list version follows them
-    fn pseudo_flags(&self, id: InstanceId) -> u16 {
-        styles::pseudo(self.state, id).iter().fold(0, |flags, pseudo| flags | self.l.ids.class_flags(pseudo.class))
-    }
-
-    /// [`Pass::child_flags`] of the real children
-    #[inline]
-    fn real_child_flags(&self, id: InstanceId) -> u16 {
-        let instance = self.state.dom.at(id);
-        if instance.children.is_empty() {
-            return 0;
-        }
-        let version = (instance.child_version, self.state.dom.structure_version);
-        #[cfg(test)]
-        let fresh = super::FRESH_CHILD_FLAGS.with(|flag| flag.get());
-        #[cfg(not(test))]
-        let fresh = false;
-        if !fresh {
-            if let Some(&(children, structure, flags)) = self.l.child_flags.borrow().get(id) {
-                if (children, structure) == version {
-                    return flags;
-                }
-            }
-        }
-        let mut flags = 0;
-        for &child in &instance.children {
-            flags |= self.l.ids.class_flags(self.class(child));
-        }
-        self.l.child_flags.borrow_mut().set(id, (version.0, version.1, flags));
-        flags
-    }
-
     /// The first child that is a `class`, else the pseudo-instance of such a class a style gives `id` (after the real
-    /// children; a real child of its class wins: styled.rs)
-    fn first_child_of(&self, id: InstanceId, class: ClassId) -> Option<Part> {
+    /// children; a real child of its class wins: styled.rs), resolved directly to a [`PartRef`].
+    fn first_part_of<'s>(&'s self, id: InstanceId, class: ClassId) -> Option<PartRef<'s>> {
         let bit = self.l.ids.child_bit(class);
-        if bit != 0 && self.child_flags(id) & bit == 0 {
-            return None;
-        }
-        if let Some(child) = self.state.dom.at(id).children.iter().copied().find(|&child| self.is_a(child, class)) {
-            return Some(Part::Instance(child));
+        let real = self.l.real_child_flags(self.state, id);
+        if bit == 0 || real & bit != 0 {
+            if let Some(child) = self.state.dom.at(id).children.iter().copied().find(|&child| self.is_a(child, class)) {
+                return Some(PartRef::Instance(child));
+            }
         }
         if !self.l.styled.get() {
             return None;
         }
-        styled::pseudo_parts(self.state, id).find(|part| self.reflection.class(part.class(self.state)).is_a(class))
+        let pseudo = self.l.pseudo_flags(self.state, id);
+        if bit != 0 && pseudo & bit == 0 {
+            return None;
+        }
+        let children = self.state.dom.at(id).children.slice();
+        styles::pseudo(self.state, id)
+            .iter()
+            .find(|p| {
+                if !self.reflection.class(p.class).is_a(class) {
+                    return false;
+                }
+                let exact = self.l.ids.exact_pseudo_bit(p.class);
+                if exact != 0 {
+                    real & exact == 0
+                } else {
+                    !children.iter().any(|&child| self.class(child) == p.class)
+                }
+            })
+            .map(PartRef::Pseudo)
+    }
+
+    /// Owned [`Part`] form of [`Self::first_part_of`] (used when held across `&mut self`).
+    fn first_child_of(&self, id: InstanceId, class: ClassId) -> Option<Part> {
+        self.first_part_of(id, class).map(|part| part.into_part(id))
     }
 
     /// LayoutObject: the first UIGridStyleLayout child (or pseudo-instance).
@@ -543,24 +528,34 @@ impl<'a> Pass<'a> {
         self.first_child_of(id, self.l.ids.c.UIGridStyleLayout)
     }
 
-    /// OwnScale: float32 product of the UIScale children.
+    /// OwnScale: float32 product of the UIScale children (or the pseudo-instance when no real UIScale exists).
     fn own_scale(&self, id: InstanceId) -> f64 {
-        if self.child_flags(id) & F::UI_SCALE == 0 {
+        let real = self.l.real_child_flags(self.state, id);
+        if real & F::UI_SCALE != 0 {
+            let mut factor = 1.0;
+            let ui_scale = self.l.ids.c.UIScale;
+            let n_scale = self.l.ids.n.Scale;
+            for &child in &self.state.dom.at(id).children {
+                if self.class(child) == ui_scale {
+                    factor = f32r(factor * self.num(child, n_scale).unwrap_or(1.0));
+                }
+            }
+            return factor;
+        }
+        if !self.l.styled.get() || self.l.pseudo_flags(self.state, id) & F::UI_SCALE == 0 {
             return 1.0;
         }
-        let mut factor = 1.0;
         let ui_scale = self.l.ids.c.UIScale;
-        for part in styled::parts(self.state, self.l.styled.get(), id) {
-            if part.class(self.state) == ui_scale {
-                factor = f32r(factor * self.num(part, self.l.ids.n.Scale).unwrap_or(1.0));
-            }
+        let n_scale = self.l.ids.n.Scale;
+        match styles::pseudo(self.state, id).iter().find(|p| p.class == ui_scale) {
+            Some(pseudo) => f32r(self.num(PartRef::Pseudo(pseudo), n_scale).unwrap_or(1.0)),
+            None => 1.0,
         }
-        factor
     }
 
-    /// GuiChildren: GuiObject children, looking through Folders.
+    /// GuiChildren: GuiObject children, looking through Folders (real children only: pseudos are never GuiObjects or Folders).
     fn gui_children_into(&self, id: InstanceId, out: &mut Vec<InstanceId>) {
-        if self.child_flags(id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
+        if self.l.real_child_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
             return;
         }
         let gui_object = self.l.ids.c.GuiObject;
@@ -583,7 +578,7 @@ impl<'a> Pass<'a> {
 
     /// `#GuiChildren(Proxy) > 0`
     fn has_gui_children(&self, id: InstanceId) -> bool {
-        let flags = self.child_flags(id);
+        let flags = self.l.real_child_flags(self.state, id);
         if flags & F::GUI_OBJECT != 0 {
             return true;
         }
@@ -649,9 +644,11 @@ impl<'a> Pass<'a> {
     }
 
     /// Stores an object's AbsoluteSize, which the StyleQueries below it compare at the next style pass (ree
-    /// styles::size_changed: one test while no StyleQuery exists)
+    /// styles::size_changed: skipped unless `id` has a real StyleQuery child)
     fn set_absolute_size(&mut self, id: InstanceId, width: f64, height: f64) {
-        if self.set_vector(id, self.l.ids.n.AbsoluteSize, width, height) {
+        if self.set_vector(id, self.l.ids.n.AbsoluteSize, width, height)
+            && self.l.real_child_flags(self.state, id) & F::STYLE_QUERY != 0
+        {
             styles::size_changed(self.state, id);
         }
     }
@@ -679,7 +676,12 @@ impl<'a> Pass<'a> {
     /// LayoutText: lays out a text object's text for a content box of (width, height) local px.
     fn layout_text(&mut self, id: InstanceId, width: f64, height: f64, scale: f64, auto_width: bool) -> TextInfo {
         let dpi = self.l.pixel_scale;
-        let object = text_object(self.state, &self.l.ids, self.reflection, self.l.styled.get(), id);
+        let n = self.l.ids.n;
+        let constraint = self.first_part_of(id, self.l.ids.c.UITextSizeConstraint).map(|part| SizeConstraint {
+            min_text_size: self.num(part, n.MinTextSize).unwrap_or(1.0),
+            max_text_size: self.num(part, n.MaxTextSize).unwrap_or(100.0),
+        });
+        let object = text_object(self.state, &self.l.ids, self.reflection, self.l.styled.get(), id, constraint);
         Rc::new(self.text.layout_text(&object, width, height, scale, dpi, auto_width))
     }
 
@@ -689,7 +691,7 @@ impl<'a> Pass<'a> {
         let n = self.l.ids.n;
         let seen = self.l.styled.get();
         let (family, weight, italic) = font_of(self.state, &self.l.ids, self.reflection, seen, id);
-        let constraint = self.first_child_of(id, self.l.ids.c.UITextSizeConstraint).map(|constraint| {
+        let constraint = self.first_part_of(id, self.l.ids.c.UITextSizeConstraint).map(|constraint| {
             (self.num(constraint, n.MinTextSize).map(number_key), self.num(constraint, n.MaxTextSize).map(number_key))
         });
         StickyProbe {
@@ -731,7 +733,7 @@ impl<'a> Pass<'a> {
 
     fn padding(&self, id: InstanceId, width: f64, height: f64) -> (f64, f64, f64, f64) {
         let inset = self.border_inset(id);
-        let Some(pad) = self.first_child_of(id, self.l.ids.c.UIPadding) else {
+        let Some(pad) = self.first_part_of(id, self.l.ids.c.UIPadding) else {
             return (inset, inset, inset, inset);
         };
         let n = self.l.ids.n;
@@ -744,7 +746,7 @@ impl<'a> Pass<'a> {
 
     fn padding_offsets(&self, id: InstanceId) -> (f64, f64, f64, f64) {
         let inset = self.border_inset(id);
-        let Some(pad) = self.first_child_of(id, self.l.ids.c.UIPadding) else {
+        let Some(pad) = self.first_part_of(id, self.l.ids.c.UIPadding) else {
             return (inset, inset, inset, inset);
         };
         let n = self.l.ids.n;
@@ -760,18 +762,30 @@ impl<'a> Pass<'a> {
     /// Studio 0.747): a constraint whose MinSize exceeds its MaxSize on either axis constrains neither axis
     /// (MinSize (40, 25) with MaxSize (30, 100) leaves a 10 x 10 frame 10 x 10), whichever was set first.
     fn size_constraints(&self, id: InstanceId, mut visit: impl FnMut((f64, f64), (f64, f64))) {
-        if self.child_flags(id) & F::UI_SIZE_CONSTRAINT == 0 {
-            return;
-        }
+        let real = self.l.real_child_flags(self.state, id);
         let class = self.l.ids.c.UISizeConstraint;
         let n = self.l.ids.n;
-        for part in styled::parts(self.state, self.l.styled.get(), id) {
-            if self.reflection.class(part.class(self.state)).is_a(class) {
-                let min = self.vec2(part, n.MinSize).unwrap_or((0.0, 0.0));
-                let max = self.vec2(part, n.MaxSize).unwrap_or((INF, INF));
-                if min.0 > max.0 || min.1 > max.1 {
-                    continue;
+        if real & F::UI_SIZE_CONSTRAINT != 0 {
+            for &child in &self.state.dom.at(id).children {
+                if self.is_a(child, class) {
+                    let min = self.vec2(child, n.MinSize).unwrap_or((0.0, 0.0));
+                    let max = self.vec2(child, n.MaxSize).unwrap_or((INF, INF));
+                    if min.0 > max.0 || min.1 > max.1 {
+                        continue;
+                    }
+                    visit(min, max);
                 }
+            }
+            return;
+        }
+        if !self.l.styled.get() || self.l.pseudo_flags(self.state, id) & F::UI_SIZE_CONSTRAINT == 0 {
+            return;
+        }
+        if let Some(pseudo) = styles::pseudo(self.state, id).iter().find(|p| p.class == class) {
+            let part = PartRef::Pseudo(pseudo);
+            let min = self.vec2(part, n.MinSize).unwrap_or((0.0, 0.0));
+            let max = self.vec2(part, n.MaxSize).unwrap_or((INF, INF));
+            if min.0 <= max.0 && min.1 <= max.1 {
                 visit(min, max);
             }
         }
@@ -803,18 +817,18 @@ impl<'a> Pass<'a> {
 
     /// The AspectRatio of the object's UIAspectRatioConstraint, if it has one that applies.
     fn aspect_ratio(&self, id: InstanceId) -> Option<f64> {
-        let constraint = self.first_child_of(id, self.l.ids.c.UIAspectRatioConstraint)?;
+        let constraint = self.first_part_of(id, self.l.ids.c.UIAspectRatioConstraint)?;
         self.num(constraint, self.l.ids.n.AspectRatio).filter(|ratio| *ratio > 0.0)
     }
 
     /// Whether the object's UIAspectRatioConstraint is of AspectType ScaleWithParentSize.
     fn aspect_scales_with_parent(&self, id: InstanceId) -> bool {
-        self.first_child_of(id, self.l.ids.c.UIAspectRatioConstraint)
+        self.first_part_of(id, self.l.ids.c.UIAspectRatioConstraint)
             .is_some_and(|constraint| self.code(constraint, self.l.ids.n.AspectType) == E::SCALE_WITH_PARENT_SIZE)
     }
 
     fn apply_aspect_ratio(&self, id: InstanceId, mut width: f64, mut height: f64, parent_w: f64, parent_h: f64) -> (f64, f64) {
-        let Some(constraint) = self.first_child_of(id, self.l.ids.c.UIAspectRatioConstraint) else {
+        let Some(constraint) = self.first_part_of(id, self.l.ids.c.UIAspectRatioConstraint) else {
             return (width, height);
         };
         let n = self.l.ids.n;
@@ -962,7 +976,7 @@ impl<'a> Pass<'a> {
                 // container's content box for every child)
                 let plain = pass.layout_object(child).is_none();
                 let (leaf_x, leaf_y) = (child_x && leaf_axes.0, child_y && leaf_axes.1);
-                if let (true, Some(pad)) = (plain, pass.first_child_of(child, pass.l.ids.c.UIPadding)) {
+                if let (true, Some(pad)) = (plain, pass.first_part_of(child, pass.l.ids.c.UIPadding)) {
                     // (a near padding with a scale part starts the edges at its offset part)
                     let n = pass.l.ids.n;
                     let (offset_left, _, offset_top, _) = pass.padding_offsets(child);
@@ -1045,12 +1059,39 @@ impl<'a> Pass<'a> {
         lmax(extent_x, deep_x) + pad_left + pad_right
     }
 
+    /// Fast path of [`Self::compute_size`] for objects already known to have AutomaticSize None/Empty.
+    fn compute_size_non_auto(&mut self, id: InstanceId, parent_w: f64, parent_h: f64) -> Sized {
+        if let Some(slot) = self.l.text_carries.get_mut(id) {
+            *slot = None;
+        }
+        let (mut width, mut height) = self.base_size(id, parent_w, parent_h);
+        (width, height) = self.apply_size_constraint(id, width, height);
+        (width, height) = self.apply_aspect_ratio(id, width, height, parent_w, parent_h);
+        Sized {
+            w: width,
+            h: height,
+            text_box: None,
+            base_w: width,
+            base_h: height,
+            measure_w: None,
+            measure_h: None,
+            held_w: None,
+            held_h: None,
+            bounds: None,
+            grow: None,
+            basis: None,
+            start_y: None,
+        }
+    }
+
     /// Resolves a GuiObject's final unscaled size (constraints + automatic size) (ComputeSize).
     fn compute_size(&mut self, id: InstanceId, args: SizeArgs) -> Sized {
         let SizeArgs { parent_w, parent_h, scale, available, measure_parent_w, measure_parent_h, available_h, full_w, full_h } = args;
         let (automatic, auto_x, auto_y) = self.automatic_axes(id);
         let is_automatic = automatic != E::EMPTY && automatic != E::NONE;
-        self.l.text_carries.set(id, None);
+        if let Some(slot) = self.l.text_carries.get_mut(id) {
+            *slot = None;
+        }
 
         let (mut width, mut height) = self.base_size(id, parent_w, parent_h);
         // Measured (layout-probe-autopad, -autopad2): text objects resolve the scale Size of their
@@ -1381,7 +1422,7 @@ impl<'a> Pass<'a> {
                 }
             }
             // (scale-width items of a vertical list that hold children count by what they hold)
-            if flow_items && auto_x && flow_class == Some(c_list) && self.code(flow.unwrap(), self.l.ids.n.FillDirection) != E::HORIZONTAL {
+            if flow_items && auto_x && flow_class == Some(c_list) && self.code(styled::resolve(self.state, flow.unwrap()), self.l.ids.n.FillDirection) != E::HORIZONTAL {
                 let children = self.gui_children(id);
                 let mut held: Vec<(InstanceId, f64)> = Vec::new();
                 for &child in &children {
@@ -1669,8 +1710,12 @@ impl<'a> Pass<'a> {
     fn resolve_size(&mut self, id: InstanceId, args: SizeArgs) -> Sized {
         let automatic = self.code(id, self.l.ids.n.AutomaticSize);
         if automatic == E::EMPTY || automatic == E::NONE {
-            return self.compute_size(id, args);
+            return self.compute_size_non_auto(id, args.parent_w, args.parent_h);
         }
+        self.resolve_size_auto(id, automatic, args)
+    }
+
+    fn resolve_size_auto(&mut self, id: InstanceId, automatic: u8, args: SizeArgs) -> Sized {
         let mut result = self.memoized_size(id, args);
         if let Some(capture) = self.l.carry_capture {
             let (bounds_x, bounds_y) = result.bounds.unwrap_or((f64::NAN, f64::NAN));
@@ -1700,15 +1745,34 @@ impl<'a> Pass<'a> {
     /// `centred`: that is the child's centre (AnchorPoint 0.5), as a UIGridLayout places its items.
     #[allow(clippy::too_many_arguments)]
     fn place_child(&mut self, id: InstanceId, parent: &Record, unscaled_w: f64, unscaled_h: f64, offset: Option<(f64, f64)>, centred: bool, base: Option<(f64, f64)>) -> Record {
+        let own_scale = self.own_scale(id);
+        let (_, auto_x, auto_y) = self.automatic_axes(id);
+        let visible = self.visible(id);
+        self.place_child_resolved(id, parent, unscaled_w, unscaled_h, offset, centred, base, own_scale, auto_x || auto_y, visible)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn place_child_resolved(
+        &mut self,
+        id: InstanceId,
+        parent: &Record,
+        unscaled_w: f64,
+        unscaled_h: f64,
+        offset: Option<(f64, f64)>,
+        centred: bool,
+        base: Option<(f64, f64)>,
+        own_scale: f64,
+        is_automatic: bool,
+        visible: bool,
+    ) -> Record {
         let n = self.l.ids.n;
-        let scale = f32r(parent.scale * self.own_scale(id));
+        let scale = f32r(parent.scale * own_scale);
         let (width, height) = (f32r(unscaled_w * scale), f32r(unscaled_h * scale));
         // Measured (fixtures/layout-autosize-constraint.luau, layout-autolist-scalepad.luau): an automatic object
         // its children pushed past its box resolves its padding's scale against that box, constrained: 0.1 of a
         // frame capped at 30 is 3 px while it reads 40 wide; a 0.1 top padding of a list frame whose 50 px of
         // items and 4.5 px gap make it 54.5 tall is 5.
-        let (_, auto_x, auto_y) = self.automatic_axes(id);
-        let (pad_basis_w, pad_basis_h) = if auto_x || auto_y {
+        let (pad_basis_w, pad_basis_h) = if is_automatic {
             let (box_w, box_h) = base.unwrap_or((unscaled_w, unscaled_h));
             self.apply_size_constraint(id, box_w, box_h)
         } else {
@@ -1765,7 +1829,6 @@ impl<'a> Pass<'a> {
 
         // Measured: children placed by a UIListLayout/UIGridLayout ignore their own Rotation.
         let own_rotation = if offset.is_some() { 0.0 } else { self.num(id, n.Rotation).unwrap_or(0.0) };
-        let visible = self.visible(id);
 
         let mut record = Record {
             w: width,
@@ -1814,7 +1877,11 @@ impl<'a> Pass<'a> {
     /// they point at (ties keep the ascending position order, so the order is total and an unstable,
     /// allocation-free sort gives the same result).
     fn sort_positions(&self, layout: Part, items: &[InstanceId], positions: &mut [usize]) {
-        let order = self.code(layout, self.l.ids.n.SortOrder);
+        if positions.len() <= 1 {
+            return;
+        }
+        let layout_ref = styled::resolve(self.state, layout);
+        let order = self.code(layout_ref, self.l.ids.n.SortOrder);
         if order == E::NAME {
             positions.sort_unstable_by(|a, b| {
                 let name_a = self.state.dom.at(items[*a]).name.as_bytes();
@@ -1823,9 +1890,23 @@ impl<'a> Pass<'a> {
             });
         } else if order == E::LAYOUT_ORDER {
             let n = self.l.ids.n.LayoutOrder;
+            let mut prev = f64::NEG_INFINITY;
+            let mut sorted = true;
+            for &pos in positions.iter() {
+                let cur = self.num(items[pos], n).unwrap_or(0.0);
+                if prev > cur || cur.is_nan() {
+                    sorted = false;
+                    break;
+                }
+                prev = cur;
+            }
+            if sorted {
+                return;
+            }
+            let orders: Vec<f64> = items.iter().map(|&item| self.num(item, n).unwrap_or(0.0)).collect();
             positions.sort_unstable_by(|a, b| {
-                let order_a = self.num(items[*a], n).unwrap_or(0.0);
-                let order_b = self.num(items[*b], n).unwrap_or(0.0);
+                let order_a = orders[*a];
+                let order_b = orders[*b];
                 if order_a != order_b {
                     if order_a < order_b {
                         return std::cmp::Ordering::Less;
@@ -1841,7 +1922,7 @@ impl<'a> Pass<'a> {
 
     /// Flex grow / shrink ratios of a list item (UIFlexItem, or the layout's main-axis Fill).
     fn flex_ratios(&self, item: InstanceId, main_flex: u8) -> (f64, f64) {
-        let flex = self.first_child_of(item, self.l.ids.c.UIFlexItem);
+        let flex = self.first_part_of(item, self.l.ids.c.UIFlexItem);
         let n = self.l.ids.n;
         let mode = match flex {
             Some(flex) => self.code(flex, n.FlexMode),
@@ -1877,14 +1958,15 @@ impl<'a> Pass<'a> {
     /// line is aligned in the container in one step, f32(f32(cross - size) x 0.5).
     fn list_layout(&self, layout: Part, parent: &Record, items: &[InstanceId], sizes: &mut [[f64; 2]], offsets: &mut Vec<(f64, f64)>, scratch: &mut ListScratch) -> (f64, f64) {
         let n = self.l.ids.n;
-        let horizontal = self.code(layout, n.FillDirection) == E::HORIZONTAL;
-        let horizontal_alignment = self.code(layout, n.HorizontalAlignment);
-        let vertical_alignment = self.code(layout, n.VerticalAlignment);
-        let (padding_scale, padding_offset) = self.udim(layout, n.Padding);
-        let mut wraps = self.is_true(layout, n.Wraps);
-        let horizontal_flex = self.code(layout, n.HorizontalFlex);
-        let vertical_flex = self.code(layout, n.VerticalFlex);
-        let layout_line_alignment = self.code(layout, n.ItemLineAlignment);
+        let layout_ref = styled::resolve(self.state, layout);
+        let horizontal = self.code(layout_ref, n.FillDirection) == E::HORIZONTAL;
+        let horizontal_alignment = self.code(layout_ref, n.HorizontalAlignment);
+        let vertical_alignment = self.code(layout_ref, n.VerticalAlignment);
+        let (padding_scale, padding_offset) = self.udim(layout_ref, n.Padding);
+        let mut wraps = self.is_true(layout_ref, n.Wraps);
+        let horizontal_flex = self.code(layout_ref, n.HorizontalFlex);
+        let vertical_flex = self.code(layout_ref, n.VerticalFlex);
+        let layout_line_alignment = self.code(layout_ref, n.ItemLineAlignment);
 
         // Measured (layout-probe-invisible2): a list does not wrap along an automatic axis of its
         // container.
@@ -2051,7 +2133,7 @@ impl<'a> Pass<'a> {
             let mut cursor = 0.0;
             for index in line.start..line.end {
                 let item = items[index];
-                let flex = self.first_child_of(item, self.l.ids.c.UIFlexItem);
+                let flex = self.first_part_of(item, self.l.ids.c.UIFlexItem);
                 let mut alignment = match flex {
                     Some(flex) => self.code(flex, n.ItemLineAlignment),
                     None => E::AUTOMATIC,
@@ -2106,9 +2188,10 @@ impl<'a> Pass<'a> {
     /// in local units: a client reports 16.837 under UIScale 0.885 as under 1.
     fn grid_layout(&self, layout: Part, parent: &Record, items: &[InstanceId]) -> GridPlan {
         let n = self.l.ids.n;
+        let layout_ref = styled::resolve(self.state, layout);
         let scale = parent.scale;
-        let cell_size = self.udim2(layout, n.CellSize);
-        let cell_padding = self.udim2(layout, n.CellPadding);
+        let cell_size = self.udim2(layout_ref, n.CellSize);
+        let cell_padding = self.udim2(layout_ref, n.CellPadding);
         // (an automatic container lays its grid out in its stable size, as its list: fixtures/layout-autosize-aspect7.luau
         // grid_scale_n6, a 226 x 80.33 frame's (0.3, 0.5) cells against its 226 x 75.33 box: 67.8 x 37.67)
         let (content_w, content_h) = if parent.align_start.is_some() {
@@ -2120,7 +2203,7 @@ impl<'a> Pass<'a> {
         let (item_w, item_h) = (parent.item_w.map_or(content_w, |v| v / scale), parent.item_h.map_or(content_h, |v| v / scale));
         let mut cell_w = f32r(f32r(cell_size[0] * item_w) + cell_size[1]);
         let mut cell_h = f32r(f32r(cell_size[2] * item_h) + cell_size[3]);
-        if let Some(aspect) = layout.instance().and_then(|layout| self.first_child_of(layout, self.l.ids.c.UIAspectRatioConstraint)) {
+        if let Some(aspect) = layout.instance().and_then(|layout| self.first_part_of(layout, self.l.ids.c.UIAspectRatioConstraint)) {
             let ratio = self.num(aspect, n.AspectRatio).unwrap_or(1.0);
             if cell_w / lmax(cell_h, 1e-9) > ratio {
                 cell_w = f32r(cell_h * ratio);
@@ -2133,8 +2216,8 @@ impl<'a> Pass<'a> {
         let (stride_x, stride_y) = (f32r(cell_w + pad_x), f32r(cell_h + pad_y));
         let size = (f32r(stride_x - pad_x), f32r(stride_y - pad_y));
 
-        let horizontal = self.code(layout, n.FillDirection) != E::VERTICAL;
-        let max_cells = self.num(layout, n.FillDirectionMaxCells).unwrap_or(0.0);
+        let horizontal = self.code(layout_ref, n.FillDirection) != E::VERTICAL;
+        let max_cells = self.num(layout_ref, n.FillDirectionMaxCells).unwrap_or(0.0);
         // (relative tolerance: float32 inputs make three 0.3-wide cells + 0.05 gaps overshoot 1)
         let mut per_line = if horizontal {
             lmax(1.0, ((item_w + pad_x) / lmax(cell_w + pad_x, 1e-9) + 1e-5).floor())
@@ -2152,8 +2235,8 @@ impl<'a> Pass<'a> {
         let grid_w = f32r(f32r(columns * stride_x) - pad_x);
         let grid_h = f32r(f32r(rows * stride_y) - pad_y);
 
-        let horizontal_alignment = self.code(layout, n.HorizontalAlignment);
-        let vertical_alignment = self.code(layout, n.VerticalAlignment);
+        let horizontal_alignment = self.code(layout_ref, n.HorizontalAlignment);
+        let vertical_alignment = self.code(layout_ref, n.VerticalAlignment);
         let mut start_x = if horizontal_alignment == E::CENTER || horizontal_alignment == E::RIGHT {
             aligned_start_f32(horizontal_alignment, content_w, grid_w)
         } else {
@@ -2173,7 +2256,7 @@ impl<'a> Pass<'a> {
             }
         }
 
-        let corner = self.code(layout, n.StartCorner);
+        let corner = self.code(layout_ref, n.StartCorner);
         let flip_x = corner == E::TOP_RIGHT || corner == E::BOTTOM_RIGHT;
         let flip_y = corner == E::BOTTOM_LEFT || corner == E::BOTTOM_RIGHT;
 
@@ -2203,17 +2286,18 @@ impl<'a> Pass<'a> {
     /// the origin; each page aligned inside its container-sized slot.
     fn page_layout(&self, layout: Part, parent: &Record, items: &[InstanceId], sizes: &[(f64, f64)]) -> (Vec<(f64, f64)>, f64, f64) {
         let n = self.l.ids.n;
-        let horizontal = self.code(layout, n.FillDirection) != E::VERTICAL;
-        let horizontal_alignment = self.code(layout, n.HorizontalAlignment);
-        let vertical_alignment = self.code(layout, n.VerticalAlignment);
-        let (padding_scale, padding_offset) = self.udim(layout, n.Padding);
+        let layout_ref = styled::resolve(self.state, layout);
+        let horizontal = self.code(layout_ref, n.FillDirection) != E::VERTICAL;
+        let horizontal_alignment = self.code(layout_ref, n.HorizontalAlignment);
+        let vertical_alignment = self.code(layout_ref, n.VerticalAlignment);
+        let (padding_scale, padding_offset) = self.udim(layout_ref, n.Padding);
         let (content_w, content_h) = (parent.content.w, parent.content.h);
         let main_size = if horizontal { content_w } else { content_h };
         let gap = padding_scale * main_size + padding_offset * parent.scale;
         let stride = main_size + gap;
 
         let mut current = 1.0;
-        let current_page = self.get(layout, n.CurrentPage).and_then(Value::as_instance);
+        let current_page = self.get(layout_ref, n.CurrentPage).and_then(Value::as_instance);
         for (index, item) in items.iter().enumerate() {
             if Some(*item) == current_page {
                 current = (index + 1) as f64;
@@ -2248,8 +2332,17 @@ impl<'a> Pass<'a> {
         let n = self.l.ids.n;
         let scale = parent.scale;
         let (content_w, content_h) = (parent.content.w, parent.content.h);
-        let column_major = self.code(layout, n.MajorAxis) == E::COLUMN_MAJOR;
-        let padding = self.udim2(layout, n.Padding);
+        let (column_major, padding, fill_cols, fill_rows, horizontal_alignment, vertical_alignment) = {
+            let layout_ref = styled::resolve(self.state, layout);
+            (
+                self.code(layout_ref, n.MajorAxis) == E::COLUMN_MAJOR,
+                self.udim2(layout_ref, n.Padding),
+                self.is_true(layout_ref, n.FillEmptySpaceColumns),
+                self.is_true(layout_ref, n.FillEmptySpaceRows),
+                self.code(layout_ref, n.HorizontalAlignment),
+                self.code(layout_ref, n.VerticalAlignment),
+            )
+        };
         let pad_x = padding[0] * content_w + padding[1] * scale;
         let pad_y = padding[2] * content_h + padding[3] * scale;
 
@@ -2312,10 +2405,10 @@ impl<'a> Pass<'a> {
                 }
             }
         };
-        if self.is_true(layout, n.FillEmptySpaceColumns) {
+        if fill_cols {
             fill(&mut widths, content_w, pad_x);
         }
-        if self.is_true(layout, n.FillEmptySpaceRows) {
+        if fill_rows {
             fill(&mut heights, content_h, pad_y);
         }
 
@@ -2333,8 +2426,8 @@ impl<'a> Pass<'a> {
             cursor += height + pad_y;
         }
         let block_h = lmax(cursor - pad_y, 0.0);
-        let start_x = aligned_start(self.code(layout, n.HorizontalAlignment), content_w, block_w);
-        let start_y = aligned_start(self.code(layout, n.VerticalAlignment), content_h, block_h);
+        let start_x = aligned_start(horizontal_alignment, content_w, block_w);
+        let start_y = aligned_start(vertical_alignment, content_h, block_h);
 
         let mut offsets = Vec::with_capacity(items.len());
         let mut sizes = Vec::with_capacity(items.len());
@@ -2371,8 +2464,15 @@ impl<'a> Pass<'a> {
         if measure {
             self.l.stats.measures += 1;
         }
+        if self.l.part_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER | F::UI_LAYOUT) == 0 {
+            return (0.0, 0.0);
+        }
         let items = self.gui_children(id);
         let layout = self.layout_object(id);
+        if items.is_empty() && layout.is_none() {
+            self.l.give_vec(items);
+            return (0.0, 0.0);
+        }
         let scale = record.scale;
         let (content_w, content_h) = local_content(record);
         // Basis of the children's scale sizes: list / grid items may use the available size while
@@ -2416,25 +2516,33 @@ impl<'a> Pass<'a> {
         let text_carry = self.l.text_carries.get(id).cloned().flatten();
         let n_position = self.l.ids.n.Position;
         let n_anchor = self.l.ids.n.AnchorPoint;
+        let n_auto = self.l.ids.n.AutomaticSize;
         for &child in &items {
             // Width a child may grow to (AutomaticSize X): the parent's available content width minus
             // the child's X position; children placed by a layout get the whole width.
             let child_scale = self.own_scale(child);
-            let position = self.udim2(child, n_position);
-            let anchor = self.vec2(child, n_anchor).unwrap_or((0.0, 0.0));
-            let available = growth_space(available_w, position[0] * content_w + position[1], anchor.0);
-            let available_h = growth_space(available_height, position[2] * content_h + position[3], anchor.1);
-            let sized = self.resolve_size(child, SizeArgs {
-                parent_w: basis_w,
-                parent_h: basis_h,
-                scale: scale * child_scale,
-                available: Some(available),
-                measure_parent_w: record.measure_w.map(|v| v / scale),
-                measure_parent_h: record.measure_h.map(|v| v / scale),
-                available_h: Some(available_h),
-                full_w,
-                full_h,
-            });
+            let automatic = self.code(child, n_auto);
+            let is_automatic = automatic != E::EMPTY && automatic != E::NONE;
+            let visible = self.visible(child);
+            let sized = if is_automatic {
+                let position = self.udim2(child, n_position);
+                let anchor = self.vec2(child, n_anchor).unwrap_or((0.0, 0.0));
+                let available = growth_space(available_w, position[0] * content_w + position[1], anchor.0);
+                let available_h = growth_space(available_height, position[2] * content_h + position[3], anchor.1);
+                self.resolve_size_auto(child, automatic, SizeArgs {
+                    parent_w: basis_w,
+                    parent_h: basis_h,
+                    scale: scale * child_scale,
+                    available: Some(available),
+                    measure_parent_w: record.measure_w.map(|v| v / scale),
+                    measure_parent_h: record.measure_h.map(|v| v / scale),
+                    available_h: Some(available_h),
+                    full_w,
+                    full_h,
+                })
+            } else {
+                self.compute_size_non_auto(child, basis_w, basis_h)
+            };
             let (mut width, mut height, text_box, mut base_w, mut base_h) = (sized.w, sized.h, sized.text_box, sized.base_w, sized.base_h);
             if let Some(kept) = text_carry.as_ref().and_then(|carry| carry.get(child)) {
                 // Measured (fixtures/layout-autotext-matrix.luau, a 0.747 client): a carried label keeps the measure's
@@ -2454,6 +2562,9 @@ impl<'a> Pass<'a> {
                 h: height,
                 base_w,
                 base_h,
+                own_scale: child_scale,
+                is_automatic,
+                visible,
                 measure: sized.measure_w.map(|w| (w, sized.measure_h.unwrap_or(0.0))),
                 grow: sized.grow,
                 basis: sized.basis,
@@ -2493,7 +2604,7 @@ impl<'a> Pass<'a> {
                 // Cells of a UITableLayout row/column get the rects the table assigned them.
                 for (index, &child) in items.iter().enumerate() {
                     if let Some((_, cell)) = cells.iter().find(|(c, _)| *c == child) {
-                        let child_scale = scale * self.own_scale(child);
+                        let child_scale = scale * resolved[index].own_scale;
                         offsets[index] = Some((cell[0] / scale, cell[1] / scale));
                         forced[index] = Some((cell[2] / child_scale, cell[3] / child_scale));
                     }
@@ -2505,7 +2616,7 @@ impl<'a> Pass<'a> {
             let mut flow_index = self.l.scratch.indices.pop().unwrap_or_default();
             flow_index.clear();
             for (index, &child) in items.iter().enumerate() {
-                if self.visible(child) && self.parent(child) == Some(id) {
+                if resolved[index].visible && self.parent(child) == Some(id) {
                     flow_index.push(index);
                 }
             }
@@ -2544,8 +2655,8 @@ impl<'a> Pass<'a> {
                 extent_y = plan.extent.1;
             } else if layout_class == c.UIPageLayout {
                 let mut page_sizes = Vec::with_capacity(flow.len());
-                for (flow_at, &position) in flow_positions.iter().enumerate() {
-                    let child_scale = scale * self.own_scale(flow[flow_at]);
+                for &position in &flow_positions {
+                    let child_scale = scale * resolved[position].own_scale;
                     page_sizes.push((resolved[position].w * child_scale, resolved[position].h * child_scale));
                 }
                 let (page_offsets, content_width, content_height) = self.page_layout(layout, record, &flow, &page_sizes);
@@ -2566,7 +2677,7 @@ impl<'a> Pass<'a> {
                 let (table_offsets, table_sizes, table_w, table_h, table_cells) = self.table_layout(layout, record, &flow, content_w, content_h);
                 let mut rects: Vec<Option<Cells>> = vec![None; count];
                 for (flow_at, &position) in flow_positions.iter().enumerate() {
-                    let child_scale = scale * self.own_scale(flow[flow_at]);
+                    let child_scale = scale * resolved[position].own_scale;
                     offsets[position] = Some((table_offsets[flow_at].0 / scale, table_offsets[flow_at].1 / scale));
                     forced[position] = Some((table_sizes[flow_at].0 / child_scale, table_sizes[flow_at].1 / child_scale));
                     rects[position] = Some(table_cells[flow_at].clone());
@@ -2580,16 +2691,20 @@ impl<'a> Pass<'a> {
             } else {
                 // Measured quirk (layout-probe-flexscale 72/72): in a flex list a UIScale'd item keeps
                 // its unscaled cross-axis size.
-                let flex_list = self.is_true(layout, n.Wraps)
-                    || self.code(layout, n.HorizontalFlex) != E::NONE
-                    || self.code(layout, n.VerticalFlex) != E::NONE
-                    || self.code(layout, n.ItemLineAlignment) != E::AUTOMATIC;
-                let horizontal_fill = self.code(layout, n.FillDirection) == E::HORIZONTAL;
+                let (flex_list, horizontal_fill) = {
+                    let layout_ref = styled::resolve(self.state, layout);
+                    let flex_list = self.is_true(layout_ref, n.Wraps)
+                        || self.code(layout_ref, n.HorizontalFlex) != E::NONE
+                        || self.code(layout_ref, n.VerticalFlex) != E::NONE
+                        || self.code(layout_ref, n.ItemLineAlignment) != E::AUTOMATIC;
+                    let horizontal_fill = self.code(layout_ref, n.FillDirection) == E::HORIZONTAL;
+                    (flex_list, horizontal_fill)
+                };
                 // (the items' sizes in this frame's local units, their own UIScale included)
                 let mut local_sizes = std::mem::take(&mut self.l.list_scratch.sizes);
                 local_sizes.clear();
-                for (flow_at, &position) in flow_positions.iter().enumerate() {
-                    let child_scale = self.own_scale(flow[flow_at]);
+                for &position in &flow_positions {
+                    let child_scale = resolved[position].own_scale;
                     let own = |value: f64| if child_scale == 1.0 { value } else { f32r(value * child_scale) };
                     let mut width = own(resolved[position].w);
                     let mut height = own(resolved[position].h);
@@ -2620,7 +2735,7 @@ impl<'a> Pass<'a> {
                     }
                 }
                 for (flow_at, &position) in flow_positions.iter().enumerate() {
-                    let child_scale = self.own_scale(flow[flow_at]);
+                    let child_scale = resolved[position].own_scale;
                     let size = local_sizes[flow_at];
                     let own = |value: f64| if child_scale == 1.0 { value } else { f32r(value * child_scale) };
                     if (size[0] - own(resolved[position].w)).abs() > 1e-9 || (size[1] - own(resolved[position].h)).abs() > 1e-9 {
@@ -2654,7 +2769,18 @@ impl<'a> Pass<'a> {
                 base_h = height;
             }
             let by_centre = centred.as_ref().is_some_and(|centred| centred[index]);
-            let mut child_record = self.place_child(child, record, width, height, offset, by_centre, Some((base_w, base_h)));
+            let mut child_record = self.place_child_resolved(
+                child,
+                record,
+                width,
+                height,
+                offset,
+                by_centre,
+                Some((base_w, base_h)),
+                entry.own_scale,
+                entry.is_automatic,
+                entry.visible,
+            );
             if let Some((measure_w, measure_h)) = entry.measure {
                 child_record.cold_mut().measure_w = Some(measure_w * child_record.scale);
                 child_record.cold_mut().measure_h = Some(measure_h * child_record.scale);
@@ -2686,7 +2812,7 @@ impl<'a> Pass<'a> {
                 child_record.set_cold(rects[index].clone(), |cold| &mut cold.cells);
             }
 
-            if !has_layout && self.visible(child) {
+            if !has_layout && entry.visible {
                 let right = (child_record.x + child_record.w - record.content.x) / scale;
                 let bottom = (child_record.y + child_record.h - record.content.y) / scale;
                 extent_x = lmax(extent_x, right);
@@ -2992,15 +3118,19 @@ impl<'a> Pass<'a> {
             record.text = Some(info);
         }
 
-        self.l.count_stack.push(0);
         if self.class(id) == self.l.ids.c.ScrollingFrame {
+            self.l.count_stack.push(0);
             self.layout_scrolling(id, &mut record);
-        } else {
+            record.count = 1 + self.l.count_stack.pop().unwrap_or(0);
+        } else if self.l.part_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER | F::UI_LAYOUT) != 0 {
+            self.l.count_stack.push(0);
             self.l.open.push((id, [record.x, record.y, record.w, record.h], None, record.rotation));
             self.layout_children(id, &record, false, None);
             self.l.open.pop();
+            record.count = 1 + self.l.count_stack.pop().unwrap_or(0);
+        } else {
+            record.count = 1;
         }
-        record.count = 1 + self.l.count_stack.pop().unwrap_or(0);
         self.add_count(record.count);
 
         self.version(id, record, old);
