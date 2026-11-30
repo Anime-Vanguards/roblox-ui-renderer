@@ -15,6 +15,7 @@
 // emulator as a path package (cargo rewrites it): unlink or pin puts it back. The Luau VM stays the
 // pinned commit's even when linked: a VM change (the emulator's vendor/) needs a pushed commit and a pin.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -107,6 +108,22 @@ export function archiveReaderWithEngine(manifest, lock) {
 	return { manifest: manifest.replace(own[0], own[0].replace(own[1], others[0])), from: own[1], to: others[0] };
 }
 
+// Whether full hash `rev` is a commit on a branch of the engine's repository: asked of `checkout` (the linked checkout or
+// the one beside this one, when there is one) after a fetch, else of `url` by fetching that one commit alone into a scratch
+// repository. A pin takes nothing else, so a mistyped hash is refused before anything is written.
+export function engineHasCommit(rev, { checkout = [emulatorLink(), SIBLING].find(dir => dir && fs.existsSync(path.join(dir, ".git"))), url = emulatorUrl() } = {}) {
+	if (checkout) {
+		git(checkout, "fetch", "-q", "origin");
+		return Boolean((git(checkout, "branch", "-r", "--contains", rev) || "").trim());
+	}
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rur-pin-"));
+	try {
+		return git(scratch, "init", "-q") !== null && git(scratch, "fetch", "-q", "--depth=1", "--filter=tree:0", url, rev) !== null;
+	} finally {
+		fs.rmSync(scratch, { recursive: true, force: true });
+	}
+}
+
 function describeCheckout(dir) {
 	const head = git(dir, "log", "-1", "--format=%h %cs %s");
 	if (!head) return `${dir}: not a git checkout`;
@@ -167,16 +184,25 @@ function pin(commit) {
 		if (!full) throw new Error(`pin takes a full commit hash (or one the checkout beside this one knows): ${rev}`);
 		rev = full;
 	}
+	if (commit && !engineHasCommit(rev)) throw new Error(`${rev} is no commit on a branch of ${emulatorUrl()}: check the hash (a pin takes a pushed commit)`);
 	const before = pinnedCommit();
-	const text = fs.readFileSync(MANIFEST, "utf8").replaceAll(`rev = "${before}"`, `rev = "${rev}"`);
-	fs.writeFileSync(MANIFEST, text);
-	let settled = settleLock();
-	const reader = archiveReaderWithEngine(fs.readFileSync(MANIFEST, "utf8"), fs.readFileSync(LOCK, "utf8"));
-	if (reader) {
-		fs.writeFileSync(MANIFEST, reader.manifest);
-		settled = `${settleLock()}; ror-archive ${reader.to.slice(0, 12)}, the engine's (was ${reader.from.slice(0, 12)})`;
+	const saved = { manifest: fs.readFileSync(MANIFEST, "utf8"), lock: fs.readFileSync(LOCK, "utf8") };
+	try {
+		const text = saved.manifest.replaceAll(`rev = "${before}"`, `rev = "${rev}"`);
+		fs.writeFileSync(MANIFEST, text);
+		let settled = settleLock();
+		const reader = archiveReaderWithEngine(fs.readFileSync(MANIFEST, "utf8"), fs.readFileSync(LOCK, "utf8"));
+		if (reader) {
+			fs.writeFileSync(MANIFEST, reader.manifest);
+			settled = `${settleLock()}; ror-archive ${reader.to.slice(0, 12)}, the engine's (was ${reader.from.slice(0, 12)})`;
+		}
+		console.log(`pinned ${rev.slice(0, 12)} (was ${before.slice(0, 12)}); ${settled}`);
+	} catch (error) {
+		// (a pin that cannot settle leaves the manifest and the lock as they were)
+		fs.writeFileSync(MANIFEST, saved.manifest);
+		fs.writeFileSync(LOCK, saved.lock);
+		throw error;
 	}
-	console.log(`pinned ${rev.slice(0, 12)} (was ${before.slice(0, 12)}); ${settled}`);
 }
 
 if (isMain(import.meta.url)) {
