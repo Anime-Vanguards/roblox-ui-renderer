@@ -11,8 +11,11 @@
 //   the node's `$className` wins only over a Folder, and any other pair is refused. The tree's root
 //   too, so a root that is a `$path` to a DataModel project, with more services beside it, is a
 //   DataModel tree. Chains are followed; project files whose `$path`s form a cycle are refused.
-// - `{ "optional": path }` is skipped when missing; `$properties`, `$attributes` and
-//   `$ignoreUnknownInstances` are ignored.
+// - `{ "optional": path }` is skipped when missing; `$ignoreUnknownInstances` is ignored.
+// - A node's `$properties` and `$attributes` change no mount: the engine gives them to the node's instance when it reads the
+//   project itself (the emulator's project::apply_node_values: `ree run --rojo`, and rur-native's --rojo once it reads through
+//   rojo::Tree::read_with), as `rojo build` 7.6.1 writes them; the mounts given here carry none, as they carry no globs. A
+//   project they make Rojo refuse to parse is refused (valuesProblem), as the engine refuses it.
 // - `globIgnorePaths` leaves out what `rojo build` 7.6.1 leaves out (the emulator's src/project/ignore_paths.rs):
 //   each glob (globset 0.4.14's syntax: `*` and `?` cross `/`, `**/` any folders, `/**` what is below) is matched
 //   with the path of each file or folder a mounted folder lists, from the project file's folder on and spelled as the
@@ -107,6 +110,23 @@ function readProject(file) {
 	} catch (error) {
 		throw new Error(`${file}: ${error.message}`);
 	}
+}
+
+// Why Rojo can't parse node `name`'s `$properties` or `$attributes` ("Failed to deserialize JSON"; the emulator's
+// json_model NodeValues::new, whose words these are), as far as it shows without rbx-dom's value forms: either is no object,
+// or a value is null or an array that is neither strings nor 2, 3, 4 or 12 numbers. (An object value, explicit or Attributes or
+// a Font, is the engine's to read.) Undefined when nothing shows.
+function valuesProblem(node, name) {
+	const unreadable = value => value === null || (Array.isArray(value) && !value.every(item => typeof item === "string") && !(value.every(item => typeof item === "number") && [2, 3, 4, 12].includes(value.length)));
+	for (const field of ["$properties", "$attributes"]) {
+		if (!(field in node)) continue;
+		const values = node[field];
+		if (!isObject(values)) return `Failed to deserialize JSON: ${name}'s ${field} is not an object`;
+		// (in name order, byte by byte, as the engine reads them)
+		const bad = Object.entries(values).sort(byName).find(([, value]) => unreadable(value));
+		if (bad) return `Failed to deserialize JSON: ${name}'s ${field}: ${bad[0]}: data did not match any variant of untagged enum UnresolvedValue`;
+	}
+	return undefined;
 }
 
 // Whether `c` separates a path's names, as globset and Rust's Path take it (`\` too on Windows)
@@ -324,6 +344,8 @@ export function rojoMounts(projectFile, { at, onPath, quiet, ignored: listIgnore
 				built.source = { kind: "found", path: source, ignored, spelled: at };
 			}
 		}
+		const problem = valuesProblem(node, name);
+		if (problem) throw new Error(`${files[files.length - 1].file}: not a valid Rojo project (${problem})`);
 		const own = Object.entries(node).filter(([childName, child]) => !childName.startsWith("$") && isObject(child));
 		for (const [childName, child] of own.sort(byName)) built.children.push([childName, build(child, childName, base, spelled)]);
 		return built;

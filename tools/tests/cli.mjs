@@ -203,6 +203,36 @@ end
 		assert.equal(named("bad", "Main.client.luau"), "ReplicatedStorage.Kits.bad.lib.Main");
 	}
 
+	// `$properties` and `$attributes` change no mount's text (the engine gives them to the instances: the emulator's
+	// rojo_tests.rs); a project whose values Rojo can't parse is refused in the engine's words, as rojo build 7.6.1 refuses it.
+	// (rur-native refuses these from its next pin on, when they join `refused`.) A folder's own default.project.json of that
+	// kind is no project: the folder mounts as it is (the engine's nested_project).
+	const valued = (file, tree) => write(path.join("nested", file), JSON.stringify({ name: "v", tree: { $className: "DataModel", ...tree } }));
+	valued("values.project.json", { Workspace: { $properties: { Gravity: 100 } }, ReplicatedStorage: { Shared: { $path: "src/shared", $properties: { Tags: ["a"] }, $attributes: { n: 1 } }, Kit: { $className: "Folder", $properties: { Size: { UDim2: [[0, 1], [0, 2]] } } } } });
+	valued("valuesnot.project.json", { ReplicatedStorage: { Shared: { $path: "src/shared", $properties: 5 } } });
+	valued("valuesnull.project.json", { ReplicatedStorage: { Shared: { $path: "src/shared", $attributes: { n: null } } } });
+	valued("valuesarray.project.json", { ReplicatedStorage: { Shared: { $path: "src/shared", $properties: { Text: "a", Size: [[0, 1], [0, 2]] } } } });
+	assert.deepEqual(rojoMounts(path.join(nested, "values.project.json")), [{ kind: "instance", path: "ReplicatedStorage/Kit", value: "Folder" }, { kind: "mount", path: "ReplicatedStorage/Shared", value: path.join(nested, "src", "shared") }]);
+	for (const [file, reason] of [
+		["valuesnot", "Shared's $properties is not an object"],
+		["valuesnull", "Shared's $attributes: n: data did not match any variant of untagged enum UnresolvedValue"],
+		["valuesarray", "Shared's $properties: Size: data did not match any variant of untagged enum UnresolvedValue"],
+	]) {
+		const project = path.join(nested, `${file}.project.json`);
+		assert.throws(() => rojoMounts(project), { message: `${project}: not a valid Rojo project (Failed to deserialize JSON: ${reason})` });
+	}
+	{
+		const { instancePathOf } = await import("../../cli/rojo.mjs");
+		for (const [kit, values] of [["good", { Tags: ["k"] }], ["bad", 5]]) {
+			write(`nested/valued/${kit}/default.project.json`, JSON.stringify({ name: `Kit-${kit}`, tree: { $path: "lib", $properties: values } }));
+			write(`nested/valued/${kit}/lib/Main.client.luau`, "print(1)");
+		}
+		const kits = [{ kind: "mount", path: "ReplicatedStorage/Valued", value: path.join(nested, "valued") }];
+		const named = kit => instancePathOf(path.join(nested, "valued", kit, "lib", "Main.client.luau"), { mounts: kits })?.join(".");
+		assert.equal(named("good"), "ReplicatedStorage.Valued.Kit-good.Main");
+		assert.equal(named("bad"), "ReplicatedStorage.Valued.bad.lib.Main");
+	}
+
 	// A Wally package's own default.project.json (not a DataModel) gives way to the one DataModel project beside it that
 	// mounts the story (native/src/rojo.rs project_for_source); with two, it stays and the line names them
 	if (!process.env.RUR_PROJECT) {
@@ -233,7 +263,7 @@ end
 		const engine = await ensureEngine();
 		const example = path.join(root, "examples", "rojo-wally", "default.project.json");
 		const projects = [[path.join(dir, "plugin.project.json")], [path.join(dir, "plugin.project.json"), "ServerStorage/P"], [path.join(dir, "game.project.json")], [example],
-			...["game", "full", "chain", "classes", "order", "globbed", "emitoff", "emitnull"].map(name => [path.join(nested, `${name}.project.json`)])];
+			...["game", "full", "chain", "classes", "order", "globbed", "emitoff", "emitnull", "values"].map(name => [path.join(nested, `${name}.project.json`)])];
 		for (const [file, at] of projects) {
 			const result = spawnSync(engine, ["rojo-mounts", file, ...(at ? ["--rojo-at", at] : [])], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 0, result.stderr);
