@@ -279,7 +279,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/serve.rs",
         "pub fn cli(",
-        0xc3f2a2311e9c7dd0,
+        0x25a4286db98354c8,
     ),
     // `rur-native render --worker` (a flag) reads its renders from stdin, each the words of a render's command
     // line: story_render.rs `worker` checks them with `validate_arguments` before any of it runs, as startup

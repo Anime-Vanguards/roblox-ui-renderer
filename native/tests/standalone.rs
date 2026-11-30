@@ -175,6 +175,14 @@ impl Installation {
             project,
             cache,
         }
+        .registered()
+    }
+
+    /// The installation, its folder noted as where the services it starts keep their token ([`proof_lines`]): under
+    /// its cache, or a state folder of its own a test names with RUR_STATE_DIR
+    fn registered(self) -> Installation {
+        INSTALLATIONS.lock().unwrap().push(self.dir.clone());
+        self
     }
 
     fn command(&self) -> Command {
@@ -1039,6 +1047,38 @@ fn cached_cli_binary_keeps_the_checkouts_project_defaults() {
     assert_eq!(cached_scene["failure"], built_scene["failure"]);
 }
 
+/// The folders of this process's installations: a service one of them starts makes its token under it
+static INSTALLATIONS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The `X-RUR-Token` header lines a request to the service on `port` could carry (native/src/serve/token.rs): the proof
+/// for the nonce it named, made from each token the services of this process's installations made (the service takes
+/// its own alone).
+fn proof_lines(port: u16, nonce: &str) -> Vec<String> {
+    fn tokens(dir: &Path, depth: usize, found: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && depth > 0 {
+                tokens(&path, depth - 1, found);
+            } else if path.file_name().is_some_and(|name| name == "service.token") {
+                if let Ok(token) = std::fs::read_to_string(&path) {
+                    found.push(token.trim().to_string());
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for installation in INSTALLATIONS.lock().unwrap().iter() {
+        tokens(installation, 6, &mut found);
+    }
+    found.iter().map(|token| format!("X-RUR-Token: {}\r\n", rur_native::serve::token::proof(token, port, nonce))).collect()
+}
+
+/// The nonce a refusal names, when it is the service's refusal of a request without its proof
+fn named_nonce(status: u16, body: &serde_json::Value) -> Option<String> {
+    (status == 403).then(|| body["nonce"].as_str().map(str::to_string)).flatten()
+}
+
 /// A running `rur-native serve`, stopped when dropped.
 struct Service(std::process::Child);
 
@@ -1062,25 +1102,36 @@ fn get_stories(port: u16) -> serde_json::Value {
     use std::time::{Duration, Instant};
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut stream = loop {
-        if let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
-            break stream;
-        }
-        assert!(Instant::now() < deadline, "service did not start");
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+    let ask = |proof: &str| -> (u16, serde_json::Value) {
+        let mut stream = loop {
+            if let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
+                break stream;
+            }
+            assert!(Instant::now() < deadline, "service did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write!(
+            stream,
+            "GET /stories HTTP/1.1\r\nHost: {address}\r\nX-RUR: 1\r\n{proof}Connection: close\r\n\r\n"
+        )
         .unwrap();
-    write!(
-        stream,
-        "GET /stories HTTP/1.1\r\nHost: {address}\r\nX-RUR: 1\r\nConnection: close\r\n\r\n"
-    )
-    .unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
-    let body = response.split_once("\r\n\r\n").unwrap().1;
-    serde_json::from_str(body).unwrap()
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let status = response.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let body = response.split_once("\r\n\r\n").unwrap().1;
+        (status, serde_json::from_str(body).unwrap())
+    };
+    let (status, body) = ask("");
+    let Some(nonce) = named_nonce(status, &body) else { return body };
+    proof_lines(port, &nonce)
+        .iter()
+        .map(|proof| ask(proof))
+        .find(|(status, _)| *status != 403)
+        .map(|(_, body)| body)
+        .unwrap_or(body)
 }
 
 #[test]
@@ -2722,6 +2773,23 @@ fn service_request(
     path: &str,
     body: &serde_json::Value,
 ) -> (u16, serde_json::Value) {
+    let answer = service_request_with(port, method, path, body, "");
+    let Some(nonce) = named_nonce(answer.0, &answer.1) else { return answer };
+    proof_lines(port, &nonce)
+        .iter()
+        .map(|proof| service_request_with(port, method, path, body, proof))
+        .find(|(status, _)| *status != 403)
+        .unwrap_or(answer)
+}
+
+/// [`service_request`] with `proof` as its token header line (none: empty)
+fn service_request_with(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: &serde_json::Value,
+    proof: &str,
+) -> (u16, serde_json::Value) {
     use std::io::{BufRead, BufReader, Read, Write};
     let mut stream =
         std::net::TcpStream::connect(std::net::SocketAddr::from(([127, 0, 0, 1], port))).unwrap();
@@ -2729,7 +2797,7 @@ fn service_request(
         .set_read_timeout(Some(std::time::Duration::from_secs(30)))
         .unwrap();
     let body = body.to_string();
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-RUR: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-RUR: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
 
     let mut reader = BufReader::new(stream);
     let mut line = String::new();

@@ -18,6 +18,11 @@
 // of another engine build, or started with other Node code (cli/studio-images.mjs and cli/assets.mjs,
 // which read images from Studio), is replaced. RUR_SERVE_PORT=<port> pins the port. RUR_ISOLATED=1 /
 // RUR_NO_SERVICE=1 (in `env` or this process; `--isolated` / `--no-service`) turn it off.
+//
+// Every request carries the proof of this account's token (cli/service-token.mjs; the token is
+// <state dir>/services/service.token, made by the service): the proof is made for the service's nonce, which the
+// first request to a port learns from the service's refusal, so whatever else listens on a port learns nothing it
+// could use.
 
 import fs from "node:fs";
 import http from "node:http";
@@ -27,6 +32,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { serviceDisabled, stateDir } from "./paths.mjs";
 import { ensureEngine, findEngine } from "./engine.mjs";
+import { HEADER, proof, readToken } from "./service-token.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_PORT = 4180;
@@ -84,10 +90,32 @@ function current(json) {
 	return json.service === "rur-serve" && typeof json.executable === "string" && !!engine && sameDir(json.executable, engine) && json.code === codeStamp();
 }
 
-function call(port, method, route, body, timeoutMs) {
+// The nonce each port's service named when it refused a request: what a request's proof is made for
+const nonces = new Map();
+
+// The proof header of a request to the service on `port`, once its nonce is known and env's state dir has a token
+function proofHeader(port, env) {
+	const nonce = nonces.get(port);
+	const token = nonce ? readToken(path.join(stateDir(env), "services")) : null;
+	return token ? { [HEADER]: proof(token, port, nonce) } : {};
+}
+
+// A request to the service on `port`: { status, json }. A service that refuses it for want of a proof names its nonce,
+// and the request is sent once more with the proof for that one
+async function call(port, method, route, body, timeoutMs, env = process.env) {
+	let response = await send(port, method, route, body, timeoutMs, env);
+	const named = response.status === 403 && response.json && typeof response.json.nonce === "string" ? response.json.nonce : null;
+	if (named && named !== nonces.get(port)) {
+		nonces.set(port, named);
+		response = await send(port, method, route, body, timeoutMs, env);
+	}
+	return response;
+}
+
+function send(port, method, route, body, timeoutMs, env) {
 	return new Promise((resolve, reject) => {
 		const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-		const headers = { "x-rur": "1" };
+		const headers = { "x-rur": "1", ...proofHeader(port, env) };
 		if (data) {
 			headers["content-type"] = "application/json";
 			headers["content-length"] = data.length;
@@ -112,10 +140,11 @@ function call(port, method, route, body, timeoutMs) {
 	});
 }
 
-// What answers on `port`: { free: true } when nothing listens, else { json } (null for a non-service)
-export async function probe(port, timeoutMs = 2000) {
+// What answers on `port`: { free: true } when nothing listens, else { json } (null for a non-service, and for a
+// service this account cannot prove its token to)
+export async function probe(port, timeoutMs = 2000, env = process.env) {
 	try {
-		const response = await call(port, "GET", "/health", undefined, timeoutMs);
+		const response = await call(port, "GET", "/health", undefined, timeoutMs, env);
 		return { json: response.json && typeof response.json.root === "string" ? response.json : null, status: response.status };
 	} catch (error) {
 		return error.code === "ECONNREFUSED" ? { free: true } : { json: null };
@@ -135,7 +164,7 @@ async function start(env, port, timeoutMs = 30000) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		await sleep(20);
-		const found = await probe(port);
+		const found = await probe(port, 2000, env);
 		if (found.json && found.json.service === "rur-serve") {
 			return ownsService(found.json, env);
 		}
@@ -178,13 +207,13 @@ async function locate(env, { startIfMissing = true } = {}) {
 	const order = known ? [known, ...ports.filter(port => port !== known)] : ports;
 	const foreign = [];
 	for (const port of order) {
-		let found = await probe(port);
+		let found = await probe(port, 2000, env);
 		if (!found.free && ownsService(found.json, env) && !current(found.json)) {
 			if (!startIfMissing) return port;
 			// Another engine build or helper code (or the retired Node service): replaced
-			await call(port, "POST", "/shutdown", {}, 5000).catch(() => {});
+			await call(port, "POST", "/shutdown", {}, 5000, env).catch(() => {});
 			await closed(port);
-			found = await probe(port);
+			found = await probe(port, 2000, env);
 		}
 		if (found.free) {
 			if (!startIfMissing) continue;
@@ -214,7 +243,7 @@ export async function request(method, route, body, { env = process.env, timeoutM
 	for (let attempt = 0; port !== null && attempt < 2; attempt++) {
 		let response;
 		try {
-			response = await call(port, method, route, body, timeoutMs);
+			response = await call(port, method, route, body, timeoutMs, env);
 		} catch (error) {
 			if (attempt || (error.code !== "ECONNREFUSED" && error.code !== "ECONNRESET")) {
 				return null;
@@ -308,7 +337,7 @@ export async function status({ env = process.env } = {}) {
 	if (serviceDisabled(env)) return null;
 	const port = await locate(env, { startIfMissing: false });
 	if (port === null) return null;
-	const found = await probe(port);
+	const found = await probe(port, 2000, env);
 	return found.json ? { port, ...found.json } : null;
 }
 
@@ -318,7 +347,7 @@ export async function stop({ env = process.env } = {}) {
 	const port = await locate(env, { startIfMissing: false });
 	if (port === null) return;
 	try {
-		await call(port, "POST", "/shutdown", {}, 5000);
+		await call(port, "POST", "/shutdown", {}, 5000, env);
 	} catch {
 		// not running
 	}

@@ -39,12 +39,17 @@
 //!   POST /shutdown
 //!
 //! Every answer carries root and stateDir (the client uses a service only for its own checkout and
-//! state dir). Requests need an `X-RUR: 1` header and a local Host. A render whose engine environment
+//! state dir). Requests need an `X-RUR: 1` header, a local Host and an `X-RUR-Token` made for the service
+//! from this account's token ([`token`]), all told from the request's head before any of its body is
+//! read; a refusal for want of the proof names the service's nonce, which the proof is made for, and
+//! nothing else. A render whose engine environment
 //! (as `env`) differs from the service's only in [`REQUEST_SCOPED_ENV`] (RUR_CLOCK, RUR_ORDER, RUR_PLAYER...)
 //! runs with its own values in a VM of its own; one that differs in any other variable, or a sequence that
 //! differs at all, is refused with 409 and runs in a process of its own instead. The files RUR_CLOCK and
 //! RUR_ORDER name are read, never written. The service exits --idle seconds after its last render: other requests
 //! (health checks, ror's keep-alive pings) do not keep it up.
+pub mod token;
+
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read, Write},
@@ -260,6 +265,9 @@ struct Service {
     state_dir: PathBuf,
     port: u16,
     code: String,
+    /// What a request's proof is made for, with the port ([`token`]), and the proof expected
+    nonce: String,
+    proof: String,
     renderer: Mutex<StoryRenderer>,
     standbys: Mutex<Vec<Entry>>,
     kept: Mutex<Option<KeptRun>>,
@@ -298,12 +306,20 @@ pub fn cli(argv: &[String]) -> i32 {
         Err(_) => return 0,
     };
     let state_dir = crate::state_dir(&repo);
+    // (a service whose token cannot be kept private does not start: its clients render in a process of their own)
+    let (nonce, proof) = match token::ensure(&state_dir.join("services")).and_then(|secret| Ok((token::nonce()?, secret))) {
+        Ok((nonce, secret)) => (nonce.clone(), token::proof(&secret, port, &nonce)),
+        Err(error) => {
+            eprintln!("rur-native serve: {error}");
+            return 1;
+        }
+    };
     crate::process::configure_rayon();
     // Module sources and bytecode carry over from VM to VM (no native code generation), decoded images
     // from render to render
     crate::engine::lua::modules::reuse_compiled_modules();
     crate::assets::reuse_decoded_images(1 << 30);
-    let service = Arc::new(Service::new(repo, state_dir, port, option("--code").unwrap_or_default()));
+    let service = Arc::new(Service::new(repo, state_dir, port, option("--code").unwrap_or_default(), nonce, proof));
     service.log(&format!("listening on 127.0.0.1:{port} (pid {})", std::process::id()));
     service.start_gpu(crate::story_render::headless_gpu);
     {
@@ -375,28 +391,50 @@ const STANDBYS_AFTER: Duration = Duration::from_secs(120);
 /// How long the service waits after a render before it gives back what renders left (Service::trim)
 const TRIM_AFTER: Duration = Duration::from_secs(1);
 
+/// A request, its head checked ([`Service::refusal`]) and its body read
 struct Request {
     method: String,
     path: String,
     query: BTreeMap<String, String>,
-    headers: BTreeMap<String, String>,
     body: Vec<u8>,
 }
 
-fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
+/// The most a request's head (its first line and header lines) may take: rur's clients send a few hundred bytes
+const MAX_HEAD: u64 = 64 << 10;
+
+/// A request whose head has been read and whose body has not ([`read_head`]): who sent it is told before any of its
+/// body is taken in
+struct Head {
+    method: String,
+    target: String,
+    headers: BTreeMap<String, String>,
+    reader: BufReader<TcpStream>,
+}
+
+/// Reads a request's head, within [`MAX_HEAD`] bytes
+fn read_head(stream: &TcpStream) -> Result<Head, String> {
     let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
+    let mut left = MAX_HEAD;
+    let mut next_line = |reader: &mut BufReader<TcpStream>, line: &mut String| -> Result<usize, String> {
+        line.clear();
+        let read = reader.by_ref().take(left).read_line(line).map_err(|error| error.to_string())?;
+        if read as u64 == left && !line.ends_with('\n') {
+            return Err(format!("the request's head is over {MAX_HEAD} bytes"));
+        }
+        left -= read as u64;
+        Ok(read)
+    };
     let mut line = String::new();
-    reader.read_line(&mut line).map_err(|error| error.to_string())?;
+    next_line(&mut reader, &mut line)?;
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_string();
     let target = parts.next().unwrap_or("/").to_string();
     let mut headers = BTreeMap::new();
     loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).map_err(|error| error.to_string())? == 0 {
+        if next_line(&mut reader, &mut line)? == 0 {
             break;
         }
-        let header = header.trim_end();
+        let header = line.trim_end();
         if header.is_empty() {
             break;
         }
@@ -404,6 +442,12 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
         }
     }
+    Ok(Head { method, target, headers, reader })
+}
+
+/// The request whose head is `head`, its body read
+fn read_body(head: Head) -> Result<Request, String> {
+    let Head { method, target, headers, mut reader } = head;
     let length: usize = headers.get("content-length").and_then(|value| value.parse().ok()).unwrap_or(0);
     if length > 64 * 1024 * 1024 {
         return Err("request body too large".into());
@@ -419,7 +463,7 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
             (url_decode(key), url_decode(value))
         })
         .collect();
-    Ok(Request { method, path: path.to_string(), query, headers, body })
+    Ok(Request { method, path: path.to_string(), query, body })
 }
 
 fn url_decode(text: &str) -> String {
@@ -446,13 +490,16 @@ fn url_decode(text: &str) -> String {
 }
 
 impl Service {
-    /// A service with nothing loaded, its state directory made and serve.log emptied
-    fn new(repo: PathBuf, state_dir: PathBuf, port: u16, code: String) -> Service {
+    /// A service with nothing loaded, its state directory made and serve.log emptied; `proof` is what its requests
+    /// must carry, made for `nonce` ([`token`])
+    fn new(repo: PathBuf, state_dir: PathBuf, port: u16, code: String, nonce: String, proof: String) -> Service {
         let service = Service {
             renderer: Mutex::new(StoryRenderer::new(repo.clone())),
             state_dir,
             port,
             code,
+            nonce,
+            proof,
             standbys: Mutex::new(Vec::new()),
             kept: Mutex::new(None),
             stories: Mutex::new(None),
@@ -543,16 +590,47 @@ impl Service {
         stream.flush()
     }
 
-    fn connection(self: &Arc<Self>, mut stream: TcpStream) -> Result<(), String> {
-        let request = read_request(&mut stream)?;
-        let host = request.headers.get("host").cloned().unwrap_or_default();
-        let io = |error: std::io::Error| error.to_string();
+    /// Why a request is refused from its head, if it is: a web page's (a Host that is not this machine's, a page's own
+    /// name rebound to 127.0.0.1; no `X-RUR: 1`, which a page cannot send unasked), or one without this service's proof
+    /// of the account's token ([`token`]: another program's or account's, which can reach the port but not read the
+    /// token). That refusal names the service's nonce, which the proof is made for; none tells where the service runs.
+    fn refusal(&self, head: &Head) -> Option<Value> {
+        let host = head.headers.get("host").map(String::as_str).unwrap_or_default();
         if host != format!("127.0.0.1:{}", self.port) && host != format!("localhost:{}", self.port) {
-            return self.send(&mut stream, 403, json!({"error": "forbidden host"})).map_err(io);
+            return Some(json!({"error": "forbidden host"}));
         }
-        if request.headers.get("x-rur").map(String::as_str) != Some("1") {
-            return self.send(&mut stream, 403, json!({"error": "missing X-RUR header"})).map_err(io);
+        if head.headers.get("x-rur").map(String::as_str) != Some("1") {
+            return Some(json!({"error": "missing X-RUR header"}));
         }
+        let error = match head.headers.get(&token::HEADER.to_ascii_lowercase()) {
+            Some(proof) if !self.proof.is_empty() && token::same(proof, &self.proof) => return None,
+            Some(_) => "the X-RUR-Token header is not this render service's: it was made with another token, or for another service",
+            None => "requests need an X-RUR-Token header made from this account's service token (docs/live-preview.md): a client older than this service sends none, so update it",
+        };
+        Some(json!({"error": error, "nonce": self.nonce}))
+    }
+
+    /// Answers a request refused from its head and closes the connection, first taking in a moment's worth of what
+    /// its client still sends (at most 1 MiB): a connection closed with its request unread is reset, and the answer
+    /// lost with it
+    fn refuse(stream: &mut TcpStream, body: &Value) -> std::io::Result<()> {
+        let text = body.to_string();
+        write!(stream, "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len())?;
+        stream.flush()?;
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+        let _ = std::io::copy(&mut (&*stream).take(1 << 20), &mut std::io::sink());
+        Ok(())
+    }
+
+    fn connection(self: &Arc<Self>, mut stream: TcpStream) -> Result<(), String> {
+        let head = read_head(&stream)?;
+        let io = |error: std::io::Error| error.to_string();
+        // who sent it is told from the head: the body of a request refused here is never read
+        if let Some(refusal) = self.refusal(&head) {
+            return Self::refuse(&mut stream, &refusal).map_err(io);
+        }
+        let request = read_body(head)?;
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/health") => {
                 let body = json!({
@@ -1117,6 +1195,65 @@ mod tests {
         assert_eq!(url_decode("C%3A%5Cx+y"), "C:\\x y");
     }
 
+    /// A request needs the service's proof of this account's token ([`token`]), told from its head: one without it (a
+    /// client older than the service) or with another (made with another token, or for another port or service) is
+    /// refused before any of its body is read, here a GiB that never comes, with the service's nonce and nothing about
+    /// where it runs; a web page's is refused as before, the proof notwithstanding, without the nonce. With the proof,
+    /// the service answers as itself.
+    #[test]
+    fn a_request_needs_the_services_proof_told_from_its_head() {
+        use std::io::{Read, Write};
+        let dir = std::env::temp_dir().join(format!("rur-serve-proof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secret = token::ensure(&dir.join("state").join("services")).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let good = token::proof(&secret, port, "fresh");
+        let service = Arc::new(Service::new(crate::engine::default_repo(), dir.join("state"), port, String::new(), "fresh".into(), good.clone()));
+        let server = {
+            let service = service.clone();
+            thread::spawn(move || {
+                for stream in listener.incoming().take(7) {
+                    let _ = service.connection(stream.unwrap());
+                }
+            })
+        };
+        let send = |head: String| -> (u16, Value) {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream.write_all(head.as_bytes()).unwrap();
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            let status = answer.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+            (status, answer.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or_default())
+        };
+        let huge = 1u64 << 30;
+        let render = |proof: &str| format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-RUR: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
+        let started = Instant::now();
+        let (status, answer) = send(render(""));
+        assert_eq!(status, 403, "{answer}");
+        assert!(answer["error"].as_str().unwrap().contains("so update it"), "{answer}");
+        assert_eq!(answer["nonce"], "fresh");
+        assert!(answer.get("root").is_none() && answer.get("stateDir").is_none(), "a refusal tells nothing of where the service runs: {answer}");
+        for wrong in [token::proof(&"ef".repeat(32), port, "fresh"), token::proof(&secret, port.wrapping_add(1), "fresh"), token::proof(&secret, port, "stale")] {
+            let (status, answer) = send(render(&format!("X-RUR-Token: {wrong}\r\n")));
+            assert_eq!(status, 403, "{answer}");
+            assert!(answer["error"].as_str().unwrap().contains("not this render service's"), "{answer}");
+        }
+        let page = format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://page.example\r\nX-RUR-Token: {good}\r\nContent-Type: text/plain\r\nContent-Length: {huge}\r\n\r\n");
+        let (status, answer) = send(page);
+        assert_eq!(status, 403, "{answer}");
+        assert!(answer.get("nonce").is_none(), "a page learns nothing: {answer}");
+        let rebound = format!("GET /health HTTP/1.1\r\nHost: rebound.example:{port}\r\nX-RUR: 1\r\nX-RUR-Token: {good}\r\n\r\n");
+        assert_eq!(send(rebound).0, 403);
+        assert!(started.elapsed() < Duration::from_secs(10), "refused from the head, without waiting for a body: {:?}", started.elapsed());
+        let (status, answer) = send(format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-RUR: 1\r\nX-RUR-Token: {good}\r\n\r\n"));
+        assert_eq!((status, &answer["service"]), (200, &json!("rur-serve")), "{answer}");
+        server.join().unwrap();
+        drop(service);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Without a GPU the device takes tens of seconds to start in software or to fail (Windows CI runners). The
     /// service starts it on a thread of its own: a render without a PNG goes on while it starts, and the first PNG
     /// waits for that start, reporting its error, instead of starting another device.
@@ -1128,7 +1265,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("frame.luau");
         std::fs::write(&fixture, "return function(Target) local f = Instance.new('Frame'); f.Name = 'Probe'; f.Parent = Target end").unwrap();
-        let service = Arc::new(Service::new(repo.clone(), dir.join("state"), 0, String::new()));
+        let service = Arc::new(Service::new(repo.clone(), dir.join("state"), 0, String::new(), String::new(), String::new()));
 
         // A start that lasts until the test lets it go, then fails as one without a GPU does
         let (release, held) = std::sync::mpsc::channel::<()>();
@@ -1213,7 +1350,7 @@ mod tests {
         rbx_binary::to_writer(&mut bytes, &dom, &[screen]).unwrap();
         std::fs::write(&model, bytes).unwrap();
 
-        let service = Arc::new(Service::new(repo.clone(), dir.join("state"), 0, String::new()));
+        let service = Arc::new(Service::new(repo.clone(), dir.join("state"), 0, String::new(), String::new(), String::new()));
 
         let argv = json!([
             "--roots", empty, "--model", model,

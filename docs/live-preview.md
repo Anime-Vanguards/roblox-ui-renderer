@@ -53,7 +53,9 @@ Pass `--no-service` or `--isolated` (or `RUR_ISOLATED=1`) to run `rur-native ren
 
 ## Render service HTTP API
 
-Binds to `127.0.0.1` only on a deterministic port derived from checkout + state directory (`4180–4579`, override with `RUR_SERVE_PORT`). Every request requires a local `Host` header and `X-RUR: 1`.
+Binds to `127.0.0.1` only on a deterministic port derived from checkout + state directory (`4180–4579`, override with `RUR_SERVE_PORT`). Every request requires a local `Host` header, `X-RUR: 1` and an `X-RUR-Token`; a request without them is answered `403` from its head, its body unread.
+
+The service's first start in a state directory makes `<state dir>/services/service.token` (32 random bytes as hex), readable by this account alone: on Windows its owner is this account and its only access entry is this account's; elsewhere it is `0600` in a `0700` folder. A service uses an existing token file only while that holds, and replaces one that does not. `X-RUR-Token` is the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token file's text. The nonce is the service's own: it keeps no record, so the `403` that refuses a request without a good proof gives it, and a client sends the request once more with the proof. The token itself is never sent, and a proof works only for the one service it was made for, so a program listening on one of the candidate ports learns nothing it can use. `cli/client.mjs` and roblox-object-renderer's client send it; an older client gets a `403` that says to update it.
 
 | Endpoint | Request body | Response |
 |---|---|---|
