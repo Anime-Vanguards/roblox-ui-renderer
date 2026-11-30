@@ -506,6 +506,9 @@ pub struct Layout {
     /// records are out of `records` meanwhile)
     open: Vec<(InstanceId, [f64; 4], Option<Rect>, f64)>,
     pub stats: Stats,
+    /// Whether a style changed anything here yet (styled.rs [`super::styled::Seen`]: until then the pass reads own values
+    /// behind one test, and no object has a pseudo-instance)
+    pub styled: super::styled::Seen,
     /// Counters already flushed by `print_stats` so [`Self::total_stats`] stays monotonic
     cumulative: Stats,
     pub print_stats: bool,
@@ -578,6 +581,7 @@ impl Layout {
             carry_apply: None,
             open: Vec::new(),
             stats: Stats::default(),
+            styled: Default::default(),
             cumulative: Stats::default(),
             frame_layout_clock: 0,
             scroll_marks: FxHashMap::default(),
@@ -766,8 +770,20 @@ impl Layout {
 
     /// install.luau's PropertyChanged hook.
     pub fn property_changed(&mut self, state: &State, reflection: &Reflection, id: InstanceId, name: NameId) {
+        self.styled.note(state);
         let Some(instance) = state.dom.get(id) else { return };
         let (n, c) = (self.ids.n, self.ids.c);
+        // A pseudo-instance a style gives `id` was made, went, or changed a value (ree styles::pseudo): as its real
+        // component child's write would, it lays `id`'s tree out again, but for the classes that only draw
+        if let Some(class) = state.styled_pseudo {
+            if [c.UICorner, c.UIGradient, c.UIStroke, c.UIShadow].contains(&class) {
+                return;
+            }
+            let grand = instance.parent;
+            self.mark_relay(state, reflection, id, grand);
+            self.mark_changed(state, id);
+            return;
+        }
         let flags = self.ids.name_flags(name);
         if flags & P::COMPUTED != 0 {
             return;
@@ -781,7 +797,7 @@ impl Layout {
         let appearance = flags & P::APPEARANCE != 0
             && !(name == n.TextXAlignment
                 && class.is_a(c.GuiObject)
-                && !matches!(state.dom.raw_get(id, n.AutomaticSize), Some(super::Value::EnumItem(item)) if Some(*item) == self.ids.automatic_none));
+                && !matches!(super::styled::seen_get(state, self.styled.get(), id.into(), n.AutomaticSize), Some(super::Value::EnumItem(item)) if Some(*item) == self.ids.automatic_none));
         if appearance {
             return;
         }
@@ -835,7 +851,7 @@ impl Layout {
             return false;
         }
         (class.is_a(c.TextLabel) || class.is_a(c.TextButton) || class.is_a(c.TextBox))
-            && matches!(state.dom.raw_get(id, n.AutomaticSize), Some(super::Value::EnumItem(item)) if Some(*item) != self.ids.automatic_none)
+            && matches!(super::styled::seen_get(state, self.styled.get(), id.into(), n.AutomaticSize), Some(super::Value::EnumItem(item)) if Some(*item) != self.ids.automatic_none)
     }
 
     /// Drops every piece of layout state of a freed instance.

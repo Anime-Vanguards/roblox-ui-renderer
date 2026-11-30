@@ -272,7 +272,7 @@ pub fn collect_dom_hidden(engine: &Engine, roots: &[InstanceId]) -> DomHiddenSum
                 continue;
             }
             if is_class(child, gui_object) {
-                let visible = !matches!(dom.raw_get(child, K::Visible as NameId), Some(EngineValue::Bool(false)));
+                let visible = !matches!(crate::engine::styled::get(&state, child, K::Visible as NameId), Some(EngineValue::Bool(false)));
                 if !visible {
                     let (go, insts) = count_subtree(dom, reflection, gui_object, child);
                     entry.roots += 1;
@@ -292,7 +292,7 @@ pub fn collect_dom_hidden(engine: &Engine, roots: &[InstanceId]) -> DomHiddenSum
                     });
                     continue;
                 }
-                let clips = matches!(dom.raw_get(child, K::ClipsDescendants as NameId), Some(EngineValue::Bool(true)))
+                let clips = matches!(crate::engine::styled::get(&state, child, K::ClipsDescendants as NameId), Some(EngineValue::Bool(true)))
                     || is_class(child, canvas_group);
                 if clips {
                     if let Some(rec) = layout_ref.and_then(|l| l.record(child)) {

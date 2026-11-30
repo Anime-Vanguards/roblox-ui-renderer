@@ -57,6 +57,7 @@ use super::{
     scheduler::{self, Phase},
     services::{self, GetterFn, Method, MethodFn, SetterFn},
     signal::SignalId,
+    styled,
     value::{Str, Value},
 };
 
@@ -230,6 +231,9 @@ pub struct Input {
     /// Objects a mouse release ended on that the press had not reached: Idle while hovered until the cursor leaves or
     /// enters them or a press reaches them (measured, P6d)
     released_idle: RefCell<FxHashSet<InstanceId>>,
+    /// Hovered objects a change hid (their Visible, or an ancestor's): Idle at once, and still Idle when shown again until
+    /// the mouse moves (`visibility_changed`)
+    hidden_idle: RefCell<FxHashSet<InstanceId>>,
     /// Hovered objects the cursor came to below a ScrollingFrame that keeps the movement: Idle until the cursor leaves them,
     /// or a press they got ends on them (measured, T1)
     below_held: RefCell<FxHashSet<InstanceId>>,
@@ -354,10 +358,11 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// A property as the input reads it: the styled value where a style gives one (styled.rs)
     pub fn get(&self, id: InstanceId, name: NameId) -> Option<Value> {
         let state = self.engine.state.borrow();
         state.dom.get(id)?;
-        state.dom.raw_get(id, name).cloned()
+        styled::get(&state, id, name).cloned()
     }
 
     pub fn number(&self, id: InstanceId, name: NameId) -> Option<f64> {
@@ -502,6 +507,7 @@ impl Input {
             hovered_set: RefCell::default(),
             stale: RefCell::default(),
             released_idle: RefCell::default(),
+            hidden_idle: RefCell::default(),
             below_held: RefCell::default(),
             touches: touch::Touch::default(),
             presses: RefCell::default(),
@@ -606,7 +612,7 @@ impl Input {
                         let has_drag = inst.children.iter().any(|&child| {
                             state.dom.get(child).is_some_and(|c| {
                                 Some(c.class) == self.c.UIDragDetector
-                                    && !matches!(state.dom.raw_get(child, self.n.Enabled), Some(Value::Bool(false)))
+                                    && !matches!(styled::get(&state, child, self.n.Enabled), Some(Value::Bool(false)))
                             })
                         });
                         if has_drag {
@@ -651,7 +657,8 @@ impl Input {
     /// on it, else Idle; a release that ended on it without its press leaves it Idle (`released_idle`), and so does one
     /// in a ScreenGui the movement no longer reaches (`stale`) once an event reaches it
     fn mouse_state(&self, id: InstanceId) -> &'static str {
-        let hovered = self.hovered_set.borrow().contains(&id) && ![&self.stale, &self.released_idle, &self.below_held].iter().any(|set| set.borrow().contains(&id));
+        let hovered = self.hovered_set.borrow().contains(&id)
+            && ![&self.stale, &self.released_idle, &self.below_held, &self.hidden_idle].iter().any(|set| set.borrow().contains(&id));
         if hovered && self.pressed_by(id) {
             "Press"
         } else if hovered || self.selected.get() == Some(id) {
@@ -982,6 +989,8 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     mouse.positioned = true;
     mouse.last_move_delta = (dx as f32, dy as f32);
     cx.i.mouse.set(mouse);
+    // (a move takes hidden objects' hover again: visibility_changed)
+    cx.i.hidden_idle.borrow_mut().clear();
     cx.update_legacy_mouse()?;
     cx.set_input(movement, if first { "Begin" } else { "Change" }, vector3(x, y - cx.inset(), 0.0), Some(vector3(dx, dy, 0.0)));
     let primary = cx.i.presses.borrow().iter().any(|(key, _)| *key == 1.0);
@@ -2432,6 +2441,7 @@ impl Input {
         if !self.class_is(class, self.c.GuiButton) {
             return None;
         }
+        // (GuiState's input state as this layer stores it; the colours and images as drawn: styled.rs)
         let state_name = match state.dom.raw_get(id, self.n.GuiState) {
             Some(Value::EnumItem(item)) => engine.reflection.enum_item_info(*item).name.to_string(),
             _ => "Idle".to_string(),
@@ -2444,7 +2454,7 @@ impl Input {
         // Measured (hover-image.mjs): an ImageButton shows HoverImage while hovered and
         // PressedImage while pressed (AutoButtonColor or not); the Image property is unchanged
         if self.class_is(class, self.c.ImageButton) {
-            let swap = state.dom.raw_get(id, if press { self.n.PressedImage } else { self.n.HoverImage });
+            let swap = styled::get(state, id, if press { self.n.PressedImage } else { self.n.HoverImage });
             let uri = match swap {
                 Some(Value::String(s)) => Some(s.to_str_lossy().into_owned()),
                 _ => None,
@@ -2453,9 +2463,9 @@ impl Input {
                 result.insert("imageUri".into(), Json::String(uri));
             }
         }
-        let color = state.dom.raw_get(id, self.n.BackgroundColor3).and_then(Value::as_color3);
+        let color = styled::get(state, id, self.n.BackgroundColor3).and_then(Value::as_color3);
         if let Some(color) = color {
-            if !matches!(state.dom.raw_get(id, self.n.AutoButtonColor), Some(Value::Bool(false))) {
+            if !matches!(styled::get(state, id, self.n.AutoButtonColor), Some(Value::Bool(false))) {
                 let bg = tint(color, press);
                 result.insert(
                     "interaction".into(),
@@ -2503,12 +2513,20 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         let Some(instance) = state.dom.get(id) else { return };
         let class = instance.class;
         let n = &input.n;
+        // (a pseudo-instance a style gives `id` changed: its shape or layout may have, styled.rs)
+        if state.styled_pseudo.is_some() {
+            input.invalidate_hit();
+            return;
+        }
         // (behaviour Changed hooks: GuiObject Interactable, TextBox Text; a styled Interactable changes no GuiState, as the
-        // core's getter reads the own value: ree styles/mod.rs gui_state)
+        // core's getter reads the own value: ree styles/mod.rs gui_state; a styled Text is no edit of the box's text)
         if name == n.Interactable && !state.styled_write && input.class_is(class, input.c.GuiObject) {
             interactable_changed(&engine, &input, state, id);
         }
-        if name == n.Text && input.class_is(class, input.c.TextBox) {
+        if name == n.Visible && input.class_is(class, input.c.GuiObject) {
+            visibility_changed(&engine, &input, state, id);
+        }
+        if name == n.Text && !state.styled_write && input.class_is(class, input.c.TextBox) {
             textbox::text_changed(&engine, &input, state, id);
         }
         if name == n.SelectionStart && input.class_is(class, input.c.TextBox) {
@@ -2538,8 +2556,37 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
             input.touches.forget_bar(id);
             input.skipped.borrow_mut().remove(&id);
             input.armed.borrow_mut().remove(&id);
+            input.hidden_idle.borrow_mut().remove(&id);
         }
     }));
+}
+
+/// GuiObject.Changed("Visible") (as drawn: a style's change too): the hovered objects a hide hides (the object and those below
+/// it) are Idle at once, with Changed "GuiState", and stay Idle when shown again until the mouse moves, though the cursor
+/// is still on them (measured in a 0.747 client: the styling captures' st_states case, two sessions; MouseLeave waits for the
+/// next move)
+fn visibility_changed(engine: &Engine, input: &Input, state: &mut State, id: InstanceId) {
+    if !matches!(styled::get(state, id, input.n.Visible), Some(Value::Bool(false))) {
+        return;
+    }
+    let hidden: Vec<InstanceId> = input
+        .hovered
+        .borrow()
+        .iter()
+        .copied()
+        .filter(|&hovered| std::iter::successors(Some(hovered), |&at| state.dom.get(at).and_then(|instance| instance.parent)).any(|at| at == id))
+        .collect();
+    let Some(idle) = engine.reflection.enum_item("GuiState", "Idle") else { return };
+    for hovered in hidden {
+        input.hidden_idle.borrow_mut().insert(hovered);
+        let stored = matches!(state.dom.raw_get(hovered, input.n.GuiState), Some(Value::EnumItem(item)) if *item != idle);
+        if stored && input.interactable(state, hovered) {
+            let hooks = engine.hooks.borrow();
+            core::raw_set(state, &engine.reflection, &hooks, hovered, input.n.GuiState, Value::EnumItem(idle));
+        } else if stored {
+            core::raw_set_silent(state, &engine.reflection, hovered, input.n.GuiState, Value::EnumItem(idle));
+        }
+    }
 }
 
 /// UpdateState from inside Interactable's hook (the state is borrowed by the caller): the input state is stored without a

@@ -458,7 +458,8 @@ fn geometry_of(input: &Input, engine: &Engine, state: &State, layout: &Layout, i
     let content = record.content;
     let (content_x, content_y) = (content.x * pixel_scale, content.y * pixel_scale);
     let (content_w, content_h) = (content.w * pixel_scale, content.h * pixel_scale);
-    let align = |name| match state.dom.raw_get(id, name) {
+    // (the box as drawn: styled values where a style gives them, styled.rs; its editing reads the own Text)
+    let align = |name| match crate::engine::styled::get(state, id, name) {
         Some(Value::EnumItem(item)) => engine.reflection.enum_item_info(*item).name.to_string(),
         _ => "Center".to_string(),
     };
@@ -485,7 +486,7 @@ fn geometry_of(input: &Input, engine: &Engine, state: &State, layout: &Layout, i
             }
         })
         .collect();
-    let value = match state.dom.raw_get(id, input.n.Text) {
+    let value = match crate::engine::styled::get(state, id, input.n.Text) {
         Some(Value::String(s)) => s.as_bytes().to_vec(),
         _ => Vec::new(),
     };
@@ -1054,10 +1055,7 @@ pub(crate) fn visual(input: &Input, engine: &Engine, state: &State, layout: &Lay
     let cursor = state.dom.raw_get(id, input.n.CursorPosition).and_then(Value::as_number).unwrap_or(value_len + 1.0);
     let (x, line_index) = caret_place(&geo, cursor, on_opener(&input.text, id, cursor));
     let line = geo.lines.get(line_index.wrapping_sub(1));
-    let color = state
-        .dom
-        .raw_get(id, if geo.placeholder { input.n.PlaceholderColor3 } else { input.n.TextColor3 })
-        .and_then(Value::as_color3);
+    let color = crate::engine::styled::get(state, id, if geo.placeholder { input.n.PlaceholderColor3 } else { input.n.TextColor3 }).and_then(Value::as_color3);
     let visible = blink_visible(state.sched.now, input.text.blink_start.get());
     let color = match color {
         Some(c) => vec![number(c.r as f64), number(c.g as f64), number(c.b as f64)],

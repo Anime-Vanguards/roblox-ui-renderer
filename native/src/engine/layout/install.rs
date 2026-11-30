@@ -10,7 +10,7 @@ use mlua::prelude::*;
 use crate::engine::GuiEngine;
 use super::{Layout, pass::Pass};
 use crate::engine::{
-    Engine, InstanceId, NameId,
+    ClassId, Engine, InstanceId, NameId,
     lua::{convert, instance::set_property, none},
     scheduler::Phase,
     services::{GetterFn, MethodFn, SetterFn},
@@ -155,6 +155,44 @@ pub fn ensure_with_state(engine: &Engine, state: &mut crate::engine::State, id: 
         pass.run(root);
     }
     let _ = pass.process_scrolls();
+}
+
+/// The sizes StyleQueries compare, laid out before the engine's style pass. A client's queries take the AbsoluteSize a change
+/// made before the pass gives (measured in a 0.747 client, ree tools/parity/probes/style_queries.luau: IsActive follows a Size
+/// write, a UIScale and a condition change at the first pass after them), where this layout's per-frame pass runs after the
+/// style pass (which starts the render step). So at the end of Heartbeat, after the scripts' resumptions, while a StyleQuery
+/// exists, the trees holding one are laid out: their stored sizes reach the queries through `styles::size_changed`, and what
+/// this lays out of a change since the frame's layout point stays owed to the tree's next read (as in [`update_all`]). One
+/// count a frame while no StyleQuery exists; a change made later (Heartbeat's handlers, deferred work) shows a pass later.
+fn query_layout(engine: &Engine, query: ClassId) {
+    let queries = {
+        let mut state = engine.state.borrow_mut();
+        if state.dom.tracked_count(query) == 0 {
+            return;
+        }
+        state.dom.instances_of_class(query)
+    };
+    let _memory = crate::memtrace::scope(crate::memtrace::Tag::Layout);
+    with_pass(engine, |pass| {
+        let mut roots: Vec<InstanceId> = Vec::new();
+        for query in queries {
+            let Some(parent) = pass.state.dom.get(query).and_then(|query| query.parent) else { continue };
+            let root = pass.find_root(parent);
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+        for root in roots {
+            if !pass.is_laid_out(root) {
+                let owed = pass.l.changed_since_frame_layout(root);
+                let before = pass.l.stats;
+                pass.run(root);
+                if owed {
+                    *pass.l.owed.entry(root).or_default() += lazy_layout_price(&before, &pass.l.stats, true);
+                }
+            }
+        }
+    });
 }
 
 /// `Layout.UpdateAll(Game)`: lays out every displayed root whose tree changed (the per-frame pass).
@@ -602,4 +640,15 @@ pub fn install(engine: &Rc<Engine>) {
             Ok(())
         }),
     );
+    // (a client's StyleQueries read the sizes of the changes before its style pass: query_layout; a server's read only the
+    // sizes its scripts' reads laid out, as ree's do)
+    if let (false, Some(query)) = (engine.options.server(), reflection.class_id("StyleQuery")) {
+        engine.state.borrow_mut().sched.add_hook(
+            Phase::Heartbeat,
+            Rc::new(move |_, engine, _| {
+                query_layout(engine, query);
+                Ok(())
+            }),
+        );
+    }
 }

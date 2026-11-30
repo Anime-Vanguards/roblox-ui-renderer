@@ -17,6 +17,8 @@ use crate::engine::{
     ClassId, Hooks, InstanceId, K, NameId, Reflection, State,
     cache_counts::{self, Cache},
     instance as core,
+    styled::{self, Part},
+    styles,
     text::{
         SizeConstraint, TextEngine, TextObject, Truncate,
         num::{clamp, f32r, lmax, lmin},
@@ -241,9 +243,16 @@ fn number_key(value: f64) -> u64 {
     if value.is_nan() { f64::NAN.to_bits() } else { value.to_bits() }
 }
 
+/// A text object's property as a client lays it out: the styled value where a style gives one (styled.rs; the own value
+/// while `seen` is false)
+#[inline]
+fn read(state: &State, seen: bool, id: InstanceId, name: NameId) -> Option<&Value> {
+    styled::seen_get(state, seen, Part::Instance(id), name)
+}
+
 /// Whether a text object shows its PlaceholderText: an empty TextBox.
-fn shows_placeholder(state: &State, ids: &Ids, reflection: &Reflection, id: InstanceId) -> bool {
-    let empty = match state.dom.raw_get(id, ids.n.Text) {
+fn shows_placeholder(state: &State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> bool {
+    let empty = match read(state, seen, id, ids.n.Text) {
         Some(Value::String(s)) => s.as_bytes().is_empty(),
         _ => true,
     };
@@ -253,18 +262,18 @@ fn shows_placeholder(state: &State, ids: &Ids, reflection: &Reflection, id: Inst
 /// RichText as the text is laid out. Measured (fixtures/text-probe-placeholder.luau, Roblox 0.747 client): a
 /// placeholder is plain text under RichText too, its tags shown and measured ("<b>Search</b> for <i>items</i>" is 257 px
 /// wide at TextSize 24, where the rich text would be 134).
-fn lays_out_rich(state: &State, ids: &Ids, reflection: &Reflection, id: InstanceId) -> bool {
-    matches!(state.dom.raw_get(id, ids.n.RichText), Some(Value::Bool(true))) && !shows_placeholder(state, ids, reflection, id)
+fn lays_out_rich(state: &State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> bool {
+    matches!(read(state, seen, id, ids.n.RichText), Some(Value::Bool(true))) && !shows_placeholder(state, ids, reflection, seen, id)
 }
 
 /// DisplayText: Text, or PlaceholderText for an empty TextBox.
-fn display_text<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, id: InstanceId) -> &'s [u8] {
-    let text = match state.dom.raw_get(id, ids.n.Text) {
+fn display_text<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> &'s [u8] {
+    let text = match read(state, seen, id, ids.n.Text) {
         Some(Value::String(s)) => s.as_bytes(),
         _ => b"",
     };
     if text.is_empty() && reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox) {
-        return match state.dom.raw_get(id, ids.n.PlaceholderText) {
+        return match read(state, seen, id, ids.n.PlaceholderText) {
             Some(Value::String(s)) => s.as_bytes(),
             _ => b"",
         };
@@ -273,8 +282,8 @@ fn display_text<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, id: In
 }
 
 /// FontOf (FontInternal.Parts): family, weight value, italic.
-fn font_of<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, id: InstanceId) -> (&'s [u8], f64, bool) {
-    match state.dom.raw_get(id, ids.n.FontFace) {
+fn font_of<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> (&'s [u8], f64, bool) {
+    match read(state, seen, id, ids.n.FontFace) {
         Some(Value::Font(font)) => {
             let weight = reflection.enum_item_info(font.weight).value;
             let italic = ids.code(Some(&Value::EnumItem(font.style))) == E::ITALIC;
@@ -284,44 +293,40 @@ fn font_of<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, id: Instanc
     }
 }
 
-/// The text properties LayoutText reads (the first UITextSizeConstraint child included).
-fn text_object<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, id: InstanceId) -> TextObject<'s> {
+/// The text properties LayoutText reads (the first UITextSizeConstraint child included, or the pseudo-instance a style
+/// gives it).
+fn text_object<'s>(state: &'s State, ids: &Ids, reflection: &Reflection, seen: bool, id: InstanceId) -> TextObject<'s> {
     let n = &ids.n;
-    let get = |name: NameId| state.dom.raw_get(id, name);
-    let number = |target: InstanceId, name: NameId| state.dom.raw_get(target, name).and_then(Value::as_number);
+    let get = |name: NameId| read(state, seen, id, name);
+    let number = |target: Part, name: NameId| styled::seen_get(state, seen, target, name).and_then(Value::as_number);
     let is_true = |name: NameId| matches!(get(name), Some(Value::Bool(true)));
-    let (family, weight, italic) = font_of(state, ids, reflection, id);
+    let (family, weight, italic) = font_of(state, ids, reflection, seen, id);
     let truncate = match ids.code(get(n.TextTruncate)) {
         E::AT_END => Truncate::AtEnd,
         E::SPLIT_WORD => Truncate::SplitWord,
         _ => Truncate::None,
     };
-    let constraint = state
-        .dom
-        .at(id)
-        .children
-        .iter()
-        .copied()
-        .find(|&child| reflection.class(state.dom.at(child).class).is_a(ids.c.UITextSizeConstraint))
+    let constraint = styled::parts(state, seen, id)
+        .find(|part| reflection.class(part.class(state)).is_a(ids.c.UITextSizeConstraint))
         .map(|constraint| SizeConstraint {
             min_text_size: number(constraint, n.MinTextSize).unwrap_or(1.0),
             max_text_size: number(constraint, n.MaxTextSize).unwrap_or(100.0),
         });
     TextObject {
-        text: display_text(state, ids, reflection, id),
-        rich: lays_out_rich(state, ids, reflection, id),
+        text: display_text(state, ids, reflection, seen, id),
+        rich: lays_out_rich(state, ids, reflection, seen, id),
         family: std::str::from_utf8(family).unwrap_or(""),
         weight,
         style: if italic { "italic" } else { "normal" },
         wrapped: is_true(n.TextWrapped),
         scaled: is_true(n.TextScaled),
-        text_size: number(id, n.TextSize).unwrap_or(14.0),
-        line_height: number(id, n.LineHeight).unwrap_or(1.0),
+        text_size: number(Part::Instance(id), n.TextSize).unwrap_or(14.0),
+        line_height: number(Part::Instance(id), n.LineHeight).unwrap_or(1.0),
         truncate,
         constraint,
         // Measured (fixtures/text-probe-boxwrap.luau, 0.747 client): a TextBox wraps its plain text (its placeholder too)
         // keeping only the whitespace that fits on a line; rich text wraps as in a label
-        box_wrap: reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox) && !lays_out_rich(state, ids, reflection, id),
+        box_wrap: reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox) && !lays_out_rich(state, ids, reflection, seen, id),
     }
 }
 
@@ -380,25 +385,33 @@ pub(crate) struct Pass<'a> {
 impl<'a> Pass<'a> {
     // Property access
 
+    /// A property as a client lays it out: the styled value where a style gives one, and a pseudo-instance's for a
+    /// [`Part`] that is one (styled.rs; while no style changed anything, the own value behind one test)
     #[inline]
-    fn get(&self, id: InstanceId, name: NameId) -> Option<&Value> {
+    fn get(&self, part: impl Into<Part>, name: NameId) -> Option<&Value> {
+        styled::seen_get(self.state, self.l.styled.get(), part.into(), name)
+    }
+
+    /// A property the layout computes and stores (AbsoluteSize, AbsoluteContentSize, TextBounds): never styled
+    #[inline]
+    fn raw(&self, id: InstanceId, name: NameId) -> Option<&Value> {
         self.state.dom.raw_get(id, name)
     }
 
     #[inline]
-    fn num(&self, id: InstanceId, name: NameId) -> Option<f64> {
+    fn num(&self, id: impl Into<Part>, name: NameId) -> Option<f64> {
         self.get(id, name).and_then(Value::as_number)
     }
 
     /// `RawGet(...) == true`
     #[inline]
-    fn is_true(&self, id: InstanceId, name: NameId) -> bool {
+    fn is_true(&self, id: impl Into<Part>, name: NameId) -> bool {
         matches!(self.get(id, name), Some(Value::Bool(true)))
     }
 
     /// `RawGet(...) ~= false`
     #[inline]
-    fn not_false(&self, id: InstanceId, name: NameId) -> bool {
+    fn not_false(&self, id: impl Into<Part>, name: NameId) -> bool {
         !matches!(self.get(id, name), Some(Value::Bool(false)))
     }
 
@@ -408,13 +421,13 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn code(&self, id: InstanceId, name: NameId) -> u8 {
+    fn code(&self, id: impl Into<Part>, name: NameId) -> u8 {
         self.l.ids.code(self.get(id, name))
     }
 
     /// UDim2Terms: { X.Scale, X.Offset, Y.Scale, Y.Offset }
     #[inline]
-    fn udim2(&self, id: InstanceId, name: NameId) -> [f64; 4] {
+    fn udim2(&self, id: impl Into<Part>, name: NameId) -> [f64; 4] {
         match self.get(id, name) {
             Some(Value::UDim2(u)) => [u.x.scale as f64, u.x.offset as f64, u.y.scale as f64, u.y.offset as f64],
             _ => [0.0; 4],
@@ -422,7 +435,7 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn udim(&self, id: InstanceId, name: NameId) -> (f64, f64) {
+    fn udim(&self, id: impl Into<Part>, name: NameId) -> (f64, f64) {
         match self.get(id, name) {
             Some(Value::UDim(u)) => (u.scale as f64, u.offset as f64),
             _ => (0.0, 0.0),
@@ -430,7 +443,7 @@ impl<'a> Pass<'a> {
     }
 
     #[inline]
-    fn vec2(&self, id: InstanceId, name: NameId) -> Option<(f64, f64)> {
+    fn vec2(&self, id: impl Into<Part>, name: NameId) -> Option<(f64, f64)> {
         match self.get(id, name) {
             Some(Value::Vector2(v)) => Some((v.x as f64, v.y as f64)),
             _ => None,
@@ -452,6 +465,15 @@ impl<'a> Pass<'a> {
         self.state.dom.at(id).parent
     }
 
+    /// The object a part belongs to: a real one's parent, a pseudo-instance's object
+    #[inline]
+    fn part_parent(&self, part: Part) -> Option<InstanceId> {
+        match part {
+            Part::Instance(id) => self.parent(id),
+            Part::Pseudo(of, _) => Some(of),
+        }
+    }
+
     fn is_text_object(&self, id: InstanceId) -> bool {
         let class = self.reflection.class(self.class(id));
         let c = self.l.ids.c;
@@ -464,6 +486,18 @@ impl<'a> Pass<'a> {
     /// walking the children again.
     #[inline]
     fn child_flags(&self, id: InstanceId) -> u16 {
+        let flags = self.real_child_flags(id);
+        if self.l.styled.get() { flags | self.pseudo_flags(id) } else { flags }
+    }
+
+    /// The [`F`] bits of the pseudo-instances a style gives `id` (styled.rs): not kept, as no child list version follows them
+    fn pseudo_flags(&self, id: InstanceId) -> u16 {
+        styles::pseudo(self.state, id).iter().fold(0, |flags, pseudo| flags | self.l.ids.class_flags(pseudo.class))
+    }
+
+    /// [`Pass::child_flags`] of the real children
+    #[inline]
+    fn real_child_flags(&self, id: InstanceId) -> u16 {
         let instance = self.state.dom.at(id);
         if instance.children.is_empty() {
             return 0;
@@ -488,16 +522,24 @@ impl<'a> Pass<'a> {
         flags
     }
 
-    fn first_child_of(&self, id: InstanceId, class: ClassId) -> Option<InstanceId> {
+    /// The first child that is a `class`, else the pseudo-instance of such a class a style gives `id` (after the real
+    /// children; a real child of its class wins: styled.rs)
+    fn first_child_of(&self, id: InstanceId, class: ClassId) -> Option<Part> {
         let bit = self.l.ids.child_bit(class);
         if bit != 0 && self.child_flags(id) & bit == 0 {
             return None;
         }
-        self.state.dom.at(id).children.iter().copied().find(|&child| self.is_a(child, class))
+        if let Some(child) = self.state.dom.at(id).children.iter().copied().find(|&child| self.is_a(child, class)) {
+            return Some(Part::Instance(child));
+        }
+        if !self.l.styled.get() {
+            return None;
+        }
+        styled::pseudo_parts(self.state, id).find(|part| self.reflection.class(part.class(self.state)).is_a(class))
     }
 
-    /// LayoutObject: the first UIGridStyleLayout child.
-    fn layout_object(&self, id: InstanceId) -> Option<InstanceId> {
+    /// LayoutObject: the first UIGridStyleLayout child (or pseudo-instance).
+    fn layout_object(&self, id: InstanceId) -> Option<Part> {
         self.first_child_of(id, self.l.ids.c.UIGridStyleLayout)
     }
 
@@ -508,9 +550,9 @@ impl<'a> Pass<'a> {
         }
         let mut factor = 1.0;
         let ui_scale = self.l.ids.c.UIScale;
-        for &child in &self.state.dom.at(id).children {
-            if self.class(child) == ui_scale {
-                factor = f32r(factor * self.num(child, self.l.ids.n.Scale).unwrap_or(1.0));
+        for part in styled::parts(self.state, self.l.styled.get(), id) {
+            if part.class(self.state) == ui_scale {
+                factor = f32r(factor * self.num(part, self.l.ids.n.Scale).unwrap_or(1.0));
             }
         }
         factor
@@ -595,17 +637,27 @@ impl<'a> Pass<'a> {
         self.set_vector(id, n_position, x, y);
     }
 
-    fn set_vector(&mut self, id: InstanceId, name: NameId, x: f64, y: f64) {
-        if let Some(Value::Vector2(old)) = self.get(id, name) {
+    /// Stores a computed vector; whether it changed
+    fn set_vector(&mut self, id: InstanceId, name: NameId, x: f64, y: f64) -> bool {
+        if let Some(Value::Vector2(old)) = self.raw(id, name) {
             if old.x as f64 == x && old.y as f64 == y {
-                return;
+                return false;
             }
         }
         self.write(id, name, Value::Vector2(rbx_dom_weak::types::Vector2::new(x as f32, y as f32)));
+        true
+    }
+
+    /// Stores an object's AbsoluteSize, which the StyleQueries below it compare at the next style pass (ree
+    /// styles::size_changed: one test while no StyleQuery exists)
+    fn set_absolute_size(&mut self, id: InstanceId, width: f64, height: f64) {
+        if self.set_vector(id, self.l.ids.n.AbsoluteSize, width, height) {
+            styles::size_changed(self.state, id);
+        }
     }
 
     fn set_number(&mut self, id: InstanceId, name: NameId, value: f64) {
-        if let Some(Value::Number(old)) = self.get(id, name) {
+        if let Some(Value::Number(old)) = self.raw(id, name) {
             if *old == value {
                 return;
             }
@@ -614,7 +666,7 @@ impl<'a> Pass<'a> {
     }
 
     fn set_bool(&mut self, id: InstanceId, name: NameId, value: bool) {
-        if let Some(Value::Bool(old)) = self.get(id, name) {
+        if let Some(Value::Bool(old)) = self.raw(id, name) {
             if *old == value {
                 return;
             }
@@ -627,7 +679,7 @@ impl<'a> Pass<'a> {
     /// LayoutText: lays out a text object's text for a content box of (width, height) local px.
     fn layout_text(&mut self, id: InstanceId, width: f64, height: f64, scale: f64, auto_width: bool) -> TextInfo {
         let dpi = self.l.pixel_scale;
-        let object = text_object(self.state, &self.l.ids, self.reflection, id);
+        let object = text_object(self.state, &self.l.ids, self.reflection, self.l.styled.get(), id);
         Rc::new(self.text.layout_text(&object, width, height, scale, dpi, auto_width))
     }
 
@@ -635,17 +687,18 @@ impl<'a> Pass<'a> {
     /// ([`StickyProbe::matches`]) and copied only to keep a new one ([`StickyProbe::into_key`])
     fn text_measure_key(&self, id: InstanceId, scale: f64) -> StickyProbe<'_> {
         let n = self.l.ids.n;
-        let (family, weight, italic) = font_of(self.state, &self.l.ids, self.reflection, id);
+        let seen = self.l.styled.get();
+        let (family, weight, italic) = font_of(self.state, &self.l.ids, self.reflection, seen, id);
         let constraint = self.first_child_of(id, self.l.ids.c.UITextSizeConstraint).map(|constraint| {
             (self.num(constraint, n.MinTextSize).map(number_key), self.num(constraint, n.MaxTextSize).map(number_key))
         });
         StickyProbe {
-            text: display_text(self.state, &self.l.ids, self.reflection, id),
+            text: display_text(self.state, &self.l.ids, self.reflection, seen, id),
             family,
             weight: number_key(weight),
             italic,
             text_size: self.num(id, n.TextSize).map(number_key),
-            rich: lays_out_rich(self.state, &self.l.ids, self.reflection, id),
+            rich: lays_out_rich(self.state, &self.l.ids, self.reflection, seen, id),
             line_height: self.num(id, n.LineHeight).map(number_key),
             x_alignment: match self.get(id, n.TextXAlignment) {
                 Some(Value::EnumItem(item)) => Some(*item),
@@ -712,10 +765,10 @@ impl<'a> Pass<'a> {
         }
         let class = self.l.ids.c.UISizeConstraint;
         let n = self.l.ids.n;
-        for &child in &self.state.dom.at(id).children {
-            if self.is_a(child, class) {
-                let min = self.vec2(child, n.MinSize).unwrap_or((0.0, 0.0));
-                let max = self.vec2(child, n.MaxSize).unwrap_or((INF, INF));
+        for part in styled::parts(self.state, self.l.styled.get(), id) {
+            if self.reflection.class(part.class(self.state)).is_a(class) {
+                let min = self.vec2(part, n.MinSize).unwrap_or((0.0, 0.0));
+                let max = self.vec2(part, n.MaxSize).unwrap_or((INF, INF));
                 if min.0 > max.0 || min.1 > max.1 {
                     continue;
                 }
@@ -1190,7 +1243,7 @@ impl<'a> Pass<'a> {
                 probe
             };
             let flow = self.layout_object(id);
-            let flow_class = flow.map(|flow| self.class(flow));
+            let flow_class = flow.map(|flow| flow.class(self.state));
             let c_list = self.l.ids.c.UIListLayout;
             let c_grid = self.l.ids.c.UIGridLayout;
             // Measured (round 3): text children with a scale width extend an AutomaticSize X
@@ -1750,7 +1803,7 @@ impl<'a> Pass<'a> {
     // Layouts
 
     /// SortItems: SortOrder Name / LayoutOrder (ties keep the original order).
-    fn sort_items(&self, layout: InstanceId, items: &mut Vec<InstanceId>) {
+    fn sort_items(&self, layout: Part, items: &mut Vec<InstanceId>) {
         let mut positions: Vec<usize> = (0..items.len()).collect();
         self.sort_positions(layout, items, &mut positions);
         let sorted: Vec<InstanceId> = positions.iter().map(|&position| items[position]).collect();
@@ -1760,7 +1813,7 @@ impl<'a> Pass<'a> {
     /// Sorts `positions` (indices into `items`, ascending on entry) like SortItems sorts the items
     /// they point at (ties keep the ascending position order, so the order is total and an unstable,
     /// allocation-free sort gives the same result).
-    fn sort_positions(&self, layout: InstanceId, items: &[InstanceId], positions: &mut [usize]) {
+    fn sort_positions(&self, layout: Part, items: &[InstanceId], positions: &mut [usize]) {
         let order = self.code(layout, self.l.ids.n.SortOrder);
         if order == E::NAME {
             positions.sort_unstable_by(|a, b| {
@@ -1822,7 +1875,7 @@ impl<'a> Pass<'a> {
     /// content is where the last item ends, the block starts at f32(f32(main - content) x 0.5) when centred and
     /// f32(main - content) at the far end, an item at f32(start + cursor), and on the cross axis an item of a single
     /// line is aligned in the container in one step, f32(f32(cross - size) x 0.5).
-    fn list_layout(&self, layout: InstanceId, parent: &Record, items: &[InstanceId], sizes: &mut [[f64; 2]], offsets: &mut Vec<(f64, f64)>, scratch: &mut ListScratch) -> (f64, f64) {
+    fn list_layout(&self, layout: Part, parent: &Record, items: &[InstanceId], sizes: &mut [[f64; 2]], offsets: &mut Vec<(f64, f64)>, scratch: &mut ListScratch) -> (f64, f64) {
         let n = self.l.ids.n;
         let horizontal = self.code(layout, n.FillDirection) == E::HORIZONTAL;
         let horizontal_alignment = self.code(layout, n.HorizontalAlignment);
@@ -1836,7 +1889,7 @@ impl<'a> Pass<'a> {
         // Measured (layout-probe-invisible2): a list does not wrap along an automatic axis of its
         // container.
         if wraps {
-            if let Some(container) = self.parent(layout) {
+            if let Some(container) = self.part_parent(layout) {
                 let automatic = self.code(container, n.AutomaticSize);
                 let automatic_main = if horizontal { automatic == E::X || automatic == E::XY } else { automatic == E::Y || automatic == E::XY };
                 if automatic_main {
@@ -2051,7 +2104,7 @@ impl<'a> Pass<'a> {
     /// f32(start + f32(i x stride)), and the item is placed at the cell's centre f32(start_i + f32(size x 0.5)) with
     /// an AnchorPoint of 0.5 (which also scales a UIScale'd item about the cell centre). AbsoluteCellSize is the cell
     /// in local units: a client reports 16.837 under UIScale 0.885 as under 1.
-    fn grid_layout(&self, layout: InstanceId, parent: &Record, items: &[InstanceId]) -> GridPlan {
+    fn grid_layout(&self, layout: Part, parent: &Record, items: &[InstanceId]) -> GridPlan {
         let n = self.l.ids.n;
         let scale = parent.scale;
         let cell_size = self.udim2(layout, n.CellSize);
@@ -2067,7 +2120,7 @@ impl<'a> Pass<'a> {
         let (item_w, item_h) = (parent.item_w.map_or(content_w, |v| v / scale), parent.item_h.map_or(content_h, |v| v / scale));
         let mut cell_w = f32r(f32r(cell_size[0] * item_w) + cell_size[1]);
         let mut cell_h = f32r(f32r(cell_size[2] * item_h) + cell_size[3]);
-        if let Some(aspect) = self.first_child_of(layout, self.l.ids.c.UIAspectRatioConstraint) {
+        if let Some(aspect) = layout.instance().and_then(|layout| self.first_child_of(layout, self.l.ids.c.UIAspectRatioConstraint)) {
             let ratio = self.num(aspect, n.AspectRatio).unwrap_or(1.0);
             if cell_w / lmax(cell_h, 1e-9) > ratio {
                 cell_w = f32r(cell_h * ratio);
@@ -2148,7 +2201,7 @@ impl<'a> Pass<'a> {
 
     /// UIPageLayout (layout-probe-page): pages side by side along FillDirection, the current page at
     /// the origin; each page aligned inside its container-sized slot.
-    fn page_layout(&self, layout: InstanceId, parent: &Record, items: &[InstanceId], sizes: &[(f64, f64)]) -> (Vec<(f64, f64)>, f64, f64) {
+    fn page_layout(&self, layout: Part, parent: &Record, items: &[InstanceId], sizes: &[(f64, f64)]) -> (Vec<(f64, f64)>, f64, f64) {
         let n = self.l.ids.n;
         let horizontal = self.code(layout, n.FillDirection) != E::VERTICAL;
         let horizontal_alignment = self.code(layout, n.HorizontalAlignment);
@@ -2191,7 +2244,7 @@ impl<'a> Pass<'a> {
     /// whose children are the cells (see the Luau). Returns offsets, sizes, block size and each
     /// row / column's cell rects.
     #[allow(clippy::type_complexity)]
-    fn table_layout(&mut self, layout: InstanceId, parent: &Record, items: &[InstanceId], content_w_local: f64, content_h_local: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>, f64, f64, Vec<Cells>) {
+    fn table_layout(&mut self, layout: Part, parent: &Record, items: &[InstanceId], content_w_local: f64, content_h_local: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>, f64, f64, Vec<Cells>) {
         let n = self.l.ids.n;
         let scale = parent.scale;
         let (content_w, content_h) = (parent.content.w, parent.content.h);
@@ -2461,7 +2514,7 @@ impl<'a> Pass<'a> {
             let flow_positions = flow_index;
             let mut flow = self.l.take_vec();
             flow.extend(flow_positions.iter().map(|&index| items[index]));
-            let layout_class = self.class(layout);
+            let layout_class = layout.class(self.state);
             let c = self.l.ids.c;
             let n = self.l.ids.n;
             if layout_class == c.UIGridLayout {
@@ -2481,7 +2534,8 @@ impl<'a> Pass<'a> {
                     }
                 }
                 centred = Some(by_centre);
-                if !measure {
+                // (a pseudo-instance keeps no computed property)
+                if let (false, Some(layout)) = (measure, layout.instance()) {
                     self.set_vector(layout, n.AbsoluteContentSize, f32r(plan.extent.0 * scale), f32r(plan.extent.1 * scale));
                     self.set_vector(layout, n.AbsoluteCellSize, plan.cell.0, plan.cell.1);
                     self.set_vector(layout, n.AbsoluteCellCount, plan.count.0, plan.count.1);
@@ -2498,10 +2552,10 @@ impl<'a> Pass<'a> {
                 for (flow_at, &position) in flow_positions.iter().enumerate() {
                     offsets[position] = Some((page_offsets[flow_at].0 / scale, page_offsets[flow_at].1 / scale));
                 }
-                if !measure {
+                if let (false, Some(layout)) = (measure, layout.instance()) {
                     self.set_vector(layout, n.AbsoluteContentSize, content_width, content_height);
                     let current_page = n.CurrentPage;
-                    if self.get(layout, current_page).is_none() && !flow.is_empty() {
+                    if self.raw(layout, current_page).is_none() && !flow.is_empty() {
                         // (Layout.Writing: the invalidation hook ignores this write)
                         core::raw_set(self.state, self.reflection, self.hooks, layout, current_page, Value::Instance(flow[0]));
                     }
@@ -2518,7 +2572,7 @@ impl<'a> Pass<'a> {
                     rects[position] = Some(table_cells[flow_at].clone());
                 }
                 cell_rects = Some(rects);
-                if !measure {
+                if let (false, Some(layout)) = (measure, layout.instance()) {
                     self.set_vector(layout, n.AbsoluteContentSize, table_w, table_h);
                 }
                 extent_x = table_w / scale;
@@ -2575,7 +2629,7 @@ impl<'a> Pass<'a> {
                 }
                 self.l.list_scratch.sizes = local_sizes;
                 self.l.list_scratch.offsets = list_offsets;
-                if !measure {
+                if let (false, Some(layout)) = (measure, layout.instance()) {
                     self.set_vector(layout, n.AbsoluteContentSize, f32r(content_width * scale), f32r(content_height * scale));
                 }
                 extent_x = content_width;
@@ -2881,10 +2935,10 @@ impl<'a> Pass<'a> {
         self.l.stored_stamps.take(id);
         let old = self.l.records.take(id);
         let n = self.l.ids.n;
-        let (n_size, n_rotation, n_bounds, n_fits, n_auto) = (n.AbsoluteSize, n.AbsoluteRotation, n.TextBounds, n.TextFits, n.AutomaticSize);
+        let (n_rotation, n_bounds, n_fits, n_auto) = (n.AbsoluteRotation, n.TextBounds, n.TextFits, n.AutomaticSize);
         let (absolute_x, absolute_y) = absolute_position(&record);
         self.set_absolute_position(id, absolute_x, absolute_y);
-        self.set_vector(id, n_size, record.w, record.h);
+        self.set_absolute_size(id, record.w, record.h);
         self.set_number(id, n_rotation, record.rotation);
 
         if self.is_text_object(id) {
@@ -3361,9 +3415,8 @@ impl<'a> Pass<'a> {
                 ..Record::default()
             };
             let old = self.l.records.take(root);
-            let n_size = n.AbsoluteSize;
             self.set_absolute_position(root, x, y);
-            self.set_vector(root, n_size, width, height);
+            self.set_absolute_size(root, width, height);
             self.l.count_stack.push(0);
             self.layout_children(root, &record, false, None);
             record.count = 1 + self.l.count_stack.pop().unwrap_or(0);
@@ -3599,7 +3652,7 @@ impl<'a> Pass<'a> {
         let children = self.gui_children(parent);
         let mut pages: Vec<InstanceId> = children.iter().copied().filter(|&child| self.visible(child) && self.parent(child) == Some(parent)).collect();
         self.l.give_vec(children);
-        self.sort_items(layout, &mut pages);
+        self.sort_items(Part::Instance(layout), &mut pages);
         pages
     }
 

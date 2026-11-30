@@ -221,6 +221,19 @@ fn hooks(lua: &Lua, engine: &Rc<Engine>, env: &LuaTable) -> LuaResult<()> {
         })?;
         env.raw_set("GroupCulled", f)?;
     }
+    {
+        let engine = engine.clone();
+        let f = lua.create_function(move |lua, dt: f64| crate::engine::scheduler::step_display_duration(lua, &engine, dt).map(|_| ()))?;
+        env.raw_set("StepDisplay", f)?;
+    }
+    {
+        let engine = engine.clone();
+        let f = lua.create_function(move |lua, event: LuaValue| {
+            let event: Json = lua.from_value(event)?;
+            input::get(&engine).expect("input").dispatch(lua, &engine, &event)
+        })?;
+        env.raw_set("Dispatch", f)?;
+    }
     Ok(())
 }
 
@@ -264,6 +277,132 @@ local function Same(A, B): boolean
 	return true
 end
 "#;
+
+/// Styled GUI as a client draws it (ree's styles; engine/styled.rs): a StyleSheet's class, tag and name rules give a Frame its
+/// colours (a token among them) and pseudo-instances, which lay out (::UIPadding, ::UIListLayout, ::UISizeConstraint, a real
+/// constraint winning), draw (::UICorner, ::UIStroke) and shape the hit area (the corner) as the real components do, while
+/// scripts read the own values and see no child; the retained export redraws when a rule's value, a token or a tag changes
+/// (Check compares it with a one-shot build each time), and AutoButtonColor tints a styled BackgroundColor3 as an own one
+/// (measured: ree tools/parity/probes/style_pseudo.luau, style_values.luau and style_tokens.luau, a 0.747 client)
+#[test]
+fn styled_gui_draws_its_styled_values_and_pseudo_instances() {
+    let mut styled = options(800.0, 600.0, 1.0);
+    styled.mode = "play".into();
+    run(styled, r##"
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "G"
+Gui.IgnoreGuiInset = true
+local Sheet = Instance.new("StyleSheet")
+Sheet:SetAttribute("Accent", Color3.fromRGB(0, 0, 255))
+Sheet.Parent = Gui
+local Link = Instance.new("StyleLink")
+Link.StyleSheet = Sheet
+Link.Parent = Gui
+local function Rule(Selector, Properties)
+	local R = Instance.new("StyleRule")
+	R.Selector = Selector
+	R:SetProperties(Properties)
+	R.Parent = Sheet
+	return R
+end
+local Fill = Rule(".Card", { BackgroundColor3 = Color3.fromRGB(255, 0, 0), BackgroundTransparency = 0.25 })
+Rule(".Card::UICorner", { CornerRadius = UDim.new(0, 12) })
+local Stroke = Rule(".Card::UIStroke", { Thickness = 3, Color = "$Accent" })
+Rule("#Box::UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingTop = UDim.new(0, 5) })
+Rule("#List::UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
+Rule("#Capped::UISizeConstraint", { MaxSize = Vector2.new(50, 40) })
+Rule("#Real::UISizeConstraint", { MaxSize = Vector2.new(50, 40) })
+Rule("#Styled", { BackgroundColor3 = Color3.fromRGB(200, 100, 50) })
+Rule(".Hov:Hover", { BackgroundColor3 = Color3.fromRGB(0, 200, 0) })
+local function Make(Class, Name, Parent, X, Y, W, H)
+	local O = Instance.new(Class)
+	O.Name = Name
+	O.Position = UDim2.fromOffset(X, Y)
+	O.Size = UDim2.fromOffset(W, H)
+	O.Parent = Parent
+	return O
+end
+local Box = Make("Frame", "Box", Gui, 10, 10, 200, 100)
+Box:AddTag("Card")
+local Inner = Make("Frame", "Inner", Box, 0, 0, 0, 0)
+Inner.Size = UDim2.fromScale(1, 1)
+Inner.BackgroundTransparency = 1
+local List = Make("Frame", "List", Gui, 300, 10, 200, 200)
+local A = Make("Frame", "A", List, 0, 0, 50, 20)
+A.LayoutOrder = 1
+local B = Make("Frame", "B", List, 0, 0, 50, 20)
+B.LayoutOrder = 2
+local Capped = Make("Frame", "Capped", Gui, 10, 300, 200, 200)
+local Real = Make("Frame", "Real", Gui, 300, 300, 200, 200)
+local Constraint = Instance.new("UISizeConstraint")
+Constraint.MaxSize = Vector2.new(30, 200)
+Constraint.Parent = Real
+-- two stacked buttons (both hovered): one's colour its own, the other's styled
+local Own = Make("TextButton", "Own", Gui, 600, 300, 100, 50)
+Own.BackgroundColor3 = Color3.fromRGB(200, 100, 50)
+local Styled = Make("TextButton", "Styled", Gui, 600, 300, 100, 50)
+-- and a :Hover style's colour beside the same own colour (measured in a hidden Studio 0.747: (0, 200, 0) drawn 0, 140, 0)
+local Green = Make("TextButton", "Green", Gui, 600, 400, 100, 50)
+Green.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+local HoverGreen = Make("TextButton", "HoverGreen", Gui, 600, 400, 100, 50)
+HoverGreen:AddTag("Hov")
+Gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+StepDisplay(1 / 60)
+StepDisplay(1 / 60)
+
+local Scene = Check(Gui, "styled")
+local Node = Scene.nodes[Id(Box)]
+assert(Same(Node.bg, { color = { 1, 0, 0 }, transparency = 0.25 }), "the styled background")
+assert(Node.corner == 12, `the pseudo UICorner draws: {Node.corner}`)
+assert(Node.strokes and #Node.strokes == 1 and Node.strokes[1].thickness == 3 and Same(Node.strokes[1].color, { 0, 0, 1 }), "the pseudo UIStroke, its colour a token")
+assert(Inner.AbsolutePosition - Box.AbsolutePosition == Vector2.new(10, 5), `the pseudo UIPadding: {Inner.AbsolutePosition - Box.AbsolutePosition}`)
+assert(Inner.AbsoluteSize == Vector2.new(190, 95), `the pseudo UIPadding: {Inner.AbsoluteSize}`)
+assert(B.AbsolutePosition.Y - A.AbsolutePosition.Y == 24, `the pseudo UIListLayout: {B.AbsolutePosition.Y - A.AbsolutePosition.Y}`)
+assert(Capped.AbsoluteSize == Vector2.new(50, 40), `the pseudo UISizeConstraint: {Capped.AbsoluteSize}`)
+assert(Real.AbsoluteSize == Vector2.new(30, 200), `a real UISizeConstraint wins: {Real.AbsoluteSize}`)
+assert(Contains(Box, 20, 50) and not Contains(Box, 11, 11), "the pseudo UICorner rounds the hit area")
+assert(Box.BackgroundTransparency == 0 and #Box:GetChildren() == 1 and Box:FindFirstChildWhichIsA("UICorner") == nil, "scripts read own values")
+
+-- a hover: AutoButtonColor tints the styled colour as it tints an own one
+Dispatch({ type = "move", x = 650, y = 325 })
+StepDisplay(1 / 60)
+Scene = Check(Gui, "hovered")
+local OwnTint, StyledTint = Scene.nodes[Id(Own)].interaction, Scene.nodes[Id(Styled)].interaction
+assert(OwnTint and StyledTint and Same(OwnTint, StyledTint), "the styled colour tinted")
+Dispatch({ type = "move", x = 650, y = 425 })
+StepDisplay(1 / 60)
+StepDisplay(1 / 60)
+Scene = Check(Gui, "hovered green")
+local GreenTint, HoverTint = Scene.nodes[Id(Green)].interaction, Scene.nodes[Id(HoverGreen)].interaction
+assert(HoverGreen.GuiState == Enum.GuiState.Hover and GreenTint and HoverTint and Same(GreenTint, HoverTint), "the :Hover colour tinted")
+assert(HoverTint.bg[1] == 0 and HoverTint.bg[2] == 140 and HoverTint.bg[3] == 0, `0, 140, 0: {HoverTint.bg[2]}`)
+Dispatch({ type = "move", x = 790, y = 590 })
+
+-- a rule's value and a token change: the cached export draws them
+Fill:SetProperty("BackgroundTransparency", 0.5)
+Sheet:SetAttribute("Accent", Color3.fromRGB(0, 255, 0))
+Stroke:SetProperty("Thickness", 5)
+StepDisplay(1 / 60)
+Scene = Check(Gui, "restyled")
+Node = Scene.nodes[Id(Box)]
+assert(Node.bg.transparency == 0.5 and Node.strokes[1].thickness == 5 and Same(Node.strokes[1].color, { 0, 1, 0 }), "restyled")
+
+-- the tag goes: its values and pseudo-instances go, the name's padding stays
+Box:RemoveTag("Card")
+StepDisplay(1 / 60)
+Scene = Check(Gui, "untagged")
+Node = Scene.nodes[Id(Box)]
+assert(Node.corner == nil and Node.strokes == nil and Node.bg.transparency == 0, "untagged")
+assert(Inner.AbsolutePosition - Box.AbsolutePosition == Vector2.new(10, 5), "the name's padding stays")
+
+-- the link goes: nothing is styled
+Link:Destroy()
+StepDisplay(1 / 60)
+Scene = Check(Gui, "unlinked")
+assert(Inner.AbsolutePosition - Box.AbsolutePosition == Vector2.new(0, 0), "no padding")
+assert(Capped.AbsoluteSize == Vector2.new(200, 200), "no constraint")
+"##, &[]);
+}
 
 #[test]
 fn viewport_models_and_external_cameras_update() {

@@ -30,6 +30,7 @@ use crate::engine::GuiEngine;
 use crate::engine::{
     ClassId, Engine, InstanceId, NameId, Reflection, State,
     layout::{Layout, Record, Transform, absolute_position, record::{compose, rotation_about}},
+    styled::{self, Part},
     value::Value,
 };
 
@@ -177,9 +178,9 @@ fn outside(record: &Record, clip: Option<[f64; 4]>) -> bool {
 }
 
 /// The export's AutoCulled: an AutomaticSize object whose centre is not strictly inside its clip.
-fn auto_culled(input: &Input, state: &State, none: Option<u32>, id: InstanceId, record: &Record, clip: Option<[f64; 4]>) -> bool {
+fn auto_culled(input: &Input, state: &State, seen: bool, none: Option<u32>, id: InstanceId, record: &Record, clip: Option<[f64; 4]>) -> bool {
     let Some(clip) = clip else { return false };
-    let automatic = match state.dom.raw_get(id, input.n.AutomaticSize) {
+    let automatic = match styled::seen_get(state, seen, Part::Instance(id), input.n.AutomaticSize) {
         Some(Value::EnumItem(item)) => Some(*item) != none,
         _ => false,
     };
@@ -237,8 +238,14 @@ struct Inherit {
 }
 
 impl Collect<'_> {
+    /// A property as a client draws it (styled.rs: the own value behind one test while no style changed anything)
+    #[inline]
+    fn get(&self, id: impl Into<Part>, name: NameId) -> Option<&Value> {
+        styled::seen_get(self.state, self.layout.styled.get(), id.into(), name)
+    }
+
     fn z(&self, id: InstanceId) -> f64 {
-        self.state.dom.raw_get(id, self.input.n.ZIndex).and_then(Value::as_number).unwrap_or(1.0)
+        self.get(id, self.input.n.ZIndex).and_then(Value::as_number).unwrap_or(1.0)
     }
 
     /// OrderedChildren: GuiChildren, sorted by ZIndex (stable) unless Global.
@@ -256,19 +263,27 @@ impl Collect<'_> {
 
     fn has_layout(&self, id: InstanceId) -> bool {
         let c = &self.input.c;
-        self.state.dom.at(id).children.iter().any(|&child| {
-            let class = Some(self.state.dom.at(child).class);
+        styled::parts(self.state, self.layout.styled.get(), id).any(|part| {
+            let class = Some(part.class(self.state));
             [c.UIListLayout, c.UIGridLayout, c.UIPageLayout, c.UITableLayout].iter().any(|layout| layout.is_some() && *layout == class)
         })
     }
 
-    /// The radii `id`'s first UICorner child gives its corners: each corner's scale of the shorter side plus its offset
-    /// (scaled by the UIScales above), at most half the shorter side (0 without one)
+    /// The radii `id`'s first UICorner child (or the pseudo-instance a style gives it, styled.rs) gives its corners: each
+    /// corner's scale of the shorter side plus its offset (scaled by the UIScales above), at most half the shorter side (0
+    /// without one)
     fn corners(&self, id: InstanceId, record: &Record) -> [f64; 4] {
         let Some(corner) = self.corner else { return [0.0; 4] };
-        let Some(child) = self.state.dom.find_child_of_class(id, corner.class) else { return [0.0; 4] };
+        let part = match self.state.dom.find_child_of_class(id, corner.class) {
+            Some(child) => Part::Instance(child),
+            None if self.layout.styled.get() => match styled::pseudo_parts(self.state, id).find(|part| part.class(self.state) == corner.class) {
+                Some(part) => part,
+                None => return [0.0; 4],
+            },
+            None => return [0.0; 4],
+        };
         let short = record.w.abs().min(record.h.abs());
-        corner.radii.map(|name| match self.state.dom.raw_get(child, name) {
+        corner.radii.map(|name| match self.get(part, name) {
             Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * record.scale).clamp(0.0, short / 2.0),
             _ => 0.0,
         })
@@ -311,7 +326,7 @@ impl Collect<'_> {
             }
             let rotation = record
                 .own_rotation
-                .unwrap_or_else(|| self.state.dom.raw_get(child, n.Rotation).and_then(Value::as_number).unwrap_or(0.0));
+                .unwrap_or_else(|| self.get(child, n.Rotation).and_then(Value::as_number).unwrap_or(0.0));
             let child_rotated = record.rotation != 0.0;
             let mut child_matrix = matrix;
             if rotation != 0.0 {
@@ -323,7 +338,7 @@ impl Collect<'_> {
             let node_clip = if escapes { None } else { clip };
             // Measured: a turned object whose unturned rect is wholly outside its clip is culled (both modes)
             let rotation_culled = child_rotated && outside(record, clip);
-            let auto = !inherit.scrolled && auto_culled(self.input, self.state, self.auto_none, child, record, node_clip);
+            let auto = !inherit.scrolled && auto_culled(self.input, self.state, self.layout.styled.get(), self.auto_none, child, record, node_clip);
             let entry = Entry {
                 id: child,
                 rect: upright(record.x, record.y, record.w, record.h),
@@ -342,14 +357,14 @@ impl Collect<'_> {
             let child_inherit = Inherit {
                 scrolled: inherit.scrolled
                     || (Some(self.state.dom.at(child).class) == self.input.c.ScrollingFrame
-                        && self.state.dom.raw_get(child, n.CanvasPosition).and_then(Value::as_vector2).is_some_and(|p| p.x != 0.0 || p.y != 0.0)),
+                        && self.get(child, n.CanvasPosition).and_then(Value::as_vector2).is_some_and(|p| p.x != 0.0 || p.y != 0.0)),
                 culled_parent: auto && !self.has_layout(child),
             };
             let class = self.state.dom.at(child).class;
             let is_group = Some(class) == self.input.c.CanvasGroup;
 
             let mut child_clip = clip;
-            let clips = matches!(self.state.dom.raw_get(child, n.ClipsDescendants), Some(Value::Bool(true))) || is_group;
+            let clips = matches!(self.get(child, n.ClipsDescendants), Some(Value::Bool(true))) || is_group;
             if clips && !child_rotated {
                 let rect = clip_rect(record);
                 let (mut x1, mut y1) = (rect[0], rect[1]);

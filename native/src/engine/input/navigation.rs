@@ -293,7 +293,7 @@ impl Cx<'_> {
             if !self.i.class_is(class, self.i.c.GuiObject) {
                 break;
             }
-            let clips = matches!(state.dom.raw_get(node, self.i.n.ClipsDescendants), Some(Value::Bool(true)))
+            let clips = matches!(crate::engine::styled::get(&state, node, self.i.n.ClipsDescendants), Some(Value::Bool(true)))
                 || self.i.class_is(class, self.i.c.CanvasGroup);
             if clips && !self.i.class_is(class, self.i.c.ScrollingFrame) {
                 let inside = self.record(node, |r| rect.cx >= r.x && rect.cy >= r.y && rect.cx <= r.x + r.w && rect.cy <= r.y + r.h);
@@ -395,7 +395,7 @@ impl Cx<'_> {
             let state = self.engine.state.borrow();
             std::iter::successors(state.dom.at(from).parent, |&id| state.dom.at(id).parent)
                 .take_while(|&id| self.i.class_is(state.dom.at(id).class, self.i.c.GuiBase2d))
-                .filter(|&id| matches!(state.dom.raw_get(id, group), Some(Value::Bool(true))))
+                .filter(|&id| matches!(crate::engine::styled::get(&state, id, group), Some(Value::Bool(true))))
                 .collect()
         };
         for container in groups {
@@ -448,7 +448,7 @@ impl Cx<'_> {
         while let Some(node) = current {
             let class = state.dom.at(node).class;
             if self.i.class_is(class, self.i.c.GuiObject) {
-                path.push(state.dom.raw_get(node, self.i.n.ZIndex).and_then(Value::as_number).unwrap_or(1.0));
+                path.push(crate::engine::styled::get(&state, node, self.i.n.ZIndex).and_then(Value::as_number).unwrap_or(1.0));
             } else if self.i.class_is(class, self.i.c.LayerCollector) {
                 display = state.dom.raw_get(node, self.i.n.DisplayOrder).and_then(Value::as_number).unwrap_or(0.0);
                 global = state

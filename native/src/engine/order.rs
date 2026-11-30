@@ -160,14 +160,14 @@ impl Context<'_> {
             let state = self.engine.state.borrow();
             let class = state.dom.at(id).class;
             if self.text_classes.contains(&class) {
-                let text = match state.dom.raw_get(id, K::Text as NameId) {
+                let text = match super::styled::get(&state, id, K::Text as NameId) {
                     Some(Value::String(text)) => text.to_str_lossy().into_owned(),
                     Some(Value::Nil) | None => String::new(),
                     Some(other) => format!("{other:?}"),
                 };
                 parts.push(format!("T{text}"));
             } else if self.image_classes.contains(&class) {
-                let image = self.image.and_then(|n| state.dom.raw_get(id, n));
+                let image = self.image.and_then(|n| super::styled::get(&state, id, n));
                 let text = match image {
                     Some(Value::String(text)) if !text.as_bytes().is_empty() => Some(text.to_str_lossy().into_owned()),
                     Some(Value::Content(content)) => Some(content.uri().map(|u| u.to_str_lossy().into_owned()).unwrap_or_default()),

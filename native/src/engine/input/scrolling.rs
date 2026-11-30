@@ -183,9 +183,10 @@ struct View<'a> {
 }
 
 impl View<'_> {
+    /// A property as a client draws it: the styled value where a style gives one (styled.rs)
     fn get(&self, id: InstanceId, name: NameId) -> Option<&Value> {
         self.state.dom.get(id)?;
-        self.state.dom.raw_get(id, name)
+        crate::engine::styled::get(self.state, id, name)
     }
 
     fn vector(&self, id: InstanceId, name: NameId) -> V2 {

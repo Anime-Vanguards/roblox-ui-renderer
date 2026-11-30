@@ -329,7 +329,9 @@ impl Retained {
         let reflection = engine.reflection.clone();
         hooks.property_changed.push(Box::new(move |state, id, name| {
             if let Some(versions) = weak.upgrade() {
-                versions.borrow_mut().touch(&reflection, state, id, Some(name));
+                // (a pseudo-instance a style gives `id` changed, its property named: the object draws again, styled.rs)
+                let name = if state.styled_pseudo.is_some() { None } else { Some(name) };
+                versions.borrow_mut().touch(&reflection, state, id, name);
             }
         }));
         let weak = Rc::downgrade(&versions);

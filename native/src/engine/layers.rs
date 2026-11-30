@@ -148,8 +148,9 @@ pub fn install(engine: &Rc<Engine>) {
     let weak = Rc::downgrade(engine);
     let (known, types) = (reflection.clone(), classes.clone());
     hooks.property_changed.push(Box::new(move |state, id, name| {
-        // (hooks run only when the value changed: Enabled false -> true)
-        if name != K::Enabled as NameId || !matches!(state.dom.raw_get(id, name), Some(Value::Bool(true))) {
+        // (hooks run only when the value changed: Enabled false -> true; a LayerCollector's Enabled takes no style, so a
+        // styled change of that name is a pseudo-instance's, styled.rs)
+        if name != K::Enabled as NameId || state.styled_write || !matches!(state.dom.raw_get(id, name), Some(Value::Bool(true))) {
             return;
         }
         if !known.class(state.dom.at(id).class).is_a(types.layer_collector) {

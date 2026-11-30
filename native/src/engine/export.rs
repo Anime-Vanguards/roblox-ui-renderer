@@ -32,6 +32,7 @@ use super::{
     layout::{BoxSlots, Layout, Record, absolute_position, record::{Transform, compose, rotation_about}},
     path2d::{self, Segment},
     path2d_layout,
+    styled::{self, Part},
     text::{FaceId, Line, TextEngine, TextLayout, XAlign, is_space, line_pen_cut, ppem, reveal::LineReveal},
     value::{ContentValue, Value},
 };
@@ -293,16 +294,26 @@ impl Ctx<'_> {
         class.is_some() && Some(self.class(id)) == class
     }
 
-    fn get(&self, id: InstanceId, name: NameId) -> Option<&Value> {
-        self.state.dom.raw_get(id, name)
+    /// A property as a client draws it: the styled value where a style gives one, a pseudo-instance's for a [`Part`]
+    /// that is one (styled.rs; the own value behind one test while no style changed anything)
+    #[inline]
+    fn get(&self, id: impl Into<Part>, name: NameId) -> Option<&Value> {
+        styled::seen_get(self.state, self.layout.styled.get(), id.into(), name)
     }
 
-    fn get_opt(&self, id: InstanceId, name: Option<NameId>) -> Option<&Value> {
-        name.and_then(|n| self.get(id, n))
+    fn get_opt(&self, id: impl Into<Part>, name: Option<NameId>) -> Option<&Value> {
+        let part = id.into();
+        name.and_then(|n| self.get(part, n))
     }
 
-    fn number(&self, id: InstanceId, name: NameId) -> Option<f64> {
+    fn number(&self, id: impl Into<Part>, name: NameId) -> Option<f64> {
         self.get(id, name).and_then(Value::as_number)
+    }
+
+    /// The components `id` draws with: its children, then the pseudo-instances a style gives it (a real child of the
+    /// class winning: styled.rs)
+    fn parts(&self, id: InstanceId) -> impl Iterator<Item = Part> + '_ {
+        styled::parts(self.state, self.layout.styled.get(), id)
     }
 
     fn enum_name(&self, value: Option<&Value>) -> Option<&str> {
@@ -320,7 +331,7 @@ impl Ctx<'_> {
         &self.state.dom.at(id).children
     }
 
-    fn enabled(&self, id: InstanceId) -> bool {
+    fn enabled(&self, id: impl Into<Part>) -> bool {
         !matches!(self.get(id, K::Enabled as NameId), Some(Value::Bool(false)))
     }
 
@@ -422,7 +433,7 @@ fn number_sequence(value: Option<&Value>) -> Json {
     }
 }
 
-fn gradient(ctx: &Ctx, id: InstanceId) -> Json {
+fn gradient(ctx: &Ctx, id: Part) -> Json {
     let offset = ctx.get(id, K::Offset as NameId).and_then(Value::as_vector2);
     let mut gradient = json!({
         "color": color_sequence(ctx.get(id, K::Color as NameId)),
@@ -454,11 +465,8 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
     let mut strokes: Vec<(f64, Json)> = Vec::new();
     let mut shadows = Vec::new();
     let mut fill_gradient: Option<Json> = None;
-    for &child in ctx.children(id) {
-        let class = Some(ctx.class(child));
-        if class.is_none() {
-            continue;
-        }
+    for child in ctx.parts(id) {
+        let class = Some(child.class(ctx.state));
         if class == ctx.c.ui_corner {
             if corner.is_some() {
                 continue;
@@ -476,13 +484,11 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             if !ctx.enabled(child) {
                 continue;
             }
-            let stroke_gradient = ctx
-                .children(child)
-                .iter()
-                .copied()
-                .filter(|&g| ctx.is_exactly(g, ctx.c.ui_gradient) && ctx.enabled(g))
-                .last()
-                .map(|g| gradient(ctx, g));
+            // (a pseudo-instance has no children)
+            let stroke_gradient = child
+                .instance()
+                .and_then(|stroke| ctx.children(stroke).iter().copied().filter(|&g| ctx.is_exactly(g, ctx.c.ui_gradient) && ctx.enabled(g)).last())
+                .map(|g| gradient(ctx, g.into()));
             // Measured (fixtures/stroke-misc.luau, stroke-text-e.luau): ScaledSize thickness is a
             // fraction of the shorter side (of the text size for text strokes). The text size is the
             // UIScale'd whole size the text is laid out at, floor(TextSize x UIScale) (TextScaled's /
@@ -1241,9 +1247,8 @@ fn tallest_space(line: &Line, size: f64) -> Option<(f64, FaceId, u32)> {
 
 /// Whether a text object glows: an enabled UIShadow child with Mode = Text.
 fn text_glow(ctx: &Ctx, id: InstanceId) -> bool {
-    ctx.children(id)
-        .iter()
-        .any(|&child| Some(ctx.class(child)) == ctx.c.ui_shadow && ctx.enabled(child) && ctx.enum_name(ctx.get(child, K::Mode as NameId)) == Some("Text"))
+    ctx.parts(id)
+        .any(|child| Some(child.class(ctx.state)) == ctx.c.ui_shadow && ctx.enabled(child) && ctx.enum_name(ctx.get(child, K::Mode as NameId)) == Some("Text"))
 }
 
 /// MaxVisibleGraphemes per line (text/reveal.rs); None when it hides nothing. Measured (fixtures/
@@ -1746,8 +1751,8 @@ fn node_images(node: &Map<String, Json>, known: &FxHashSet<String>, images: &mut
 }
 
 fn has_grid_layout(ctx: &Ctx, id: InstanceId) -> bool {
-    ctx.children(id).iter().any(|&child| {
-        let class = Some(ctx.class(child));
+    ctx.parts(id).any(|child| {
+        let class = Some(child.class(ctx.state));
         ctx.c.grid_layouts.iter().any(|layout| layout.is_some() && *layout == class)
     })
 }
@@ -1787,11 +1792,8 @@ fn clip_rect(record: &Record) -> [f64; 4] {
 fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
     let mut margin: f64 = 4.0;
     let longest = record.w.max(record.h).max(0.0);
-    for &child in ctx.children(id) {
-        let class = Some(ctx.class(child));
-        if class.is_none() {
-            continue;
-        }
+    for child in ctx.parts(id) {
+        let class = Some(child.class(ctx.state));
         if class == ctx.c.ui_stroke {
             let thickness = ctx.number(child, K::Thickness as NameId).unwrap_or(0.0);
             let mut extent = if ctx.enum_name(ctx.get(child, K::StrokeSizingMode as NameId)) == Some("ScaledSize") {

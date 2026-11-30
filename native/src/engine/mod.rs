@@ -22,6 +22,7 @@ pub mod order;
 pub mod path2d_layout;
 pub mod session;
 pub mod story;
+pub mod styled;
 pub mod text;
 pub mod text_service;
 
