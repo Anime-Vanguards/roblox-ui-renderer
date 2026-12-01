@@ -173,7 +173,11 @@ impl TextEngine {
         let max_effective = constraint.map(|constraint| lmax(constraint.max_text_size.floor(), 1.0));
 
         let fit_box = Box { rich, box_width, strict_width, logical_height, inverse, dpi };
-        let measure = |engine: &mut TextEngine, size: f64, capped: bool, pixel_size: Option<f64>, effective_size: Option<f64>, unwrapped: bool| {
+        // Measured (sim client 0.747, U09's rich TextScaled probes, 1.5x and 3x): a UITextSizeConstraint clamps every
+        // <font size> run as it clamps the label's own size, TextScaled or not ("Ab<font size=\"40\">cd</font>" under
+        // MaxTextSize 30: one 30 px line; 20: everything 20)
+        let run_bounds = min_effective.zip(max_effective).map(|(low, high)| (lmax((low * dpi + 1e-9).floor(), 1.0), lmax((lmax(high, low) * dpi + 1e-9).floor(), 1.0)));
+        let measure = |engine: &mut TextEngine, size: f64, capped: bool, pixel_size: Option<f64>, effective_size: Option<f64>, scaled_from: Option<(f64, f64)>, unwrapped: bool| {
             let params = LayoutParams {
                 text: object.text,
                 family: object.family,
@@ -190,11 +194,14 @@ impl TextEngine {
                 pixel_size,
                 effective_size,
                 box_wrap: object.box_wrap,
+                scaled_from,
+                run_bounds,
             };
             if rich { engine.layout_rich(&params) } else { engine.layout_plain(&params) }
         };
 
         let used_size;
+        let mut scaled_from: Option<(f64, f64)> = None;
         let mut pixel_size: Option<f64> = None;
         let mut effective_size: Option<f64> = None;
         let mut rich_quad_size: Option<f64> = None;
@@ -217,14 +224,19 @@ impl TextEngine {
                 let high_clamp = lmax(high_pixels, low_pixels);
                 let has_constraint = constraint.is_some();
                 let family = object.family;
+                // The size the search runs on: the start S0 = floor(TextSize), or a larger <font size> run's, of which
+                // the label's own size is the share start / reference (`base`; richtext.rs run_pixels)
+                let start = clamp(text_size.floor(), 1.0, 100.0);
+                let reference = self.largest_run_size(object.text).map_or(start, |largest| lmax(start, largest));
+                let base = move |unscaled: f64| -> f64 { if reference == start { unscaled } else { super::richtext::scaled_run(start, unscaled, reference) } };
                 let drawn = move |unscaled: f64| -> f64 {
-                    let pixels = rich_scaled_pixels(unscaled, dpi, Some(family), Some(scale));
+                    let pixels = rich_scaled_pixels(base(unscaled), dpi, Some(family), Some(scale));
                     if has_constraint { clamp(pixels, low_pixels, high_clamp) } else { lmax(pixels, 1.0) }
                 };
                 // Rich text does not pick the largest fitting size but whatever Studio's own search lands
                 // on (rich_scaled_size); when that search gives up, the largest fitting size among those
                 // Studio can draw (whole unscaled px N).
-                let unscaled = match self.rich_scaled_size(text_size, width, height, scale, dpi, &drawn, &fit_box, &measure) {
+                let unscaled = match self.rich_scaled_size(text_size, reference, width, height, scale, dpi, &drawn, &fit_box, &measure) {
                     Some(unscaled) => unscaled,
                     None => {
                         let high_unscaled = if has_constraint {
@@ -233,20 +245,21 @@ impl TextEngine {
                             lmax((100.0 * dpi).floor(), (high_clamp / f32r(scale)).ceil() + 2.0)
                         };
                         let best = largest_fitting(1.0, high_unscaled, |candidate| {
-                            let full = measure(self, text_size, false, Some(drawn(candidate)), None, false);
+                            let full = measure(self, text_size, false, Some(drawn(candidate)), None, Some((candidate, reference)), false);
                             fit_box.fits(&full)
                         });
                         best
                     }
                 };
                 let picked = drawn(unscaled);
+                scaled_from = Some((unscaled, reference));
                 // Measured (2026-09-27, UI kit button labels at UIScale 0.885): the whole size N is drawn
                 // from floor(unfloored) px glyphs, each quad scaled by unfloored / floor like a fractional
                 // TextSize. A size clamped by a UITextSizeConstraint takes the bound's unfloored size, like
                 // plain text: floor(MaxTextSize) (or floor(MinTextSize)) x multiplier x DPI (round 8,
                 // fixtures/text-probe-richcap.luau: a list row's "VIEW" button, MaxTextSize 17 ->
                 // 25.5 px drawn from 25 px glyphs, the "W" stroke band 27 -> 28 px wide).
-                let raw = lmax(rich_scaled_pixels(unscaled, dpi, Some(family), Some(scale)), 1.0);
+                let raw = lmax(rich_scaled_pixels(base(unscaled), dpi, Some(family), Some(scale)), 1.0);
                 let clamped_to = if has_constraint && raw != picked {
                     if picked == high_clamp { max_effective } else { min_effective }
                 } else {
@@ -254,7 +267,7 @@ impl TextEngine {
                 };
                 let unfloored = match clamped_to {
                     Some(effective) => effective * size_multiplier(Some(family)) * dpi,
-                    None => rich_scaled_unfloored(unscaled, dpi, Some(family), Some(scale)),
+                    None => rich_scaled_unfloored(base(unscaled), dpi, Some(family), Some(scale)),
                 };
                 if picked > 0.0 && unfloored.floor() == picked && unfloored - picked > 1e-6 {
                     rich_quad_size = Some(unfloored);
@@ -263,13 +276,26 @@ impl TextEngine {
                 used_size = picked / (scale * dpi);
             } else {
                 // Measured: the search runs over whole UIScale'd sizes (1.3x reaches 30, which no whole
-                // TextSize gives).
-                let picked = largest_fitting(low_effective, high_effective, |candidate| {
-                    let full = measure(self, text_size, false, None, Some(candidate), false);
+                // TextSize gives), whole in the size drawn, the face's size multiplier included: a
+                // LegacyArial line of 5 logical px (TextSize 3.33) in a box 5 tall (sim client 0.747, U09's
+                // tiny-text probe at 1x, 1.5x and 3x). No size under 3 is kept: in a box less than 3 tall (or
+                // wide enough only for less) the text takes the least size, never 2 (2 .. 2.875 px tall
+                // boxes: 1, where 2 fits; the pick does not depend on the TextSize; SourceSansPro, LegacyArial and FredokaOne, height and width
+                // sweeps, under UIScale 0.25 and 0.5 the same in absolute px).
+                let multiplier = size_multiplier(Some(object.family));
+                let fits = |engine: &mut TextEngine, line: f64| {
+                    let full = measure(engine, text_size, false, None, Some(line / multiplier), None, false);
                     fit_box.fits(&full)
-                });
-                effective_size = Some(picked);
-                used_size = picked / scale;
+                };
+                // (a size under 3 falls back to the least: a line 1 absolute px tall whatever the face or UIScale, LegacyArial
+                // and SourceSansPro under UIScale 2 too; a UITextSizeConstraint's MinTextSize where there is one)
+                let low = if min_effective.is_some() { (low_effective * multiplier + 1e-9).floor() } else { low_effective };
+                let least = if min_effective.is_some() { low } else { 1.0 };
+                let high = lmax((high_effective * multiplier + 1e-9).floor(), low);
+                let picked = largest_fitting(low, high, |candidate| fits(self, candidate));
+                let picked = if picked < 3.0 { least } else { picked };
+                effective_size = Some(picked / multiplier);
+                used_size = picked / multiplier / scale;
             }
         } else if let (Some(min_effective), Some(max_effective)) = (min_effective, max_effective) {
             let effective = lmax((f32r(clamp(text_size.floor(), 1.0, 100.0) * scale) + 1e-9).floor(), 1.0);
@@ -279,7 +305,7 @@ impl TextEngine {
         } else {
             used_size = text_size;
         }
-        let result = measure(self, used_size, true, pixel_size, effective_size, false);
+        let result = measure(self, used_size, true, pixel_size, effective_size, scaled_from, false);
 
         // Measured: TextBounds is in absolute (UIScale-multiplied) px; BoundsX/Y stay local for sizing.
         // Plain text converts with the float32 reciprocal of the DPI scale (layout-probe-uiscaletext
@@ -341,7 +367,7 @@ impl TextEngine {
         let effective_size = match effective_size {
             Some(picked) => picked,
             None if pixel_size.is_some() => used_size * scale,
-            None => lmax((f32r(clamp(used_size.floor(), 1.0, 100.0) * scale) + 1e-9).floor(), 1.0),
+            None => super::layout::scaled_text_size(clamp(used_size.floor(), 1.0, 100.0), scale),
         };
         let mut measured = TextMeasure {
             text_size: used_size,
@@ -424,6 +450,8 @@ impl TextEngine {
                 pixel_size: None,
                 effective_size: None,
                 box_wrap: false,
+                scaled_from: None,
+                run_bounds: None,
             };
             if object.rich { engine.layout_rich(&params) } else { engine.layout_plain(&params) }
         };
@@ -460,8 +488,12 @@ impl TextEngine {
     /// tools/studio/layout-probe-richscaled2 .. 15, 50 000+ Studio labels). Studio does not take the
     /// largest size that fits: it bisects between the label's own TextSize and an estimate, over
     /// unscaled logical sizes, and whole sizes with no tried size in them are skipped:
-    ///  * start S0 = floor(TextSize) (a UITextSizeConstraint does not move it, -richscaled15), laid out
-    ///    at floor(S0 x DPI) px;
+    ///  * start S0 = floor(TextSize) (a UITextSizeConstraint does not move it, -richscaled15), or the largest
+    ///    `<font size>` run's when larger (the label's own size then scales as a run does, richtext.rs `scaled_run`),
+    ///    laid out at `drawn(S0 x DPI)`: S0 x DPI taken through UIScale unfloored (TM1, U09: under UIScale 1.062 an odd
+    ///    TextSize's start of floor(f32(TextSize x 1.062) x 1.5) px no longer fits a box sized for floor(S0 x 1.5) px
+    ///    drawn, so the search takes the fallback below and lands one size smaller: P5d's held-out probe 352 -> 408 of
+    ///    408 labels, layout-probe-richscaled18 717 -> 742 of 744; at UIScale 1 nothing moves);
     ///  * estimate E = S0 x sqrt(box area / area of the start layout's TextBounds), all float32, the
     ///    start laid out in the box as the label lays it out (wrapped when TextWrapped, words that do not
     ///    fit a line broken: the TextBounds Studio reports at that size; round 7, -richscaled16/17);
@@ -477,27 +509,28 @@ impl TextEngine {
     /// None when nothing tried fits (the caller takes the largest fitting drawable size) or when there
     /// is nothing to estimate from (empty text or box).
     #[allow(clippy::too_many_arguments)]
-    fn rich_scaled_size<D, F>(&mut self, text_size: f64, width: f64, height: f64, scale: f64, dpi: f64, drawn: &D, fit_box: &Box, measure: &F) -> Option<f64>
+    fn rich_scaled_size<D, F>(&mut self, text_size: f64, start: f64, width: f64, height: f64, scale: f64, dpi: f64, drawn: &D, fit_box: &Box, measure: &F) -> Option<f64>
     where
         D: Fn(f64) -> f64,
-        F: Fn(&mut TextEngine, f64, bool, Option<f64>, Option<f64>, bool) -> Arc<TextLayout>,
+        F: Fn(&mut TextEngine, f64, bool, Option<f64>, Option<f64>, Option<(f64, f64)>, bool) -> Arc<TextLayout>,
     {
         let area = f32r(width * height);
         if !(area > 0.0 && area < f64::INFINITY) {
             return None;
         }
         let unscaled = |size: f64| -> f64 { f32r(f32r(size * dpi) + f32r(0.999)).floor() };
-        let tried = |size: f64| -> f64 { drawn(unscaled(size)) };
-        let try_size = |engine: &mut TextEngine, pixels: f64| -> bool {
-            let full = measure(engine, text_size, false, Some(pixels), None, false);
+        // a tried size s: laid out at its whole unscaled px N, drawn at `drawn(N)`
+        let try_size = |engine: &mut TextEngine, size: f64| -> bool {
+            let n = unscaled(size);
+            let full = measure(engine, text_size, false, Some(drawn(n)), None, Some((n, start)), false);
             fit_box.fits(&full)
         };
 
-        let start = clamp(text_size.floor(), 1.0, 100.0);
-        let start_pixels = drawn(f32r(start * dpi).floor());
+        let start_n = f32r(start * dpi);
+        let start_pixels = drawn(start_n);
         // The start layout's TextBounds in unscaled logical px: drawn px / (DPI x UIScale), laid out in
         // the box like the label itself (wrapped, breaking words that do not fit a line, when TextWrapped).
-        let layout = measure(self, text_size, false, Some(start_pixels), None, false);
+        let layout = measure(self, text_size, false, Some(start_pixels), None, Some((start_n, start)), false);
         let start_fits = fit_box.fits(&layout);
         let unit = f32r(dpi * f32r(scale));
         let text_area = f32r(f32r(layout.width / unit) * f32r(layout.height / unit));
@@ -511,7 +544,7 @@ impl TextEngine {
             let mut found = false;
             while high - low > 1.0 && high - low < f64::INFINITY {
                 let middle = f32r((low + high) / 2.0);
-                if try_size(self, tried(middle)) {
+                if try_size(self, middle) {
                     low = middle;
                     found = true;
                     if high > start {
@@ -526,7 +559,7 @@ impl TextEngine {
         let mut low = start;
         let mut high = f32r(start * f32r(f32r(area / text_area).sqrt()));
         for _ in 0..32 {
-            if !try_size(self, tried(high)) {
+            if !try_size(self, high) {
                 break;
             }
             let next = f32r(2.0 * high - low);
@@ -536,7 +569,7 @@ impl TextEngine {
         // (An infinite estimate, from a start layout of denormal area, is not bisected.)
         while high - low > 1.0 && high - low < f64::INFINITY {
             let middle = f32r((low + high) / 2.0);
-            if try_size(self, tried(middle)) {
+            if try_size(self, middle) {
                 low = middle;
             } else {
                 high = middle;

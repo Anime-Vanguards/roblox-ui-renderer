@@ -1143,6 +1143,10 @@ fn text_lines(
                         Some(drawn) if ellipsis && glyph_size == size => drawn.floor().max(1.0),
                         _ => glyph_size,
                     };
+                    // text a UIScale floors to 0 px draws nothing (text/layout.rs scaled_text_size)
+                    if glyph_size == 0.0 {
+                        continue;
+                    }
                     let font_index = registry.font_index(text, glyph.face);
                     let face_ppem = ppem(&text.face(glyph.face).font, glyph_size);
                     let mut entry = Vec::with_capacity(if rich { 5 } else { 4 });

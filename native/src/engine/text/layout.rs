@@ -152,6 +152,12 @@ pub struct LayoutParams<'a> {
     /// A plain TextBox's wrap (`wrap_paragraph`): whitespace that does not fit starts the next line. Rich
     /// layouts ignore it.
     pub box_wrap: bool,
+    /// Rich TextScaled: the whole unscaled px size N the text is tried or drawn at (`TextEngine::rich_scaled_size`) and the
+    /// search's start S0 (floor(TextSize)): its `<font size>` runs scale by N / S0 (richtext.rs `run_pixels`). None otherwise.
+    pub scaled_from: Option<(f64, f64)>,
+    /// A UITextSizeConstraint's pixel range (floor(MinTextSize x DPI), floor(MaxTextSize x DPI)), to which rich text's
+    /// `<font size>` runs are clamped (richtext.rs `run_pixels`). None otherwise.
+    pub run_bounds: Option<(f64, f64)>,
 }
 
 impl<'a> LayoutParams<'a> {
@@ -172,6 +178,8 @@ impl<'a> LayoutParams<'a> {
             pixel_size: None,
             effective_size: None,
             box_wrap: false,
+            scaled_from: None,
+            run_bounds: None,
         }
     }
 }
@@ -292,12 +300,21 @@ pub fn size_multiplier(family: Option<&str>) -> f64 {
     }
 }
 
+/// The UIScale'd TextSize E = floor(f32(TextSize x UIScale)) (`integer` the TextSize floored into 1 .. 100). It goes down
+/// to 0: measured (sim client 0.747, U09's tiny-text probe: TextSize 1, 2, 3 and 5 under UIScale 0.1 .. 1 at 1x, 1.5x and
+/// 3x, plain and rich, SourceSansPro and LegacyArial; 192 labels) a size UIScale floors to 0 draws nothing and reports
+/// TextBounds of a 0 px line (plain "Hg" 1 x 0 device px, rich 1 x 1). A UIScale of 0 or NaN keeps 1 (not measured).
+pub fn scaled_text_size(integer: f64, scale: f64) -> f64 {
+    let effective = (f32r(integer * scale) + 1e-9).floor();
+    if scale > 0.0 && effective >= 0.0 { effective } else { lmax(effective, 1.0) }
+}
+
 /// `TextLayout.SizeFor`. Measured (198 samples): under UIScale the size is floor(floor(TextSize *
 /// UIScale) * DPI), i.e. the scaled TextSize is floored in logical px before the DPI scale (the
 /// product in float32). Returns (integer TextSize, pixel size).
 pub fn size_for(text_size: f64, pixel_scale: f64, family: Option<&str>, scale: Option<f64>, effective_size: Option<f64>) -> (f64, f64) {
     let integer = clamp(text_size.floor(), 1.0, 100.0);
-    let effective = effective_size.unwrap_or_else(|| lmax((f32r(integer * scale.unwrap_or(1.0)) + 1e-9).floor(), 1.0));
+    let effective = effective_size.unwrap_or_else(|| scaled_text_size(integer, scale.unwrap_or(1.0)));
     let multiplier = size_multiplier(family);
     (integer, (effective * multiplier * pixel_scale + 1e-9).floor())
 }
@@ -307,7 +324,7 @@ pub fn size_for(text_size: f64, pixel_scale: f64, family: Option<&str>, scale: O
 /// glyph quad scaled by this size over the floored one about the glyph's pen point.
 pub fn quad_size_for(text_size: f64, pixel_scale: f64, family: Option<&str>, scale: Option<f64>, effective_size: Option<f64>) -> f64 {
     let integer = clamp(text_size.floor(), 1.0, 100.0);
-    let effective = effective_size.unwrap_or_else(|| lmax((f32r(integer * scale.unwrap_or(1.0)) + 1e-9).floor(), 1.0));
+    let effective = effective_size.unwrap_or_else(|| scaled_text_size(integer, scale.unwrap_or(1.0)));
     effective * size_multiplier(family) * pixel_scale
 }
 
@@ -324,7 +341,10 @@ pub fn rich_size_for(text_size: f64, pixel_scale: f64, family: Option<&str>, sca
     }
     let integer = clamp(text_size.floor(), 1.0, 100.0);
     let ui_scale = f32r(scale.unwrap_or(1.0));
-    let effective = lmax((f32r(integer * ui_scale) + 1e-9).floor(), 1.0);
+    let effective = scaled_text_size(integer, ui_scale);
+    if effective == 0.0 {
+        return (0.0, 0.0);
+    }
     let multiplier = size_multiplier(family);
     let unscaled = f32r(effective / ui_scale);
     let rescaled = f32r(unscaled * ui_scale);
@@ -1179,7 +1199,9 @@ impl TextEngine {
             let (x_scale, _) = scales(&font, size);
             let mut pen = 0.0;
             for glyph in glyphs.iter_mut() {
-                glyph.advance = match self.fonts.hinted_advance(glyph.face, size, glyph.glyph) {
+                // (text a UIScale floors to 0 px, `scaled_text_size`, has no hinted size: its approximation, quietly)
+                let hinted = if size > 0.0 { self.fonts.hinted_advance(glyph.face, size, glyph.glyph) } else { None };
+                glyph.advance = match hinted {
                     Some(hinted) => hinted,
                     None => (idiv((font.advance(glyph.glyph) as f64).abs() * x_scale + 32768.0, 65536.0) / 64.0).ceil(),
                 };
@@ -1208,7 +1230,8 @@ impl TextEngine {
     pub(crate) fn layout_core(&mut self, params: &LayoutParams, prepared: Option<&Prepared>, runs: Option<&Arc<Vec<super::richtext::Run>>>) -> Arc<TextLayout> {
         let (_, mut size) = size_for(params.text_size, params.pixel_scale, Some(params.family), params.scale, params.effective_size);
         if let Some(pixel_size) = params.pixel_size {
-            size = lmax(pixel_size.floor(), 1.0);
+            // (0 only for a rich size its UIScale floors to 0: `scaled_text_size`)
+            size = if pixel_size == 0.0 { 0.0 } else { lmax(pixel_size.floor(), 1.0) };
         }
         let max_width = if params.wrapped { params.max_width.map(|width| lmax(width, 0.0)) } else { None };
         let max_height = if params.wrapped { params.max_height.map(|height| lmax(height, 0.0)) } else { None };

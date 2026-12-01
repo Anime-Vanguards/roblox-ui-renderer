@@ -347,6 +347,8 @@ fn run_case(engine: &mut TextEngine, faces: &mut Faces, case: &Map<String, Value
                 pixel_size: opt(params, "px"),
                 effective_size: opt(params, "es"),
                 box_wrap: false,
+                scaled_from: None,
+                run_bounds: None,
             };
             let result = engine.layout(&layout, boolean(case, "rich"));
             canon_layout(engine, faces, &result)
@@ -700,6 +702,8 @@ fn replay_corpus(subpixel: bool, recorded: &str) {
                 pixel_size: opt(params, "px"),
                 effective_size: opt(params, "es"),
                 box_wrap: false,
+                scaled_from: None,
+                run_bounds: None,
             };
             (layout, *rich)
         })

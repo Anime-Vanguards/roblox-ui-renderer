@@ -497,7 +497,43 @@ pub(crate) struct ParsedEntry {
     pub valid: bool,
 }
 
+/// Rich TextScaled with `<font size>` runs (`LayoutParams::scaled_from`): the search runs on the largest of the label's
+/// start size S0 (floor(TextSize)) and its runs' sizes, the `reference`; when it tries N unscaled px, a run of size `size`
+/// (or the label's own S0) is laid out at round(size x N / reference) whole unscaled px. Measured (sim client 0.747, U09's
+/// rich TextScaled probes at 1x, 1.5x and 3x, two captures each): "Hello<font size="40">  </font>|" in a box 82.5 tall
+/// picks a line 82 tall, its spaces drawn 82 logical px and "Hello" 49 (rur kept the runs at 40 and fitted "Hello"
+/// alone). "Ab<font size=S>cd</font>" (S 12 .. 60 beside TextSize 24, boxes 30 .. 75 tall): 31 and 29 of 32 TextBounds at
+/// 1.5x and 3x, the rest one device px narrower; the share floored or not rounded fits fewer (9 / 8 of the 20 other cells).
+pub(crate) fn scaled_run(size: f64, n: f64, reference: f64) -> f64 {
+    f32r(f32r(size * n) / reference).round()
+}
+
+/// The pixel size of a `<font size>` run: floor(size x UIScale x DPI), all float32; under rich TextScaled its share of the
+/// size tried (`scaled_run`), drawn as the label's own size is (layout.rs `rich_scaled_pixels`, without the face's size
+/// multiplier, as a run's size always is); clamped to a UITextSizeConstraint's range (`LayoutParams::run_bounds`).
+fn run_pixels(run_size: f64, params: &LayoutParams, scale: f64) -> f64 {
+    let dpi = params.pixel_scale;
+    let px = match params.scaled_from {
+        Some((n, reference)) => f32r(f32r(f32r(scaled_run(run_size, n, reference) / dpi) * scale) * dpi).floor(),
+        None => f32r(f32r(run_size * scale) * dpi).floor(),
+    };
+    let px = lmax(px, 1.0);
+    match params.run_bounds {
+        Some((low, high)) => px.clamp(low, high),
+        None => px,
+    }
+}
+
 impl TextEngine {
+    /// The largest `<font size>` of a rich text's runs (None for none, or for markup a client rejects).
+    pub(crate) fn largest_run_size(&mut self, source: &[u8]) -> Option<f64> {
+        let parsed = self.cached_parse(source);
+        if !parsed.valid {
+            return None;
+        }
+        parsed.runs.iter().filter_map(|run| run.style.size).reduce(f64::max)
+    }
+
     fn cached_parse(&mut self, source: &[u8]) -> Arc<ParsedEntry> {
         if let Some(found) = self.rich_parse_cache.get(source) {
             return found.clone();
@@ -542,6 +578,7 @@ impl TextEngine {
         if let Some(pixel_size) = params.pixel_size {
             base_size = lmax(pixel_size.floor(), 1.0);
         }
+        let tiny = base_size == 0.0;
         let scale = f32r(params.scale.unwrap_or(1.0));
 
         let mut hasher = KeyHasher::new();
@@ -552,8 +589,15 @@ impl TextEngine {
         hasher.u64(params.weight.to_bits());
         hasher.bytes(params.style.as_bytes());
         hasher.bytes(params.text);
+        // (sized runs scale with a rich TextScaled size and clamp to a UITextSizeConstraint: `run_pixels`)
+        let (n, start) = params.scaled_from.map_or((u64::MAX, u64::MAX), |(n, start)| (n.to_bits(), start.to_bits()));
+        let (low, high) = params.run_bounds.map_or((u64::MAX, u64::MAX), |(low, high)| (low.to_bits(), high.to_bits()));
+        let run_key = [n, start, low, high];
+        for value in run_key {
+            hasher.u64(value);
+        }
         let hash = hasher.finish();
-        let key = (base_size.to_bits(), scale.to_bits(), params.pixel_scale.to_bits(), params.weight.to_bits());
+        let key = (base_size.to_bits(), scale.to_bits(), params.pixel_scale.to_bits(), params.weight.to_bits(), run_key);
         let mut shaped = None;
         if let Some(bucket) = self.rich_shape_cache.get(&hash) {
             for entry in bucket {
@@ -602,8 +646,9 @@ impl TextEngine {
             empty_height,
             // Measured (Roblox 0.747 client, 1.5x: TextSize 1, sizes UIScale floors to 1 px, a <font size="1"> line,
             // LineHeight 2; 24 of 24 values): a rich line of 1 px glyphs is 2 px tall (plain text: 1 px); a size
-            // TextScaled picks keeps its 1 px line (rich TextScaled in 1 .. 1.5 px boxes)
-            min_line: if params.pixel_size.is_none() { 2.0 } else { 0.0 },
+            // TextScaled picks keeps its 1 px line (rich TextScaled in 1 .. 1.5 px boxes). A line of 0 px glyphs (a size
+            // its UIScale floors to 0, `scaled_text_size`) is 1 px tall (U09: 1.5x and 3x, 48 labels).
+            min_line: if params.pixel_size.is_some() { 0.0 } else if tiny { 1.0 } else { 2.0 },
         };
         let runs = parsed.runs.clone();
         self.layout_core(&copy, Some(&prepared), Some(&runs))
@@ -624,7 +669,7 @@ impl TextEngine {
             let font_style = style.run_style(params.style);
             let mut size = base_size;
             if let Some(run_size) = style.size {
-                size = lmax(f32r(f32r(run_size * scale) * params.pixel_scale).floor(), 1.0);
+                size = run_pixels(run_size, params, scale);
             }
             let face = self.fonts.get_face(family, weight, font_style);
             if index > 0 {

@@ -907,6 +907,120 @@ fn canvas_children_size_against_the_frames_insets() {
     assert!(compared >= 1100, "only {compared} rects compared");
 }
 
+/// Rich TextScaled whose start size fits its box (TM1): the start is laid out at S0 x DPI drawn through the UIScale
+/// unfloored, so under UIScale 1.062 an odd TextSize whose start no longer fits the box (sized for floor(S0 x 1.5) px
+/// drawn) takes the fallback search and one size less, as a 0.747 client does (P5d's held-out probe at 1.5x: FredokaOne
+/// labels a quarter or three quarters of a device px taller than that line; 408 of 408, 352 before). Needs Studio's fonts.
+#[test]
+fn a_rich_scaled_start_is_drawn_through_the_uiscale_unfloored() {
+    if crate::engine::text::fonts::discover_content_root().is_none() {
+        return;
+    }
+    // (UIScale, text, TextSize, extra quarter px: the client's TextBounds)
+    let cases = [
+        (1.0, "Locked", 9, 1, (27.0, 10.0)),
+        (1.0, "Mystery", 41, 1, (138.0, 42.0)),
+        (1.062, "Locked", 9, 1, (27.0, 9.0)),
+        (1.062, "Locked", 9, 2, (27.0, 9.0)),
+        (1.062, "Locked", 13, 1, (41.0, 14.0)),
+        (1.062, "Hi", 11, 1, (10.0, 11.0)),
+        (1.062, "Mystery", 17, 2, (60.0, 18.0)),
+        (1.062, "Mystery", 41, 1, (143.0, 43.0)),
+    ];
+    let mut source = String::from("return function(Target)\nlocal Face = Font.new('rbxasset://fonts/families/FredokaOne.json')\nlocal Labels = {}\n");
+    for (index, (scale, text, size, extra, _)) in cases.iter().enumerate() {
+        source.push_str(&format!(
+            "do local Holder = Instance.new('Frame') Holder.Size = UDim2.fromOffset(1000, 1000) Holder.BackgroundTransparency = 1 Holder.Parent = Target\n\
+             if {scale} ~= 1 then local U = Instance.new('UIScale') U.Scale = {scale} U.Parent = Holder end\n\
+             local Px = math.floor((math.floor({size} * 1.5) / 1.5) * {scale} * 1.5)\n\
+             local L = Instance.new('TextLabel') L.Size = UDim2.new(0.4, 0, (Px + {quarter}) / 1.5 / {scale} / 1000, 0)\n\
+             L.BackgroundTransparency = 1 L.FontFace = Face L.RichText = true L.Text = '{text}' L.TextSize = {size}\n\
+             L.TextScaled = true L.TextWrapped = true L.Parent = Holder Labels[{index}] = L end\n",
+            quarter = if *extra == 1 { 0.25 } else { 0.75 },
+            index = index + 1,
+        ));
+    }
+    source.push_str("task.delay(0.1, function() for I, L in Labels do print(string.format('bounds %d %g %g', I, L.TextBounds.X, L.TextBounds.Y)) end end)\nend");
+    let lines = run_in(&source, 1.5, 1.0, None, Some((1200.0, 900.0)));
+    let got: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: bounds ")).collect();
+    let want: Vec<String> = cases.iter().enumerate().map(|(index, case)| format!("{} {} {}", index + 1, case.4.0, case.4.1)).collect();
+    assert_eq!(got, want);
+}
+
+/// The fixtures of TextScaled sizes, text a UIScale shrinks below 1 px and rich TextScaled with `<font size>` runs, every
+/// label's TextBounds against a 0.747 client's at device scales 1, 1.5 and 3 (data/studio/text-scaled-sizes.json, exact
+/// values rounded up as TextBounds are): plain TextScaled searches whole sizes drawn from 3 up and otherwise takes a 1 px
+/// line (measure.rs), a size a UIScale floors to 0 is 0 (layout.rs `scaled_text_size`), a rich search runs on its largest
+/// run and scales the others by their share (richtext.rs `scaled_run`), runs clamp to a UITextSizeConstraint. The labels
+/// `OPEN` names are known differences (notes/text.md "TextScaled sizes and sized runs (U09)"). Needs Studio's fonts.
+#[test]
+fn text_scaled_sizes_match_a_client() {
+    if crate::engine::text::fonts::discover_content_root().is_none() {
+        return;
+    }
+    // rich TextScaled in boxes under 2 px (RICH-SCALED-TINY), wrapped lines ending in a larger sized run's spaces
+    // (RICH-WRAP-SPACE), and the share of a sized run one device px off (RICH-RUN-SHARE)
+    const OPEN: [(&str, &str); 9] = [
+        ("text-probe-tiny", "/C_SSP_h"),
+        ("text-probe-tiny", "/E_r_"),
+        ("text-probe-richscaled-runs", "/wrap40_"),
+        ("text-probe-richscaled-runs", "/glyph12_scaled/"),
+        ("text-probe-richscaled-runs", "/space40ts48_scaled/"),
+        ("text-probe-richscaled-runs", "/space40narrow_scaled/"),
+        ("text-probe-richscaled-runs", "/tab40_scaled/"),
+        ("text-probe-richscaled-runs2", "/W"),
+        ("text-probe-richscaled-runs2", "/G_"),
+    ];
+    let fixtures = [
+        ("text-probe-tiny", include_str!("../../../../fixtures/text-probe-tiny.luau")),
+        ("text-probe-scaled-steps", include_str!("../../../../fixtures/text-probe-scaled-steps.luau")),
+        ("text-probe-richscaled-runs", include_str!("../../../../fixtures/text-probe-richscaled-runs.luau")),
+        ("text-probe-richscaled-runs2", include_str!("../../../../fixtures/text-probe-richscaled-runs2.luau")),
+    ];
+    let data: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/text-scaled-sizes.json")).expect("measurements");
+    let (mut compared, mut misses, mut open) = (0, Vec::new(), 0);
+    for (scale, sets) in data["scales"].as_object().unwrap() {
+        for (name, source) in fixtures {
+            let Some(want) = sets.get(name).and_then(|want| want.as_object()) else { continue };
+            let probe = format!(
+                "local Fixture = (function() {source} end)()\n\
+                 return function(Target)\n\
+                 Fixture(Target)\n\
+                 task.delay(0.1, function()\n\
+                 for _, Object in Target:GetDescendants() do\n\
+                 if Object:IsA('TextLabel') then\n\
+                 local Path, At = '', Object\n\
+                 while At ~= Target do Path = '/' .. At.Name .. Path At = At.Parent end\n\
+                 print(string.format('bounds %s %.9g %.9g', Path, Object.TextBounds.X, Object.TextBounds.Y))\n\
+                 end end end) end"
+            );
+            let lines = run_in(&probe, scale.parse().unwrap(), 1.0, None, Some((1200.0, 900.0)));
+            let got: std::collections::HashMap<&str, (f64, f64)> = lines
+                .iter()
+                .filter_map(|line| line.strip_prefix("print: bounds "))
+                .filter_map(|line| {
+                    let mut parts = line.split(' ');
+                    Some((parts.next()?, (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?)))
+                })
+                .collect();
+            for (path, bounds) in want {
+                let client = [bounds[0].as_f64().unwrap(), bounds[1].as_f64().unwrap()].map(|v| (v - 1e-4).ceil());
+                let ours = got.get(path.as_str()).unwrap_or_else(|| panic!("{name} {path} not printed at {scale}x"));
+                compared += 1;
+                if client != [ours.0, ours.1] {
+                    if OPEN.iter().any(|(fixture, prefix)| *fixture == name && path.starts_with(prefix)) {
+                        open += 1;
+                    } else {
+                        misses.push(format!("{name} {path} at {scale}x: client {client:?}, ours {ours:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{} of {compared} TextBounds differ from the client's:\n{}", misses.len(), misses.join("\n"));
+    assert!(compared >= 2900 && open <= 120, "{compared} compared, {open} open");
+}
+
 /// The first TextBounds read after a write that lays a label's text out again (pass.rs `holds_text_bounds`), every line of
 /// fixtures/text-probe-first-read.luau against a 0.747 client's at device scales 1, 1.5 and 2 (data/studio/text-first-read.json).
 /// The widths decide which reads are stale, so it needs Studio's fonts.

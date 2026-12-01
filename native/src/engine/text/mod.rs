@@ -98,7 +98,7 @@ pub(crate) struct ShapeEntry {
 }
 
 pub(crate) struct RichShapeEntry {
-    pub key: (u64, u64, u64, u64),
+    pub key: (u64, u64, u64, u64, [u64; 4]),
     pub family: Box<str>,
     pub style: Box<str>,
     pub text: Box<[u8]>,
