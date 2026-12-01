@@ -5680,7 +5680,9 @@ case("hnormal", 200, 100, 12, true, 0, { { 3, 50 } })
 /// gamepad connected, rur D3's st_ev probe, two sessions identical): the selection's moves and the direction its signals
 /// carry, UserInputService's InputChanged / InputEnded and gameProcessed, re-arming, overrides, groups and skipped
 /// candidates. Every answer is the client's. (GuiState is left out: the client sets the new selection's Hover before its
-/// SelectionChanged, for the D-pad as for the stick, and rur after; backlog IN3d.)
+/// SelectionChanged, for the D-pad as for the stick, and rur after; backlog IN3d.) D3's place loaded the default PlayerModule,
+/// whose gamepad controls bind Thumbstick1 and sink it once a gamepad is connected (U-CAS-NAV-CANCEL's diag_empty, two sessions:
+/// moveThumbstick, every push gameProcessed with nothing ever selected): the test binds it as they do.
 #[test]
 fn thumbstick_pushes_match_a_client() {
     let (lua, engine) = start(800.0, 600.0);
@@ -5691,6 +5693,9 @@ fn thumbstick_pushes_match_a_client() {
 local GuiService = game:GetService("GuiService")
 local UIS = game:GetService("UserInputService")
 local PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+game:GetService("ContextActionService"):BindAction("moveThumbstick", function()
+	return Enum.ContextActionResult.Sink
+end, false, Enum.KeyCode.Thumbstick1)
 local Gui = Instance.new("ScreenGui")
 Gui.IgnoreGuiInset = true
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -5723,8 +5728,7 @@ local function Btn(Name, X, Y, W, H, Parent, Props)
 	return O
 end
 local function Clear()
-	-- (as D3's st_ev clears: the buttons go, and the selected one with them; no script clears the selection, which keeps the
-	-- navigation holding Thumbstick1)
+	-- (as D3's st_ev clears: the buttons go, and the selected one with them; no script clears the selection)
 	for _, Child in Gui:GetChildren() do
 		Child:Destroy()
 	end
@@ -5782,7 +5786,8 @@ for _, Degrees in { 0, 30, 45, 60, 90, 135, 180, 200, 270, 315, 340 } do
 end
 Check("picks", table.concat(Picks, " "), "0:R/Right 30:UR/Right 45:UR/Right 60:C/- 90:U/Up 135:UL/Left 180:L/Left 200:DL/Left 270:Dn/Down 315:DR/Right 340:DR/Right")
 
--- gameProcessed: Thumbstick1 always, Thumbstick2 never; nothing selected, navigation off, nowhere to go
+-- gameProcessed: Thumbstick1 always (moveThumbstick sinks what the navigation leaves), Thumbstick2 never; nothing selected,
+-- navigation off, nowhere to go
 C = Ring()
 Select(nil)
 Stick(1, 0)
@@ -6960,8 +6965,8 @@ local function take(label)
 	Flush()
 	local kept = {}
 	for _, e in Events do
-		-- (as the kit's lines are kept: the wheel's actions going back to 0 drop out, and a selection's Cancels)
-		if not string.find(e, "^aWheel%.State %-?0$") and not string.find(e, "^CAS%.%w+:Cancel") then
+		-- (as the kit's lines are kept: the wheel's actions going back to 0 drop out)
+		if not string.find(e, "^aWheel%.State %-?0$") then
 			table.insert(kept, e)
 		end
 	end
@@ -7319,6 +7324,417 @@ CAS:UnbindAllActions()
 "##,
     );
     if let Err(message) = result {
+        panic!("{message}");
+    }
+}
+
+/// The kit's VirtualInputManager calls and `connect` for the U-CAS-NAV-CANCEL cases, which then read as the kit's
+const NAV_KIT_SHIM: &str = r##"
+local function connect(signal, fn)
+	signal:Connect(fn)
+end
+local VIM = {
+	HandleGamepadConnect = function() end,
+	HandleGamepadDisconnect = function() end,
+	HandleGamepadButtonInput = function(_, _, code, value)
+		key(value == 1, code)
+	end,
+	HandleGamepadAxisInput = function(_, _, code, x, y)
+		Dispatch({ type = "stick", x = x, y = y, stick = if code == Enum.KeyCode.Thumbstick2 then 2 else 1 })
+	end,
+}
+"##;
+
+/// U01's stack3 (two 0.747 sessions): a selection's start cancels the game's top binding of each navigation key, in the
+/// client's order, before SelectedObject's Changed; a moved selection cancels nothing; a script's clear lets them go and the
+/// next selection cancels again; a binding made during the selection gets no D-pad press. Not followed: the client moved the
+/// destroyed selection to the other button, where rur drops it (backlog SELECTION-DESTROY-RESELECT), so the case stops there.
+#[test]
+fn a_selections_start_cancels_the_navigation_bindings() {
+    let after_the_destroy = [
+        "destroy the selected one", "after the destroy", "selected Two", "dropped: stick right", "dropped: stick rest", "dropped: DPadRight down", "dropped: DPadRight up",
+        "dropped: Left down", "dropped: Left up", "bound after the drop", "select two after the drop", "clear 2", "cleared 2: stick right", "cleared 2: stick rest",
+    ];
+    let body = format!(
+        "{NAV_KIT_SHIM}{}",
+        r##"
+local KC = Enum.KeyCode
+VIM:HandleGamepadConnect(0)
+frames(10)
+watchUIS()
+local g = screen("S")
+local one = make("TextButton", g, { Name = "One", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 100) })
+local two = make("TextButton", g, { Name = "Two", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 100) })
+connect(GuiService:GetPropertyChangedSignal("SelectedObject"), function()
+	ev("Selected " .. tostring(GuiService.SelectedObject))
+end)
+local Codes = {
+	"Left", "Right", "Up", "Down", "W", "A", "S", "D", "DPadLeft", "DPadRight", "DPadUp", "DPadDown", "Thumbstick1", "Thumbstick2",
+	"ButtonA", "ButtonB", "ButtonX", "ButtonY", "ButtonSelect", "ButtonStart", "ButtonL1", "ButtonR1", "ButtonL2", "ButtonR2",
+	"ButtonL3", "ButtonR3", "Return", "KeypadEnter", "Escape", "Backspace", "Tab", "Space", "Q", "E",
+}
+local function bindAll()
+	CAS:UnbindAllActions()
+	for _, name in Codes do
+		CAS:BindAction(name, function(n, s)
+			ev(`CAS.{n}:{s.Name}`)
+			return Pass
+		end, false, KC[name])
+	end
+end
+local function pad(down, code)
+	VIM:HandleGamepadButtonInput(0, code, if down then 1 else 0)
+end
+local function padTap(label, code)
+	pad(true, code)
+	take(label .. " down")
+	pad(false, code)
+	take(label .. " up")
+end
+local function stick(x, y)
+	VIM:HandleGamepadAxisInput(0, KC.Thumbstick1, x, y, 0)
+end
+local function stickTap(label)
+	stick(0.9, 0)
+	take(label .. " stick right")
+	stick(0, 0)
+	take(label .. " stick rest")
+end
+frames(5)
+GuiService.SelectedObject = nil
+take("start")
+bindAll()
+take("bound")
+stickTap("unselected:")
+GuiService.SelectedObject = one
+take("select one")
+GuiService.SelectedObject = two
+take("select two")
+GuiService.SelectedObject = nil
+take("clear")
+stickTap("cleared:")
+GuiService.SelectedObject = one
+take("select one again")
+CAS:BindAction("late", function(n, s)
+	ev("CAS.late:" .. s.Name)
+	return Pass
+end, false, KC.DPadDown)
+take("bind late DPadDown")
+padTap("late:", KC.DPadDown)
+log("selected " .. tostring(GuiService.SelectedObject))
+GuiService.SelectedObject = one
+take("select one 3")
+GuiService.SelectedObject = nil
+CAS:UnbindAllActions()
+"##
+    );
+    if let Err(message) = context_action_case_skipping("stack3", &after_the_destroy, &body) {
+        panic!("{message}");
+    }
+}
+
+/// U-CAS-NAV-CANCEL's nav4 (two 0.747 sessions): the Cancels come inside the write, their handlers reading the new selection,
+/// with no gamepad connected too, for ButtonSelect's pick and GuiService:Select alike; only each key's top binding gets one; a
+/// binding of several keys, a UserInputType or a PlayerActions item gets one for each key; a handler's binds and unbinds count;
+/// GuiNavigationEnabled false starts none and holds nothing; a binding made during the selection gets no D-pad press whatever
+/// its priority; a selection gone with its object lets the inputs go, and the next selection cancels again.
+#[test]
+fn a_selections_cancels_follow_the_bindings_as_in_a_client() {
+    let body = format!(
+        "{NAV_KIT_SHIM}{}",
+        r##"
+local KC = Enum.KeyCode
+local Nav = { "ButtonA", "Thumbstick1", "Left", "DPadUp", "DPadDown", "DPadLeft", "Right", "D", "DPadRight", "Up", "A", "W", "S" }
+local Others = { "Down", "Thumbstick2", "ButtonB", "Return", "Space" }
+frames(5)
+GuiService.SelectedObject = nil
+watchUIS()
+local g = screen("S")
+local one = make("TextButton", g, { Name = "One", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 100) })
+local two = make("TextButton", g, { Name = "Two", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 100) })
+connect(GuiService:GetPropertyChangedSignal("SelectedObject"), function()
+	ev("Selected " .. tostring(GuiService.SelectedObject))
+end)
+local function h(name, state, io)
+	if state == Enum.UserInputState.Cancel then
+		ev(`CAS.{name}:Cancel sel={tostring(GuiService.SelectedObject)}`)
+	else
+		ev(`CAS.{name}:{state.Name}`, io)
+	end
+	return Pass
+end
+local function bindNamed(list)
+	for _, name in list do
+		CAS:BindAction(name, h, false, KC[name])
+	end
+end
+local function bindAll()
+	CAS:UnbindAllActions()
+	bindNamed(Nav)
+	bindNamed(Others)
+end
+local function pad(down, code)
+	VIM:HandleGamepadButtonInput(0, code, if down then 1 else 0)
+end
+local function padTap(label, code)
+	pad(true, code)
+	take(label .. " down")
+	pad(false, code)
+	take(label .. " up")
+end
+local function stickTap(label)
+	VIM:HandleGamepadAxisInput(0, KC.Thumbstick1, 0.9, 0, 0)
+	take(label .. " stick right")
+	VIM:HandleGamepadAxisInput(0, KC.Thumbstick1, 0, 0, 0)
+	take(label .. " stick rest")
+end
+local function choose(label, target)
+	GuiService.SelectedObject = target
+	ev("(after the write)")
+	take(label)
+end
+
+bindAll()
+take("A bound")
+choose("A select one", one)
+choose("A select two", two)
+choose("A clear", nil)
+
+VIM:HandleGamepadConnect(0)
+frames(10)
+take("B connected")
+choose("B select one", one)
+choose("B clear", nil)
+padTap("B ButtonSelect pick:", KC.ButtonSelect)
+log("B selected " .. tostring(GuiService.SelectedObject))
+padTap("B ButtonSelect clear:", KC.ButtonSelect)
+log("B selected " .. tostring(GuiService.SelectedObject))
+GuiService:Select(g)
+ev("(after Select)")
+take("B GuiService:Select")
+choose("B clear 2", nil)
+
+CAS:UnbindAllActions()
+CAS:BindActionAtPriority("lowLeft", h, false, 1000, KC.Left)
+CAS:BindActionAtPriority("highLeft", h, false, 3000, KC.Left)
+CAS:BindActionAtPriority("highRight", h, false, 3000, KC.Right)
+CAS:BindActionAtPriority("lowRight", h, false, 1000, KC.Right)
+CAS:BindAction("up1", h, false, KC.Up)
+CAS:BindAction("up2", h, false, KC.Up)
+take("C bound")
+choose("C select one", one)
+choose("C clear", nil)
+
+CAS:UnbindAllActions()
+CAS:BindAction("keyboard", h, false, Enum.UserInputType.Keyboard)
+take("D1 bound")
+choose("D1 select one", one)
+choose("D1 clear", nil)
+CAS:UnbindAllActions()
+CAS:BindAction("gamepad", h, false, Enum.UserInputType.Gamepad1)
+take("D2 bound")
+choose("D2 select one", one)
+choose("D2 clear", nil)
+CAS:UnbindAllActions()
+CAS:BindAction("forward", h, false, Enum.PlayerActions.CharacterForward)
+CAS:BindAction("backward", h, false, Enum.PlayerActions.CharacterBackward)
+CAS:BindAction("left", h, false, Enum.PlayerActions.CharacterLeft)
+CAS:BindAction("jump", h, false, Enum.PlayerActions.CharacterJump)
+take("D3 bound")
+choose("D3 select one", one)
+choose("D3 clear", nil)
+CAS:UnbindAllActions()
+CAS:BindAction("wasd", h, false, KC.W, KC.A, KC.S, KC.D)
+CAS:BindAction("text", h, false, "w", "a")
+CAS:BindAction("mouse", h, false, Enum.UserInputType.MouseButton1, Enum.UserInputType.MouseMovement)
+take("D4 bound")
+choose("D4 select one", one)
+choose("D4 clear", nil)
+
+CAS:UnbindAllActions()
+bindNamed(Nav)
+CAS:BindAction("Left", function(name, state)
+	ev(`CAS.Left:{state.Name}`)
+	if state == Enum.UserInputState.Cancel then
+		CAS:UnbindAction("Right")
+		CAS:BindAction("newUp", h, false, KC.Up)
+		ev("(Left's handler done)")
+	end
+	return Pass
+end, false, KC.Left)
+take("E bound")
+choose("E select one", one)
+choose("E clear", nil)
+
+bindAll()
+GuiService.GuiNavigationEnabled = false
+take("F bound, navigation off")
+choose("F select one", one)
+stickTap("F selected:")
+choose("F clear", nil)
+GuiService.GuiNavigationEnabled = true
+take("F navigation on")
+
+bindAll()
+choose("G select one", one)
+CAS:BindActionAtPriority("highDPadUp", h, false, 3000, KC.DPadUp)
+take("G bound high DPadUp")
+padTap("G DPadUp:", KC.DPadUp)
+tap("G Down:", KC.Down)
+tap("G Up:", KC.Up)
+choose("G clear", nil)
+take("G cleared")
+
+g:Destroy()
+local g2 = screen("S2")
+local solo = make("TextButton", g2, { Name = "Solo", Position = UDim2.fromOffset(100, 300), Size = UDim2.fromOffset(100, 100) })
+bindAll()
+take("H bound")
+choose("H select solo", solo)
+solo:Destroy()
+take("H destroy solo")
+frames(3)
+take("H after the destroy")
+log("H selected " .. tostring(GuiService.SelectedObject))
+stickTap("H dropped:")
+choose("H nil write", nil)
+stickTap("H after the nil write:")
+local solo2 = make("TextButton", g2, { Name = "Solo2", Position = UDim2.fromOffset(300, 300), Size = UDim2.fromOffset(100, 100) })
+choose("H select solo2", solo2)
+choose("H clear", nil)
+stickTap("H cleared:")
+choose("H select solo2 again", solo2)
+choose("H clear 2", nil)
+VIM:HandleGamepadDisconnect(0)
+frames(5)
+CAS:UnbindAllActions()
+"##
+    );
+    if let Err(message) = context_action_case("nav4", &body) {
+        panic!("{message}");
+    }
+}
+
+/// U-CAS-NAV-CANCEL's nav5 (two 0.747 sessions): every KeyCode bound alone shows the navigation's 18 keys in their order; each
+/// UserInputType, PlayerActions item and string bound alone gets a Cancel for each key it covers; GuiNavigationEnabled switched
+/// during a selection starts no Cancels either way, and the navigation holds the stick and the D-pad only while it is true.
+#[test]
+fn a_selections_cancels_cover_the_navigation_keys_as_in_a_client() {
+    let body = format!(
+        "{NAV_KIT_SHIM}{}",
+        r##"
+local KC = Enum.KeyCode
+local Nav = { "ButtonA", "Thumbstick1", "Left", "DPadUp", "DPadDown", "DPadLeft", "Right", "D", "DPadRight", "Up", "A", "W", "S" }
+frames(5)
+GuiService.SelectedObject = nil
+GuiService.GuiNavigationEnabled = true
+VIM:HandleGamepadConnect(0)
+frames(10)
+watchUIS()
+local g = screen("S")
+local one = make("TextButton", g, { Name = "One", Position = UDim2.fromOffset(100, 100), Size = UDim2.fromOffset(100, 100) })
+local two = make("TextButton", g, { Name = "Two", Position = UDim2.fromOffset(300, 100), Size = UDim2.fromOffset(100, 100) })
+connect(GuiService:GetPropertyChangedSignal("SelectedObject"), function()
+	ev("Selected " .. tostring(GuiService.SelectedObject))
+end)
+local function h(name, state, io)
+	if state == Enum.UserInputState.Cancel then
+		ev(`CAS.{name}:Cancel`)
+	else
+		ev(`CAS.{name}:{state.Name}`, io)
+	end
+	return Pass
+end
+local function pad(down, code)
+	VIM:HandleGamepadButtonInput(0, code, if down then 1 else 0)
+end
+local function padTap(label, code)
+	pad(true, code)
+	take(label .. " down")
+	pad(false, code)
+	take(label .. " up")
+end
+local function stickTap(label)
+	VIM:HandleGamepadAxisInput(0, KC.Thumbstick1, 0.9, 0, 0)
+	take(label .. " stick right")
+	VIM:HandleGamepadAxisInput(0, KC.Thumbstick1, 0, 0, 0)
+	take(label .. " stick rest")
+end
+local function choose(label, target)
+	GuiService.SelectedObject = target
+	take(label)
+end
+
+CAS:UnbindAllActions()
+for _, code in Enum.KeyCode:GetEnumItems() do
+	CAS:BindAction("K" .. code.Name, h, false, code)
+end
+take("I bound")
+choose("I select one", one)
+choose("I clear", nil)
+
+local function count(label, input)
+	CAS:UnbindAllActions()
+	local n = 0
+	CAS:BindAction("T", function(_, state)
+		if state == Enum.UserInputState.Cancel then
+			n += 1
+		end
+		return Pass
+	end, false, input)
+	GuiService.SelectedObject = one
+	local at = n
+	GuiService.SelectedObject = nil
+	frames(1)
+	return `{label}={at}`
+end
+local counts = {}
+for _, kind in Enum.UserInputType:GetEnumItems() do
+	table.insert(counts, count(kind.Name, kind))
+end
+log("J types " .. table.concat(counts, " "))
+table.clear(counts)
+for _, action in Enum.PlayerActions:GetEnumItems() do
+	table.insert(counts, count(action.Name, action))
+end
+for _, text in { "w", "a", "W", "\r", " " } do
+	table.insert(counts, count(string.format("%q", text), text))
+end
+log("J actions and strings " .. table.concat(counts, " "))
+take("J done")
+
+CAS:UnbindAllActions()
+for _, name in Nav do
+	CAS:BindAction(name, h, false, KC[name])
+end
+CAS:BindAction("Down", h, false, KC.Down)
+take("F2 bound")
+choose("F2 select one", one)
+GuiService.GuiNavigationEnabled = false
+take("F2 navigation off")
+stickTap("F2 off:")
+padTap("F2 off: DPadRight", KC.DPadRight)
+log("F2 selected " .. tostring(GuiService.SelectedObject))
+GuiService.GuiNavigationEnabled = true
+take("F2 navigation on")
+stickTap("F2 on:")
+choose("F2 clear", nil)
+
+GuiService.GuiNavigationEnabled = false
+take("F3 navigation off")
+choose("F3 select one", one)
+stickTap("F3 off:")
+GuiService.GuiNavigationEnabled = true
+take("F3 navigation on")
+stickTap("F3 on:")
+choose("F3 clear", nil)
+take("F3 cleared")
+VIM:HandleGamepadDisconnect(0)
+frames(5)
+CAS:UnbindAllActions()
+"##
+    );
+    if let Err(message) = context_action_case("nav5", &body) {
         panic!("{message}");
     }
 }

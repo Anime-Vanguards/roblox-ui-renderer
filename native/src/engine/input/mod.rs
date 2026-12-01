@@ -269,10 +269,6 @@ pub struct Input {
     /// Whether anything was selected this session yet, and whether the mouse sent input yet (a keyboard-and-mouse client's
     /// first selection by a script: `first_selection`)
     selected_once: Cell<bool>,
-    /// The client's GUI navigation holds its inputs (Thumbstick1 gameProcessed, the bindings below it): from a selection's start
-    /// until a script or ButtonSelect clears it; a selection dropped because its object went away leaves it holding (measured, U01
-    /// and D3's st_ev)
-    navigation: Cell<bool>,
     mouse_input: Cell<bool>,
     /// The session's first selection, made before any mouse input: it holds, Idle (`first_selection`)
     quiet_selection: Cell<Option<InstanceId>>,
@@ -536,7 +532,6 @@ impl Input {
             touched: RefCell::default(),
             selected: Cell::new(None),
             selected_once: Cell::new(false),
-            navigation: Cell::new(false),
             mouse_input: Cell::new(false),
             quiet_selection: Cell::new(None),
             key_pressed: Cell::new(None),
@@ -2071,7 +2066,7 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         // The GUI takes a key before the bindings (measured, U01): a focused TextBox a keyboard's keys, a selection its
         // navigation presses, a selected button its Return / ButtonA
         if !typing {
-            used = navigate_key(cx, &code_name) || used;
+            used = navigate_key(cx, &code_name)? || used;
         }
         let activation = can_activate;
         let mut receivers = Vec::new();
@@ -2169,36 +2164,43 @@ fn legacy_key(cx: &Cx, code: EnumItemId) -> Value {
 ///   processed going down when it did either. With AutoSelectGuiEnabled false it does neither.
 /// - ButtonA on a selected object that is not a button does nothing and is processed (a button: the activation).
 /// - GuiNavigationEnabled false stops the moves, which are then not processed.
-fn navigate_key(cx: &Cx, code_name: &str) -> bool {
-    let Some(gui_service) = cx.service("GuiService") else { return false };
+fn navigate_key(cx: &Cx, code_name: &str) -> LuaResult<bool> {
+    let Some(gui_service) = cx.service("GuiService") else { return Ok(false) };
     let selected = cx.i.selected.get().filter(|&s| cx.alive(s));
     if code_name == "ButtonSelect" {
         if !cx.i.auto_select_enabled.get() {
-            return false;
+            return Ok(false);
         }
         if selected.is_some() {
-            set_selected(cx, gui_service, None, "None");
-            cx.i.navigation.set(false);
-            return true;
+            set_selected(cx, gui_service, None, "None")?;
+            return Ok(true);
         }
         let pick = cx.auto_select();
         if pick.is_some() {
-            set_selected(cx, gui_service, pick, "None");
+            set_selected(cx, gui_service, pick, "None")?;
         }
-        return pick.is_some();
+        return Ok(pick.is_some());
     }
-    let Some(from) = selected else { return false };
+    let Some(from) = selected else { return Ok(false) };
     if code_name == "ButtonA" {
-        return !cx.is(from, cx.i.c.GuiButton);
+        return Ok(!cx.is(from, cx.i.c.GuiButton));
     }
-    let Some(dir) = navigation::Dir::of_key(code_name) else { return false };
+    let Some(dir) = navigation::Dir::of_key(code_name) else { return Ok(false) };
     if !cx.i.navigation_enabled.get() {
-        return false;
+        return Ok(false);
     }
     if let Some(target) = cx.navigate(from, dir) {
-        set_selected(cx, gui_service, Some(target), dir.item());
+        set_selected(cx, gui_service, Some(target), dir.item())?;
     }
-    true
+    Ok(true)
+}
+
+/// Whether the client's GUI navigation holds its inputs (Thumbstick1 and the D-pad's releases processed, the bindings below
+/// them): while something is selected and GuiNavigationEnabled is true, whenever either became so (measured, U-CAS-NAV-CANCEL's
+/// nav4 / nav5, two 0.747 sessions each: a clear, a selected object destroyed with nothing to move to and GuiNavigationEnabled
+/// false let them go; GuiNavigationEnabled true again, or a selection made while it was false, holds them)
+fn navigating(cx: &Cx) -> bool {
+    cx.i.navigation_enabled.get() && cx.i.selected.get().is_some_and(|s| cx.alive(s))
 }
 
 /// A gamepad thumbstick moving to `x`, `y` (each -1 to 1, y up; `stick` 2 is Thumbstick2), as a 0.747 client takes it
@@ -2206,7 +2208,7 @@ fn navigate_key(cx: &Cx, code_name: &str) -> bool {
 /// - The same position again fires nothing. Any other fires UserInputService.InputChanged (state Change, Position
 ///   (x, y, 0), Delta from the last position), and (0, 0) InputEnded (state End, Delta back to 0) instead, with one
 ///   InputObject per stick (UserInputType Gamepad1, KeyCode Thumbstick1 / Thumbstick2) and no InputBegan;
-///   gameProcessed is true for Thumbstick1, whatever it moves, and false for Thumbstick2.
+///   gameProcessed is true for Thumbstick1 while the navigation holds it ([`navigating`]) and false for Thumbstick2.
 /// - Thumbstick1 moves the selection, before those events, when |x| or |y| reaches 0.6: once, until both fall below 0.6
 ///   again (holding it, turning it or pushing it the other way does not move again). It moves only with something
 ///   selected and GuiNavigationEnabled, along the stick's angle (navigation.rs `navigate_stick`).
@@ -2223,7 +2225,7 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     sticks[index] = (x, y, !pushed);
     cx.i.sticks.set(sticks);
     if index == 0 && pushed && armed {
-        navigate_stick(cx, x, y);
+        navigate_stick(cx, x, y)?;
     }
     let n = &cx.i.n;
     let code_name = if index == 0 { "Thumbstick1" } else { "Thumbstick2" };
@@ -2233,9 +2235,9 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     let released = x == 0.0 && y == 0.0;
     cx.set_input(object, if released { "End" } else { "Change" }, vector3(f64::from(x), f64::from(y), 0.0), Some(delta));
     cx.flush_states();
-    // Thumbstick1 is the selection's navigation's while it holds the stick ([`Input::navigation`]); what it leaves, Thumbstick2
-    // always, goes to the bindings (measured, U01)
-    let processed = (index == 0 && cx.i.navigation.get()) || context_actions::deliver(cx, object)?;
+    // Thumbstick1 is the selection's navigation's while it holds the stick ([`navigating`]); what it leaves, Thumbstick2 always,
+    // goes to the bindings (measured, U01)
+    let processed = (index == 0 && navigating(cx)) || context_actions::deliver(cx, object)?;
     cx.fire_uis(if released { n.InputEnded } else { n.InputChanged }, vec![Value::Instance(object), Value::Bool(processed)]);
     Ok(())
 }
@@ -2243,26 +2245,25 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
 /// A Thumbstick1 push past 0.6 with something selected: the selection follows the stick's angle (navigation.rs
 /// `navigate_stick`); SelectionLost / SelectionGained carry the push's side as a GuiNavigationDirection
 /// (`Dir::of_stick`). GuiNavigationEnabled false stops it.
-fn navigate_stick(cx: &Cx, x: f32, y: f32) {
-    let Some(gui_service) = cx.service("GuiService") else { return };
-    let Some(from) = cx.i.selected.get().filter(|&s| cx.alive(s)) else { return };
+fn navigate_stick(cx: &Cx, x: f32, y: f32) -> LuaResult<()> {
+    let Some(gui_service) = cx.service("GuiService") else { return Ok(()) };
+    let Some(from) = cx.i.selected.get().filter(|&s| cx.alive(s)) else { return Ok(()) };
     if !cx.i.navigation_enabled.get() {
-        return;
+        return Ok(());
     }
     let dir = navigation::Dir::of_stick(x, y);
     if let Some(target) = cx.navigate_stick(from, x, y) {
-        set_selected(cx, gui_service, Some(target), dir.item());
+        set_selected(cx, gui_service, Some(target), dir.item())?;
     }
+    Ok(())
 }
 
 /// gameProcessed of a key's release with something selected (measured per key): true for the D-pad, the Left
 /// and Right arrows and ButtonA, false for the Up and Down arrows, WASD and ButtonSelect.
 fn navigation_release_processed(cx: &Cx, code_name: &str) -> bool {
-    let selected = cx.i.selected.get().is_some_and(|s| cx.alive(s));
-    let navigating = cx.i.navigation_enabled.get();
     match code_name {
-        "DPadUp" | "DPadDown" | "DPadLeft" | "DPadRight" | "Left" | "Right" => selected && navigating,
-        "ButtonA" => selected,
+        "DPadUp" | "DPadDown" | "DPadLeft" | "DPadRight" | "Left" | "Right" => navigating(cx),
+        "ButtonA" => cx.i.selected.get().is_some_and(|s| cx.alive(s)),
         _ => false,
     }
 }
@@ -2390,7 +2391,7 @@ impl Input {
         // A selected object that left the tree, or can no longer be selected, stops being selected
         if let (Some(selected), Some(gui_service)) = (self.selected.get(), cx.service("GuiService")) {
             if !cx.selection_holds(selected) {
-                set_selected(&cx, gui_service, None, "None");
+                set_selected(&cx, gui_service, None, "None")?;
             }
         }
         // Profile buckets: presentationApply, pointer, scrolling, hover (Input Step)
@@ -2758,18 +2759,23 @@ fn interactable_changed(engine: &Engine, input: &Input, state: &mut State, id: I
 /// Moves GuiService.SelectedObject to `target`. Measured (a 0.747 client): SelectionLost on the old object and
 /// SelectionGained on the new one carry the GuiNavigationDirection that moved it (`direction`: None for a script
 /// or ButtonSelect); then SelectionChanged(amISelected, previous, new) fires on the old object and each of its
-/// GuiBase2d ancestors upward, then on the new object and those of its ancestors not reached yet.
-fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, direction: &str) {
+/// GuiBase2d ancestors upward, then on the new object and those of its ancestors not reached yet. A selection's start (from
+/// nothing, or from an object gone, with GuiNavigationEnabled) first cancels the game's top bindings of the navigation's keys
+/// (the engine's services::context_actions::selection_started; measured, U-CAS-NAV-CANCEL's nav4 / nav5 and U01's stack3, 0.747
+/// clients: inside the write, its handlers reading the new selection, before SelectedObject's Changed and SelectionGained; a
+/// script's write, GuiService:Select and ButtonSelect's pick alike, a move from one object to another never).
+fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, direction: &str) -> LuaResult<()> {
     let i = cx.i;
     let old = cx.get(gui_service, i.n.SelectedObject).and_then(|v| v.as_instance());
     if old == target {
-        return;
+        return Ok(());
     }
+    let old = old.filter(|&o| cx.alive(o));
+    let starts = target.is_some() && old.is_none() && i.navigation_enabled.get();
     cx.set(gui_service, i.n.SelectedObject, target.map_or(Value::Nil, Value::Instance));
     i.selected.set(target);
     if target.is_some() {
         i.selected_once.set(true);
-        i.navigation.set(true);
     }
     if i.quiet_selection.get().is_some_and(|quiet| Some(quiet) != target) {
         i.quiet_selection.set(None);
@@ -2777,7 +2783,9 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
     if i.key_pressed.get().is_some() && i.key_pressed.get() != target {
         i.key_pressed.set(None);
     }
-    let old = old.filter(|&o| cx.alive(o));
+    if starts {
+        services::context_actions::selection_started(cx.lua, cx.engine)?;
+    }
     // (a hovered object deselected is Idle until the mouse moves: measured in a 0.747 client with native mouse input, two
     // sessions, ST4b st4_select2's last case, a button selected while hovered; not measured with the D-pad)
     if let Some(old) = old
@@ -2817,6 +2825,7 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
         cx.update_state(target);
     }
     i.sync_pins(cx.engine);
+    Ok(())
 }
 
 /// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run is its own (measured in
@@ -2825,18 +2834,18 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
 /// ([`drop_first_selection`]); before any (a sim client without native input; rur's input is a real mouse's), it holds and
 /// shows Idle, with no Changed "GuiState" either way. Every later selection holds and shows Hover, in the same script or a
 /// later one (select-press measured it after keys). Whether it was such a first one.
-fn first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) -> bool {
+fn first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) -> LuaResult<bool> {
     let i = cx.i;
     if i.selected_once.get() || !keyboard_and_mouse_play(cx) {
-        return false;
+        return Ok(false);
     }
     if i.mouse_input.get() {
         drop_first_selection(cx, gui_service, target);
     } else {
         i.quiet_selection.set(Some(target));
-        set_selected(cx, gui_service, Some(target), "None");
+        set_selected(cx, gui_service, Some(target), "None")?;
     }
-    true
+    Ok(true)
 }
 
 /// A play run on a keyboard-and-mouse device (`--device desktop`), where the measured selection rules hold
@@ -3132,7 +3141,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             let Some(parent) = super::lua::instance_id(args.get(1)) else { return Ok(none()) };
             let cx = Cx { lua, engine, i: &i };
             if let Some(target) = lowest_selectable(&cx, parent) {
-                set_selected(&cx, id, Some(target), "None");
+                set_selected(&cx, id, Some(target), "None")?;
             }
             Ok(none())
         }));
@@ -3153,12 +3162,12 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                 return raise("Unable to assign property SelectedObject. GuiObject expected");
             }
             let cx = Cx { lua, engine, i: &i };
-            // (a script's clear of a selection lets the navigation go; one of a selection already gone does not)
-            if target.is_none() && i.selected.get().is_some_and(|s| cx.alive(s)) {
-                i.navigation.set(false);
-            }
-            if !target.is_some_and(|target| first_selection(&cx, id, target)) {
-                set_selected(&cx, id, target, "None");
+            let first = match target {
+                Some(target) => first_selection(&cx, id, target)?,
+                None => false,
+            };
+            if !first {
+                set_selected(&cx, id, target, "None")?;
             }
             Ok(())
         });

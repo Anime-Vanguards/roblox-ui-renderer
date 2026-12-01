@@ -2702,8 +2702,9 @@ mod device_tests {
     fn controller_and_touch_input_reach_the_scripts() {
         let pad = flow("gamepad");
         assert!(pad.contains("preferred=Gamepad glyph=rbxasset://textures/ui/Controls/XboxController/ButtonRT@2x.png"), "{pad}");
-        // (High's and Under's binds cancel Low and Sinks, the top bindings of their keys: ree's measured rule)
-        assert!(pad.contains("low:Cancel sinks selected=First"), "{pad}");
+        // (High's and Under's binds cancel Low and Sinks, the top bindings of their keys: ree's measured rule; then
+        // GuiService:Select's selection cancels Low, ButtonA's top binding, as a 0.747 client's start does: U-CAS-NAV-CANCEL)
+        assert!(pad.contains("low:Cancel sinks low:Cancel selected=First"), "{pad}");
         assert!(pad.contains("high:Begin:Gamepad1 low:Begin down=true high:End:Gamepad1 low:End"), "{pad}");
         assert!(pad.contains("sinks processed=true sinks"), "{pad}");
         // (ButtonA is the selected button's, Low never gets it; UnbindAction("Low") calls Low with Cancel, as a 0.747
