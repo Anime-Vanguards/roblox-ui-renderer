@@ -531,6 +531,39 @@ end
 	console.log("CLI render without fonts: PASS (the button's font in missingFonts, on stderr and in its note)");
 }
 
+// A story whose StyleLink has no StyleSheet (its project mounts no sheet) and whose image does not load draws without
+// both, and the render says why: summary.styleLinks and a "style:" line on stderr naming the link, and a "missing images:"
+// line naming the image and its reason. The status stays ok: nothing raised.
+styleLinks: {
+	const os = await import("node:os");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-stylelinks-"));
+	fs.writeFileSync(path.join(dir, "bar.luau"), `return function(Target)
+	local Bar = Instance.new("Frame")
+	Bar.Name = "Bar"
+	Bar.Parent = Target
+	local Link = Instance.new("StyleLink")
+	Link.Name = "Theme"
+	Link.StyleSheet = game:GetService("ReplicatedStorage"):FindFirstChild("Styles")
+	Link.Parent = Bar
+	local Icon = Instance.new("ImageLabel")
+	Icon.Size = UDim2.fromOffset(24, 24)
+	Icon.Image = "rbxassetid://1"
+	Icon.Parent = Bar
+end
+`);
+	const out = path.join(dir, "out");
+	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", "400x200", "--offline", "--json", "--out", out],
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+	assert.equal(result.status, 0, result.stderr);
+	const summary = JSON.parse(result.stdout);
+	assert.equal(summary.status, "ok");
+	assert.deepEqual(summary.styleLinks, ["StyleLink CoreGui.RURStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]);
+	assert.match(result.stderr, /rur: style: StyleLink CoreGui\.RURStory\.StoryTarget\.Bar\.Theme has no StyleSheet, so it styles nothing/);
+	assert.match(result.stderr, /rur: missing images: rbxassetid:\/\/1 \(\S[^)]*\)/);
+	fs.rmSync(dir, { recursive: true, force: true });
+	console.log("CLI render of what a story draws without: PASS (a StyleLink with no StyleSheet and an image that failed, each on stderr)");
+}
+
 // A rounded bar wider than a texture can be (9255 x 5 px under a UICorner, as a progress bar on a wide screen) is drawn
 // where it shows. A render that draws no picture (here a viewport wider than a texture) fails: exit 2, status "error",
 // the drawing error as its failure and on stderr, no png in its summary, and no render.png (an earlier one is removed).

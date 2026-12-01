@@ -151,6 +151,9 @@ pub struct Session {
     layout_time: f64,
     /// Seconds of the one-shot run before the session (diagnostics timings.run)
     pub run_time: f64,
+    /// The StyleLinks that style nothing as the client last heard them (the ready reply's `diagnostics.styleLinks`, then a
+    /// frame reply's `styleLinks` when they change: a React root commits its tree after the mount)
+    style_links: Vec<String>,
 }
 
 impl Session {
@@ -187,6 +190,7 @@ impl Session {
             presentation: false,
             layout_time: 0.0,
             run_time: 0.0,
+            style_links: Vec::new(),
         }
     }
 
@@ -279,6 +283,13 @@ impl Session {
         self.layout_time = layout_time(&self.engine) - build_layout_before;
         // Cleared after layout + export: their own writes (Absolute*, TextBounds) are not changes
         self.dirty.set(false);
+        if kind == "frame" {
+            let links = story::style_link_problems(&self.engine);
+            if links != self.style_links {
+                message.insert("styleLinks".into(), json!(links));
+                self.style_links = links;
+            }
+        }
         self.insert_presentation(lua, &mut message);
         message.extend(extra);
         let delta_started = Instant::now();
@@ -403,6 +414,7 @@ impl Session {
         let controls: LuaValue = describe.call(specs)?;
         let controls: Json = lua.from_value(controls)?;
         let diagnostics = story::diagnostics(&self.engine, &self.project, &self.story, self.run_time);
+        self.style_links = diagnostics["styleLinks"].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_string).collect();
         let mut extra = Map::new();
         extra.insert("controls".into(), match controls {
             Json::Object(map) if map.is_empty() => Json::Array(Vec::new()),

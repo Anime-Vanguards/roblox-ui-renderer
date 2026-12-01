@@ -16,6 +16,8 @@ rur-native path/to/project
 
 The **Stories** panel lists stories across every place in the project, notes which project file was mounted, warns about missing Rojo `$path`s, and reports if discovery hits safety limits (e.g., an accidentally huge folder). If a story errors or hangs in `WaitForChild`, the preview banner displays the error alongside any project-file [hint](projects.md#rojo-projects-and-explicit-mounts).
 
+The status bar names what the story draws without: a `StyleLink` that styles nothing (no `StyleSheet`, or one that is not in the DataModel, as when the project file does not mount the sheet), and how many images failed to load; hover it for each one and why.
+
 Drag the preview borders to resize the viewport. Control changes update live without remounting the story. Mouse wheel scrolling predicts at display refresh rate between engine ticks using Studio's measured scroll spring.
 
 ## Replaying input (`--actions`)

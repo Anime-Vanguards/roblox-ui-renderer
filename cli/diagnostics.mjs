@@ -226,6 +226,7 @@ export function diagnosticLines(summary) {
 	const more = (shown, total) => (total > shown ? `, +${total - shown} more` : "");
 	if (asArray(summary.renderErrors).length) lines.push(`drawing failed, no render.png: ${summary.renderErrors.join("; ")}`);
 	if (summary.hint) lines.push(`hint: ${summary.hint}`);
+	for (const line of asArray(summary.styleLinks)) lines.push(`style: ${line}`);
 	if (summary.culled && summary.culled.count) {
 		lines.push(`culled: ${summary.culled.count} (${summary.culled.nodes} nodes; ${summary.culled.examples.join("; ")}${more(summary.culled.examples.length, summary.culled.count)})`);
 	}
@@ -234,6 +235,16 @@ export function diagnosticLines(summary) {
 		lines.push(`text lines dropped: ${count} (${examples.join("; ")}${more(examples.length, count)})`);
 	}
 	if (asArray(summary.missingFonts).length) lines.push(`missing fonts: ${summary.missingFonts.join(", ")}`);
+	// (an entry is `<uri>: <reason>`, a reason that ends with the URI again shown without it)
+	const images = asArray(summary.missingImages).map(entry => {
+		const text = String(entry);
+		const at = text.indexOf(": ");
+		if (at < 0) return text;
+		const uri = text.slice(0, at);
+		const why = text.slice(at + 2);
+		return `${uri} (${why.endsWith(`: ${uri}`) ? why.slice(0, -(uri.length + 2)) : why})`;
+	});
+	if (images.length) lines.push(`missing images: ${images.slice(0, 3).join("; ")}${more(Math.min(images.length, 3), images.length)}`);
 	for (const glyph of asArray(summary.missingGlyphs)) {
 		const what = glyph.char ? `'${glyph.char}' ${glyph.code}` : "glyphs";
 		lines.push(`missing glyphs: ${what} in ${glyph.font} (${glyph.labels} label${glyph.labels === 1 ? "" : "s"}: ${glyph.paths.join("; ")}${more(glyph.paths.length, glyph.labels)})`);

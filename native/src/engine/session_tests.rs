@@ -340,6 +340,57 @@ fn in_process_session_patches_rebuild_the_scene() {
     let _ = std::fs::remove_file(fixture);
 }
 
+/// The StyleLinks that style nothing reach a live client as they change: the ready reply's `diagnostics.styleLinks` lists the
+/// ones the mount made, and a frame reply carries `styleLinks` once a later frame makes another (as a React root commits its tree
+/// after the mount) or gives one its sheet, and not again while they stay the same.
+#[test]
+fn a_session_says_when_its_style_links_change() {
+    use super::story;
+    let fixture = std::env::temp_dir().join(format!("rur-style-links-session-{}.luau", std::process::id()));
+    std::fs::write(
+        &fixture,
+        r#"
+        return function(Target)
+            local Bar = Instance.new("Frame")
+            Bar.Name = "Bar"
+            Bar.Parent = Target
+            local Sheet = Instance.new("StyleSheet")
+            Sheet.Parent = Target
+            task.delay(0.05, function()
+                local Link = Instance.new("StyleLink")
+                Link.Name = "Theme"
+                Link.Parent = Bar
+                task.wait(0.05)
+                Link.StyleSheet = Sheet
+            end)
+        end
+        "#,
+    )
+    .unwrap();
+    let engine = crate::engine::new_engine(crate::engine::options()).expect("engine");
+    let lua = Lua::new();
+    let project = story::mount_project(&lua, &engine, &story::ProjectSpec::default(), std::time::Instant::now()).unwrap();
+    let source = story::Source { kind: story::SourceKind::Fixture, path: fixture.to_string_lossy().into_owned() };
+    let mounted = story::mount(&lua, &engine, &project, Some(&source), 0.0, (800.0, 600.0), None).unwrap();
+    let mut session = super::session::Session::new(&engine, project, mounted, [0.2, 0.2, 0.2], true);
+    let ready = session.ready(&lua).unwrap();
+    assert!(ready["diagnostics"].get("styleLinks").is_none(), "{}", ready["diagnostics"]);
+    let mut heard = Vec::new();
+    for _ in 0..12 {
+        let reply = session.frame(&lua, 1.0 / 60.0, None, &[]);
+        if let Some(lines) = reply.get("styleLinks") {
+            heard.push(lines.clone());
+        }
+    }
+    assert_eq!(
+        heard,
+        [serde_json::json!(["StyleLink CoreGui.RURStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]), serde_json::json!([])]
+    );
+    drop(session);
+    drop(lua);
+    let _ = std::fs::remove_file(fixture);
+}
+
 /// A session whose story rebuilds part of its UI: destroyed panels leave nothing behind (instances,
 /// layout records, export entries); panels that are removed and not destroyed stay while their
 /// handlers capture them (as in Roblox) but keep no export entries; and a panel that comes back is

@@ -398,6 +398,10 @@ pub fn render_summary(out: &Path, png: bool, result: &Json, seconds: f64, git_re
     if diagnostics.get("hint").truthy() {
         summary.set("hint", diagnostics.get("hint").clone());
     }
+    // The StyleLinks that style nothing: no StyleSheet, or one out of the DataModel (engine/story.rs style_link_problems)
+    if !diagnostics.get("styleLinks").items().is_empty() {
+        summary.set("styleLinks", diagnostics.get("styleLinks").clone());
+    }
     summary.set("out", out);
     summary.set("png", (png && drawing.is_none()).then(|| out.join("render.png").display().to_string()));
     summary.set("nodes", scene.get("nodes").items().len());

@@ -3643,3 +3643,68 @@ mod rojo_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod style_link_tests {
+    use super::*;
+    use crate::js::Json as Value;
+
+    const FIXTURE: &str = r#"return function(Target)
+	local Root = Instance.new("Frame")
+	Root.Name = "Root"
+	Root.Parent = Target
+	local Empty = Instance.new("StyleLink")
+	Empty.Name = "Empty"
+	Empty.Parent = Root
+	local Holder = Instance.new("Frame")
+	Holder.Name = "Holder"
+	Holder.Parent = Target
+	local Away = Instance.new("StyleLink")
+	Away.Name = "Away"
+	shared.Loose = Instance.new("StyleSheet")
+	Away.StyleSheet = shared.Loose
+	Away.Parent = Holder
+	local Sheet = Instance.new("StyleSheet")
+	Sheet.Parent = Target
+	local Linked = Instance.new("Frame")
+	Linked.Name = "Linked"
+	Linked.Parent = Target
+	local Fine = Instance.new("StyleLink")
+	Fine.StyleSheet = Sheet
+	Fine.Parent = Linked
+	local Stored = Instance.new("StyleLink")
+	Stored.Parent = game:GetService("ReplicatedStorage")
+end
+"#;
+
+    /// A StyleLink with no StyleSheet, or whose sheet is not in the DataModel, styles nothing, and the scene names it
+    /// (`diagnostics.styleLinks`, carried into the summary): why a story whose project does not mount its sheet draws
+    /// unstyled. A link to a sheet in the DataModel says nothing, nor does one outside the services styles reach.
+    #[test]
+    fn a_style_link_that_styles_nothing_is_named() {
+        let directory = std::env::temp_dir().join(format!("rur-style-links-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let (fixture, out) = (directory.join("links.luau"), directory.join("out"));
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(&fixture, FIXTURE).unwrap();
+        let repo = crate::engine::default_repo();
+        let args = parse(&[
+            "--repo".into(), repo.to_string_lossy().into_owned(),
+            "--fixture".into(), fixture.to_string_lossy().into_owned(),
+            "--viewport".into(), "400x200".into(), "--time".into(), "0.1".into(), "--no-snapshots".into(),
+        ])
+        .unwrap();
+        let output = run_once(&args).unwrap();
+        assert_eq!(output.scene["status"], "ok", "{}", output.scene["failure"]);
+        assert_eq!(
+            output.scene["diagnostics"]["styleLinks"],
+            serde_json::json!([
+                "StyleLink CoreGui.RURStory.StoryTarget.Root.Empty has no StyleSheet, so it styles nothing",
+                "StyleLink CoreGui.RURStory.StoryTarget.Holder.Away links StyleSheet StyleSheet, which is not in the DataModel, so it styles nothing",
+            ])
+        );
+        std::fs::write(out.join("scene.json"), &output.text).unwrap();
+        let summary = crate::summary::render_summary(&out, false, &Value::parse(r#"{"status": "ok", "renderErrors": []}"#).unwrap(), 0.0, None).unwrap();
+        assert_eq!(summary.get("styleLinks").items().len(), 2, "{}", summary.stringify(0));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}

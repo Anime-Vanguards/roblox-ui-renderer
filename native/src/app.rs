@@ -181,6 +181,9 @@ pub struct NativeApp {
     explained: Option<(bool, String)>,
     /// The story's mount output (the ready reply's `diagnostics.output`), where a failed require logged its cause
     mount_output: Value,
+    /// The StyleLinks that style nothing (the ready reply's `diagnostics.styleLinks`: no StyleSheet, or one out of the
+    /// DataModel), shown in the status bar: why the story draws unstyled
+    style_links: Vec<String>,
     font_reloads: u8,
     pending_fonts: Option<Value>,
     status: String,
@@ -349,6 +352,7 @@ impl NativeApp {
             hint: None,
             explained: None,
             mount_output: Value::Null,
+            style_links: Vec::new(),
             font_reloads: 0,
             pending_fonts: None,
             status: "Choose a story to begin".into(),
@@ -442,6 +446,7 @@ impl NativeApp {
         self.hint = None;
         self.explained = None;
         self.mount_output = Value::Null;
+        self.style_links.clear();
         self.loading = true;
         self.dirty = false;
         self.paused = false;
@@ -507,6 +512,11 @@ impl NativeApp {
                     }
                     if reply["type"] == "ready" {
                         self.mount_output = reply.pointer("/diagnostics/output").cloned().unwrap_or(Value::Null);
+                        self.style_links = reply
+                            .pointer("/diagnostics/styleLinks")
+                            .and_then(Value::as_array)
+                            .map(|lines| lines.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default();
                         self.last_request = Instant::now();
                         // Prepared only after the story is ready, so both loads never compete.
                         if let Some(path) = self.options.story.clone() {
@@ -544,6 +554,10 @@ impl NativeApp {
                     if let Some(error) = reply.get("error") {
                         self.error = Some(display_value(error));
                         self.runtime_failed = true;
+                    }
+                    // (a frame's StyleLinks that style nothing, when they changed since the ready reply's)
+                    if let Some(lines) = reply.get("styleLinks").and_then(Value::as_array) {
+                        self.style_links = lines.iter().filter_map(Value::as_str).map(str::to_string).collect();
                     }
                     match self.scene.apply_owned(&mut reply) {
                         Ok(outcome) => {
@@ -1279,6 +1293,18 @@ impl NativeApp {
                 let pending = self.assets.pending_count();
                 if pending > 0 {
                     ui.label(format!("· {pending} assets loading"));
+                }
+                // (what the story draws without: a StyleLink that styles nothing, images that did not load; each with why)
+                if let Some(first) = self.style_links.first() {
+                    let more = self.style_links.len() - 1;
+                    let text = if more > 0 { format!("· {first} (+{more} more)") } else { format!("· {first}") };
+                    ui.add(egui::Label::new(egui::RichText::new(text).color(Color32::LIGHT_RED)).truncate())
+                        .on_hover_text(self.style_links.join("\n"));
+                }
+                let failed = self.assets.failed_image_messages();
+                if !failed.is_empty() {
+                    let text = format!("· {} image{} failed to load", failed.len(), if failed.len() == 1 { "" } else { "s" });
+                    ui.label(egui::RichText::new(text).color(Color32::LIGHT_RED)).on_hover_text(failed.join("\n"));
                 }
             });
         });

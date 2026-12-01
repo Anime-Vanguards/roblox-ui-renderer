@@ -1171,6 +1171,7 @@ pub fn diagnostics_fields(
     source: Option<&Path>,
     sources: &crate::hints::Sources,
 ) -> Json {
+    let style_links = style_link_problems(engine);
     let state = engine.state.borrow();
     let output: Vec<Json> = state
         .output
@@ -1246,7 +1247,57 @@ pub fn diagnostics_fields(
     if let Some(hint) = hint {
         result.insert("hint".into(), Json::String(hint));
     }
+    // (only when there are any, as unavailableFonts)
+    if !style_links.is_empty() {
+        result.insert("styleLinks".into(), json!(style_links));
+    }
     Json::Object(result)
+}
+
+/// The StyleLinks under the services styles reach (the Workspace, StarterGui, Lighting, Players and CoreGui) that style
+/// nothing, a line each naming the link: one with no StyleSheet, or whose StyleSheet is not in the DataModel (a client and
+/// Studio style nothing through either: ree `styles`). What it would style then draws unstyled, which a story whose project
+/// does not mount its sheet shows as bare frames at their own sizes. Nothing is walked while no StyleLink exists.
+pub fn style_link_problems(engine: &Rc<Engine>) -> Vec<String> {
+    let reflection = &engine.reflection;
+    let (Some(link), Some(sheet)) = (reflection.class_id("StyleLink"), reflection.name_id("StyleSheet")) else { return Vec::new() };
+    if engine.state.borrow().dom.tracked_count(link) == 0 {
+        return Vec::new();
+    }
+    let links = engine.state.borrow_mut().dom.instances_of_class(link);
+    let state = engine.state.borrow();
+    let game = engine.world().game;
+    let places: Vec<_> = ["Workspace", "StarterGui", "Lighting", "Players", "CoreGui"].iter().filter_map(|name| reflection.class_id(name)).collect();
+    // (the child of the DataModel that `id` is under, when it is in the DataModel)
+    let service_of = |id: InstanceId| {
+        let mut below = id;
+        let mut at = state.dom.get(id).and_then(|instance| instance.parent);
+        while let Some(here) = at {
+            if here == game {
+                return Some(below);
+            }
+            below = here;
+            at = state.dom.get(here).and_then(|instance| instance.parent);
+        }
+        None
+    };
+    let mut lines = Vec::new();
+    for id in links {
+        if !service_of(id).is_some_and(|service| places.contains(&state.dom.at(service).class)) {
+            continue;
+        }
+        let path = || state.dom.full_name(reflection, id);
+        match state.dom.raw_get(id, sheet) {
+            Some(Value::Instance(target)) if state.dom.get(*target).is_some() => {
+                if service_of(*target).is_none() {
+                    let sheet = state.dom.full_name(reflection, *target);
+                    lines.push(format!("StyleLink {} links StyleSheet {sheet}, which is not in the DataModel, so it styles nothing", path()));
+                }
+            }
+            _ => lines.push(format!("StyleLink {} has no StyleSheet, so it styles nothing", path())),
+        }
+    }
+    lines
 }
 
 /// Layout.UpdateAll: the geometry records the export reads (kept in `engine.layout`; the returned

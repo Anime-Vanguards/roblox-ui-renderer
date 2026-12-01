@@ -511,6 +511,8 @@ export async function render(args, { service = false, env = process.env } = {}) 
 		failure: scene.failure || drawingFailure,
 		// What to mount when the failure reads a missing child of a service (native/src/rojo.rs missing_child_hint)
 		...(scene.diagnostics && scene.diagnostics.hint ? { hint: scene.diagnostics.hint } : {}),
+		// The StyleLinks that style nothing: no StyleSheet, or one out of the DataModel (native/src/engine/story.rs)
+		...(scene.diagnostics && asArray(scene.diagnostics.styleLinks).length ? { styleLinks: scene.diagnostics.styleLinks } : {}),
 		out: outDir,
 		png: args["no-png"] || drawingFailure ? null : path.join(outDir, "render.png"),
 		nodes: asArray(scene.nodes).length,

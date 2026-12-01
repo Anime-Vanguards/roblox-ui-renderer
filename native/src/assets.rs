@@ -1052,6 +1052,13 @@ impl AssetStore {
         }
     }
 
+    /// Why each image the scene shows failed to load (`Missing image <uri>: <reason>`), in URI order
+    pub fn failed_image_messages(&self) -> Vec<&str> {
+        let mut failed: Vec<(&String, &String)> = self.image_errors.iter().filter(|(uri, _)| self.active_images.contains(*uri)).collect();
+        failed.sort();
+        failed.into_iter().map(|(_, message)| message.as_str()).collect()
+    }
+
     pub fn image(&self, uri: &str) -> Option<&TextureAsset> {
         self.texture(&AssetId(uri.into()))
     }
