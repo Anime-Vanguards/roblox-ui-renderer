@@ -61,7 +61,7 @@ impl Dir {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     l: f64,
     t: f64,
@@ -267,8 +267,41 @@ impl Cx<'_> {
         self.record(id, |r| Rect::new(r.x, r.y, r.w, r.h))
     }
 
+    /// The object's unturned rect as the layout last placed it
+    pub fn rect_of(&self, id: InstanceId) -> Option<Rect> {
+        self.rect(id)
+    }
+
     fn screen(&self) -> (f64, f64) {
         self.engine.options.profile.device.viewport()
+    }
+
+    /// Whether a rect lies wholly off the screen (a selection that does is moved on when its check settles; one only partly off,
+    /// its centre past the edge, stays: measured, U04 removal / validity)
+    pub fn off_screen(&self, rect: &Rect) -> bool {
+        let (w, h) = self.screen();
+        rect.r < 0.0 || rect.b < 0.0 || rect.l > w || rect.t > h
+    }
+
+    /// Where a selection that can no longer be selected goes (measured, U04 removal / removal2 / validity, two 0.747 sessions
+    /// each): the object nearest it by the distance between centres, whatever the direction, the ScreenGui, a SelectionGroup,
+    /// NextSelection* or SelectionOrder; the first in draw order on a tie (siblings: the first made). The candidates are the
+    /// navigation's ([`Cx::selectable_at`]: a hidden, unselectable, non-interactable, clipped or off-screen object is skipped),
+    /// a centre under a button above it too.
+    pub fn nearest(&self, from: &Rect, except: InstanceId) -> Option<InstanceId> {
+        let order = self.i.draw_order(self.engine);
+        let mut best: Option<(f64, InstanceId)> = None;
+        for entry in order.iter() {
+            if entry.culled || entry.id == except {
+                continue;
+            }
+            let Some(rect) = self.selectable_at(entry.id) else { continue };
+            let distance = (rect.cx - from.cx).hypot(rect.cy - from.cy);
+            if best.is_none_or(|(held, _)| distance < held) {
+                best = Some((distance, entry.id));
+            }
+        }
+        best.map(|(_, id)| id)
     }
 
     /// Selectable, shown and interactable, with its centre on the screen and inside every clipping ancestor
@@ -329,29 +362,6 @@ impl Cx<'_> {
             }
         }
         out
-    }
-
-    /// Whether the selection stays selected (checked every frame). Measured: one made invisible, unselectable or
-    /// moved off the screen is dropped, and so is a script's selection of something that cannot be selected (a
-    /// TextLabel); one made inactive, or scrolled out of its ScrollingFrame's window, stays.
-    /// (An object the layout has not placed yet, one just made, is judged once it has a record.)
-    pub fn selection_holds(&self, id: InstanceId) -> bool {
-        let attached = self.alive(id) && self.engine.state.borrow().dom.at(id).parent.is_some();
-        if !attached || !self.is(id, self.i.c.GuiObject) || !self.is_true(id, self.i.n.Selectable) {
-            return false;
-        }
-        let layer_enabled = {
-            let state = self.engine.state.borrow();
-            std::iter::successors(state.dom.at(id).parent, |&node| state.dom.at(node).parent)
-                .find(|&node| self.i.class_is(state.dom.at(node).class, self.i.c.LayerCollector))
-                .map(|layer| !matches!(state.dom.raw_get(layer, self.i.n.Enabled), Some(Value::Bool(false))))
-        };
-        if layer_enabled != Some(true) {
-            return false;
-        }
-        let Some((visible, rect)) = self.record(id, |r| (r.visible, Rect::new(r.x, r.y, r.w, r.h))) else { return true };
-        let (w, h) = self.screen();
-        visible && rect.cx >= 0.0 && rect.cy >= 0.0 && rect.cx <= w && rect.cy <= h
     }
 
     /// Where a press toward `dir` moves the selection from `from` (None: it stays).

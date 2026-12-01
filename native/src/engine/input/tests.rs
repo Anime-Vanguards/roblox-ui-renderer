@@ -64,6 +64,8 @@ fn hooks(lua: &Lua, engine: &Rc<Engine>, env: &LuaTable) -> LuaResult<()> {
     }
     hook!(engine, input, "Dispatch", |lua, event: LuaValue| input.dispatch(lua, engine, &json_of(lua, event)?));
     hook!(engine, input, "Flush", |lua, _a: ()| scheduler::flush_deferred(lua, engine));
+    // (the frame's input step alone: the mouse's move and the gamepad's input a frame takes there)
+    hook!(engine, input, "TakeInput", |lua, _a: ()| input.take_movement(lua, engine));
     hook!(engine, input, "UpdateAll", |_lua, _a: ()| {
         crate::engine::layout::update_all(engine);
         Ok(())
@@ -1984,6 +1986,7 @@ UIS.InputEnded:Connect(function(Input) table.insert(Log, Fmt(Input)) end)
 Dispatch({ type = "move", x = 300, y = 200 })
 Dispatch({ type = "key", key = "ButtonA", down = true })
 Dispatch({ type = "key", key = "ButtonA", down = false })
+TakeInput()
 Flush()
 local Joined = table.concat(Log, "; ")
 assert(string.find(Joined, "Gamepad1 ButtonA Begin 0, 0, 1 0, 0, 1; Gamepad1 ButtonA End 0, 0, 0 0, 0, -1", 1, true), Joined)
@@ -2032,8 +2035,10 @@ local Steps = {}
 local function Key(Name)
 	table.clear(Log)
 	Dispatch({ type = "key", key = Name, down = true })
+	TakeInput()
 	Flush()
 	Dispatch({ type = "key", key = Name, down = false })
+	TakeInput()
 	Flush()
 	local Selected = GuiService.SelectedObject
 	table.insert(Steps, `{Name}>{Selected and Selected.Name or "nil"}`)
@@ -2066,6 +2071,7 @@ Flush()
 Dispatch({ type = "key", key = "DPadDown", down = true })
 Dispatch({ type = "key", key = "DPadDown", down = true })
 Dispatch({ type = "key", key = "DPadDown", down = false })
+TakeInput()
 Flush()
 assert(GuiService.SelectedObject == B.B10, GuiService.SelectedObject.Name)
 -- GuiNavigationEnabled false: no move, nothing processed; AutoSelectGuiEnabled false: ButtonSelect does nothing
@@ -2127,6 +2133,7 @@ local function Nav(From, Key)
 	Flush()
 	Dispatch({ type = "key", key = Key, down = true })
 	Dispatch({ type = "key", key = Key, down = false })
+	TakeInput()
 	Flush()
 	local Selected = GuiService.SelectedObject
 	return Selected and Selected.Name or "nil"
@@ -2229,6 +2236,7 @@ local Trace = {}
 for _ = 1, 8 do
 	Dispatch({ type = "key", key = "DPadDown", down = true })
 	Dispatch({ type = "key", key = "DPadDown", down = false })
+	TakeInput()
 	Flush()
 	UpdateAll()
 	StepDisplay(1 / 60)
@@ -2248,10 +2256,12 @@ Covered("centre under a button", "A", function() return Btn("Cv", 395, 315, 10, 
 Covered("button beside the centre", "X", function() return Btn("Cv", 340, 290, 50, 60, nil, { ZIndex = 5, Selectable = false }) end)
 Covered("button below it", "X", function() return Btn("Cv", 340, 290, 120, 60, nil, { ZIndex = 0, Selectable = false }) end)
 Covered("under an Active Frame", "X", function() return Make("Frame", "Cv", 340, 290, 120, 60, nil, { ZIndex = 5, Active = true }) end)
--- the selection a frame drops
+-- the selection a change drops (P6's nav_rules waited two frames after the selection, then changed it; U04: the first change of
+-- the selected object in a frame after it was selected sets the check off, and with nothing else to move to it goes to nil)
 local function Dropped(Change, Undo)
 	GuiService.SelectedObject = A
 	Flush()
+	StepDisplay(1 / 60)
 	Change()
 	UpdateAll()
 	StepDisplay(1 / 60)
@@ -2266,7 +2276,9 @@ Check("made unselectable", Dropped(function() A.Selectable = false end, function
 Check("moved off screen", Dropped(function() A.Position = UDim2.fromOffset(350, 700) end, function() A.Position = UDim2.fromOffset(350, 50) end), "nil")
 Check("made inactive", Dropped(function() A.Active = false end, function() A.Active = true end), "A")
 local L = Make("TextLabel", "L", 10, 10, 50, 20)
-Check("a TextLabel", Dropped(function() GuiService.SelectedObject = L end, function() end), "nil")
+-- (a TextLabel selected from A: its own GuiState's change sets the check off, and the selection goes to the nearest selectable
+-- object, A; U04 select_invalid "from S: a TextLabel", two sessions)
+Check("a TextLabel", Dropped(function() GuiService.SelectedObject = L end, function() end), "A")
 L:Destroy()
 Clear()
 -- ButtonSelect's pick
@@ -2276,6 +2288,7 @@ local function Auto(Label, Client, Build)
 	UpdateAll()
 	Dispatch({ type = "key", key = "ButtonSelect", down = true })
 	Dispatch({ type = "key", key = "ButtonSelect", down = false })
+	TakeInput()
 	Flush()
 	local Selected = GuiService.SelectedObject
 	Check(Label, Selected and Selected.Name or "nil", Client)
@@ -2309,6 +2322,7 @@ Flush()
 for _, Key in { "ButtonA", "Return", "ButtonB" } do
 	Dispatch({ type = "key", key = Key, down = true })
 	Dispatch({ type = "key", key = Key, down = false })
+	TakeInput()
 	Flush()
 end
 Began:Disconnect()
@@ -5738,6 +5752,7 @@ local function Clear()
 end
 local function Stick(X, Y, Which)
 	Dispatch({ type = "stick", x = X, y = Y, stick = Which })
+	TakeInput()
 	Flush()
 end
 local function Sel()
@@ -7348,14 +7363,12 @@ local VIM = {
 
 /// U01's stack3 (two 0.747 sessions): a selection's start cancels the game's top binding of each navigation key, in the
 /// client's order, before SelectedObject's Changed; a moved selection cancels nothing; a script's clear lets them go and the
-/// next selection cancels again; a binding made during the selection gets no D-pad press. Not followed: the client moved the
-/// destroyed selection to the other button, where rur drops it (backlog SELECTION-DESTROY-RESELECT), so the case stops there.
+/// next selection cancels again; a binding made during the selection gets no D-pad press; the destroyed selection moves to the
+/// other button with no Cancels, and the navigation keeps holding the stick and the D-pad (U04, SELECTION-DESTROY-RESELECT).
+/// Left out: Left's release, which these sessions read unprocessed and P6's processed (backlog NAV-RELEASE-LEFT).
 #[test]
 fn a_selections_start_cancels_the_navigation_bindings() {
-    let after_the_destroy = [
-        "destroy the selected one", "after the destroy", "selected Two", "dropped: stick right", "dropped: stick rest", "dropped: DPadRight down", "dropped: DPadRight up",
-        "dropped: Left down", "dropped: Left up", "bound after the drop", "select two after the drop", "clear 2", "cleared 2: stick right", "cleared 2: stick rest",
-    ];
+    let after_the_destroy = ["dropped: Left up"];
     let body = format!(
         "{NAV_KIT_SHIM}{}",
         r##"
@@ -7425,7 +7438,21 @@ padTap("late:", KC.DPadDown)
 log("selected " .. tostring(GuiService.SelectedObject))
 GuiService.SelectedObject = one
 take("select one 3")
+one:Destroy()
+take("destroy the selected one")
+frames(3)
+take("after the destroy")
+log("selected " .. tostring(GuiService.SelectedObject))
+stickTap("dropped:")
+padTap("dropped: DPadRight", KC.DPadRight)
+tap("dropped: Left", KC.Left)
+bindAll()
+take("bound after the drop")
+GuiService.SelectedObject = two
+take("select two after the drop")
 GuiService.SelectedObject = nil
+take("clear 2")
+stickTap("cleared 2:")
 CAS:UnbindAllActions()
 "##
     );
@@ -7737,5 +7764,294 @@ CAS:UnbindAllActions()
     );
     if let Err(message) = context_action_case("nav5", &body) {
         panic!("{message}");
+    }
+}
+
+/// The U04 kit's prelude (parity-backlog/probe/rur-U04-nav/prelude.luau) with rur's Dispatch standing in for VirtualInputManager
+/// and the test stepping the frames itself; the kit's cases (data/studio/selection/*.luau) run after it unchanged
+const SELECTION_PRELUDE: &str = r##"
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
+local LogService = game:GetService("LogService")
+local CAS = game:GetService("ContextActionService")
+local player = Players.LocalPlayer
+local PlayerGui = player:WaitForChild("PlayerGui")
+local VIM = {}
+function VIM:SendMouseMoveEvent(x, y)
+	Dispatch({ type = "move", x = x, y = y })
+end
+function VIM:SendMouseButtonEvent(x, y, b, down)
+	Dispatch({ type = if down then "down" else "up", x = x, y = y, button = b + 1 })
+end
+function VIM:SendKeyEvent(down, code)
+	Dispatch({ type = "key", key = code.Name, down = down })
+end
+function VIM:HandleGamepadConnect() end
+function VIM:HandleGamepadButtonInput(_, code, value)
+	Dispatch({ type = "key", key = code.Name, down = value == 1 })
+end
+function VIM:HandleGamepadAxisInput(_, code, x, y)
+	Dispatch({ type = "stick", x = x, y = y, stick = if code == Enum.KeyCode.Thumbstick2 then 2 else 1 })
+end
+local Frame = 0
+local Conns = {}
+local Guis = {}
+local Log = {}
+table.insert(Conns, RunService.Heartbeat:Connect(function()
+	Frame += 1
+end))
+local function fmt(v)
+	local k = typeof(v)
+	if k == "Vector2" then
+		return string.format("(%g,%g)", v.X, v.Y)
+	elseif k == "Vector3" then
+		return string.format("(%g,%g,%g)", v.X, v.Y, v.Z)
+	elseif k == "number" then
+		return string.format("%g", v)
+	elseif k == "EnumItem" then
+		return v.Name
+	elseif k == "Instance" then
+		if v:IsA("InputObject") then
+			return string.format("IO[%s %s %s pos=%s d=%s]", v.UserInputType.Name, v.KeyCode.Name, v.UserInputState.Name, fmt(v.Position), fmt(v.Delta))
+		end
+		return v.Name
+	elseif k == "table" then
+		local parts = {}
+		for _, x in v do
+			table.insert(parts, fmt(x))
+		end
+		return "[" .. table.concat(parts, ",") .. "]"
+	end
+	return tostring(v)
+end
+local Events = {}
+local function ev(...)
+	local parts = {}
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		table.insert(parts, type(v) == "string" and v or fmt(v))
+	end
+	table.insert(Events, table.concat(parts, " "))
+end
+local function log(...)
+	local parts = {}
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		table.insert(parts, type(v) == "string" and v or fmt(v))
+	end
+	table.insert(Log, table.concat(parts, " "))
+end
+local function frames(n)
+	for _ = 1, n or 1 do
+		StepDisplay(1 / 60)
+	end
+end
+local function take(label)
+	frames(2)
+	log(label .. " | " .. table.concat(Events, ", "))
+	table.clear(Events)
+end
+local function connect(signal, fn)
+	table.insert(Conns, signal:Connect(fn))
+end
+local function watchUIS()
+	for _, s in { "InputBegan", "InputChanged", "InputEnded" } do
+		connect(UIS[s], function(io, gp)
+			ev("UIS." .. s, io, "gp=" .. tostring(gp))
+		end)
+	end
+end
+local function screen(name, props)
+	local g = Instance.new("ScreenGui")
+	g.Name = name or "Probe"
+	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
+	g.ResetOnSpawn = false
+	for k, v in props or {} do
+		g[k] = v
+	end
+	g.Parent = PlayerGui
+	table.insert(Guis, g)
+	return g
+end
+local function make(class, parent, props)
+	local o = Instance.new(class)
+	for k, v in props or {} do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+local Sink, Pass = Enum.ContextActionResult.Sink, Enum.ContextActionResult.Pass
+connect(LogService.MessageOut, function(message, kind)
+	if kind == Enum.MessageType.MessageError and not string.find(message, "animation") then
+		ev("ERR{" .. string.gsub(string.sub(message, 1, 200), "\n.*", "") .. "}")
+	end
+end)
+local function finish()
+	CAS:UnbindAllActions()
+	for _, c in Conns do
+		c:Disconnect()
+	end
+	for _, g in Guis do
+		g:Destroy()
+	end
+	return Log
+end
+-- (each session ran its cases after other jobs: the session's first selection came before them, FIRST-SELECTION-VIM-MOVE in the
+-- parity backlog, and so did a connected gamepad)
+do
+	local w = make("TextButton", screen("Warm"), { Size = UDim2.fromOffset(50, 50) })
+	frames(2)
+	GuiService.SelectedObject = w
+	frames(2)
+	GuiService.SelectedObject = nil
+	frames(2)
+	w.Parent:Destroy()
+	frames(2)
+	table.clear(Guis)
+end
+"##;
+
+/// Runs U04 case `name` (data/studio/selection/<name>.luau after [`SELECTION_PRELUDE`]) in an 800 x 600 keyboard-and-mouse play
+/// client and compares its lines with the client's (data/studio/selection-input.json, two 0.747 sessions agreeing), the frame
+/// marks RS / HB and the mouse's Delta left out on both sides. `mouse`: where the session's earlier jobs left the mouse. Each
+/// difference the caller names is left out on both sides: `skip` the lines that start so, `drop` (line start, event start) the
+/// events of such lines that start so. SELECTION_DUMP=<dir> writes rur's lines.
+fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&str], drop: &[(&str, &str)]) -> Result<(), String> {
+    let data: Json = serde_json::from_str(include_str!("../../../../data/studio/selection-input.json")).expect("selection-input.json");
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    // (where the session's earlier jobs left the mouse)
+    let start = mouse.map(|(x, y)| format!("Dispatch({{ type = \"move\", x = {x}, y = {y} }})\nframes(2)\n")).unwrap_or_default();
+    let body = format!("{SELECTION_PRELUDE}\n{start}Result = (function()\n{source}\nend)()\n");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    hooks(&lua, &engine, &env).expect("hooks");
+    let function = lua.load(body).set_name("=Test").set_environment(env.clone()).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("{name}: script failed: {message}");
+    }
+    // (a VirtualInputManager move's Delta reads 0 in a client, a real mouse's does not: the mouse's Delta is left out)
+    let event = |e: &str| match (e.find("IO[MouseMovement "), e.find(" d=(")) {
+        (Some(_), Some(at)) => format!("{}{}", &e[..at], &e[e[at..].find(")]").map_or(e.len(), |end| at + end + 1)..]),
+        _ => e.to_string(),
+    };
+    let marks = |line: String| match line.split_once(" | ") {
+        Some((head, events)) => {
+            let dropped = |e: &&str| drop.iter().any(|(line_start, event_start)| head.starts_with(line_start) && e.starts_with(event_start));
+            let kept: Vec<String> =
+                events.split(", ").filter(|e| !e.is_empty() && *e != "RS" && *e != "HB").filter(|e| !dropped(e)).map(event).collect();
+            format!("{head} | {}", kept.join(", "))
+        }
+        None => line,
+    };
+    let kept = |line: &String| !skip.iter().any(|s| line.starts_with(s));
+    let got: Vec<String> = env.raw_get::<LuaTable>("Result").expect("Result").sequence_values::<String>().map(|l| marks(l.unwrap())).filter(kept).collect();
+    let client: Vec<String> =
+        data["cases"][name].as_array().expect("case").iter().map(|l| marks(l.as_str().unwrap().to_string())).filter(kept).collect();
+    if let Ok(dir) = std::env::var("SELECTION_DUMP") {
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), got.join("\n"));
+    }
+    if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
+        let from = line.saturating_sub(3);
+        let context = |log: &[String]| log[from.min(log.len())..(line + 3).min(log.len())].join("\n");
+        return Err(format!("{name}: line {} differs\n--- rur:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
+    }
+    Ok(())
+}
+
+macro_rules! selection_source {
+    ($name:literal) => {
+        include_str!(concat!("../../../../data/studio/selection/", $name, ".luau"))
+    };
+}
+
+/// A destroyed selection's own SelectionLost and GuiState Idle: the client moves the selection inside Destroy, before it
+/// disconnects the object's handlers; rur moves it when the check settles (input/mod.rs settle_selection), after
+const DESTROYED_OWN: [&str; 2] = ["S.Lost", "S.GuiState=Idle"];
+
+/// U04 (IN3d): a selection's signals and GuiStates in a 0.747 client's order, the same for a script's write, the D-pad, the
+/// stick, ButtonSelect's clear and pick, GuiService:Select and a handler's move: SelectionLost, SelectionGained, SelectedObject's
+/// Changed, the old object's Idle and SelectionChanged up its ancestors, then the new object's Hover and SelectionChanged on it and
+/// the ancestors not reached yet; what every handler reads; a selected button the mouse leaves turns Idle
+#[test]
+fn selection_signals_run_in_a_clients_order() {
+    if let Err(message) = selection_case("order", selection_source!("order"), None, &[], &[]) {
+        panic!("{message}");
+    }
+}
+
+/// U04: a selected object's Hover and the mouse, as a 0.747 client shows them: Hover from its selection, Idle once the mouse
+/// leaves it (selected before or after the mouse came), Hover while the mouse is on it again; a hovered object the D-pad moves
+/// the selection from turns Idle
+#[test]
+fn a_selection_the_mouse_leaves_turns_idle() {
+    if let Err(message) = selection_case("hover_leave", selection_source!("hover_leave"), None, &[], &[]) {
+        panic!("{message}");
+    }
+}
+
+/// U04 (IN3f): the gamepad's input in a frame as a 0.747 client takes it: after the keyboard's and the mouse's, one input object
+/// after another in the order each first came; a stick's changes one after another come as their last, its return to (0, 0)
+/// apart, and a push after the return moves again; Thumbstick2 alike
+#[test]
+fn gamepad_input_in_a_frame_comes_as_a_clients() {
+    for (name, source, mouse) in [("coalesce", selection_source!("coalesce"), Some((780.0, 580.0))), ("coalesce2", selection_source!("coalesce2"), None)] {
+        if let Err(message) = selection_case(name, source, mouse, &[], &[]) {
+            panic!("{message}");
+        }
+    }
+}
+
+/// U04 (pad and analog residues): the triggers' InputChanged before their InputBegan / InputEnded, to the bindings first (a sink
+/// processes it); no gamepad button reaches what the mouse is over, a keyboard's key does; ButtonR2 / L2 / R1 / X select nothing
+/// the mouse is over (the r2 case's first line reads whether a gamepad is connected, which an earlier job of its sessions did)
+#[test]
+fn triggers_and_pad_buttons_match_a_client() {
+    for (name, source, skip) in [("trigger", selection_source!("trigger"), &[][..]), ("r2", selection_source!("r2"), &["device "][..])] {
+        if let Err(message) = selection_case(name, source, None, skip, &[]) {
+            panic!("{message}");
+        }
+    }
+}
+
+/// U04 (SELECTION-DESTROY-RESELECT and IN3's dropped selection): a selection that can no longer be selected (destroyed, unparented,
+/// hidden itself or by an ancestor, unselectable, not interactable, wholly off the screen, in a disabled ScreenGui) moves to the
+/// selectable object whose centre is nearest, or to nil, with None and no Cancels; checked at the first change of the selected
+/// object in a frame and at no other time. Left out: [`DESTROYED_OWN`]; the marks a script fires around the change, before
+/// which the client queues the move's signals and rur after (it settles at the next read or input); GuiState read in the same
+/// step (rur's reads the states of before); the NonInteractable a non-interactable object shows, which the client fires after the
+/// move and rur before; a TextLabel or ImageLabel a script selects from nothing (backlog LABEL-SELECTION-FROM-NIL: the client
+/// moved one 140 px from a button to it, kept one 360 px away and a hidden one; rur keeps all)
+#[test]
+fn removed_selections_move_as_a_clients() {
+    let destroys = ["kbm destroy", "pad destroy", "destroy S then hide R", "cancels: destroy S (to R)", "cancels: destroy S alone", "parent destroyed"];
+    let mut own = Vec::new();
+    for line in destroys {
+        for event in DESTROYED_OWN {
+            own.push((line, event));
+        }
+    }
+    own.extend([("kbm non-interactable", "S.GuiState=NonInteractable"), ("pad non-interactable", "S.GuiState=NonInteractable")]);
+    own.extend([("marks around a hide", "mark after")]);
+    let labels = ["from nil: a TextLabel", "from nil: TextLabel ->", "from nil: ImageLabel"];
+    for (name, source, skip) in [
+        ("removal", selection_source!("removal"), &[][..]),
+        ("removal2", selection_source!("removal2"), &[][..]),
+        ("removal3", selection_source!("removal3"), &[][..]),
+        ("validity", selection_source!("validity"), &[][..]),
+        ("select_invalid", selection_source!("select_invalid"), &[&labels[..1], &["GuiState read after a removal"][..]].concat()[..]),
+        ("edge_from_nil", selection_source!("edge_from_nil"), &labels[1..]),
+    ] {
+        if let Err(message) = selection_case(name, source, None, skip, &own) {
+            panic!("{message}");
+        }
     }
 }

@@ -4457,11 +4457,11 @@
 			"status": "ok"
 		},
 		"live/input/120hz-input-probe": {
-			"digest": "bcf215c94938dd1feb1436a12bfbb8458bffe4649d18882727ae40b7b1e429d8",
+			"digest": "6b52f7ffea8485f8f72751dc97a876c0b98834ee5f30e252a8660caa64b98965",
 			"status": "live"
 		},
 		"live/input/144hz-input-probe": {
-			"digest": "d46d96822b9728bc15611b86cc775c0960205d537426dd7356579673495dd7d3",
+			"digest": "163882d3c8e08d93925658af19c512951ed0bc5c8d6cb651e8b55055b352d8f8",
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
@@ -4697,7 +4697,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T04:35:28.629Z",
+	"recorded": "2026-12-01T07:36:25.802Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

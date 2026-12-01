@@ -90,7 +90,7 @@ Pass a JSON array (inline or file path) of input events scheduled at `t` seconds
 
 **Targeting points:** Specify either logical viewport coordinates (`x`, `y`) or a `node` path (matching `inspect tree` or any name-aligned suffix) with optional `anchor` (`{x, y}`, default center) and `offset` (`{x, y}` in px). Node targets resolve dynamically from live layout at the moment the action fires. `click`, `drag`, and `wheel` move the pointer to the target point first.
 
-**Thumbsticks:** a `stick` action moves `Thumbstick1` or `Thumbstick2` of a connected gamepad. A push of `0.6` or more on either axis moves the selection once along the stick's angle, as in a Roblox client ([interaction.md](interaction.md#gamepad-selection)); let it go (`0, 0`) before the next push.
+**Thumbsticks:** a `stick` action moves `Thumbstick1` or `Thumbstick2` of a connected gamepad. A push of `0.6` or more on either axis moves the selection once along the stick's angle, as in a Roblox client ([interaction.md](interaction.md#gamepad-selection)); let it go (`0, 0`) before the next push. A gamepad's `stick` and `key` actions take effect at the next frame's input step, after that frame's keyboard keys and mouse movement, as a client takes them; two changes of a stick in one frame count as the last.
 
 **Fingers:** with `--device touch`, `finger` (a whole number from `0` to `9`, default `0`) names the finger of a `move`, `down`, `up`, `click` or `drag`, so two fingers can be down at once (a pinch is two `drag`s at the same `t` with different fingers). Actions without it are finger `0`; other devices have one pointer and ignore it. Touch rules: [interaction.md](interaction.md#touch).
 

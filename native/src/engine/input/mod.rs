@@ -272,6 +272,8 @@ pub struct Input {
     mouse_input: Cell<bool>,
     /// The session's first selection, made before any mouse input: it holds, Idle (`first_selection`)
     quiet_selection: Cell<Option<InstanceId>>,
+    /// Whether the selection still shows its Hover: from its selection until the mouse leaves it (`selection_shows`)
+    selection_hover: Cell<bool>,
     key_pressed: Cell<Option<InstanceId>>,
     /// GuiService.GuiNavigationEnabled and AutoSelectGuiEnabled as a script last wrote them (the engine answers
     /// both true until then, as a client does)
@@ -307,6 +309,25 @@ pub struct Input {
     clicked_this_frame: Cell<bool>,
     /// The thumbsticks (Thumbstick1, Thumbstick2): position, and whether a push may move the selection (`stick`)
     sticks: Cell<[(f32, f32, bool); 2]>,
+    /// The gamepad's buttons and sticks since the last input step, one slot per input object in the order each first came:
+    /// a client takes them at its input step, after the keyboard and the mouse (`queue_pad`, `take_pad`)
+    pad: RefCell<Vec<(String, Vec<Json>)>>,
+    /// The selected object whose next change the client checks the selection at, and its rect then (`watch_changed`): armed
+    /// at each frame's step, moved to a new selection while armed, spent by the first change
+    watch: Cell<Option<(InstanceId, Option<navigation::Rect>)>>,
+    /// The check a spent watch asks for, settled before the selection is next read or input comes (`settle_selection`)
+    check: Cell<Option<Check>>,
+    /// While `Cx::repaint` runs the hooks of a change that is none
+    repainting: Cell<bool>,
+}
+
+/// A check of the selection that a change of the selected object set off (`watch_changed`): whether the object could no longer be
+/// selected then (`selection_valid`), and its rect then; one that could is checked again for the screen when settled
+#[derive(Clone, Copy)]
+struct Check {
+    object: InstanceId,
+    invalid: bool,
+    rect: Option<navigation::Rect>,
 }
 
 /// The input of an engine (installed by Engine.Start).
@@ -463,9 +484,11 @@ impl Cx<'_> {
         if state.dom.get(id).is_none() {
             return;
         }
+        self.i.repainting.set(true);
         for hook in &hooks.property_changed {
             hook(&mut state, id, self.i.n.GuiState);
         }
+        self.i.repainting.set(false);
     }
 
     /// `instance[key] = value` (setters, coercion, errors)
@@ -534,6 +557,7 @@ impl Input {
             selected_once: Cell::new(false),
             mouse_input: Cell::new(false),
             quiet_selection: Cell::new(None),
+            selection_hover: Cell::new(true),
             key_pressed: Cell::new(None),
             navigation_enabled: Cell::new(true),
             auto_select_enabled: Cell::new(true),
@@ -554,6 +578,10 @@ impl Input {
             touch_shown: Cell::new(true),
             clicked_this_frame: Cell::new(false),
             sticks: Cell::new([(0.0, 0.0, true); 2]),
+            pad: RefCell::default(),
+            watch: Cell::new(None),
+            check: Cell::new(None),
+            repainting: Cell::new(false),
         }
     }
 
@@ -671,11 +699,18 @@ impl Input {
             && ![&self.stale, &self.released_idle, &self.below_held, &self.hidden_idle].iter().any(|set| set.borrow().contains(&id));
         if hovered && self.pressed_by(id) {
             "Press"
-        } else if hovered || (self.selected.get() == Some(id) && self.quiet_selection.get() != Some(id)) {
+        } else if hovered || self.selection_shows(id) {
             "Hover"
         } else {
             "Idle"
         }
+    }
+
+    /// Whether `id` shows Hover for being selected: from its selection until the mouse leaves it, shown or not (measured, U04 order
+    /// and edge_from_nil, two 0.747 sessions: a selected button the mouse leaves turns Idle, still selected; a hidden one selected
+    /// reads Hover); not the session's first selection made before any mouse input (`quiet_selection`)
+    fn selection_shows(&self, id: InstanceId) -> bool {
+        self.selected.get() == Some(id) && self.quiet_selection.get() != Some(id) && self.selection_hover.get()
     }
 
     /// The mouse location (GetMouseLocation)
@@ -775,10 +810,10 @@ impl Cx<'_> {
         if !self.i.interactable(&self.engine.state.borrow(), id) {
             return "Idle";
         }
-        // Measured: hiding a hovered object sets Idle at once (MouseLeave waits for the next move)
+        // Measured: hiding a hovered object sets Idle at once (MouseLeave waits for the next move); a selection keeps its Hover
         let shown = self.record(id, |r| r.visible).unwrap_or(true);
         if !shown {
-            return "Idle";
+            return if self.i.selection_shows(id) { "Hover" } else { "Idle" };
         }
         // Measured (select-press.mjs, edges.mjs): a selected object shows Hover, a selected button
         // held by Return shows Press
@@ -1096,6 +1131,9 @@ fn detector_move(cx: &Cx, ranks: &walk::Ranks, target: InstanceId, x: f64, y: f6
 /// The mouse left `id`
 fn mouse_left(cx: &Cx, id: InstanceId, x: f64, y: f64, movement: InstanceId) {
     cx.i.hovered_set.borrow_mut().remove(&id);
+    if cx.i.selected.get() == Some(id) {
+        cx.i.selection_hover.set(false);
+    }
     cx.i.stale.borrow_mut().remove(&id);
     cx.i.released_idle.borrow_mut().remove(&id);
     cx.i.below_held.borrow_mut().remove(&id);
@@ -1328,6 +1366,9 @@ fn leave(cx: &Cx) -> LuaResult<()> {
     cx.i.stale.borrow_mut().clear();
     for id in hovered {
         cx.i.hovered_set.borrow_mut().remove(&id);
+        if cx.i.selected.get() == Some(id) {
+            cx.i.selection_hover.set(false);
+        }
         cx.i.released_idle.borrow_mut().remove(&id);
         cx.i.below_held.borrow_mut().remove(&id);
         cx.i.touch(id);
@@ -2057,8 +2098,12 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         let chrome = code_name == "Tab" && !typing && crate::engine::chrome::tab_pressed(cx.engine);
         cx.i.keys_down.borrow_mut().push((code, object));
         // Measured (a connected gamepad's button in a client): Position (0, 0, 1) and Delta (0, 0, 1) going
-        // down, (0, 0, 0) and (0, 0, -1) coming up; a keyboard key's Position is the mouse's
-        if input_type == "Gamepad1" {
+        // down, (0, 0, 0) and (0, 0, -1) coming up; a keyboard key's Position is the mouse's. A trigger moves first
+        // ([`trigger_moved`]), and its Begin's Delta is then 0.
+        if is_trigger(&code_name) {
+            trigger_moved(cx, object, 1.0)?;
+            cx.set_input(object, "Begin", vector3(0.0, 0.0, 1.0), Some(vector3(0.0, 0.0, 0.0)));
+        } else if input_type == "Gamepad1" {
             cx.set_input(object, "Begin", vector3(0.0, 0.0, 1.0), Some(vector3(0.0, 0.0, 1.0)));
         } else {
             cx.set_input(object, "Begin", position.clone(), Some(vector3(0.0, 0.0, 0.0)));
@@ -2082,7 +2127,9 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
             cx.fire(selected, n.InputBegan, vec![Value::Instance(object)]);
             used = true;
         }
-        let hovered = cx.i.hovered.borrow().clone();
+        // (a keyboard's keys reach what the mouse is over, a gamepad's buttons do not: measured, U04 trigger, two 0.747 sessions,
+        // ButtonA / B / X / R1 / R2 / L2 and DPadLeft over a hovered button and frame with nothing selected, K over them)
+        let hovered = if input_type == "Keyboard" { cx.i.hovered.borrow().clone() } else { Vec::new() };
         for id in hovered {
             if cx.alive(id) && Some(id) != cx.i.selected.get() {
                 receivers.push(id);
@@ -2107,7 +2154,10 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         let index = cx.i.keys_down.borrow().iter().position(|(k, _)| *k == code);
         let Some(index) = index else { return Ok(()) };
         cx.i.keys_down.borrow_mut().remove(index);
-        if input_type == "Gamepad1" {
+        if is_trigger(&code_name) {
+            trigger_moved(cx, object, 0.0)?;
+            cx.set_input(object, "End", vector3(0.0, 0.0, 0.0), Some(vector3(0.0, 0.0, 0.0)));
+        } else if input_type == "Gamepad1" {
             cx.set_input(object, "End", vector3(0.0, 0.0, 0.0), Some(vector3(0.0, 0.0, -1.0)));
         } else {
             cx.set_input(object, "End", position, Some(vector3(0.0, 0.0, 0.0)));
@@ -2147,6 +2197,23 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         deliver_to_actions(cx, Some(code), false);
     }
     Ok(())
+}
+
+/// The analog triggers, ButtonL2 and ButtonR2
+fn is_trigger(code_name: &str) -> bool {
+    code_name == "ButtonL2" || code_name == "ButtonR2"
+}
+
+/// A trigger pressed fully (`z` 1) or let go (0): before its InputBegan / InputEnded the trigger's InputObject changes, its
+/// Position (0, 0, z) and Delta the move, which the bindings get as a Change and UserInputService as InputChanged, processed
+/// when a binding sinks it (measured, U04 trigger, two 0.747 sessions, unbound, passing and sinking bindings; the InputBegan /
+/// InputEnded that follow carry Delta 0)
+fn trigger_moved(cx: &Cx, object: InstanceId, z: f64) -> LuaResult<()> {
+    cx.set_input(object, "Change", vector3(0.0, 0.0, z), Some(vector3(0.0, 0.0, if z > 0.0 { 1.0 } else { -1.0 })));
+    let sunk = context_actions::deliver(cx, object)?;
+    cx.fire_uis(cx.i.n.InputChanged, vec![Value::Instance(object), Value::Bool(sunk)]);
+    // (two events of the client's: InputChanged's handlers run, reading the change, before the binding gets the Begin / End)
+    scheduler::flush_deferred(cx.lua, cx.engine)
 }
 
 /// The legacy Mouse's KeyDown / KeyUp argument: one byte, the KeyCode's value's low byte (measured, U01: K "k", Return
@@ -2214,8 +2281,7 @@ fn navigating(cx: &Cx) -> bool {
 ///   selected and GuiNavigationEnabled, along the stick's angle (navigation.rs `navigate_stick`).
 fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     let index = usize::from(json_number(event.get("stick")) == Some(2.0));
-    let axis = |key: &str| json_number(event.get(key)).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-1.0, 1.0) as f32;
-    let (x, y) = (axis("x"), axis("y"));
+    let (x, y) = stick_axes(event);
     let mut sticks = cx.i.sticks.get();
     let (old_x, old_y, armed) = sticks[index];
     if (x, y) == (old_x, old_y) {
@@ -2239,6 +2305,80 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     // goes to the bindings (measured, U01)
     let processed = (index == 0 && navigating(cx)) || context_actions::deliver(cx, object)?;
     cx.fire_uis(if released { n.InputEnded } else { n.InputChanged }, vec![Value::Instance(object), Value::Bool(processed)]);
+    Ok(())
+}
+
+/// A `stick` event's x and y (each -1 to 1; missing or not finite: 0)
+fn stick_axes(event: &Json) -> (f32, f32) {
+    let axis = |key: &str| json_number(event.get(key)).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-1.0, 1.0) as f32;
+    (axis("x"), axis("y"))
+}
+
+/// A gamepad's button (a `key` event of a Gamepad1 KeyCode) or stick, held for the frame's input step ([`take_pad`]), where a
+/// client takes the gamepad's input after the keyboard's and the mouse's (measured, U04 coalesce / coalesce2, two 0.747
+/// sessions: a D-pad press or a stick push sent in one frame with a key or a mouse move comes after them, whichever was sent
+/// first). One slot per input object, in the order each first came; a stick's change right after a change of it in its slot
+/// takes that one's place (the client delivers only the last of them), its return to (0, 0) does not, and a value the stick
+/// holds already sends nothing. Returns whether it held the event.
+fn queue_pad(cx: &Cx, event: &Json) -> bool {
+    let code = match event.get("type").and_then(Json::as_str) {
+        Some("stick") => (if json_number(event.get("stick")) == Some(2.0) { "Thumbstick2" } else { "Thumbstick1" }).to_string(),
+        Some("key") => {
+            let Some(code) = key_code_of(cx.engine, event.get("key")) else { return false };
+            let name = cx.engine.reflection.enum_item_info(code).name.to_string();
+            if key_input_type(&name) != "Gamepad1" {
+                return false;
+            }
+            name
+        }
+        _ => return false,
+    };
+    let is_stick = event.get("type").and_then(Json::as_str) == Some("stick");
+    let mut pad = cx.i.pad.borrow_mut();
+    let slot = pad.iter().position(|(name, _)| *name == code);
+    if is_stick {
+        let (x, y) = stick_axes(event);
+        let events = slot.map(|slot| &pad[slot].1);
+        let last = events.and_then(|events| events.last()).map(stick_axes).unwrap_or_else(|| {
+            let held = cx.i.sticks.get()[usize::from(code == "Thumbstick2")];
+            (held.0, held.1)
+        });
+        if (x, y) == last {
+            return true;
+        }
+        if (x, y) != (0.0, 0.0)
+            && let Some(slot) = slot
+            && let Some(previous) = pad[slot].1.last_mut()
+            && stick_axes(previous) != (0.0, 0.0)
+        {
+            *previous = event.clone();
+            return true;
+        }
+    }
+    match slot {
+        Some(slot) => pad[slot].1.push(event.clone()),
+        None => pad.push((code, vec![event.clone()])),
+    }
+    true
+}
+
+/// The frame's gamepad input ([`queue_pad`]) at its input step, slot by slot, each slot's events in turn and each event's handlers
+/// before the next one's (measured, U04 coalesce / coalesce2, two 0.747 sessions: DPadUp's press, a stick push and DPadUp's
+/// release sent in one frame come as the press, the release, then the push; Thumbstick2, Thumbstick1, Thumbstick2 as
+/// Thumbstick2's one change, then Thumbstick1's; (1, 0), (0, 0), (0, 1) as two pushes that move twice)
+fn take_pad(cx: &Cx) -> LuaResult<()> {
+    let slots = std::mem::take(&mut *cx.i.pad.borrow_mut());
+    for (_, events) in slots {
+        for event in events {
+            if event.get("type").and_then(Json::as_str) == Some("stick") {
+                stick(cx, &event)?;
+            } else {
+                key(cx, &event)?;
+            }
+            cx.i.sync_pins(cx.engine);
+            scheduler::flush_deferred(cx.lua, cx.engine)?;
+        }
+    }
     Ok(())
 }
 
@@ -2308,7 +2448,12 @@ impl Input {
         if !cx.touch_device() && matches!(event.get("type").and_then(Json::as_str), Some("move" | "down" | "up" | "wheel")) {
             self.mouse_input.set(true);
         }
+        // (a gamepad's buttons and sticks wait for the frame's input step: take_pad)
+        if queue_pad(&cx, event) {
+            return Ok(());
+        }
         let result = (|| -> LuaResult<bool> {
+            settle_selection(&cx)?;
             match event.get("type").and_then(Json::as_str) {
                 // With --device touch, `move` / `down` / `up` (button 1) of `finger` N (0 when left out) are that
                 // finger's; other devices have one pointer and ignore `finger`
@@ -2360,25 +2505,35 @@ impl Input {
         self.sync_pins(engine);
         if result? {
             scheduler::flush_deferred(lua, engine)?;
+            // (a handler's change of the selected object, a click's hiding its button: its check settles with the event)
+            if self.check.get().is_some() {
+                settle_selection(&cx)?;
+                scheduler::flush_deferred(lua, engine)?;
+            }
         }
         Ok(())
     }
 
     /// Per frame at the engine's input phase (`Phase::Input`: after the frame's style pass, before the render-step bindings):
-    /// the mouse's pending move, as a client takes the frame's input there. Measured in a 0.747 client with native mouse input
-    /// (two sessions; ree notes/engine.md "ST4b"): MouseEnter, InputChanged and Changed "GuiState" run before the bindings,
-    /// which and RenderStepped still read the styled values of before; the state stored here restyles at the engine's state
-    /// pass, after the PreRender handlers, in this frame. A touch screen's fingers stay in the PreRender step.
+    /// the mouse's pending move, as a client takes the frame's input there, then the gamepad's ([`take_pad`]). Measured in a
+    /// 0.747 client with native mouse input (two sessions; ree notes/engine.md "ST4b"): MouseEnter, InputChanged and Changed
+    /// "GuiState" run before the bindings, which and RenderStepped still read the styled values of before; the state stored
+    /// here restyles at the engine's state pass, after the PreRender handlers, in this frame. A touch screen's fingers stay in
+    /// the PreRender step.
     fn take_movement(self: &Rc<Self>, lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let cx = Cx { lua, engine, i: self };
-        if cx.touch_device() {
-            return Ok(());
+        settle_selection(&cx)?;
+        if !cx.touch_device() {
+            let (x, y) = self.mouse_location();
+            drag::settle(&cx, x, y);
+            let result = profiled("pointer", || process_move(&cx));
+            self.sync_pins(engine);
+            result?;
         }
-        let (x, y) = self.mouse_location();
-        drag::settle(&cx, x, y);
-        let result = profiled("pointer", || process_move(&cx));
-        self.sync_pins(engine);
-        result
+        if !self.pad.borrow().is_empty() {
+            take_pad(&cx)?;
+        }
+        Ok(())
     }
 
     /// Per frame (PreRender, virtual time): presented poses, a touch screen's pending moves, smooth scrolling,
@@ -2388,12 +2543,22 @@ impl Input {
         let now = engine.state.borrow().sched.now;
         self.made.borrow_mut().note(engine.state.borrow().dom.created(), now);
         self.touches.begin_frame(now, delta);
-        // A selected object that left the tree, or can no longer be selected, stops being selected
-        if let (Some(selected), Some(gui_service)) = (self.selected.get(), cx.service("GuiService")) {
-            if !cx.selection_holds(selected) {
-                set_selected(&cx, gui_service, None, "None")?;
+        // The selection's check: settled, then armed for this frame on what is selected (a client checks its selection at the
+        // first change of the selected object in a frame, and at no other time: one whose ancestor is hidden or whose ScreenGui
+        // is disabled stays selected; measured, U04 removal3 / validity)
+        // (moved by a change elsewhere, an ancestor's: the client's AbsolutePosition changed, which sets the check off; rur's layout
+        // stores it unseen unless a script listens. Measured, U04 removal3 "parent moved off screen")
+        if let Some((watched, Some(armed))) = self.watch.get() {
+            super::layout::update_all(engine);
+            let now = cx.rect_of(watched);
+            if now.is_some_and(|now| now != armed) {
+                self.watch.set(None);
+                let invalid = !selection_valid(self, &engine.state.borrow(), watched);
+                self.check.set(Some(Check { object: watched, invalid, rect: now }));
             }
         }
+        settle_selection(&cx)?;
+        self.watch.set(self.selected.get().filter(|&s| cx.alive(s)).map(|s| (s, cx.rect_of(s))));
         // Profile buckets: presentationApply, pointer, scrolling, hover (Input Step)
         let result = (|| -> LuaResult<()> {
             if profiled("presentationApply", || scrolling::flush_presentation(&cx))? {
@@ -2621,6 +2786,10 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         let Some(instance) = state.dom.get(id) else { return };
         let class = instance.class;
         let n = &input.n;
+        // (the selected object's change: the selection's check; a style's value is no change of the object's own)
+        if !state.styled_write && state.styled_pseudo.is_none() && !input.repainting.get() {
+            watch_changed(&engine, &input, state, id);
+        }
         // (a pseudo-instance a style gives `id` changed: its shape or layout may have, styled.rs;
         // UIStroke, UIGradient and UIShadow only draw and never affect hit shapes or layout)
         if let Some(pseudo) = state.styled_pseudo {
@@ -2653,9 +2822,14 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         }
     }));
     let weak = Rc::downgrade(input);
-    hooks.hierarchy_changed.push(Box::new(move |_, _, _, _| {
+    let weak_engine = Rc::downgrade(engine);
+    hooks.hierarchy_changed.push(Box::new(move |state, id, _, _| {
         if let Some(input) = weak.upgrade() {
             input.invalidate_hit();
+            // (the selected object's parent: a change of it, a destroy's too)
+            if let Some(engine) = weak_engine.upgrade() {
+                watch_changed(&engine, &input, state, id);
+            }
         }
     }));
     // (instance GC, lua/raw.rs: a freed ScrollingFrame's presentation state goes with it)
@@ -2756,24 +2930,40 @@ fn interactable_changed(engine: &Engine, input: &Input, state: &mut State, id: I
     }
 }
 
-/// Moves GuiService.SelectedObject to `target`. Measured (a 0.747 client): SelectionLost on the old object and
-/// SelectionGained on the new one carry the GuiNavigationDirection that moved it (`direction`: None for a script
-/// or ButtonSelect); then SelectionChanged(amISelected, previous, new) fires on the old object and each of its
-/// GuiBase2d ancestors upward, then on the new object and those of its ancestors not reached yet. A selection's start (from
-/// nothing, or from an object gone, with GuiNavigationEnabled) first cancels the game's top bindings of the navigation's keys
-/// (the engine's services::context_actions::selection_started; measured, U-CAS-NAV-CANCEL's nav4 / nav5 and U01's stack3, 0.747
-/// clients: inside the write, its handlers reading the new selection, before SelectedObject's Changed and SelectionGained; a
-/// script's write, GuiService:Select and ButtonSelect's pick alike, a move from one object to another never).
+/// Moves GuiService.SelectedObject to `target`. Measured (0.747 clients; U04's order case, two sessions, for a script's write, the
+/// D-pad, the stick, ButtonSelect, GuiService:Select and a removal alike): SelectionLost on the old object and SelectionGained on
+/// the new one, carrying the GuiNavigationDirection that moved it (`direction`: None for a script, ButtonSelect or a removal);
+/// then SelectedObject's Changed; the old object's GuiState (Idle) and SelectionChanged(amISelected, previous, new) on it and each
+/// of its GuiBase2d ancestors upward; then the new object's GuiState (Hover) and SelectionChanged on it and those of its
+/// ancestors not reached yet. A selection's start (from nothing, or from an object gone, with GuiNavigationEnabled) first cancels
+/// the game's top bindings of the navigation's keys (the engine's services::context_actions::selection_started; measured,
+/// U-CAS-NAV-CANCEL's nav4 / nav5 and U01's stack3, 0.747 clients: inside the write, its handlers reading the new selection,
+/// before SelectedObject's Changed and SelectionGained; a script's write, GuiService:Select and ButtonSelect's pick alike, a
+/// move from one object to another or a removal's move never).
 fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, direction: &str) -> LuaResult<()> {
+    select(cx, gui_service, target, direction, true)
+}
+
+/// [`set_selected`]; `may_start` false for a removal's move, which sends no Cancels (measured, U04 select_invalid: an object
+/// destroyed or hidden with a neighbour to move to)
+fn select(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, direction: &str, may_start: bool) -> LuaResult<()> {
     let i = cx.i;
-    let old = cx.get(gui_service, i.n.SelectedObject).and_then(|v| v.as_instance());
+    let previous = cx.get(gui_service, i.n.SelectedObject).unwrap_or(Value::Nil);
+    let old = previous.as_instance();
     if old == target {
         return Ok(());
     }
+    // (the object the selection leaves, gone or not: its signals still fire, as a client's inside the destroy that moves it)
+    let left = old.filter(|&o| cx.engine.state.borrow().dom.get(o).is_some());
     let old = old.filter(|&o| cx.alive(o));
-    let starts = target.is_some() && old.is_none() && i.navigation_enabled.get();
-    cx.set(gui_service, i.n.SelectedObject, target.map_or(Value::Nil, Value::Instance));
+    let starts = may_start && target.is_some() && old.is_none() && i.navigation_enabled.get();
+    cx.set_silent(gui_service, i.n.SelectedObject, target.map_or(Value::Nil, Value::Instance));
     i.selected.set(target);
+    i.selection_hover.set(true);
+    // (a watch still armed this frame follows the selection: the new object's first change, its own Hover too, spends it)
+    if i.watch.get().is_some() {
+        i.watch.set(target.map(|t| (t, cx.rect_of(t))));
+    }
     if target.is_some() {
         i.selected_once.set(true);
     }
@@ -2795,18 +2985,21 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
         i.hidden_idle.borrow_mut().insert(old);
     }
     let way = cx.item("GuiNavigationDirection", direction);
-    if let Some(old) = old {
-        cx.fire(old, i.n.SelectionLost, vec![way.clone()]);
+    if let Some(left) = left {
+        cx.fire(left, i.n.SelectionLost, vec![way.clone()]);
     }
     if let Some(target) = target {
         cx.fire(target, i.n.SelectionGained, vec![way]);
     }
-    if let Some(old) = old {
-        cx.update_state(old);
+    {
+        let hooks = cx.engine.hooks.borrow();
+        let mut state = cx.engine.state.borrow_mut();
+        core::notify_changed(&mut state, &cx.engine.reflection, &hooks, gui_service, i.n.SelectedObject, Some(previous));
     }
     let as_value = |id: Option<InstanceId>| id.map_or(Value::Nil, Value::Instance);
     let mut reached = Vec::new();
-    for start in [old, target].into_iter().flatten() {
+    for start in [left, target].into_iter().flatten() {
+        cx.update_state(start);
         let chain: Vec<InstanceId> = {
             let state = cx.engine.state.borrow();
             std::iter::successors(Some(start), |&id| state.dom.at(id).parent)
@@ -2818,14 +3011,88 @@ fn set_selected(cx: &Cx, gui_service: InstanceId, target: Option<InstanceId>, di
                 continue;
             }
             reached.push(id);
-            cx.fire(id, i.n.SelectionChanged, vec![Value::Bool(Some(id) == target), as_value(old), as_value(target)]);
+            cx.fire(id, i.n.SelectionChanged, vec![Value::Bool(Some(id) == target), as_value(left), as_value(target)]);
         }
-    }
-    if let Some(target) = target {
-        cx.update_state(target);
     }
     i.sync_pins(cx.engine);
     Ok(())
+}
+
+/// Whether `id` can stay selected, as a client's check of its selection judges it when a change of the object sets it off
+/// (measured, U04 removal / removal2 / validity / select_invalid, two 0.747 sessions each): it is in the DataModel under an
+/// enabled LayerCollector, it and every GuiObject above it are Visible and Interactable, and it is Selectable. A centre covered by
+/// a button or outside a clipping Frame does not matter; the screen is judged when the check settles ([`settle_selection`]).
+fn selection_valid(input: &Input, state: &State, id: InstanceId) -> bool {
+    let Some(instance) = state.dom.get(id) else { return false };
+    if instance.has(flags::DESTROYED) || !input.class_is(instance.class, input.c.GuiObject) {
+        return false;
+    }
+    if !matches!(styled::get(state, id, input.n.Selectable), Some(Value::Bool(true))) {
+        return false;
+    }
+    let mut current = Some(id);
+    while let Some(node) = current {
+        let class = state.dom.at(node).class;
+        if input.class_is(class, input.c.LayerCollector) {
+            return !matches!(styled::get(state, node, input.n.Enabled), Some(Value::Bool(false)))
+                && state.dom.at(node).parent.is_some_and(|parent| services::in_data_model(state, parent));
+        }
+        if input.class_is(class, input.c.GuiObject)
+            && (matches!(styled::get(state, node, input.n.Visible), Some(Value::Bool(false)))
+                || matches!(styled::get(state, node, input.n.Interactable), Some(Value::Bool(false))))
+        {
+            return false;
+        }
+        current = state.dom.at(node).parent;
+    }
+    false
+}
+
+/// A change of the object the watch is on (property hooks, and its parent's change): the client checks its selection then, once
+/// per frame (measured, U04 removal3, two 0.747 sessions: the first change of the selected object in a frame, of any property, its
+/// Name or a colour too, sets the check off inside the write; later ones in that frame, a second change or a new selection's own,
+/// set off nothing; nor does any change of another object, an ancestor's included, until a change of the object follows). The
+/// verdict is taken here; the move waits for [`settle_selection`].
+fn watch_changed(engine: &Engine, input: &Input, state: &State, id: InstanceId) {
+    let Some((watched, armed)) = input.watch.get() else { return };
+    if watched != id {
+        return;
+    }
+    input.watch.set(None);
+    let invalid = !selection_valid(input, state, id);
+    let rect = engine
+        .layout()
+        .try_borrow()
+        .ok()
+        .and_then(|guard| guard.as_ref().and_then(|layout| layout.record(id).map(|r| navigation::Rect::new(r.x, r.y, r.w, r.h))))
+        .or(armed);
+    input.check.set(Some(Check { object: id, invalid, rect }));
+}
+
+/// Settles a check the watch set off (before the selection is next read, before input, at the frame's steps): a selection that
+/// can no longer be selected, or that lies wholly off the screen, moves to the selectable object whose centre is nearest its
+/// centre (navigation.rs `nearest`), or to nothing, with SelectionLost / SelectionGained None and no Cancels (measured, U04
+/// removal, removal2, removal3, validity, select_invalid; two 0.747 sessions each). A client moves it inside the change; here
+/// its signals queue when it settles.
+fn settle_selection(cx: &Cx) -> LuaResult<()> {
+    let Some(check) = cx.i.check.take() else { return Ok(()) };
+    if cx.i.selected.get() != Some(check.object) {
+        return Ok(());
+    }
+    let Some(gui_service) = cx.service("GuiService") else { return Ok(()) };
+    let rect = if check.invalid {
+        check.rect
+    } else {
+        // (moved: the screen is judged where the object is now, as the client reads it at the change)
+        cx.update_layout();
+        let now = cx.rect_of(check.object).or(check.rect);
+        match now {
+            Some(rect) if cx.off_screen(&rect) => Some(rect),
+            _ => return Ok(()),
+        }
+    };
+    let target = rect.and_then(|rect| cx.nearest(&rect, check.object));
+    select(cx, gui_service, target, "None", false)
 }
 
 /// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run is its own (measured in
@@ -3055,6 +3322,10 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                 let json: Json = lua.from_value(event)?;
                 if let Some(input) = weak_input.upgrade() {
                     input.dispatch(lua, &e, &json)?;
+                    // (a script's virtual gamepad input is taken at once, as its keys are: its timing in Studio is not measured)
+                    if !input.pad.borrow().is_empty() {
+                        take_pad(&Cx { lua, engine: &e, i: &input })?;
+                    }
                 }
                 Ok(())
             })?;
@@ -3167,11 +3438,21 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                 None => false,
             };
             if !first {
+                settle_selection(&cx)?;
                 set_selected(&cx, id, target, "None")?;
             }
             Ok(())
         });
         behaviors.add_setter(gui_service, n.SelectedObject, setter);
+        // (a check the selected object's change set off is settled first: a client moved the selection inside that change)
+        let i = input.clone();
+        let getter: GetterFn = Rc::new(move |lua, engine, id| {
+            let cx = Cx { lua, engine, i: &i };
+            settle_selection(&cx).map_err(Flow::Fail)?;
+            let value = engine.state.borrow().dom.raw_get(id, i.n.SelectedObject).cloned().unwrap_or(Value::Nil);
+            cx.to_lua(&value).map_err(Flow::Fail)
+        });
+        behaviors.add_getter(gui_service, n.SelectedObject, getter);
     }
 
     // GuiService.GuiNavigationEnabled / AutoSelectGuiEnabled: the engine answers them (true until a script writes
