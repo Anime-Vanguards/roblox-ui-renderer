@@ -1412,6 +1412,22 @@
 			"digest": "1ab1674e0050e4bbab303a7d65a1d0bdba2b6487ca5b0c285780dfa8e8206692",
 			"status": "ok"
 		},
+		"fast/edit/text-probe-richwrap-trunc": {
+			"digest": "7998a721927006d1bdc52062cb3459fe146414a71c430a61ece5f0ae23d209f8",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-richwrap-trunc-styled": {
+			"digest": "fb7cff49ee65ca62d9c4cd64dd62f2920002ed6493fa62893a141e3d2d1ee432",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-richwrap-trunc-styled@quarter": {
+			"digest": "2290aad8d4c258773775a1bb31b940d92df47d0a6519d85db31e1ec65f2c7818",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-richwrap-trunc@quarter": {
+			"digest": "baa79543e5db564dfd56bc67714802e82abf8609487ef561b9095d762d886654",
+			"status": "ok"
+		},
 		"fast/edit/text-probe-rotate": {
 			"digest": "edbe3376182807b9bedbc7e0c08d32f8ef3d37d56a9ff5bfd734cbf5eb3fb1f8",
 			"status": "ok"
@@ -3072,6 +3088,22 @@
 			"digest": "cb1dc0419c62114898bde4679fb695d765dda8bb8adf6edffacd5dcd99f64135",
 			"status": "ok"
 		},
+		"fixtures/edit/text-probe-richwrap-trunc": {
+			"digest": "006ed34f96285a8f8366b726bb34df1a8f941282e3d1aaa5c13a657cd08be239",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-richwrap-trunc-styled": {
+			"digest": "b89248afbf686624dc13f1be18a7293d7066a07c1fb183cbd3ee8a653b8ab670",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-richwrap-trunc-styled@quarter": {
+			"digest": "744956e00d269f48d2676341d8fe00c43bb5cf13dfa3736dfc237c4629bc6153",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-richwrap-trunc@quarter": {
+			"digest": "b4352b05cd70bd47ef102708994451c1683189f1a8210d7478dcc7a0d190b780",
+			"status": "ok"
+		},
 		"fixtures/edit/text-probe-rotate": {
 			"digest": "d146a31788e6323cf105cb375ae20fe027e55d1adf4189ce281d39891c49b37e",
 			"status": "ok"
@@ -4452,6 +4484,14 @@
 			"digest": "e633b8dc786fa1f6853fb009f06ed65679b3830f7a1ed97dcc05da6225415d4c",
 			"status": "ok"
 		},
+		"fixtures/play/text-probe-richwrap-trunc": {
+			"digest": "96b0c7f5e424e3de5bda2e0a8e067efd560fe3bc494d1ee9b400896ad93677dc",
+			"status": "ok"
+		},
+		"fixtures/play/text-probe-richwrap-trunc-styled": {
+			"digest": "b8d8cdf270a10e497a873c1f267aa45ceb41469a31794849f5ae0cef1f603f91",
+			"status": "ok"
+		},
 		"fixtures/play/text-probe-rotate": {
 			"digest": "41e2785f57952b70e5fd5e0c6947d9a0a1209a85fbb3afb9905fa7cd7e0a8ea0",
 			"status": "ok"
@@ -4821,7 +4861,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T15:35:40.934Z",
+	"recorded": "2026-12-01T18:42:49.389Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

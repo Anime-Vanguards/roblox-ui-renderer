@@ -86,4 +86,4 @@ A `SurfaceGui`'s `TextScaled` text keeps the whole sizes of a `ScreenGui`.
 - **`<u>` and `<s>`:** Whole-pixel rects of thickness `ceil(S / DPI / 20)` logical px; underline aligns to the bottom rows of the run box, strikethrough starts at `ceil(S / 2) + 1`.
 - **`UIGradient` on text:** Evaluates across the label's rect per texel ([images.md](images.md#uigradient)), also tinting strokes that don't have their own gradient.
 
-Fixtures: `text-raster`, `text-probe-blend`, `text-probe-rich`, `text-probe-decor*`, `text-probe-synth`, `text-probe-rotate`, `text-probe-groupturned*`, `text-probe-gradient*`, `text-probe-uiscale`, `layout-textpen*`, `layout-truncate*`, `text-probe-runs`, `text-probe-tie-size`, `text-probe-richtrunc`, `text-probe-linepitch`.
+Fixtures: `text-raster`, `text-probe-blend`, `text-probe-rich`, `text-probe-decor*`, `text-probe-synth`, `text-probe-rotate`, `text-probe-groupturned*`, `text-probe-gradient*`, `text-probe-uiscale`, `layout-textpen*`, `layout-truncate*`, `text-probe-runs`, `text-probe-tie-size`, `text-probe-richtrunc`, `text-probe-richwrap-trunc*`, `text-probe-linepitch`.
