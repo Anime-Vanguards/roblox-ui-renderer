@@ -372,6 +372,7 @@ fn run_case(engine: &mut TextEngine, faces: &mut Faces, case: &Map<String, Value
                 truncate: Truncate::from_name(string(params, "tr")),
                 constraint,
                 box_wrap: false,
+                billboard: false,
             };
             let info = engine.layout_text(
                 &object,

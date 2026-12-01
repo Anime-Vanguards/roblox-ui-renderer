@@ -351,12 +351,25 @@ pub(crate) fn text_quarter(text: &Value, x: Option<&Value>, rotated: bool) -> Op
     Some((((x - x.floor()) * 4.0 + 0.5).floor() as u8) & 3)
 }
 
+/// Whether a scene text is drawn soft (`soft`: a BillboardGui's TextScaled text, engine/export.rs world_text_lines): its
+/// glyphs rasterized unhinted (`UNHINTED`). render/text.rs reads it the same way.
+pub(crate) fn text_soft(text: &Value) -> bool {
+    text.get("soft").and_then(Value::as_bool) == Some(true)
+}
+
+/// A soft text's glyph style: the unhinted token last.
+fn soft_style(style: Option<String>, soft: bool) -> Option<String> {
+    if soft { Some(unhinted_style(style.as_deref())) } else { style }
+}
+
 /// The style token of a glyph rasterized without hinting: the glyphs under a text shadow's glow (a
 /// UIShadow with Mode = Text and a BlurRadius), which Studio draws from the unhinted outline
 pub const UNHINTED: &str = "u";
 /// `style` with the unhinted token
 pub fn unhinted_style(style: Option<&str>) -> String {
     match style.filter(|style| !style.is_empty()) {
+        // (a soft text's glyphs are unhinted already: their glow's are the same)
+        Some(style) if style.split('+').any(|token| token == UNHINTED) => style.to_string(),
         Some(style) => format!("{style}+{UNHINTED}"),
         None => UNHINTED.to_string(),
     }
@@ -536,6 +549,7 @@ pub fn atlas_entries(scene: &Value) -> Vec<AtlasEntry> {
             .collect();
         let runs = as_array(text.get("runs"));
         let glow = text_glow(node);
+        let soft = text_soft(text);
         for line in as_array(text.get("lines")) {
             let copies = as_array(line.get("copies"));
             for (row_index, row) in as_array(line.get("glyphs")).iter().enumerate() {
@@ -569,7 +583,7 @@ pub fn atlas_entries(scene: &Value) -> Vec<AtlasEntry> {
                     glyph,
                     stroke_px: 0.0,
                     font_index,
-                    style: text_glyph_style(None, bold, quarter),
+                    style: soft_style(text_glyph_style(None, bold, quarter), soft),
                 });
                 if glow {
                     want(AtlasEntry {
@@ -619,7 +633,7 @@ pub fn atlas_entries(scene: &Value) -> Vec<AtlasEntry> {
                             glyph,
                             stroke_px: px,
                             font_index,
-                            style: text_glyph_style(text_stroke_join(stroke), bold, quarter),
+                            style: soft_style(text_glyph_style(text_stroke_join(stroke), bold, quarter), soft),
                         });
                     }
                 }
@@ -1409,6 +1423,26 @@ mod tests {
         assert_eq!(unhinted_style(None), "u");
         assert_eq!(unhinted_style(Some("b42+q3")), "b42+q3+u");
         assert_eq!(field_style(Some("b42")), "b42+f");
+    }
+    /// A BillboardGui's TextScaled text (`soft`, engine/export.rs world_text_lines) wants its glyphs unhinted at their
+    /// quarter-pixel phases, its stroked ones too, and its glow's are the same glyphs.
+    #[test]
+    fn a_soft_text_wants_unhinted_glyphs() {
+        let scene = |soft: bool, shadow: Value| {
+            json!({
+                "viewport": {"scale": 1},
+                "fonts": [{"file": "a.ttf", "weight": 400, "ascender": 900, "descender": -300, "unitsPerEm": 1000}],
+                "nodes": [{"text": {"subpixel": 4, "soft": soft, "lines": [{"glyphs": [[0, 5, 0.5, 13.25]]}]}, "shadows": [shadow],
+                    "strokes": [{"mode": "Contextual", "thickness": 1}]}]
+            })
+        };
+        let keys = |soft: bool, shadow: Value| atlas_entries(&scene(soft, shadow)).iter().map(AtlasEntry::key).collect::<Vec<String>>();
+        assert_eq!(keys(true, json!({})), ["0|13.25|5|0|q2+u", "0|13.25|5|1|q2+u"]);
+        assert_eq!(keys(false, json!({})), ["0|13.25|5|0|q2", "0|13.25|5|1|q2"]);
+        // (its glow wants the same unhinted glyphs, and the field at the master size)
+        assert_eq!(keys(true, json!({"mode": "Text", "blur": 4})), ["0|13.25|5|0|q2+u", "0|47.5|5|0|f", "0|13.25|5|1|q2+u"]);
+        assert_eq!(unhinted_style(Some("q2+u")), "q2+u");
+        assert!(text_soft(&json!({"soft": true})) && !text_soft(&json!({"soft": false})) && !text_soft(&json!({})));
     }
     #[test]
     fn entries_keep_map_order_and_variants() {

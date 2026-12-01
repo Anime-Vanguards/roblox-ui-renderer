@@ -36,6 +36,7 @@ use super::{
     styles,
     text::{FaceId, Line, TextEngine, TextLayout, XAlign, is_space, line_pen_cut, ppem, reveal::LineReveal},
     value::{ContentValue, Value},
+    world::WorldGui,
 };
 
 /// Marker returned by the layout step (`story::layout`); the records themselves live in
@@ -1007,6 +1008,9 @@ fn text_lines(
     cache: Option<&mut LineCache>,
 ) -> Option<(Json, Json)> {
     let info = record.text.as_ref()?;
+    if let Some(k) = info.world_scale {
+        return Some(world_text_lines(ctx, text, registry, id, record, pixel_scale, k));
+    }
     let result = &info.layout;
     let content = record.content;
     let (content_x, content_y) = (content.x * pixel_scale, content.y * pixel_scale);
@@ -1252,6 +1256,65 @@ fn text_lines(
     Some((Json::Array(lines), content))
 }
 
+/// [`text_lines`] of a BillboardGui's TextScaled text (text/measure.rs `billboard_scaled`): its layout at TextSize 100
+/// scaled by `k` about the content box as a client draws it (R11b, a 0.747 client at device scales 1 and 1.5): the
+/// lines aligned by their scaled widths and stacked by their scaled tops from the scaled block's place in the box,
+/// each glyph at its whole-pixel pen at 100 times `k` (the glyphs of "jumps" at 16.5 px stand where 100 px puts
+/// them, the gap after its "m" a pixel wide), rasterized unhinted at the scaled ppem (`soft`). The pens go to the
+/// renderer at quarter pixels (`subpixel`: 4), the line's start folded into them. No truncation, reveal or
+/// TextStroke copies: TextScaled text fits its box.
+fn world_text_lines(ctx: &Ctx, text: &TextEngine, registry: &mut Registry, id: InstanceId, record: &Record, pixel_scale: f64, k: f64) -> (Json, Json) {
+    let info = record.text.as_ref().expect("a text record");
+    let result = &info.layout;
+    let content = record.content;
+    let (content_x, content_y) = (content.x * pixel_scale, content.y * pixel_scale);
+    let (content_w, content_h) = (content.w * pixel_scale, content.h * pixel_scale);
+    let x_align = ctx.enum_name(ctx.get(id, K::TextXAlignment as NameId)).unwrap_or("Center");
+    let y_align = ctx.enum_name(ctx.get(id, K::TextYAlignment as NameId)).unwrap_or("Center");
+    let block = result.height * k;
+    let top = match y_align {
+        "Top" => content_y,
+        "Bottom" => content_y + content_h - block,
+        _ => content_y + (content_h - block) / 2.0,
+    };
+    let rich = result.runs.is_some();
+    let mut lines = Vec::with_capacity(result.lines.len());
+    for line in &result.lines {
+        let width = line.width * k;
+        let left = match x_align {
+            "Left" => content_x,
+            "Right" => content_x + content_w - width,
+            _ => content_x + (content_w - width) / 2.0,
+        };
+        let px = left.floor();
+        let mut glyphs = Vec::with_capacity(line.glyphs.len());
+        for glyph in &line.glyphs {
+            if is_space(glyph.code) {
+                continue;
+            }
+            let size = if glyph.size != 0.0 { glyph.size } else { result.size };
+            let font_index = registry.font_index(text, glyph.face);
+            let face_ppem = ppem(&text.face(glyph.face).font, size) * k;
+            let x = left - px + (glyph.x + glyph.x_offset) * k;
+            let mut entry = vec![Json::from(font_index), Json::from(glyph.glyph), number((x * 4.0 + 0.5).floor() / 4.0), number(round(face_ppem, 5))];
+            if rich {
+                entry.push(Json::from(glyph.run.max(1) - 1));
+            }
+            glyphs.push(Json::Array(entry));
+        }
+        let mut entry = Map::new();
+        entry.insert("x".into(), number(round(left, 3)));
+        entry.insert("px".into(), number(px));
+        entry.insert("top".into(), number(round(top + line.top * k, 6)));
+        entry.insert("height".into(), number(round(line.height * k, 6)));
+        entry.insert("width".into(), number(round(width, 6)));
+        entry.insert("glyphs".into(), Json::Array(glyphs));
+        lines.push(Json::Object(entry));
+    }
+    let content = numbers(&[round(content_x, 3), round(content_y, 3), round(content_w, 3), round(content_h, 3)]);
+    (Json::Array(lines), content)
+}
+
 /// A rich line's tallest whitespace (a tab or spaces in a larger `<font size>` than every glyph drawn on the line), as
 /// (its pixel size, face, 0-based run), when it is taller than they are. A client places the line's baseline by the
 /// tallest run, whitespace or not (sim client 0.747, fixtures/text-probe-tabs.luau B*_richsize: "Hello<font
@@ -1391,18 +1454,27 @@ fn text_static(ctx: &Ctx, text: &mut TextEngine, id: InstanceId, record: &Record
     let color = if placeholder { ctx.get_opt(id, ctx.n.placeholder_color3) } else { ctx.get(id, K::TextColor3 as NameId) };
     let stroke_transparency = ctx.get_opt(id, ctx.n.text_stroke_transparency).and_then(Value::as_number).unwrap_or(1.0);
     let mut export = Map::new();
-    export.insert("size".into(), number(result.size));
+    // (a BillboardGui's TextScaled text: its layout at TextSize 100 drawn scaled, text/measure.rs billboard_scaled)
+    let scaled = |value: f64| match info.world_scale {
+        Some(k) => number(round(value * k, 6)),
+        None => number(value),
+    };
+    export.insert("size".into(), scaled(result.size));
     export.insert("textSize".into(), number(info.text_size));
     // Glyph pens are quarter pixels and the glyphs lightly hinted (Studio 0.747; a scene without this
     // field has whole-pixel pens and fully hinted glyphs)
-    if text.subpixel {
+    if text.subpixel || info.world_scale.is_some() {
         export.insert("subpixel".into(), Json::from(4));
+    }
+    // The glyphs unhinted at their scaled size (`world_text_lines`)
+    if info.world_scale.is_some() {
+        export.insert("soft".into(), Json::Bool(true));
     }
     export.insert("color".into(), ctx.color(color));
     export.insert("transparency".into(), number(ctx.number(id, K::TextTransparency as NameId).unwrap_or(0.0)));
-    export.insert("lineHeight".into(), number(result.line_height));
-    export.insert("height".into(), number(result.height));
-    export.insert("width".into(), number(result.width));
+    export.insert("lineHeight".into(), scaled(result.line_height));
+    export.insert("height".into(), scaled(result.height));
+    export.insert("width".into(), scaled(result.width));
     // TextBounds where they are not the laid-out size (rounded up to whole logical px: text/measure.rs text_bounds):
     // an unwrapped rich line its truncation cut to no glyph
     if info.cut_to_nothing {
@@ -1436,7 +1508,7 @@ fn text_static(ctx: &Ctx, text: &mut TextEngine, id: InstanceId, record: &Record
         Some(drawn) => Some(drawn / drawn.floor().max(1.0)).filter(|scale| (scale - 1.0).abs() > 1e-9),
         None => info.quad_scale,
     };
-    if let (false, Some(quad_scale)) = (text.subpixel, quad_scale) {
+    if let (false, Some(quad_scale)) = (text.subpixel || info.world_scale.is_some(), quad_scale) {
         export.insert("quadScale".into(), number(quad_scale));
     }
     // Measured (fixtures/text-probe-selfclip.luau): the object's own ClipsDescendants also cuts its own
@@ -1453,7 +1525,16 @@ fn text_static(ctx: &Ctx, text: &mut TextEngine, id: InstanceId, record: &Record
     if let Some(runs) = &result.runs {
         export.insert("rich".into(), Json::Bool(true));
         let ellipsis = result.lines.iter().any(|line| line.glyphs.last().is_some_and(|glyph| glyph.is_ellipsis()));
-        export.insert("runs".into(), export_runs(ctx, text, id, runs, &result.lines, ellipsis, (pixel_scale, info.pixel_scale / pixel_scale)));
+        let mut runs = export_runs(ctx, text, id, runs, &result.lines, ellipsis, (pixel_scale, info.pixel_scale / pixel_scale));
+        // (a <font size> run's glyphs carry their exact ppem in scaled text: no stretch)
+        if info.world_scale.is_some() {
+            for run in runs.as_array_mut().into_iter().flatten() {
+                if let Some(run) = run.as_object_mut() {
+                    run.remove("quadScale");
+                }
+            }
+        }
+        export.insert("runs".into(), runs);
     }
     Some(export)
 }
@@ -1719,7 +1800,7 @@ fn export_node(
 /// segments by the difference. A path draws over its parent's own content (background, text, stroke) and is cut
 /// by the clip its parent's children get, never by its parent's rounded corners.
 #[allow(clippy::too_many_arguments)]
-fn path_json(ctx: &Ctx, id: InstanceId, record: &Record, parent: u32, clip: Option<[f64; 4]>, visible: bool, z: &ZInfo, path: Option<String>) -> Map<String, Json> {
+fn path_json(ctx: &Ctx, id: InstanceId, record: &Record, parent: u32, clip: Option<[f64; 4]>, visible: bool, z: &ZInfo, path: Option<String>, world: Option<WorldGui>) -> Map<String, Json> {
     let instance = ctx.state.dom.at(id);
     let frame = path2d_layout::frame_of(record);
     let points = path2d::control_points(ctx.state, ctx.reflection, id);
@@ -1769,6 +1850,10 @@ fn path_json(ctx: &Ctx, id: InstanceId, record: &Record, parent: u32, clip: Opti
     stroke.insert("color".into(), ctx.color(ctx.get_opt(id, ctx.n.color3)));
     if closed {
         stroke.insert("closed".into(), Json::Bool(true));
+    }
+    // A world GUI's path: the strip solid at 4 samples a pixel (render/path2d.rs)
+    if world.is_some() {
+        stroke.insert("samples".into(), Json::from(4));
     }
     node.insert("path2d".into(), Json::Object(stroke));
     z.write(&mut node);
@@ -1935,6 +2020,8 @@ pub(crate) struct Layer {
     /// Roblox's own GUI on a playing client's screen (`roblox: true`, chrome.rs): drawn, not the game's (`rur cost` leaves
     /// it out)
     roblox: bool,
+    /// A world GUI's content (`world`: its class, engine/world.rs)
+    world: Option<WorldGui>,
 }
 
 impl Layer {
@@ -1950,6 +2037,9 @@ impl Layer {
         }
         if self.roblox {
             layer["roblox"] = Json::Bool(true);
+        }
+        if let Some(world) = self.world {
+            layer["world"] = Json::from(world.name());
         }
         layer
     }
@@ -2082,6 +2172,8 @@ struct Walk<'w, 'c, 'e, 'k> {
     nodes: Vec<Json>,
     sequence: u32,
     cache: Option<&'w mut Cached<'k>>,
+    /// The world GUI the root's content stands for (engine/world.rs)
+    world: Option<WorldGui>,
 }
 
 impl Walk<'_, '_, '_, '_> {
@@ -2353,7 +2445,7 @@ impl Walk<'_, '_, '_, '_> {
         let z = ZInfo { culled: suppressed, clip_owners: owners, rotation_cull: None, display_order: None, enabled: None };
         match self.cache.as_deref_mut() {
             None => {
-                let mut node = path_json(ctx, path, record, parent_id, clip, visible, &z, None);
+                let mut node = path_json(ctx, path, record, parent_id, clip, visible, &z, None, self.world);
                 node.insert("order".into(), Json::from(self.sequence));
                 self.nodes.push(Json::Object(node));
             }
@@ -2386,7 +2478,7 @@ impl Walk<'_, '_, '_, '_> {
                             name
                         }
                     };
-                    self.nodes.push(Json::Object(path_json(ctx, path, record, parent_id, clip, visible, &z, Some(name))));
+                    self.nodes.push(Json::Object(path_json(ctx, path, record, parent_id, clip, visible, &z, Some(name), self.world)));
                     entry.built = true;
                     entry.sent = true;
                     entry.exported = cache.frame;
@@ -2661,7 +2753,8 @@ fn traverse(ctx: &Ctx, out: &mut Export, roots: &[InstanceId], mut cache: Option
         let presentation = cache.as_ref().is_some_and(|c| c.presentation);
         let root_owners: Option<Rc<[u32]>> = presentation.then(|| Rc::from(Vec::new()));
         let serial = ctx.state.dom.at(root).serial;
-        let mut walk = Walk { ctx, out, global, nodes: Vec::new(), sequence: 0, cache: cache.as_deref_mut() };
+        let world = WorldGui::of(ctx.state, root);
+        let mut walk = Walk { ctx, out, global, nodes: Vec::new(), sequence: 0, cache: cache.as_deref_mut(), world };
         let z = ZInfo { culled: false, clip_owners: root_owners.clone(), rotation_cull: None, display_order: Some(display_order), enabled: Some(enabled) };
         walk.node(root, root_record, None, &None, None, z, None);
         let mut flat = Vec::new();
@@ -2679,7 +2772,7 @@ fn traverse(ctx: &Ctx, out: &mut Export, roots: &[InstanceId], mut cache: Option
             std::iter::successors(ctx.state.dom.at(root).parent, |&id| ctx.state.dom.at(id).parent).any(|id| ctx.class(id) == class)
         });
         let roblox = super::chrome::is_root(ctx.engine, root);
-        layers.push(Layer { root: serial, display_order, draw, global, player_gui, roblox });
+        layers.push(Layer { root: serial, display_order, draw, global, player_gui, roblox, world });
     }
     if let Some((index, node)) = selection_highlight(ctx, out, &layers) {
         nodes.push(node);

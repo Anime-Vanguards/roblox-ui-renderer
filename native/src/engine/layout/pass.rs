@@ -376,6 +376,7 @@ fn text_object<'s>(
         // Measured (fixtures/text-probe-boxwrap.luau, 0.747 client): a TextBox wraps its plain text (its placeholder too)
         // keeping only the whitespace that fits on a line; rich text wraps as in a label
         box_wrap: !rich && reflection.class(state.dom.at(id).class).is_a(ids.c.TextBox),
+        billboard: false,
     }
 }
 
@@ -756,8 +757,16 @@ impl<'a> Pass<'a> {
             min_text_size: self.num(part, n.MinTextSize).unwrap_or(1.0),
             max_text_size: self.num(part, n.MaxTextSize).unwrap_or(100.0),
         });
-        let object = text_object(self.state, &self.l.ids, self.reflection, self.l.styled.get(), id, constraint);
+        let mut object = text_object(self.state, &self.l.ids, self.reflection, self.l.styled.get(), id, constraint);
+        // (only TextScaled text has a billboard rule of its own: the root is looked up for it alone)
+        object.billboard = object.scaled && self.in_billboard(id);
         Rc::new(self.text.layout_text(&object, width, height, scale, dpi, auto_width))
+    }
+
+    /// Whether `id` is content of a BillboardGui sent as a ScreenGui (engine/world.rs).
+    fn in_billboard(&self, id: InstanceId) -> bool {
+        let root = self.l.find_root(self.state, self.reflection, id);
+        crate::engine::world::WorldGui::of(self.state, root) == Some(crate::engine::world::WorldGui::Billboard)
     }
 
     /// TextMeasureKey, its text and family borrowed from the object: compared with a kept key as it is
@@ -3197,7 +3206,7 @@ impl<'a> Pass<'a> {
             let slack_w = lmax(1e-6, box_w * 4.0 * f64::from(f32::EPSILON));
             let slack_h = lmax(1e-6, box_h * 4.0 * f64::from(f32::EPSILON));
             // (the text as laid out, not TextBounds rounded up to whole logical px: measure.rs text_bounds)
-            let fits = info.layout.fits
+            let fits = info.layout_fits
                 && info.fit_x <= box_w + slack_w
                 && info.fit_y <= box_h + slack_h;
             self.set_bool(id, n_fits, fits);

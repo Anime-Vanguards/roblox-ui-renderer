@@ -26,6 +26,7 @@ pub mod story;
 pub mod styled;
 pub mod text;
 pub mod text_service;
+pub mod world;
 
 #[cfg(test)]
 mod roster_tests;

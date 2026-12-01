@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::TextEngine;
 use super::layout::{LayoutParams, TextLayout, Truncate, quad_size_for, rich_scaled_pixels, rich_scaled_unfloored, size_multiplier};
-use super::num::{clamp, f32r, lmax, next_f32};
+use super::num::{clamp, f32r, lmax, lmin, next_f32};
 
 /// A UITextSizeConstraint child's raw MinTextSize / MaxTextSize.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +36,9 @@ pub struct TextObject<'a> {
     pub constraint: Option<SizeConstraint>,
     /// A TextBox laid out as plain text: wrap whitespace that does not fit starts the next line (`LayoutParams::box_wrap`).
     pub box_wrap: bool,
+    /// Content of a BillboardGui (engine/world.rs): TextScaled text takes the billboard's rule
+    /// ([`TextEngine::billboard_scaled`]).
+    pub billboard: bool,
 }
 
 /// `LayoutText`'s result.
@@ -70,6 +73,13 @@ pub struct TextMeasure {
     pub style: String,
     /// Quad scale for the renderer (unfloored over floored pixel size), None when 1.
     pub quad_scale: Option<f64>,
+    /// TextScaled text in a BillboardGui ([`TextEngine::billboard_scaled`]): `layout` is the text's at TextSize 100,
+    /// drawn scaled by this factor (its pens, line tops and glyphs; the glyphs unhinted at the scaled size). None
+    /// otherwise.
+    pub world_scale: Option<f64>,
+    /// Whether the text as laid out fits its box, the half of TextFits the layout gives (`TextLayout::fits`): a
+    /// BillboardGui's TextScaled text keeps the ScreenGui rule's ([`TextEngine::billboard_scaled`]).
+    pub layout_fits: bool,
 }
 
 /// TextBounds (and TextService's sizes) from the laid-out text's logical size: rounded up to a whole logical px.
@@ -333,7 +343,7 @@ impl TextEngine {
             None if pixel_size.is_some() => used_size * scale,
             None => lmax((f32r(clamp(used_size.floor(), 1.0, 100.0) * scale) + 1e-9).floor(), 1.0),
         };
-        TextMeasure {
+        let mut measured = TextMeasure {
             text_size: used_size,
             effective_size,
             pixel_scale: dpi * scale,
@@ -348,8 +358,102 @@ impl TextEngine {
             weight: object.weight,
             style: object.style.to_string(),
             quad_scale,
+            layout_fits: result.fits,
             layout: result,
+            world_scale: None,
+        };
+        if object.scaled
+            && object.billboard
+            && !auto_width
+            && let Some((layout, k)) = self.billboard_scaled(object, width, height, scale, dpi)
+        {
+            // TextBounds: the scaled layout's, fractional at device scale 1 and rounded up to whole logical px at
+            // others (text_bounds); TextFits stays the ScreenGui rule's (a 0.747 client: MinTextSize 30 in a 40 x 22
+            // billboard label reads false while its text, ignoring the constraint, fits)
+            let exact = |px: f64| f32r(px * k / dpi);
+            let bounds = |px: f64| if dpi == 1.0 { exact(px) } else { text_bounds(exact(px)) };
+            let (x, y) = (bounds(layout.fit_width), bounds(layout.height));
+            measured = TextMeasure {
+                text_size: 100.0 * k,
+                effective_size: 100.0 * k * scale,
+                absolute_x: x,
+                absolute_y: y,
+                bounds_x: local_bounds(x),
+                bounds_y: local_bounds(y),
+                cut_to_nothing: false,
+                cut_size: None,
+                quad_scale: None,
+                layout,
+                world_scale: Some(k),
+                ..measured
+            };
         }
+        measured
+    }
+
+    /// A BillboardGui's TextScaled text: its layout at TextSize 100 and the factor it is drawn scaled by. Measured in a
+    /// 0.747 client at device scales 1 and 1.5 (rur R11b, 32 labels of six faces beside the same labels in a
+    /// ScreenGui and their text at TextSize 100): the text is laid out at TextSize 100 (whole-pixel advances, as any
+    /// text at that size) and scaled by the largest factor at which it fits the box, wrapped at the box's width over
+    /// the factor (no word broken) and as tall as its lines at that size (`LineHeight` apart); the factor drawn is
+    /// 0.99 of that, at most 1 (TextSize 100). TextBounds are that layout scaled ("Larry" in FredokaOne, 225 px at
+    /// 100, in a 60 x 17 box: 37.8675 x 16.83; "The quick brown fox jumps" in 60 x 50: three lines of 16.5); the
+    /// whitespace a paragraph ends with hangs. A UITextSizeConstraint is ignored (MaxTextSize 12 in 80 x 22: 19.36).
+    /// None for empty text or an empty box (the ScreenGui rule's layout stays).
+    fn billboard_scaled(&mut self, object: &TextObject, width: f64, height: f64, scale: f64, dpi: f64) -> Option<(Arc<TextLayout>, f64)> {
+        let box_w = f32r(f32r(width * scale) * dpi);
+        let box_h = f32r(f32r(height * scale) * dpi);
+        if object.text.is_empty() || !(box_w > 0.0 && box_h > 0.0 && box_w.is_finite() && box_h.is_finite()) {
+            return None;
+        }
+        // The text at TextSize 100 wrapped at `max_width` device px
+        let at = |engine: &mut TextEngine, max_width: f64| {
+            let params = LayoutParams {
+                text: object.text,
+                family: object.family,
+                weight: object.weight,
+                style: object.style,
+                text_size: 100.0,
+                pixel_scale: dpi,
+                wrapped: true,
+                max_width: Some(max_width),
+                max_height: None,
+                line_height: Some(object.line_height),
+                truncate: Truncate::None,
+                scale: Some(scale),
+                pixel_size: None,
+                effective_size: None,
+                box_wrap: false,
+            };
+            if object.rich { engine.layout_rich(&params) } else { engine.layout_plain(&params) }
+        };
+        let fits = |layout: &TextLayout, k: f64| !layout.broken && layout.fit_width * k <= box_w * (1.0 + 1e-12) && layout.height * k <= box_h * (1.0 + 1e-12);
+        // Scaled by k the text wraps at box_w / k: the larger k, the more lines, so the factors that fit run from 0 to
+        // the largest; past the one-line height bound none does
+        let mut fitting = at(self, f64::INFINITY);
+        if fitting.height.is_nan() || fitting.height <= 0.0 {
+            return None;
+        }
+        let mut low = 0.0;
+        let mut high = box_h / fitting.height;
+        let tallest = at(self, box_w / high);
+        if fits(&tallest, high) {
+            fitting = tallest;
+        } else {
+            for _ in 0..48 {
+                let middle = (low + high) / 2.0;
+                let layout = at(self, box_w / middle);
+                if fits(&layout, middle) {
+                    low = middle;
+                    fitting = layout;
+                } else {
+                    high = middle;
+                }
+            }
+        }
+        // The fit, exact: the lines found bound it by their height or their widest line
+        let fit = lmin(box_h / fitting.height, if fitting.fit_width > 0.0 { box_w / fitting.fit_width } else { f64::INFINITY });
+        Some((fitting, lmin(1.0, 0.99 * fit)))
     }
 
     /// Rich TextScaled's size search (runtime/layout/init.luau RichScaledSize; round 4,

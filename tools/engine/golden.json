@@ -1600,6 +1600,10 @@
 			"digest": "9e8e001e1bd2cb83b2dac82c44bfebb7adfa2e78b3792012c74cb77da50159b2",
 			"status": "ok"
 		},
+		"fast/edit/world-guis": {
+			"digest": "74060a2a773b427794631da2e0abce6ebf13636d93bb15bebe381cdb8562b688",
+			"status": "ok"
+		},
 		"fast/live/input/60hz-input-probe": {
 			"digest": "51c6c20877f99078bcb46f54ab3ced7bd1693d2396ec13dd18ceaf033de01167",
 			"status": "live"
@@ -3212,6 +3216,10 @@
 			"digest": "03c5529a74d82ef6c051fdfc4760ddd5c5efece0b19fab108ad41da92baef865",
 			"status": "ok"
 		},
+		"fixtures/edit/world-guis": {
+			"digest": "72cc8dd44ac5396547ed1bc2b53b53ac9e627599ed5e188263ad8542ab74dde8",
+			"status": "ok"
+		},
 		"fixtures/play/anim-mount": {
 			"digest": "ca7a9d3edc2ff1d2b5192ec4af66849f20e866b1aa6b3197ff7dbb03968be916",
 			"status": "ok"
@@ -4456,6 +4464,10 @@
 			"digest": "59d4678a2038b694f751a4727b1b1ac5342f2a0c2260f27a016fef9f69d81b3f",
 			"status": "ok"
 		},
+		"fixtures/play/world-guis": {
+			"digest": "7ebd63ddbf1ded392893f704279ecbe12bb2403b737410a0b2e89b91a9288de8",
+			"status": "ok"
+		},
 		"live/input/120hz-input-probe": {
 			"digest": "6b52f7ffea8485f8f72751dc97a876c0b98834ee5f30e252a8660caa64b98965",
 			"status": "live"
@@ -4697,7 +4709,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T07:36:25.802Z",
+	"recorded": "2026-12-01T08:39:32.084Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

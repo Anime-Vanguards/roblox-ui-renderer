@@ -99,6 +99,26 @@ Pass `--plugin` (or `--plugin '{"Theme":"Dark"}'` / JSON file to seed plugin set
 node cli/rur.mjs render --fixture clone-playergui.luau --load "ServerStorage/Saved=playergui.rbxm" --all-layers --viewport 844x390 --scale 1
 ```
 
+## World GUIs
+
+A `SurfaceGui` or `BillboardGui` in a 3D scene can be drawn as a `ScreenGui` of its size holding its children (a model of
+several such `ScreenGui`s draws many in one run). Give that `ScreenGui` the attribute `RurWorldGui` = `"BillboardGui"` or
+`"SurfaceGui"` and its content is drawn as a Roblox client draws that kind's, measured in a 0.747 client at device scales 1
+and 1.5:
+
+- **`Path2D`** in either kind: its `Thickness + 1` strip drawn solid, without a `ScreenGui`'s soft edge, at 4 samples a
+  pixel ([images.md](images.md#path2d)). Lines of `Thickness` 1, 2 and 4 are 2, 3 and 5 pixels wide.
+- **`TextScaled` text in a `BillboardGui`:** a size rule of its own ([text.md](text.md#textscaled-in-a-billboardgui)).
+
+Without the attribute (or with another value) a `ScreenGui` is a `ScreenGui`. The scene's layer for such a `ScreenGui`
+names its kind (`"world": "BillboardGui"`), and the render service's summary counts them (`worldGuis`, when there are
+any), so a caller can tell an older rur, which draws them as `ScreenGui`s.
+
+```lua
+local screen = Instance.new("ScreenGui")
+screen:SetAttribute("RurWorldGui", "BillboardGui") -- a billboard's content, laid out at the billboard's size
+```
+
 ## Several players in one run
 
 A loopback run (`--mode play --run-context loopback`) can hold several players: give `--client-profile` a roster, a JSON array of client profiles (inline or a file), and each entry becomes a real client of the one server, laid out and driven at its own profile's viewport and device. The engine's roster rules apply: each entry goes over the profile the other layers make, an entry without a user id takes the lowest free one, an entry after the first without a name is `Player<n>`, two entries can't share an id, and a roster lists 64 clients at most.

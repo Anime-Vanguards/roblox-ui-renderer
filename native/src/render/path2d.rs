@@ -23,6 +23,12 @@
 //!
 //! The triangles are filled as a GPU fills them: vertices snapped to 1/256 pixel, pixel centres, the top-left
 //! rule. The result is the stroke's coverage; the layer is that coverage in the path's colour.
+//!
+//! In a SurfaceGui or a BillboardGui (`samples`: 4, a world GUI's content: engine/world.rs) a client draws the same strip
+//! solid, without the texture's ramp, and its 4x MSAA samples it: a pixel is covered by the share of its four
+//! standard sample points inside the strip's triangles (their union: overlaps count once). Measured in a 0.747 client
+//! at device scales 1 and 1.5 (rur R11b, ror fixtures/world-guis.luau "labels"): lines of Thickness 1, 2 and 4 seen at
+//! 3 to 12 device pixels a canvas pixel are 2.0, 3.0 and 5.1 canvas px wide where a ScreenGui's are 1.0, 1.33 and 3.78.
 
 use serde_json::Value;
 
@@ -40,12 +46,18 @@ const STEPS: usize = 30;
 const FLATNESS: f64 = 1.0;
 /// Triangle vertices snap to this fraction of a pixel.
 const SUBPIXEL: f64 = 256.0;
+/// A triangle's edge on the subpixel grid: from, to, and whether a point on it is inside (the top-left rule).
+type Edge = ((i64, i64), (i64, i64), bool);
+/// The standard 4x MSAA sample points (D3D11 and Vulkan): offsets from the pixel's centre in 1/16 pixel.
+const SAMPLES_4X: [(i64, i64); 4] = [(-2, -6), (6, -2), (-6, 2), (2, 6)];
 
 /// What a `path2d` node draws.
 pub struct Stroke {
     pub segments: Vec<Control>,
     pub thickness: f64,
     pub color: [f64; 3],
+    /// A world GUI's path (`samples`: 4): the strip solid at 4 samples a pixel; 0: the alpha texture's ramp.
+    pub samples: u8,
 }
 
 impl Stroke {
@@ -63,6 +75,7 @@ impl Stroke {
             segments,
             thickness: number(&path["thickness"], 1.),
             color: std::array::from_fn(|channel| number(&path["color"][channel], 0.)),
+            samples: if number(&path["samples"], 0.) == 4. { 4 } else { 0 },
         })
     }
 
@@ -157,6 +170,9 @@ impl Stroke {
     /// The stroke's alpha over the box at (`x`, `y`) of `width` by `height` device pixels: every triangle
     /// blended over the ones before it.
     pub fn coverage(&self, triangles: &[[Vertex; 3]], x: i64, y: i64, width: usize, height: usize) -> Vec<f32> {
+        if self.samples == 4 {
+            return Self::sampled(triangles, x, y, width, height);
+        }
         let mut alpha = vec![0f32; width * height];
         let texels = self.texels();
         let sub = SUBPIXEL as i64;
@@ -209,6 +225,53 @@ impl Stroke {
             }
         }
         alpha
+    }
+
+    /// A world GUI's coverage over the box at (`x`, `y`): the share of each pixel's 4 sample points ([`SAMPLES_4X`])
+    /// inside any triangle, each point tested as a pixel centre is (the top-left rule).
+    fn sampled(triangles: &[[Vertex; 3]], x: i64, y: i64, width: usize, height: usize) -> Vec<f32> {
+        let mut masks = vec![0u8; width * height];
+        let sub = SUBPIXEL as i64;
+        let step = sub / 16;
+        for triangle in triangles {
+            let mut v: [(i64, i64); 3] = std::array::from_fn(|index| (snap(triangle[index][0], x), snap(triangle[index][1], y)));
+            let area = (v[1].0 - v[0].0) * (v[2].1 - v[0].1) - (v[2].0 - v[0].0) * (v[1].1 - v[0].1);
+            if area == 0 {
+                continue;
+            }
+            if area < 0 {
+                v.swap(1, 2);
+            }
+            let least = |pick: fn(&(i64, i64)) -> i64| v.iter().map(pick).min().unwrap_or(0);
+            let most = |pick: fn(&(i64, i64)) -> i64| v.iter().map(pick).max().unwrap_or(0);
+            let left = (least(|p| p.0).div_euclid(sub)).max(0);
+            let right = (most(|p| p.0).div_euclid(sub)).min(width as i64 - 1);
+            let top = (least(|p| p.1).div_euclid(sub)).max(0);
+            let bottom = (most(|p| p.1).div_euclid(sub)).min(height as i64 - 1);
+            let edges: [Edge; 3] = std::array::from_fn(|index| {
+                let (a, b) = (v[(index + 1) % 3], v[(index + 2) % 3]);
+                (a, b, (b.1 == a.1 && b.0 > a.0) || b.1 < a.1)
+            });
+            for row in top..=bottom {
+                for column in left..=right {
+                    let mask = &mut masks[row as usize * width + column as usize];
+                    for (bit, (dx, dy)) in SAMPLES_4X.iter().enumerate() {
+                        if *mask & (1 << bit) != 0 {
+                            continue;
+                        }
+                        let (px, py) = (column * sub + sub / 2 + dx * step, row * sub + sub / 2 + dy * step);
+                        let inside = edges.iter().all(|&((ax, ay), (bx, by), top_left)| {
+                            let edge = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+                            edge > 0 || (edge == 0 && top_left)
+                        });
+                        if inside {
+                            *mask |= 1 << bit;
+                        }
+                    }
+                }
+            }
+        }
+        masks.iter().map(|mask| mask.count_ones() as f32 / 4.).collect()
     }
 
     /// The layer's bytes (premultiplied RGBA) for a coverage.
@@ -283,7 +346,41 @@ mod tests {
     use super::*;
 
     fn stroke(segments: Vec<Control>, thickness: f64) -> Stroke {
-        Stroke { segments, thickness, color: [1., 1., 1.] }
+        Stroke { segments, thickness, color: [1., 1., 1.], samples: 0 }
+    }
+
+    /// A world GUI's level line: the `Thickness + 1` strip solid, its edges at the share of 4 sample points.
+    #[test]
+    fn a_world_gui_line_is_its_strip_solid_at_four_samples() {
+        let at_samples = |thickness: f64, y: f64| {
+            let line = Stroke { samples: 4, ..stroke(vec![vec![[0., y], [20., y]]], thickness) };
+            let (x0, y0, width, height, alpha) = render(&line, 1.);
+            let column = (10 - x0) as usize;
+            (0..height).map(|row| alpha[row * width + column] as f64).sum::<f64>() + 0. * y0 as f64
+        };
+        // the strip's width, whatever the line's place in its pixels
+        for (thickness, wide) in [(1., 2.), (2., 3.), (4., 5.)] {
+            for y in [10., 10.25, 10.5, 10.6] {
+                assert_eq!(at_samples(thickness, y), wide, "Thickness {thickness} at {y}");
+            }
+        }
+        // solid: a pixel the strip holds is wholly covered, an edge pixel by a quarter step
+        let line = Stroke { samples: 4, ..stroke(vec![vec![[0., 10.5], [20., 10.5]]], 2.) };
+        let (x0, y0, width, _, alpha) = render(&line, 1.);
+        let at = |x: i64, y: i64| alpha[((y - y0) as usize) * width + (x - x0) as usize];
+        assert_eq!((at(10, 9), at(10, 10), at(10, 11)), (1., 1., 1.));
+        let edge = Stroke { samples: 4, ..stroke(vec![vec![[0., 10.], [20., 10.]]], 2.) };
+        let (x0, y0, width, _, alpha) = render(&edge, 1.);
+        let at = |x: i64, y: i64| alpha[((y - y0) as usize) * width + (x - x0) as usize];
+        assert_eq!((at(10, 8), at(10, 9), at(10, 10), at(10, 11)), (0.5, 1., 1., 0.5));
+    }
+
+    /// Where a world GUI's triangles overlap (a corner's inside) a sample is covered once.
+    #[test]
+    fn a_world_gui_corner_covers_its_samples_once() {
+        let corner = Stroke { samples: 4, ..stroke(vec![vec![[0., 10.], [10., 10.]], vec![[10., 10.], [10., 20.]]], 2.) };
+        let (_, _, _, _, alpha) = render(&corner, 1.);
+        assert!(alpha.iter().all(|&a| (0. ..=1.).contains(&a) && (a * 4.).fract() == 0.), "{alpha:?}");
     }
 
     fn render(stroke: &Stroke, scale: f64) -> (i64, i64, usize, usize, Vec<f32>) {

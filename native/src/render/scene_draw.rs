@@ -2264,9 +2264,10 @@ impl DrawPreparer {
             return;
         }
         let key = format!(
-            "path2d:{:032x}:{}",
+            "path2d:{:032x}:{}{}",
             super::path2d::Stroke::mesh_hash(&mesh, x0, y0),
-            super::keys::to_string(&(stroke.thickness, stroke.color, [width, height])).unwrap_or_default()
+            super::keys::to_string(&(stroke.thickness, stroke.color, [width, height])).unwrap_or_default(),
+            if stroke.samples == 4 { ":s4" } else { "" }
         );
         let raster = move || {
             let alpha = stroke.coverage(&mesh, x0, y0, width as usize, height as usize);

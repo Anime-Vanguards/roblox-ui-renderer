@@ -52,6 +52,8 @@ struct Placement {
     shown: bool,
     /// The pen's quarter-pixel phase (a text with `subpixel`: 4), None for whole-pixel text
     quarter: Option<u8>,
+    /// Rasterized unhinted (a text with `soft`: a BillboardGui's TextScaled text, export.rs world_text_lines)
+    soft: bool,
     x: f64,
     /// Quarter-pixel text under a text glow: the glyph's exact pen (the line's `pens`, export.rs), which its glow
     /// follows (`field_glow`)
@@ -193,6 +195,7 @@ fn line_face<'a>(text: &'a Value, run: Option<usize>, font: &'a Value, ppem: f64
 fn placements(text: &Value, fonts: &Value, rotated: bool, device_scale: f64) -> (Vec<Placement>, Vec<Line>) {
     let mut out = Vec::new();
     let mut lines = Vec::new();
+    let soft = crate::glyphs::text_soft(text);
     for line in arr(&text["lines"]) {
         let px = n(line, "px", snap(n(line, "x", 0.0)));
         let ox = if rotated { n(line, "ux", px) } else { px };
@@ -274,6 +277,7 @@ fn placements(text: &Value, fonts: &Value, rotated: bool, device_scale: f64) -> 
                 unsnapped: rotated,
                 shown: index < shown || index >= tail,
                 quarter: crate::glyphs::text_quarter(text, glyph.get(2), rotated),
+                soft,
                 // Quarter-pixel text: the whole pixel under the pen (its bitmap carries the quarter); rotated,
                 // the exact pen (the unshifted bitmap, resampled)
                 x: ox + match (text["subpixel"] == 4, rotated) {
@@ -364,10 +368,14 @@ fn glyph_keys(p: &Placement, stroke: f64, join: Option<&str>) -> Vec<GlyphKey> {
         style.push_str(&format!("b{}", p.bold));
     }
     let quarter = p.quarter.map(|quarter| format!("q{quarter}"));
-    let with_quarter = |style: &str| match &quarter {
-        Some(quarter) if style.is_empty() => quarter.clone(),
-        Some(quarter) => format!("{style}+{quarter}"),
-        None => style.to_string(),
+    let with_quarter = |style: &str| {
+        let style = match &quarter {
+            Some(quarter) if style.is_empty() => quarter.clone(),
+            Some(quarter) => format!("{style}+{quarter}"),
+            None => style.to_string(),
+        };
+        // (soft text: unhinted, the token last as glyphs.rs atlas_entries writes it)
+        if p.soft { crate::glyphs::unhinted_style(Some(&style)) } else { style }
     };
     let style = with_quarter(&style);
     let mut keys = vec![GlyphKey::new(
@@ -2668,6 +2676,7 @@ mod tests {
             unsnapped: false,
             shown: true,
             quarter: None,
+            soft: false,
             x,
             exact: None,
             copies: None,
@@ -2703,6 +2712,7 @@ mod tests {
             unsnapped,
             shown: true,
             quarter: None,
+            soft: false,
             x: 100.0,
             exact: None,
             copies: None,

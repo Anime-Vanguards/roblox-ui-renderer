@@ -479,7 +479,7 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
             missing_fonts.push(family.clone());
         }
     }
-    json!({
+    let mut summary = json!({
         "status": scene["status"],
         "transparent": scene.get("background").is_some_and(Value::is_null),
         "glyphScale": scene["viewport"]["glyphScale"],
@@ -487,7 +487,14 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
         "missingImages": missing_images,
         "missingFonts": missing_fonts,
         "scriptErrors": script_errors,
-    })
+    });
+    // The layers drawn as a world GUI's content (engine/world.rs), when there are any: a caller that sent some learns
+    // this rur draws them so
+    let world = scene["layers"].as_array().map_or(0, |layers| layers.iter().filter(|layer| layer["world"].is_string()).count());
+    if world > 0 {
+        summary["worldGuis"] = json!(world);
+    }
+    summary
 }
 
 fn wait_assets(assets: &mut AssetStore) -> Result<()> {

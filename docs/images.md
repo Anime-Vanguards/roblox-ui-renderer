@@ -83,6 +83,11 @@ Measured in Studio 0.747:
 - **`Transparency`:** Stored on the instance, ignored during rendering (always drawn opaque, matching Studio).
 - **Ordering & clipping:** Draws above its parent's background, text, and `UIStroke`, below child `GuiObject`s of the same `ZIndex`, and in child order among equal-`ZIndex` paths. Clipped by clipping ancestors and `CanvasGroup`s, not by its parent's `UICorner`.
 - **Long paths:** a path longer than a texture is wide (8,192 device px) draws the part on the screen.
+- **In a world GUI** (a `ScreenGui` with `RurWorldGui`, [render.md](render.md#world-guis)): the `Thickness + 1` strip is
+  drawn solid, without the ramp, at 4 samples a pixel (the standard 4x MSAA points; a sample inside any of the strip's
+  triangles counts once). Measured in a 0.747 client: `Thickness` 1, 2 and 4 are 2.0, 3.0 and 5.0 canvas px wide in a
+  `SurfaceGui` seen at 3 to 12 device px a canvas pixel and in pixel- and stud-sized `BillboardGui`s, where a
+  `ScreenGui` draws 1.0, 1.5 and 3.8.
 
 Fixtures: `path2d-strokes`, `path2d-edges`, `path2d-curves`, `path2d-thick`, `path2d-order`, `path2d-zindex`, `path2d-zindex-global`, `path2d-layout`, `path2d-probe-wide`.
 

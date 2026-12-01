@@ -57,6 +57,24 @@ The default tracks production Roblox (as of 2026-11-12, whole-pixel is active on
 
 A Roblox client lays a `SurfaceGui` out at one texel per canvas pixel, rasterizes its glyphs at that size and magnifies them bilinearly with the view, while its frames stay sharp geometry. `--glyph-scale 1` ([render.md](render.md#key-options)) draws a GUI that way at any `--scale`: the layout, line breaks, `TextBounds` and glyph rasters are those of device scale 1, and each text's composited layer is magnified to `--scale`. Measured in a 0.747 client at 6, 12 and 15 device pixels a canvas pixel: the rows of `HIl|Ag` at `TextSize` 4 to 12 and of right, centred and left-aligned SourceSans, Arial and SourceSansBold labels match within 0.034 rms of white, where the text drawn at the view's scale is 0.26 to 0.29 off. `BillboardGui`s are not measured.
 
+### TextScaled in a BillboardGui
+
+In a `BillboardGui` (a `ScreenGui` with `RurWorldGui` = `"BillboardGui"`, [render.md](render.md#world-guis)) a client
+sizes `TextScaled` text its own way. Measured in a 0.747 client at device scales 1 and 1.5 on 32 labels of six faces,
+beside the same labels in a `ScreenGui`:
+
+- The text is laid out at `TextSize` 100 (whole-pixel advances, as any text at that size) and scaled by the largest
+  factor at which it fits the box: wrapped at the box's width over the factor, no word broken, its lines `LineHeight`
+  apart as tall as the box. The factor drawn is 0.99 of that, at most 1 (`TextSize` 100). FredokaOne "Larry", 225 px at
+  100, in a 60 x 17 box is drawn at 16.83; "The quick brown fox jumps" in 60 x 50 as three lines of 16.5.
+- A `UITextSizeConstraint` is ignored (`MaxTextSize` 12 in an 80 x 22 box: 19.36).
+- `TextBounds` are the scaled layout's, the whitespace a paragraph ends with hanging: fractional at device scale 1
+  (37.8675 x 16.83), rounded up to whole logical px at others. `TextFits` keeps the `ScreenGui` rule's.
+- Each glyph stands at its 100 px pen times the factor, at quarter pixels, rasterized without hinting at its scaled size.
+  The client's glyphs are softer still (a distance field's edges); see the notes.
+
+A `SurfaceGui`'s `TextScaled` text keeps the whole sizes of a `ScreenGui`.
+
 ## Placement and compositing
 
 - **Line start:** Content alignment anchor snaps half-up, and up from 0.001 GUI px below the half (the anchor plus 0.001 in GUI px, scaled back, in float32): `Left = round(x)`, `Right = round(x + w) - width`, `Center = round(x + w/2) - floor(width/2)`. Rich text aligns its width floored to whole logical px (`L = floor(width / DPI) * DPI`: `Right = round(x + w) - floor(L)`, `Center = round(x + w/2) - floor(L/2)`), so at 1.5x a width that is not a multiple of 3 px starts 1 px further right, at 2x an odd right-aligned one, at 3x up to 2 px; a truncated rich line floors its kept text and its ellipsis apart.
