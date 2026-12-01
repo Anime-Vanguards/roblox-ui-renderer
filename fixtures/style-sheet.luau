@@ -2,8 +2,9 @@
 -- a class rule (TextButton), a tag rule (.Primary), :Hover and :Press state rules, tokens on the sheet ($Accent, $Radius),
 -- ::UICorner, ::UIStroke, ::UIPadding and ::UIListLayout pseudo-instances, and AutoButtonColor tinting a :Hover colour (the
 -- last button). The actions hover the first button, then press the second and hold it. Styles reach GUI under the
--- PlayerGui, Workspace, StarterGui and Lighting: a play run's story target is in the PlayerGui and is styled; an edit
--- run's is in CoreGui, which no style reaches, and draws the card unstyled (as Studio's edit preview of a story would).
+-- PlayerGui, Workspace, StarterGui, Lighting and CoreGui: a play run's story target is in the PlayerGui, an edit run's in
+-- CoreGui, and both draw the card styled (a 0.747 client at identity 8 and Studio 0.749's edit session style CoreGui:
+-- the engine's style_edit_places parity probe).
 --   node cli/rur.mjs render --fixture fixtures/style-sheet.luau --mode play --viewport 1200x900 --time 1
 --     --actions fixtures/style-sheet.actions.json
 return function(Target)

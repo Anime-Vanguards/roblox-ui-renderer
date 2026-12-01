@@ -1017,11 +1017,11 @@
 			"status": "ok"
 		},
 		"fast/edit/style-sheet": {
-			"digest": "12625925924d44c2969dd70c10be845bf3157a295e2e03237a8d81136663ae58",
+			"digest": "09678cebddb7ad6490185f215dafe1c51c6dc8953ae9290fe3ae8bb20169c049",
 			"status": "ok"
 		},
 		"fast/edit/style-sheet+actions": {
-			"digest": "12625925924d44c2969dd70c10be845bf3157a295e2e03237a8d81136663ae58",
+			"digest": "6e7a1c330cada95b03189e9a18561cc3c67f0fdb7a9807068a9c4f1b3f095978",
 			"status": "ok"
 		},
 		"fast/edit/text-baseline": {
@@ -2705,11 +2705,11 @@
 			"status": "ok"
 		},
 		"fixtures/edit/style-sheet": {
-			"digest": "bd2df1c2366e39d72ea7a0fb92ef36f87e261af83ac981814428d9b06b88c127",
+			"digest": "3467bb688c81b1a96e15f67d95cd12d3a835acad8fdb7eb19a410098bda05b31",
 			"status": "ok"
 		},
 		"fixtures/edit/style-sheet+actions": {
-			"digest": "bd2df1c2366e39d72ea7a0fb92ef36f87e261af83ac981814428d9b06b88c127",
+			"digest": "2cab41cc0ef19779893adba32d4bb78f9a7a6ad0186b2f6502d84e8f60b5a9f3",
 			"status": "ok"
 		},
 		"fixtures/edit/text-baseline": {
@@ -4897,7 +4897,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T18:42:49.389Z",
+	"recorded": "2026-12-01T21:43:40.092Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",
