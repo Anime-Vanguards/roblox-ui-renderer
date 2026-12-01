@@ -57,7 +57,67 @@ function mountAnswer(text) {
 // Windows display scales tried, in order, when --dpi is not given (1.5 first: the usual one here)
 const DISPLAY_SCALES = [1.5, 1, 1.25, 1.75, 2, 2.25, 2.5, 3, 3.5];
 
-const MOUNT_LUAU = ({ pathParts, width, height, background, time, modelB64, fixtureSource, probes = {} }) => `
+// --controls on the reference's side: the values the offline run gets (cli/rur.mjs), set on the story's converted
+// controls before it mounts as the engine sets them (native/src/engine/story/host.luau ApplyControls: choices by
+// 1-based index or label, colours as [r, g, b], an unknown path an error). Added to the mount only when given, so the
+// mount of every compare without them (and the key of its saved capture) stays as it was.
+const APPLY_CONTROLS_LUAU = controls => `
+			do
+				local function Find(Path)
+					local Source, Spec = Controls, Story.controls
+					for _, Key in Path do
+						if type(Source) ~= "table" then
+							return nil, nil
+						end
+						Source = Source[Key]
+						if type(Spec) == "table" then
+							local Next = Spec[Key]
+							if type(Next) == "table" and Next.EntryType == "ControlGroup" then
+								Next = Next.Controls
+							end
+							Spec = Next
+						end
+					end
+					return Source, Spec
+				end
+				for PathText, Value in HttpService:JSONDecode(${luauString(JSON.stringify(controls))}) do
+					local Path = string.split(PathText, ".")
+					local Source, Spec = Find(Path)
+					local Current = if type(Spec) == "table" and Spec.EntryType == "Control" then Spec.ControlValue else Spec
+					local List = if type(Spec) == "table" and Spec.EntryType == "Control" then Spec.List elseif type(Spec) == "table" and #Spec > 0 then Spec else nil
+					if type(List) == "table" and type(Value) == "number" and List[Value] ~= nil then
+						Value = List[Value]
+					elseif type(List) == "table" and type(Value) == "string" then
+						for _, Option in List do
+							if (if typeof(Option) == "EnumItem" then Option.Name else tostring(Option)) == Value then
+								Value = Option
+								break
+							end
+						end
+					elseif typeof(Current) == "Color3" and type(Value) == "table" then
+						Value = Color3.new(Value[1], Value[2], Value[3])
+					end
+					if type(Source) == "function" or (type(Source) == "table" and getmetatable(Source) ~= nil) then
+						Source(Value)
+					elseif Source ~= nil or Spec ~= nil then
+						local Parent = Find({ table.unpack(Path, 1, #Path - 1) })
+						Parent[Path[#Path]] = Value
+					else
+						error("--controls: no control at " .. PathText, 0)
+					end
+				end
+			end`;
+
+// A compare's --controls (inline JSON or a JSON file, as cli/rur.mjs reads them), or null
+export function compareControls(value) {
+	if (value === undefined || value === null || value === "") return null;
+	const text = String(value).trim().startsWith("{") ? String(value) : fs.readFileSync(path.resolve(String(value)), "utf8");
+	const controls = JSON.parse(text);
+	if (!controls || typeof controls !== "object" || Array.isArray(controls)) throw new Error(`--controls is a JSON object of control paths, not ${text.slice(0, 80)}`);
+	return Object.keys(controls).length ? controls : null;
+}
+
+export const MOUNT_LUAU = ({ pathParts, width, height, background, time, modelB64, fixtureSource, probes = {}, controls = null }) => `
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local ContentProvider = game:GetService("ContentProvider")
@@ -276,7 +336,7 @@ else
 			local Vide = Story.vide
 			local Controls = ConvertControls(Story.controls, if Vide then Vide.source else function(Value)
 				return Value
-			end)
+			end)${controls ? APPLY_CONTROLS_LUAU(controls) : ""}
 			local Props = { controls = Controls, target = Target, converted = Story.controls }
 			if Vide then
 				_G.__RUR_UNMOUNT = Vide.mount(function()
@@ -1029,10 +1089,10 @@ export async function compare(args) {
 	// captureEngine), whose screenshot leaves CoreGui out: the mount goes under StarterGui there, which edit mode draws
 	const captureMethod = backend === "studio" ? studioCaptureMethod(studio) : "window";
 	const inContainer = luau => captureMethod === "engine" ? luau.replace('local CoreGui = game:GetService("CoreGui")', 'local CoreGui = game:GetService("StarterGui")') : luau;
-	const mountLuau = inContainer(MOUNT_LUAU({ pathParts, width, height, background, time, modelB64, fixtureSource, probes }));
+	const mountLuau = inContainer(MOUNT_LUAU({ pathParts, width, height, background, time, modelB64, fixtureSource, probes, controls: args.story ? compareControls(args.controls) : null }));
 	const simConfig = null;
 	const captureKey = simConfig
-		? sha1(JSON.stringify({ backend: "sim", version: simConfig.version, dpi: simConfig.dpi, window: simConfig.window, flags: simConfig.flags, network: simConfig.network, ...(simConfig.device ? { device: simConfig.device } : {}), ...(simConfig.coreScripts ? { coreScripts: simConfig.coreScripts } : {}), mount: sha1(mountLuau) }))
+		? sha1(JSON.stringify({ backend: "sim", version: simConfig.version, dpi: simConfig.dpi, window: simConfig.window, flags: simConfig.flags, network: simConfig.network, ...(simConfig.device ? { device: simConfig.device } : {}), ...(simConfig.coreScripts ? { coreScripts: simConfig.coreScripts } : {}), ...(simConfig.place ? { place: simConfig.place } : {}), mount: sha1(mountLuau) }))
 		: sha1(JSON.stringify({ studio, dpi: dpi || "auto", mount: sha1(mountLuau) }));
 	const reuse = args.recapture ? { reason: "--recapture" } : reusableCapture(outDir, captureKey);
 	if (!reuse.record && args["reuse-only"]) throw new CaptureNeeded(reuse.reason);

@@ -64,7 +64,7 @@ A storybook's `mapDefinition` and `mapStory` run for every story it owns, whatev
 Supported control formats include UI Labs controls (plain values, `{ default, ... }` dropdown arrays, `EntryType = "Control"`, `EntryType = "ControlGroup"`) and Flipbook typed controls (`Select`, `Radio`, `Number`, `Slider`, `Boolean`, `String`, `Color`, `MultiSelect`, `Check`).
 
 - Inspect controls: `node cli/controls.mjs`
-- Override on CLI: `--controls '{"Group.Name": 2}'` (inline JSON or file path). Paths are dot-separated; choices accept 1-based indices or option labels; colors use `[r, g, b]`. Unknown control paths fail the render.
+- Override on CLI: `--controls '{"Group.Name": 2}'` (inline JSON or file path). Paths are dot-separated; choices accept 1-based indices or option labels; colors use `[r, g, b]`. Unknown control paths fail the render. `rur compare --controls` sets the same values in Studio's mount before the story mounts, so both pictures show the same state (a UI Labs `story` table's controls; a story compared without `--controls` mounts as before).
 
 See [examples/project](../examples/project) for minimal examples of each story type.
 
