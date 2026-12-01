@@ -168,7 +168,13 @@ A game changes them the way it does in a client:
   `BoolValue` children of an instance named `leaderstats` in a player. Each name adds a 77 px column, four at most, with `-` for the players without it. Their
   order is a client's: it depends on the names the run has shown before, and an `IsPrimary` or `Priority` child moves a
   stat to the front. Rows sort by the first column when it holds numbers, highest first, then by name; numbers read as the client writes them
-  (`1,234`, `12.3K` for a fractional value past a thousand, `1.2M`, `1B`), booleans as `1` and `0`.
+  (`1,234`, `12.3K` for a fractional value past a thousand, `1.2M`, `1B`), booleans as `1` and `0`. A stat (or the
+  `leaderstats` folder) that comes or goes shows from the next frame, a frame later still when a `Heartbeat` handler or a
+  thread after `task.wait` made the change; a new value shows at once.
+- With `Teams`, the players are listed under their team's header and the players of no team last, under `Neutral`. The
+  teams the server made (a loopback run's, or the place's) show in the order they came into `Teams`; a team that leaves and
+  comes back goes last. Teams the game's client scripts make show before the server's, in the order they came (a client
+  orders those made in one frame its own way).
 - What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes (from where it is when
   chat changes again), the player list sliding in by its width when it is shown again, the flash fading in and out (a further
   hit does not restart it while it fades in), the buttons' highlights. A call in a

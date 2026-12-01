@@ -36,6 +36,10 @@
 			"digest": "fd85998c5b6b68e39e9ea00a50249efe41adaa0f8c34e2fcbfb564a02ac54d0d",
 			"status": "ok"
 		},
+		"fast/edit/chrome-list-timing": {
+			"digest": "b731ad0ca5abd2f741b003f23f6e8ebcec80ba9fc8ad63086015e2f7dbbe7117",
+			"status": "ok"
+		},
 		"fast/edit/chrome-off": {
 			"digest": "892679ef495b4dd99d340b89f9e7ff8f509d7d917f90066ccae36efcba0aaa4f",
 			"status": "ok"
@@ -1652,6 +1656,10 @@
 			"digest": "4db7eea9ad2bee664f62e8cf29631deb662acc43aeb6867fffefbf9f9cca0bd5",
 			"status": "ok"
 		},
+		"fixtures/edit/chrome-list-timing": {
+			"digest": "9681963cbace21ee2ef3c1e2e71084f4623ba4c55e6c30fadceb55c36c47a342",
+			"status": "ok"
+		},
 		"fixtures/edit/chrome-off": {
 			"digest": "0d197d429d7e475122fa223a0d95d811ac9a2c3b6633a947c4820a40def05998",
 			"status": "ok"
@@ -3256,6 +3264,10 @@
 			"digest": "5cfb7174f2c64d346aa42698b65fd1626b1ab4a6de0ae3537d13fe8250f26553",
 			"status": "ok"
 		},
+		"fixtures/play/chrome-list-timing": {
+			"digest": "2e81a2b9a68172349074985f4ce3bf056430b61811ea0f8dcfc509ecdb66c2db",
+			"status": "ok"
+		},
 		"fixtures/play/chrome-off": {
 			"digest": "ba28dd4468f2c74b97cf421abbdf33758be2157a2d5dbc28cb9785c6424a3f65",
 			"status": "ok"
@@ -4709,7 +4721,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T08:39:32.084Z",
+	"recorded": "2026-12-01T10:20:38.735Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

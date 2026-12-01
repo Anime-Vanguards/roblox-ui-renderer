@@ -28,7 +28,9 @@
 //!     in a player holding IntValues, NumberValues, IntConstrainedValues, DoubleConstrainedValues, StringValues or
 //!     BoolValues) 77 px wider a stat, four at most, with a
 //!     20 px title row ("People" and the stats' names in BuilderSans Medium 12 of (188, 190, 200)) and each value centred in
-//!     a 64 px column ([`stat_text`], [`StatTable`]). The x button and Tab hide and show it ([`SLIDE_OUT`]).
+//!     a 64 px column ([`stat_text`], [`StatTable`]); a stat that comes or goes shows a frame on, two from a Heartbeat
+//!     handler ([`Chrome::meet_stats`]). With Teams, teams' headers in a client's order ([`TeamOrder`]). The x button and Tab
+//!     hide and show it ([`SLIDE_OUT`]).
 //!     SetCoreGuiEnabled PlayerList (or All) false and SetCore("TopbarEnabled", false) hide it at once;
 //!     shown again SetCoreGuiEnabled slides it in from a sixth of its width right ([`SLIDE`]), its first frame its top alone
 //!     (24 px, 44 with the title row); TopbarEnabled shows it in place, its first two frames its top alone.
@@ -58,6 +60,7 @@ use rustc_hash::FxHashMap;
 use super::{
     ClassId, Engine, GuiEngine, InstanceId, NameId, Options, State,
     client_profile::DeviceKind,
+    dom::flags,
     instance as core,
     lua::{Args, Flow, Ret, enum_item_value},
     scheduler::Phase,
@@ -264,6 +267,13 @@ pub struct Chrome {
     hit: Cell<Option<Hit>>,
     /// The client's table of stat names ([`StatTable`])
     stats: RefCell<StatTable<InstanceId>>,
+    /// The stats the list is still to meet ([`Chrome::meet_stats`]): the frame each set counts from, and the stats then
+    late_stats: RefCell<std::collections::VecDeque<(u64, Vec<PlayerStat>)>>,
+    /// The player each stat in the table belonged to when the list met it: a stat that is gone shows there until the list
+    /// meets its going
+    stat_owners: RefCell<FxHashMap<InstanceId, InstanceId>>,
+    /// Where the list puts the teams ([`TeamOrder`])
+    teams: RefCell<TeamOrder>,
     /// The character and Humanoid the health bar follows ([`followed_humanoid`])
     followed: Cell<Followed>,
     /// The frame the instances were last set to
@@ -275,6 +285,116 @@ impl Chrome {
     /// The state of `button`'s layer that follows its GuiState a frame late ([`Lagged`])
     fn late_layer(&self, button: InstanceId, frame: u64) -> &'static str {
         self.lagged.borrow_mut().entry(button).or_default().at(frame)
+    }
+
+    /// The list meets the players' stats as they are `now` (a stat or a `leaderstats` folder came or went) in `frame`: they show
+    /// from the next frame, a frame later still when the change came past the frame's simulation step (a Heartbeat handler,
+    /// after a task.wait); measured on the client's own clock, frame by frame: a stat's column, its value and the title row
+    /// come and go in the frame after a RenderStepped or PreSimulation handler's change (a game's GUI shows a RenderStepped
+    /// handler's in its own), two frames after a Heartbeat handler's or a task.wait's; a value written shows at once from any
+    /// of them. Before the first frame at once.
+    fn meet_stats(&self, now: Vec<PlayerStat>, frame: u64) {
+        let (Ok(mut waiting), Ok(mut table)) = (self.late_stats.try_borrow_mut(), self.stats.try_borrow_mut()) else { return };
+        // (the same stats as the list will have met by then: nothing for it to meet)
+        let same = match waiting.back() {
+            Some((_, last)) => last.len() == now.len() && now.iter().all(|stat| last.iter().any(|held| held.id == stat.id)),
+            None => table.live.len() == now.len() && now.iter().all(|stat| table.live.iter().any(|(held, _)| *held == stat.id)),
+        };
+        if same {
+            return;
+        }
+        if frame == 0 && waiting.is_empty() {
+            self.sync_stats(&mut table, &now);
+        } else {
+            waiting.push_back((frame + u64::from(self.late.get()), now));
+        }
+    }
+
+    /// Brings the table to `now`, noting each stat's player
+    fn sync_stats(&self, table: &mut StatTable<InstanceId>, now: &[PlayerStat]) {
+        let pairs: Vec<(InstanceId, String)> = now.iter().map(|stat| (stat.id, stat.name.clone())).collect();
+        table.sync(&pairs);
+        let mut owners = self.stat_owners.borrow_mut();
+        owners.retain(|id, _| table.live.iter().any(|(held, _)| held == id));
+        for stat in now {
+            owners.insert(stat.id, stat.owner);
+        }
+    }
+
+    /// The stats the list has met by `frame` (an export's): the sets whose frame has passed, in order. Whether one is still
+    /// to come
+    fn stats_met_by(&self, table: &mut StatTable<InstanceId>, frame: u64) -> bool {
+        let mut waiting = self.late_stats.borrow_mut();
+        while waiting.front().is_some_and(|&(from, _)| from < frame) {
+            if let Some((_, now)) = waiting.pop_front() {
+                self.sync_stats(table, &now);
+            }
+        }
+        !waiting.is_empty()
+    }
+}
+
+/// A stat a player has: the value, its name and the player
+#[derive(Clone)]
+struct PlayerStat {
+    id: InstanceId,
+    name: String,
+    owner: InstanceId,
+}
+
+/// Where the player list puts each team (a 0.747 client's core scripts give each team's rows a LayoutOrder; teams made on a sim
+/// server and on its client in several orders, frames and sessions): a team the server made (one that came by replication or
+/// with the place) takes the next number of a count kept for the session as it comes into Teams; one the client's own scripts
+/// made takes -1, so it shows before the server's; the neutral players' rows come last. Teams of one number keep the order
+/// they came in (the client's own: a client makes the rows of those that come in one frame in an order of its own, measured
+/// for 2, 3 and 4 teams; rur keeps the order they came in). A team that leaves Teams and comes back in another frame takes a
+/// new number, one out and back in a frame keeps its own; a rename or a new TeamColor keeps it.
+#[derive(Default)]
+struct TeamOrder {
+    places: FxHashMap<InstanceId, TeamPlace>,
+    /// The next server's team's number, and the count of teams that came
+    next: i64,
+    came: u64,
+}
+
+#[derive(Clone, Copy)]
+struct TeamPlace {
+    order: i64,
+    came: u64,
+    /// The frame it left Teams in (it keeps its place if it comes back in that frame)
+    left: Option<u64>,
+}
+
+impl TeamOrder {
+    /// `team` came into Teams in `frame` (`own`: made by the client's scripts)
+    fn came(&mut self, team: InstanceId, own: bool, frame: u64) {
+        if let Some(place) = self.places.get_mut(&team).filter(|place| place.left.is_none_or(|left| left == frame)) {
+            place.left = None;
+            return;
+        }
+        let order = if own { -1 } else { self.next };
+        self.next += i64::from(!own);
+        self.came += 1;
+        self.places.insert(team, TeamPlace { order, came: self.came, left: None });
+    }
+
+    /// `team` left Teams in `frame`
+    fn left(&mut self, team: InstanceId, frame: u64) {
+        if let Some(place) = self.places.get_mut(&team) {
+            place.left = Some(frame);
+        }
+    }
+
+    /// The teams in Teams (`teams`, in child order) in the list's order: places for those not seen come (the place's
+    /// teams, before any script ran) in child order
+    fn sort(&mut self, teams: &mut [(InstanceId, bool)], frame: u64) {
+        self.places.retain(|_, place| place.left.is_none_or(|left| left == frame));
+        for &(team, own) in teams.iter() {
+            if !self.places.contains_key(&team) {
+                self.came(team, own, frame);
+            }
+        }
+        teams.sort_by_key(|(team, _)| self.places.get(team).map_or((i64::MAX, u64::MAX), |place| (place.order, place.came)));
     }
 }
 
@@ -412,8 +532,32 @@ pub fn install(engine: &Rc<Engine>) {
                 return;
             }
             let now = current_stats(state, &engine.reflection, engine.world().game);
-            if let Ok(mut table) = engine.gui().chrome.stats.try_borrow_mut() {
-                table.sync(&now);
+            engine.gui().chrome.meet_stats(now, state.sched.frame);
+        }));
+    }
+    // (the teams' places in the list: each team as it comes into Teams and leaves; a run that shows no list keeps none)
+    if let (true, Some(teams_class), Some(team_class)) = (shown(engine), reflection.class_id("Teams"), reflection.class_id("Team")) {
+        let weak: Weak<Engine> = Rc::downgrade(engine);
+        engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state: &mut State, id, old, new| {
+            let Some(instance) = state.dom.get(id).filter(|instance| instance.class == team_class) else { return };
+            let own = instance.has(flags::SCRIPT_CREATED);
+            let is_teams = |parent: Option<InstanceId>| parent.and_then(|parent| state.dom.get(parent)).is_some_and(|parent| parent.class == teams_class);
+            let (from, to) = (is_teams(old), is_teams(new));
+            if from == to {
+                return;
+            }
+            let Some(engine) = weak.upgrade() else { return };
+            let Ok(mut teams) = engine.gui().chrome.teams.try_borrow_mut() else { return };
+            if let Some(parent) = new.filter(|_| to) {
+                // (the teams there before it that the list has no place for yet, the place's, come first)
+                for &child in state.dom.at(parent).children.iter() {
+                    if child != id && state.dom.at(child).class == team_class && !teams.places.contains_key(&child) {
+                        teams.came(child, state.dom.at(child).has(flags::SCRIPT_CREATED), state.sched.frame);
+                    }
+                }
+                teams.came(id, own, state.sched.frame);
+            } else {
+                teams.left(id, state.sched.frame);
             }
         }));
     }
@@ -680,6 +824,7 @@ pub fn animating(engine: &Engine) -> bool {
         || moved(chrome.health.get(), 2)
         || drawn <= chrome.settling.get()
         || chrome.hit.get().is_some_and(|hit| hurt_transparency(hit, drawn, frame_duration).is_some())
+        || chrome.late_stats.try_borrow().is_ok_and(|waiting| !waiting.is_empty())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -698,6 +843,10 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
         (state.sched.frame, state.sched.frame_duration)
     };
     chrome.drawn.set(frame);
+    // (the stats the list has met by this frame, whether it shows or not)
+    if let Ok(mut table) = chrome.stats.try_borrow_mut() {
+        chrome.stats_met_by(&mut table, frame);
+    }
     let w = Writer { engine };
     let kind = engine.options.profile.device.kind();
     let (touch, gamepad) = (kind.touch(), kind == DeviceKind::Gamepad);
@@ -924,7 +1073,7 @@ const STAT_CLASSES: [&str; 6] = ["IntValue", "NumberValue", "IntConstrainedValue
 /// A stat's number (None for a stat that holds none). A constrained value is within its limits, as a client's Value reads
 /// (the engine keeps what a script wrote)
 fn stat_number(state: &State, reflection: &super::Reflection, stat: InstanceId) -> Option<f64> {
-    let class = reflection.class(state.dom.at(stat).class).name.as_ref();
+    let class = reflection.class(state.dom.get(stat)?.class).name.as_ref();
     if !matches!(class, "IntValue" | "NumberValue" | "IntConstrainedValue" | "DoubleConstrainedValue") {
         return None;
     }
@@ -939,7 +1088,7 @@ fn stat_number(state: &State, reflection: &super::Reflection, stat: InstanceId) 
 
 /// The players' stats the list knows of now, in the order a client meets them: each player in Players' order, its
 /// `leaderstats` child's values in child order (with their names now)
-fn current_stats(state: &State, reflection: &super::Reflection, game: InstanceId) -> Vec<(InstanceId, String)> {
+fn current_stats(state: &State, reflection: &super::Reflection, game: InstanceId) -> Vec<PlayerStat> {
     let mut out = Vec::new();
     let (Some(players_class), Some(player_class)) = (reflection.class_id("Players"), reflection.class_id("Player")) else { return out };
     let classes: Vec<ClassId> = STAT_CLASSES.iter().filter_map(|name| reflection.class_id(name)).collect();
@@ -951,7 +1100,7 @@ fn current_stats(state: &State, reflection: &super::Reflection, game: InstanceId
         let Some(folder) = state.dom.find_child(player, b"leaderstats") else { continue };
         for &child in state.dom.at(folder).children.iter() {
             if classes.contains(&state.dom.at(child).class) {
-                out.push((child, state.dom.at(child).name.to_str_lossy().into_owned()));
+                out.push(PlayerStat { id: child, name: state.dom.at(child).name.to_str_lossy().into_owned(), owner: player });
             }
         }
     }
@@ -976,6 +1125,9 @@ fn under_players(state: &State, players_class: ClassId, parent: Option<InstanceI
 /// or IntValue child's value, else 0; higher first (a client put C first with Priority 10, last with -10, first with
 /// IsPrimary)
 fn stat_priority(state: &State, reflection: &super::Reflection, stat: InstanceId) -> f64 {
+    if state.dom.get(stat).is_none() {
+        return 0.0;
+    }
     let value = reflection.name_id("Value");
     let read = |name: &[u8]| state.dom.find_child(stat, name).and_then(|child| value.and_then(|value| state.dom.raw_get(child, value)).cloned());
     if matches!(read(b"IsPrimary"), Some(Value::Bool(true))) {
@@ -990,7 +1142,8 @@ fn stat_value_text(state: &State, reflection: &super::Reflection, stat: Instance
     if let Some(number) = stat_number(state, reflection, stat) {
         return stat_text(number);
     }
-    match (reflection.class(state.dom.at(stat).class).name.as_ref(), value) {
+    let Some(instance) = state.dom.get(stat) else { return "-".into() };
+    match (reflection.class(instance.class).name.as_ref(), value) {
         ("StringValue", Some(Value::String(text))) => text.to_str_lossy().into_owned(),
         ("StringValue", _) => String::new(),
         ("BoolValue", Some(Value::Bool(true))) => "1".into(),
@@ -1003,7 +1156,10 @@ fn columns(engine: &Engine, chrome: &Chrome) -> Vec<String> {
     let state = engine.state.borrow();
     let reflection = &engine.reflection;
     let mut table = chrome.stats.borrow_mut();
-    table.sync(&current_stats(&state, reflection, engine.world().game));
+    // (what the list has met by this frame; with nothing more to come, what there is now)
+    if !chrome.stats_met_by(&mut table, state.sched.frame) {
+        chrome.sync_stats(&mut table, &current_stats(&state, reflection, engine.world().game));
+    }
     let live = table.live.clone();
     let priority = |name: &str| live.iter().find(|(_, held)| held == name).map_or(0.0, |&(id, _)| stat_priority(&state, reflection, id));
     let mut names = table.order(&priority);
@@ -1011,16 +1167,18 @@ fn columns(engine: &Engine, chrome: &Chrome) -> Vec<String> {
     names
 }
 
-/// The player a stat belongs to (its folder's parent)
-fn stat_owner(state: &State, stat: InstanceId) -> Option<InstanceId> {
-    state.dom.get(stat)?.parent.and_then(|folder| state.dom.get(folder)).and_then(|folder| folder.parent)
+/// The player a stat belongs to (its folder's parent); for one that is gone, the player it had when the list met it (it shows
+/// there until the list meets its going: [`Chrome::meet_stats`])
+fn stat_owner(chrome: &Chrome, state: &State, stat: InstanceId) -> Option<InstanceId> {
+    let live = state.dom.get(stat).and_then(|stat| stat.parent).and_then(|folder| state.dom.get(folder)).and_then(|folder| folder.parent);
+    live.or_else(|| chrome.stat_owners.borrow().get(&stat).copied())
 }
 
 /// `player`'s value of the stat named `name` as the list writes it (its first of that name), "-" when it has none
 fn player_stat(engine: &Engine, chrome: &Chrome, player: InstanceId, name: &str) -> String {
     let state = engine.state.borrow();
     let table = chrome.stats.borrow();
-    let mine = table.live.iter().find(|(id, held)| held == name && stat_owner(&state, *id) == Some(player));
+    let mine = table.live.iter().find(|(id, held)| held == name && stat_owner(chrome, &state, *id) == Some(player));
     mine.map_or_else(|| "-".to_string(), |&(id, _)| stat_value_text(&state, &engine.reflection, id))
 }
 
@@ -1124,8 +1282,8 @@ impl ListRow {
 
 /// The rows of the player list: players sorted by the first column when its values are numbers (highest first, those
 /// without it last), then by DisplayName (without case; equal names in Players' order: a client's order of them differs
-/// between sessions), and with Teams in the game, under their teams' headers (a team without players too), the players of no team last under
-/// "Neutral" (a 0.747 client: OT2)
+/// between sessions), and with Teams in the game, under their teams' headers (a team without players too; [`TeamOrder`]), the
+/// players of no team last under "Neutral" (a 0.747 client: OT2, U07)
 fn list_rows(engine: &Engine, chrome: &Chrome, stats: &[Stat]) -> Vec<ListRow> {
     let reflection = &engine.reflection;
     let state = engine.state.borrow();
@@ -1155,41 +1313,47 @@ fn list_rows(engine: &Engine, chrome: &Chrome, stats: &[Stat]) -> Vec<ListRow> {
     if let Some(first) = stats.first() {
         let table = chrome.stats.borrow();
         let value = |player: InstanceId| {
-            let stat = table.live.iter().find(|(id, held)| *held == first.name && stat_owner(&state, *id) == Some(player))?.0;
+            let stat = table.live.iter().find(|(id, held)| *held == first.name && stat_owner(chrome, &state, *id) == Some(player))?.0;
             stat_number(&state, reflection, stat)
         };
         let key = |player: InstanceId| value(player).unwrap_or(f64::NEG_INFINITY);
         named.sort_by(|a, b| key(b.0).partial_cmp(&key(a.0)).unwrap_or(std::cmp::Ordering::Equal));
     }
     let player_row = |id: InstanceId, name: &str| ListRow::Player { id, name: name.to_string(), local: local == Some(id), line: false };
-    // Teams
-    let teams: Vec<(InstanceId, String, (f32, f32, f32))> = match (reflection.class_id("Teams"), reflection.class_id("Team")) {
+    // Teams, in the list's order ([`TeamOrder`])
+    let mut placed: Vec<(InstanceId, bool)> = match (reflection.class_id("Teams"), reflection.class_id("Team")) {
         (Some(teams_class), Some(team_class)) => match state.dom.find_child_of_class(game, teams_class) {
             Some(service) => state
                 .dom
                 .at(service)
                 .children
                 .iter()
-                .copied()
-                .filter(|&child| state.dom.at(child).class == team_class)
-                .map(|id| {
-                    let color = match reflection.name_id("TeamColor").and_then(|prop| state.dom.raw_get(id, prop)) {
-                        Some(Value::Dom(variant)) => match &**variant {
-                            dom::Variant::BrickColor(color) => {
-                                let color = color.to_color3uint8();
-                                (color.r as f32 / 255.0, color.g as f32 / 255.0, color.b as f32 / 255.0)
-                            }
-                            _ => (1.0, 1.0, 1.0),
-                        },
-                        _ => (1.0, 1.0, 1.0),
-                    };
-                    (id, state.dom.at(id).name.to_str_lossy().into_owned(), color)
-                })
+                .filter(|&&child| state.dom.at(child).class == team_class)
+                .map(|&child| (child, state.dom.at(child).has(flags::SCRIPT_CREATED)))
                 .collect(),
             None => Vec::new(),
         },
         _ => Vec::new(),
     };
+    if placed.len() > 1 {
+        chrome.teams.borrow_mut().sort(&mut placed, state.sched.frame);
+    }
+    let teams: Vec<(InstanceId, String, (f32, f32, f32))> = placed
+        .into_iter()
+        .map(|(id, _)| {
+            let color = match reflection.name_id("TeamColor").and_then(|prop| state.dom.raw_get(id, prop)) {
+                Some(Value::Dom(variant)) => match &**variant {
+                    dom::Variant::BrickColor(color) => {
+                        let color = color.to_color3uint8();
+                        (color.r as f32 / 255.0, color.g as f32 / 255.0, color.b as f32 / 255.0)
+                    }
+                    _ => (1.0, 1.0, 1.0),
+                },
+                _ => (1.0, 1.0, 1.0),
+            };
+            (id, state.dom.at(id).name.to_str_lossy().into_owned(), color)
+        })
+        .collect();
     let mut rows = Vec::new();
     if teams.is_empty() {
         rows.extend(named.iter().map(|(id, name)| player_row(*id, name)));
@@ -1811,6 +1975,43 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// The teams' places as a 0.747 client gives them (U07: teams made on a sim server and its client, the rows' LayoutOrder
+    /// read; two sessions alike): the server's in the order they came (made Zeta, Alpha, Lime and parented Lime, Zeta, Alpha),
+    /// one out and back in another frame last, out and back in one frame where it was, the client's own before every server's
+    /// in the order they came, a later server's team last
+    #[test]
+    fn teams_take_the_places_a_client_gives_them() {
+        let id = |index: u32| InstanceId { index, generation: 1 };
+        let (lime, zeta, alpha, mine, mid, echo) = (id(1), id(2), id(3), id(4), id(5), id(6));
+        let mut order = TeamOrder::default();
+        let shown = |order: &mut TeamOrder, teams: &[(InstanceId, bool)], frame: u64| -> Vec<InstanceId> {
+            let mut teams = teams.to_vec();
+            order.sort(&mut teams, frame);
+            teams.into_iter().map(|(team, _)| team).collect()
+        };
+        for team in [lime, zeta, alpha] {
+            order.came(team, false, 10);
+        }
+        // (child order would be Zeta, Alpha, Lime had they been made so: the order they came decides)
+        assert_eq!(shown(&mut order, &[(zeta, false), (alpha, false), (lime, false)], 11), [lime, zeta, alpha]);
+        order.left(zeta, 20);
+        order.came(zeta, false, 25);
+        assert_eq!(shown(&mut order, &[(lime, false), (alpha, false), (zeta, false)], 26), [lime, alpha, zeta]);
+        order.left(alpha, 30);
+        order.came(alpha, false, 30);
+        assert_eq!(shown(&mut order, &[(lime, false), (zeta, false), (alpha, false)], 31), [lime, alpha, zeta]);
+        order.came(mine, true, 40);
+        order.came(mid, true, 50);
+        order.came(echo, false, 60);
+        let now = [(lime, false), (zeta, false), (alpha, false), (mine, true), (mid, true), (echo, false)];
+        assert_eq!(shown(&mut order, &now, 61), [mine, mid, lime, alpha, zeta, echo]);
+        // (a team gone from Teams has no place; one the list meets in Teams without having seen it come takes the next)
+        order.left(lime, 70);
+        let unseen = id(7);
+        assert_eq!(shown(&mut order, &[(zeta, false), (unseen, false), (mine, true)], 71), [mine, zeta, unseen]);
+        assert!(!order.places.contains_key(&lime));
+    }
+
     /// The flash: in over 0.1 s, held to 2/15 s, out over 0.5 s (the client's captures frame by frame); a second hit starts
     /// from where the first left it
     #[test]
@@ -2140,6 +2341,79 @@ end
             .collect();
         columns.sort();
         assert_eq!(columns, [("Gems".to_string(), "1,000".to_string()), ("Share".to_string(), "0.3333".to_string())]);
+    }
+
+    /// A stat that comes or goes in a RenderStepped or PreSimulation handler shows in the next frame, one in a Heartbeat handler
+    /// a frame later: its column, its value and the title row; a value written shows at once (U07: a 0.747 client on its own
+    /// clock, frame by frame, two sessions alike). A gone stat shows its value in that frame.
+    #[test]
+    fn stats_come_and_go_a_frame_late_after_the_simulation_step() {
+        const CELL: &str = "PlayerList.Children.ScrollingFrameClippingFrame.ScrollingFrame.PlayerEntry_0.PlayerStatDisplay_0";
+        let body = "local coins\n\tat(20, function() coins = stat(\"IntValue\", \"Coins\", 5) end)\n\tat(30, function() coins.Value = 12 end)\n\tat(40, function() coins:Destroy() end)\n\tat(50, function() stat(\"IntValue\", \"Kills\", 3) end)\n\tat(60, function() Me.leaderstats:Destroy() end)";
+        // (a run's n-th RenderStepped is in the frame its n-th export draws, its n-th PreSimulation and Heartbeat a frame before)
+        for (signal, late) in [("Heartbeat", 1), ("PreSimulation", 0), ("RenderStepped", 1)] {
+            let at = |frame: u32| played("stats-late", signal, body, frame);
+            let (left, cell) = (|scene: &Json| list_left(scene).unwrap(), |scene: &Json| text(scene, CELL));
+            assert_eq!(left(&at(19 + late)), 1110.0, "{signal}");
+            let first = at(20 + late);
+            assert_eq!((left(&first), cell(&first), text(&first, "PlayerList.Children.TitleBar.stat_0")), (1033.0, "5".into(), "Coins".into()), "{signal}");
+            assert_eq!(cell(&at(29)), "5", "{signal}");
+            assert_eq!(cell(&at(30)), "12", "{signal}");
+            let gone = at(39 + late);
+            assert_eq!((left(&gone), cell(&gone)), (1033.0, "12".into()), "{signal}");
+            assert_eq!(left(&at(40 + late)), 1110.0, "{signal}");
+            assert_eq!(left(&at(49 + late)), 1110.0, "{signal}");
+            assert_eq!(left(&at(50 + late)), 1033.0, "{signal}");
+            assert_eq!(left(&at(59 + late)), 1033.0, "{signal}");
+            let after = at(60 + late);
+            assert_eq!((left(&after), visible(&after, "PlayerList.Children.TitleBar")), (1110.0, false), "{signal}");
+        }
+    }
+
+    /// The team headers the list shows, top to bottom
+    fn team_heads(scene: &Json) -> Vec<String> {
+        let rows = scene["nodes"].as_array().unwrap().iter().filter(|node| {
+            let path = node["path"].as_str().unwrap_or("");
+            path.contains(".ScrollingFrame.Team_") && !path.ends_with(".TeamName") && node["visible"] != false
+        });
+        let mut heads: Vec<(f64, String)> = rows
+            .map(|row| {
+                let label = format!("{}.TeamName", row["path"].as_str().unwrap());
+                (row["rect"][1].as_f64().unwrap(), text(scene, &label))
+            })
+            .collect();
+        heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+        heads.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The teams in the list as a 0.747 client places them (U07): a loopback run's server makes Zeta and Alpha before the
+    /// join and Echo later, and moves Zeta out of Teams and back; the client makes Lime. The client's own team shows first,
+    /// the server's in the order they came, Zeta last once it came again; the players of no team under "Neutral", last
+    #[test]
+    fn teams_show_where_a_client_puts_them() {
+        const SERVER: &str = "return {\n\tServer = function(Context)\n\t\tlocal Teams = game:GetService(\"Teams\")\n\t\tlocal function team(name, color)\n\t\t\tlocal made = Instance.new(\"Team\")\n\t\t\tmade.Name = name\n\t\t\tmade.TeamColor = BrickColor.new(color)\n\t\t\tmade.AutoAssignable = false\n\t\t\tmade.Parent = Teams\n\t\t\treturn made\n\t\tend\n\t\tlocal zeta = team(\"Zeta\", \"Bright red\")\n\t\tteam(\"Alpha\", \"Bright blue\")\n\t\ttask.wait(0.4)\n\t\tteam(\"Echo\", \"Magenta\")\n\t\ttask.wait(0.4)\n\t\tzeta.Parent = nil\n\t\ttask.wait(0.1)\n\t\tzeta.Parent = Teams\n\tend,\n}\n";
+        const FIXTURE: &str = "return function(Target)\n\ttask.delay(0.1, function()\n\t\tlocal made = Instance.new(\"Team\")\n\t\tmade.Name = \"Lime\"\n\t\tmade.TeamColor = BrickColor.new(\"Lime green\")\n\t\tmade.AutoAssignable = false\n\t\tmade.Parent = game:GetService(\"Teams\")\n\tend)\nend\n";
+        let directory = std::env::temp_dir().join(format!("rur-teams-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = directory.join("root");
+        std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
+        let (server, fixture) = (directory.join("server.luau"), directory.join("teams.luau"));
+        std::fs::write(&server, SERVER).unwrap();
+        std::fs::write(&fixture, FIXTURE).unwrap();
+        let repo = crate::engine::default_repo();
+        let at = |time: &str| {
+            let list: Vec<String> = [
+                "--repo", &repo.to_string_lossy(), "--roots", &root.to_string_lossy(), "--fixture", &fixture.to_string_lossy(), "--viewport", "1280x720",
+                "--time", time, "--no-snapshots", "--mode", "play", "--run-context", "loopback", "--server-harness", &server.to_string_lossy(),
+            ]
+            .iter()
+            .map(|arg| arg.to_string())
+            .collect();
+            team_heads(&crate::engine::cli::run_once(&crate::engine::cli::parse(&list).unwrap()).unwrap().scene)
+        };
+        assert_eq!(at("0.3"), ["Lime", "Zeta", "Alpha", "Neutral"]);
+        assert_eq!(at("0.7"), ["Lime", "Zeta", "Alpha", "Echo", "Neutral"]);
+        assert_eq!(at("1.3"), ["Lime", "Alpha", "Echo", "Zeta", "Neutral"]);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     /// SetCoreGuiEnabled Chat and PlayerList false: one button in the Unibar, no list; GuiService's inset stays 58
