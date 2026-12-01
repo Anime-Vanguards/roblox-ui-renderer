@@ -199,14 +199,9 @@ fn placements(text: &Value, fonts: &Value, rotated: bool, device_scale: f64) -> 
     for line in arr(&text["lines"]) {
         let px = n(line, "px", snap(n(line, "x", 0.0)));
         let ox = if rotated { n(line, "ux", px) } else { px };
-        // An unrotated line's top lands on a whole device pixel as a frame's edge does (snap_device: up to
-        // scale x 4/15 / 256 px below k + 0.5 still goes to k + 1; sim client 0.747, fixtures/text-probe-richscaled.luau
-        // at 3x: a TextScaled label's top at 31.4975 px drawn from row 32, where rounding gave 31)
-        let top = if rotated {
-            n(line, "top", 0.0)
-        } else {
-            crate::render::geometry::snap_device(n(line, "top", 0.0), device_scale)
-        };
+        // An unrotated line's top lands on a whole device pixel as an alignment anchor does (`line_top`: up from 0.001
+        // GUI px below k + 0.5)
+        let top = if rotated { n(line, "top", 0.0) } else { line_top(n(line, "top", 0.0), device_scale) };
         let mut local = Vec::new();
         let mut largest = f64::NEG_INFINITY;
         let mut asc = 0.0;
@@ -1566,9 +1561,18 @@ fn moved(layout: TextLayout, by: [f64; 2]) -> TextLayout {
     }
 }
 
-/// A line's pen as placements() computes it for unrotated text: x = px (or snap(x)), top snapped like a frame edge
+/// A line's pen as placements() computes it for unrotated text: x = px (or snap(x)), top snapped by `line_top`
 fn line_pen(line: &Value, scale: f64) -> [f64; 2] {
-    [n(line, "px", snap(n(line, "x", 0.0))), crate::render::geometry::snap_device(n(line, "top", 0.0), scale)]
+    [n(line, "px", snap(n(line, "x", 0.0))), line_top(n(line, "top", 0.0), scale)]
+}
+
+/// The whole device pixel an unrotated line's top (device px at device scale `scale`) lands on: rounded as an alignment
+/// anchor is (engine/text/layout.rs `snap_anchor`), up from 0.001 GUI px below k + 0.5, the sum and its scaling in float32.
+/// Measured (sim client 0.747, U09's line-top probe: 480 labels whose top lies 0.00090 .. 0.00113 GUI px below a half
+/// device px at 1x, 1.5x, 2x and 3x, Top / Center / Bottom; every label): a frame edge's margin (render/geometry.rs
+/// snap_device, 4/15/256 = 0.00104 GUI px) moved the tops 0.00102 .. 0.00104 GUI px below up, where the client keeps them.
+pub(crate) fn line_top(top: f64, scale: f64) -> f64 {
+    crate::engine::text::layout::snap_anchor(top, scale)
 }
 fn hash_value(value: &Value, hasher: &mut rustc_hash::FxHasher) {
     use std::hash::{Hash, Hasher};
@@ -2735,10 +2739,10 @@ mod tests {
         assert_eq!((images[0].width, images[0].height, images[0].shear), (17, 20, None));
     }
 
-    /// An unrotated line's top lands on a whole device pixel as a frame's edge does: up from scale x 4/15 / 256 px below
-    /// k + 0.5 (fixtures/text-probe-toptie.luau, text-probe-richscaled.luau at 3x)
+    /// An unrotated line's top lands on a whole device pixel as an alignment anchor does: up from 0.001 GUI px below
+    /// k + 0.5, in float32 (fixtures/text-probe-toptie.luau, -toptie2.luau, text-probe-richscaled.luau at 3x)
     #[test]
-    fn a_line_top_just_below_a_half_pixel_snaps_like_a_frame_edge() {
+    fn a_line_top_just_below_a_half_pixel_rounds_like_an_alignment_anchor() {
         let fonts = serde_json::json!([{"file":"Arimo-Regular.ttf","ascender":1854,"descender":-434,"lineGap":67,"sizeUnits":2355,"unitsPerEm":2048,"weight":400}]);
         let baseline = |top: f64, scale: f64| {
             let text = serde_json::json!({"size": 30, "lines": [{"x": 0, "px": 0, "top": top, "glyphs": [[0, 43, 0, 26.95074]]}]});
@@ -2750,6 +2754,10 @@ mod tests {
         assert_eq!(top_at(31.4986, 1.5), 32.0);
         assert_eq!(top_at(31.4983, 1.5), 31.0);
         assert_eq!(top_at(31.5, 1.0), 32.0);
+        // a client keeps these down, where a frame edge's margin (0.00104 GUI px) goes up
+        assert_eq!(top_at(31.49695, 3.0), 31.0, "0.00305 px below at 3x");
+        assert_eq!(top_at(194.4989776611328, 1.0), 194.0, "0.00102 px below at 1x");
+        assert_eq!(top_at(583.4969329833984, 3.0), 583.0, "the same label at 3x");
     }
 
     /// A rich line's tallest whitespace (`space`, export.rs tallest_space) places the line's baseline when it is taller
