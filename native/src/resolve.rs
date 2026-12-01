@@ -31,10 +31,10 @@ pub struct Resolver {
     /// draws them anew as they change and keeps none
     persist_viewports: bool,
     /// The 3D worker that draws ViewportFrames (viewports.rs)
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     worker: crate::viewports::ViewportWorker,
     /// Downloads, the account and the studio read (download.rs)
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     downloads: crate::download::Downloader,
 }
 
@@ -48,9 +48,9 @@ impl Resolver {
         let repo = repo.into();
         let assets = crate::state_dir(&repo).join("assets");
         Self {
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "native")]
             downloads: crate::download::Downloader::new(&repo),
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "native")]
             worker: crate::viewports::ViewportWorker::new(&repo, offline),
             repo,
             assets,
@@ -62,7 +62,7 @@ impl Resolver {
     }
 
     pub fn set_offline(&mut self, offline: bool) {
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         self.worker.set_offline(offline);
         self.offline = offline;
     }
@@ -74,9 +74,9 @@ impl Resolver {
 
     /// Forgets the ViewportFrame pictures of the slots no longer shown (the desktop app)
     pub fn retain_viewports(&mut self, slots: &[u64]) {
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         self.worker.retain(slots);
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         let _ = slots;
     }
 
@@ -87,17 +87,17 @@ impl Resolver {
 
     /// How long one ViewportFrame picture may take before the 3D worker is stopped
     pub fn set_viewport_timeout(&mut self, timeout: std::time::Duration) {
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         self.worker.set_timeout(timeout);
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         let _ = timeout;
     }
 
     /// The 3D worker's warnings since the last call (what it drew, but not as Studio would)
     pub fn take_viewport_warnings(&mut self) -> Vec<String> {
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         return self.worker.take_warnings();
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         Vec::new()
     }
 
@@ -140,11 +140,11 @@ impl Resolver {
         if self.offline {
             return Ok(false);
         }
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         {
             Ok(self.downloads.fetch_fonts(diagnostics))
         }
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         {
             let _ = diagnostics;
             Ok(false)
@@ -152,13 +152,13 @@ impl Resolver {
     }
 
     /// Whether private assets can be asked for, and how: "broker", "cookie", or None (public assets only)
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     pub fn account_access(&self) -> Option<&'static str> {
         self.downloads.account_access()
     }
 
     /// The downloader, for the `assets` command (`--no-studio`)
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     pub(crate) fn downloads_mut(&mut self) -> &mut crate::download::Downloader {
         &mut self.downloads
     }
@@ -169,11 +169,11 @@ impl Resolver {
         if uris.is_empty() {
             return BTreeMap::new();
         }
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         {
             self.downloads.resolve_all(uris, self.offline).into_iter().map(|(uri, result)| (uri, result.map(|fetched| fetched.file))).collect()
         }
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         {
             uris.iter().map(|uri| (uri.clone(), Err("offline and not cached".to_string()))).collect()
         }
@@ -183,7 +183,7 @@ impl Resolver {
     /// that can't be had fails every frame with the same reason, found once.
     fn viewport_images(&mut self, uris: &[String]) -> BTreeMap<String, Resolution> {
         let mut results = BTreeMap::new();
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         {
             let mut unavailable: Option<String> = None;
             let mut persisted = std::collections::HashSet::new();
@@ -209,7 +209,7 @@ impl Resolver {
                 self.worker.prune_persisted(&persisted);
             }
         }
-        #[cfg(not(feature = "desktop"))]
+        #[cfg(not(feature = "native"))]
         for uri in uris {
             results.insert(uri.clone(), Err("ViewportFrames are not drawn in the browser build".into()));
         }
@@ -783,7 +783,7 @@ pub(crate) mod tests {
     use serde_json::json;
 
     /// A resolver over `assets` (its own state dir); desktop builds download through `transport`
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     pub(crate) fn resolver_with(assets: &Path, offline: bool, transport: std::sync::Arc<dyn crate::download::Transport>) -> Resolver {
         Resolver {
             downloads: crate::download::Downloader::for_tests(assets, transport),
@@ -901,7 +901,7 @@ pub(crate) mod tests {
     }
 
     /// The same checks with any download answered by a transport that fails: no network either way
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     #[test]
     fn cached_assets_resolve_locally_only_as_rur_downloaded_them() {
         use crate::download::tests::Fake;
@@ -938,7 +938,7 @@ pub(crate) mod tests {
 
     /// Each version of an asset is its own cache file; a spelling a client loads nothing for is an error, asked
     /// of nobody
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     #[test]
     fn each_version_resolves_to_its_own_cache_file() {
         use crate::download::tests::Fake;

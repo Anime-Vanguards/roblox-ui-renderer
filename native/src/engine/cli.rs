@@ -168,7 +168,7 @@ pub fn dispatch() -> Option<i32> {
             1
         }
     };
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     crate::viewports::release_shared_workers();
     Some(code)
 }
@@ -645,10 +645,10 @@ fn spawn_job_child(variables: &RurVariables, argv: &[String]) -> std::io::Result
     }
     command.envs(variables);
     // It downloads: the API key this process took out of its environment at startup goes with it
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     crate::download::with_api_key(&mut command);
     let child = command.spawn()?;
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     crate::process::attach_child(&child);
     Ok(child)
 }
@@ -834,7 +834,7 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     }
     let (width, height) = engine.viewport.unwrap_or((1920.0, 1080.0));
     engine.viewport = Some((width + 2.0 * args.margin, height + 2.0 * args.margin));
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     select_standalone_project(args, &mut engine)?;
     // A threaded batch job's RUR_ROTATION_CLIPPING and RUR_VERBOSE stand in for the flags as the process's do
     // (launch::prepare reads those of any other run from the environment: env.rs)
@@ -1377,7 +1377,7 @@ pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<Scene
 }
 
 /// A one-shot run with the final layout-pass counters and live-DOM hidden-in-shown accounting (`rur cost`).
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub struct CostRunOutput {
     pub scene: SceneOutput,
     pub layout: super::layout::Stats,
@@ -1388,7 +1388,7 @@ pub struct CostRunOutput {
 
 /// [`run_once`] for `rur cost`: also captures the deterministic full layout-pass counters and walks
 /// the live DOM under enabled ScreenGuis to count `Visible = false` subtrees before teardown.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub fn run_once_with_cost(args: &Args) -> Result<CostRunOutput, String> {
     let started = Instant::now();
     if let Some(spec) = &args.actions {
@@ -1606,13 +1606,13 @@ pub fn startup_key(args: &Args) -> String {
 /// Without the resolved project in the key, a standby or a kept run loaded for the old choice
 /// would answer the new request.
 fn with_selected_project(args: &Args) -> Result<Args, String> {
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     {
         let mut selected = args.clone();
         select_standalone_project(args, &mut selected.engine)?;
         Ok(selected)
     }
-    #[cfg(not(feature = "desktop"))]
+    #[cfg(not(feature = "native"))]
     Ok(args.clone())
 }
 
@@ -1620,7 +1620,7 @@ fn with_selected_project(args: &Args) -> Result<Args, String> {
 /// ([`crate::paths::prepare_project`]; the story's own place gives the roots unless `--place` names
 /// another). `prepare` runs it before the engine reads its options, and the cache keys run it
 /// through [`with_selected_project`].
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn select_standalone_project(args: &Args, engine: &mut launch::Args) -> Result<(), String> {
     if !crate::paths::is_standalone() {
         return Ok(());
@@ -2057,7 +2057,7 @@ pub struct SequenceFrame {
     pub layout_churn: Vec<super::layout::LayoutChurnEntry>,
     /// Pointer position and cursor state at this frame (`rur sequence --cursor`).
     pub pointer: Option<super::input::PointerState>,
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     pub dom_hidden: Option<crate::cost::DomHiddenSummary>,
 }
 
@@ -2164,7 +2164,7 @@ fn run_sequence(
     let layout_0 = super::layout::stats_snapshot(engine).delta_since(&layout_start);
     let layout_churn_0 = if spec.collect_cost { super::layout::take_churn(engine) } else { Vec::new() };
     let steps_0 = engine.state.borrow().sched.frame as u32;
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     let dom_hidden_0 = spec.collect_cost.then(|| crate::cost::collect_dom_hidden(engine, &session.story.roots));
     let now = |engine: &Rc<Engine>| engine.state.borrow().sched.now;
     let pointer_0 = spec.collect_cursor.then(|| super::input::get(engine).map(|input| input.pointer_state(engine))).flatten();
@@ -2179,7 +2179,7 @@ fn run_sequence(
         device: engine.options.profile.device.kind().name().to_string(),
         layout_churn: layout_churn_0,
         pointer: pointer_0,
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         dom_hidden: dom_hidden_0,
     })) {
         return Ok(());
@@ -2223,7 +2223,7 @@ fn run_sequence(
         let layout_churn = if spec.collect_cost { super::layout::take_churn(engine) } else { Vec::new() };
         let pointer = spec.collect_cursor.then(|| super::input::get(engine).map(|input| input.pointer_state(engine))).flatten();
         let unchanged = reply["unchanged"] == true;
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "native")]
         let dom_hidden = (spec.collect_cost && !unchanged)
             .then(|| crate::cost::collect_dom_hidden(engine, &session.story.roots));
         let sent = Instant::now();
@@ -2238,7 +2238,7 @@ fn run_sequence(
             device: engine.options.profile.device.kind().name().to_string(),
             layout_churn,
             pointer,
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "native")]
             dom_hidden,
         })) {
             return Ok(());

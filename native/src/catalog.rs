@@ -97,12 +97,15 @@ impl Catalog {
     }
 }
 
+// The desktop viewer's story list (app.rs)
+#[cfg(feature = "desktop")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CatalogRow {
     Category(usize),
     Story(usize),
 }
 
+#[cfg(feature = "desktop")]
 #[derive(Default)]
 pub(crate) struct CatalogView {
     revision: Option<u64>,
@@ -113,6 +116,7 @@ pub(crate) struct CatalogView {
     pub story_count: usize,
 }
 
+#[cfg(feature = "desktop")]
 impl CatalogView {
     /// An unchanged catalog/filter takes no scan or string allocation on a display frame.
     pub fn update(
@@ -272,6 +276,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "desktop")]
     #[test]
     fn filtered_catalog_keeps_matching_categories_and_original_story_indices() {
         let entries = vec![
@@ -306,6 +311,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "desktop")]
     #[test]
     fn catalog_revision_invalidates_cached_search_even_when_entry_count_is_unchanged() {
         let mut entries = vec![story("lobby", "UI", "Voyage")];

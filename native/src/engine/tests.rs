@@ -178,7 +178,7 @@ fn a_destroyed_tree_is_freed_whole() {
 /// The desktop build decodes mesh assets (the emulator's `meshes` feature): a MeshPart made from an EditableMesh's
 /// CreateDataModelContentAsync copy reads that copy back as a FileMesh. Without the feature CreateMeshPartAsync raises
 /// "this build decodes no mesh assets", while the same script runs under the emulator's own CLI.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 #[test]
 fn the_desktop_build_makes_mesh_parts_from_editable_mesh_content() {
     let (lua, engine) = start();

@@ -35,6 +35,32 @@ node tools/emulator.mjs unlink     # Remove local path override
 `pin` also moves rur's own `ror-archive` dependency, the reader of Roblox archives (`.rbx`), to the commit the pinned engine reads them with, so both read an archive the same way.
 
 
+### Using rur from another crate
+
+A Rust program can link rur as the `rur-native` library. The `native` feature has everything but the egui desktop
+viewer: headless renders, the render service, asset downloads, the profile viewer, the Luau JIT and the GPU backends.
+The default feature, `desktop`, is `native` plus the viewer (egui and eframe).
+
+```toml
+[dependencies]
+rur-native = { git = "https://github.com/Anime-Vanguards/roblox-ui-renderer", rev = "<commit>", default-features = false, features = ["native"] }
+
+# Cargo only applies [patch.crates-io] from the workspace root, so repeat native/Cargo.toml's two entries:
+# the patched Luau VM and mlua-sys, at the engine commit rur pins there
+[patch.crates-io]
+luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<the engine commit>" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<the engine commit>" }
+```
+
+- **Versions:** mlua and mlua-sys are exact (`=x.y.z` in `native/Cargo.toml`): they bind the vendored VM's C API.
+  The engine also keeps jsonc-parser exact (its Cargo.toml says why). Every other crate you share with rur and the
+  engine (serde, serde_json, image, tokio, clap, wgpu, ...) can be at any version Cargo calls compatible with the one
+  `native/Cargo.toml` names. Our releases and `native/Cargo.lock` carry the
+  versions they were tested with, and a weekly CI job builds and tests the newest compatible ones.
+- **FreeType:** the build compiles FreeType 2.14.2 from source. Point `RUR_FREETYPE_SRC` at its source folder
+  (`node tools/native-app/build.mjs --prepare` in a rur checkout downloads it to `.cache/native-app/source`).
+
+
 ### How scripts run
 
 Every host—one-shot `rur-native engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook—executes Luau identically (`native/src/engine/cli.rs`, `interpret`):

@@ -154,10 +154,12 @@ pub(crate) fn standalone_output(name: &str) -> PathBuf {
 /// The path the desktop Open field names. A standalone binary has no checkout to resolve it
 /// against, so a relative path is taken in the selected project; a checkout build still takes
 /// it in the checkout.
+#[cfg(feature = "desktop")]
 pub(crate) fn open_path(repo: &Path, project: &Path, path: &Path) -> PathBuf {
     relative_open_path(is_standalone(), repo, project, path)
 }
 
+#[cfg(feature = "desktop")]
 fn relative_open_path(standalone: bool, repo: &Path, project: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -374,7 +376,7 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     // The profile commands also take paths without an option name. They run from the desktop
     // build only, and they are checked here too, so that an empty input is refused rather than
     // choosing the profile in the current folder.
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     if argv.get(1).is_some_and(|arg| arg == "profile") {
         if let Some(command) = argv.get(2) {
             crate::profile_cli::validate_arguments(command, &argv[3..])
@@ -382,12 +384,12 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
         }
     }
     // `cost compare` reads its two reports without an option name
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     if argv.get(1).is_some_and(|arg| arg == "cost") {
         crate::cost::validate_arguments(&argv[2..]).map_err(anyhow::Error::msg)?;
     }
     // The storybook's project folder is a positional path too (`rur-native <project folder>`)
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     validate_storybook_project(&argv).map_err(anyhow::Error::msg)?;
     let is_batch_runner = argv.get(1).is_some_and(|arg| arg == "engine-batch");
     let startup_variables = is_batch_runner.then(rur_variables);
@@ -409,7 +411,7 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
         std::env::set_var("RUR_REPO", &repo);
     }
     // SAFETY: the caller guarantees that no other thread exists yet
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     unsafe {
         default_environment_profile_output(&argv);
     }
@@ -437,7 +439,7 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
 /// # Safety
 /// Must run before any thread starts, so that nothing reads the environment while it changes (see
 /// the module comment).
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 unsafe fn default_environment_profile_output(argv: &[String]) {
     let is_recording = argv.get(1).is_some_and(|arg| arg == "record");
     let profile_enabled = std::env::var("REE_PROFILE").is_ok_and(|value| !value.trim().is_empty());
@@ -459,7 +461,7 @@ unsafe fn default_environment_profile_output(argv: &[String]) {
 /// `roots_given` says whether `--roots` was among the arguments. The engine's list of roots drops
 /// empty entries, so `--roots ""` leaves it as empty as no `--roots` does. The two differ: omitted
 /// roots come from the place, while an empty list means no implicit roots, as in a checkout build.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub fn prepare_project(
     args: &mut crate::engine::launch::Args,
     repo: &Path,
@@ -494,7 +496,7 @@ pub fn prepare_project(
 /// The first place with a root that holds `source`, else the first place. Both sides are canonical
 /// paths, so a link to the project or to the story (a symlink, a junction) still finds its place;
 /// `places::place_of` compares the paths as written.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn place_containing(project: &Path, source: &Path) -> Result<crate::places::Place, String> {
     let source = canonical_path(source).map_err(|error| format!("source: {error}"))?;
     let mut places = crate::places::places(project);
@@ -508,7 +510,7 @@ fn place_containing(project: &Path, source: &Path) -> Result<crate::places::Plac
 }
 
 /// The named place, else the source's place, else the first place.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub(crate) fn selected_place(
     project: &Path,
     name: Option<&str>,
@@ -523,7 +525,7 @@ pub(crate) fn selected_place(
 
 /// The engine's options among `arguments`, as the engine parses them, and whether `--roots` was one
 /// of them (see `prepare_project` for why that matters). Other arguments are left to their owner.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn parse_engine_arguments(
     arguments: &[String],
 ) -> Result<(crate::engine::launch::Args, bool), String> {
@@ -544,7 +546,7 @@ fn parse_engine_arguments(
 /// own project, which could be a checkout's, so the project choice of the engine CLI
 /// (`prepare_project`) is made here and appended to the caller's arguments. The recorder then
 /// mounts the roots and reads their settings as it always does.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub fn record_arguments(argv: &[String]) -> Result<Vec<String>, String> {
     if !is_standalone() {
         return Ok(argv.to_vec());
@@ -657,7 +659,7 @@ pub fn checkout_script(repo: &Path, relative: &str) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     #[test]
     fn an_empty_storybook_project_is_refused() {
         let argv = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
@@ -671,6 +673,7 @@ mod tests {
         assert!(validate_storybook_project(&argv(&["rur-native", "render", "--roots", "", ""])).is_ok());
     }
 
+    #[cfg(feature = "desktop")]
     #[test]
     fn desktop_open_uses_the_selected_project_only_in_standalone_mode() {
         let base = std::env::temp_dir();

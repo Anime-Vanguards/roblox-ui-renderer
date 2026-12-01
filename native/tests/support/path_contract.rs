@@ -267,7 +267,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/engine/cli.rs",
         "pub fn dispatch()",
-        0x7e791c1e7997d6f1,
+        0x02063c7548930b9e,
     ),
     (
         Crate::Native,

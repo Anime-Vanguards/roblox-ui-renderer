@@ -134,7 +134,7 @@ pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
     let engine = Engine::with_layers(options, vec![Rc::new(GuiLayer)])?;
     // (a threaded batch job's RUR_CLOCK, which the scheduler of any other run read from the environment)
     env::recorded_clock(&engine);
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "native")]
     engine.set_bundle_source(Box::new(WorkerBundles::shared(&engine.options.repo, engine.options.offline)));
     Ok(engine)
 }
@@ -146,25 +146,25 @@ pub fn host() -> launch::Host {
 
 /// Manifest bundles from the 3D worker (viewports.rs `model` requests), sharing one process-wide
 /// worker and a content-addressed immutable catalog cache on disk (`<state>/model-bundles/catalog-v1-<sha256>.json`).
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 struct WorkerBundles {
     state: PathBuf,
     worker: std::sync::Arc<std::sync::Mutex<crate::viewports::ViewportWorker>>,
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 const CATALOG_SCHEMA_VERSION: u32 = 1;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 const BUNDLE_SCHEMA_VERSION: u32 = 1;
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn manifest_path(av: &Path) -> Option<PathBuf> {
     // The manifest module RUR_BUNDLE_MANIFEST names (relative to the project); without it the catalog is asked every time
     let manifest = std::env::var_os("RUR_BUNDLE_MANIFEST").map(|file| av.join(file));
     manifest
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 impl WorkerBundles {
     fn shared(repo: &Path, offline: bool) -> Self {
         Self {
@@ -310,17 +310,17 @@ impl WorkerBundles {
     }
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn catalog_cache_path(state: &Path, version: u32, sha256: &str) -> PathBuf {
     state.join("model-bundles").join(format!("catalog-v{version}-{sha256}.json"))
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn bundle_cache_path(state: &Path, version: u32, sha256: &str) -> PathBuf {
     state.join("model-bundles").join(format!("bundle-v{version}-{sha256}.rbxm"))
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn is_valid_rbxm(file: &Path) -> bool {
     use std::io::Read;
     let Ok(mut handle) = std::fs::File::open(file) else {
@@ -331,7 +331,7 @@ fn is_valid_rbxm(file: &Path) -> bool {
     handle.read_exact(&mut magic).is_ok() && (&magic == b"<roblox!" || magic.starts_with(b"PK\x03\x04"))
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn replace_immutable_file(partial: &Path, target: &Path, valid: impl Fn(&Path) -> bool) -> std::io::Result<()> {
     let mut attempt = 0;
     loop {
@@ -357,7 +357,7 @@ fn replace_immutable_file(partial: &Path, target: &Path, valid: impl Fn(&Path) -
     }
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn read_catalog_cache(file: &Path, version: u32, sha256: &str) -> Option<Vec<String>> {
     let bytes = std::fs::read(file).ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
@@ -372,7 +372,7 @@ fn read_catalog_cache(file: &Path, version: u32, sha256: &str) -> Option<Vec<Str
     Some(keys)
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 fn write_catalog_cache(file: &Path, version: u32, sha256: &str, keys: &[String]) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -409,7 +409,7 @@ fn write_catalog_cache(file: &Path, version: u32, sha256: &str, keys: &[String])
     }
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 impl project::model_assets::BundleSource for WorkerBundles {
     /// The manifest's bundle keys, cached by content SHA-256 on disk and in memory (SingleFlight)
     /// so neither repeated engines nor concurrent cold starts spawn extra model workers.
@@ -424,7 +424,7 @@ impl project::model_assets::BundleSource for WorkerBundles {
     }
 }
 
-#[cfg(all(test, feature = "desktop"))]
+#[cfg(all(test, feature = "native"))]
 mod bundle_tests {
     use super::*;
 

@@ -1,5 +1,7 @@
 //! Bounded display-frame history. Runtime replies contribute duration totals to the next
 //! display frame; those totals are never presented as sequential spans on the host clock.
+// The panel (show, chart) is the desktop viewer's; without it its settings and helpers go unused
+#![cfg_attr(not(feature = "desktop"), allow(dead_code))]
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -7,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg(feature = "desktop")]
 use egui::{Color32, Sense, Stroke, Ui, pos2, vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -483,6 +486,7 @@ impl Profiler {
     }
 
     /// A fixed-height panel. Live mode paints only a bounded visible chart and static labels.
+    #[cfg(feature = "desktop")]
     pub fn show(&mut self, parent: &mut Ui) {
         let (rect, _) = parent
             .allocate_exact_size(vec2(parent.available_width(), PANEL_HEIGHT), Sense::hover());
@@ -645,6 +649,7 @@ impl Profiler {
         }
     }
 
+    #[cfg(feature = "desktop")]
     fn chart(&mut self, ui: &mut Ui) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 132.0), Sense::click_and_drag());

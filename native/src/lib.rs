@@ -7,44 +7,44 @@ use serde_json::Value;
 #[cfg(feature = "desktop")]
 pub mod app;
 pub mod assets;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod catalog;
 /// `rur cost` (`rur-native cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
 /// hidden-in-shown DOM accounting, multi-frame layout churn, and calibrated/refused timing estimates
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod cost;
 /// Scripted cursor compositing for `rur sequence --cursor`
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod cursor;
 /// Asset downloads, the account and Studio reads (`rur-native assets`); the web build only draws its bundle
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod download;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod doctor;
 /// `rur diff` (rur-native diff): a source rendered at a git ref and in the working tree, compared
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod diff;
 /// `rur-native debug-report`: a shareable report of the project's stories (report.rs)
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod report;
 pub mod engine;
 /// `--git-ref`: a run's sources extracted at a git commit
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod gitref;
 pub mod glyphs;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod headless;
 #[cfg(feature = "desktop")]
 pub mod input;
 /// What the Node CLI's JavaScript did with values (JSON in key order, toFixed, localeCompare), for the commands that
 /// moved from it
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod js;
 pub mod memtrace;
 #[cfg(feature = "desktop")]
 pub mod microprofiler_ui;
 // (written by story_render, which the browser module does not have)
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod placeholder;
 pub mod places;
 pub mod hints;
@@ -52,34 +52,34 @@ pub mod rojo;
 pub mod term;
 pub mod paths;
 pub mod presentation;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod process;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod profiler;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod profile_cli;
 pub mod render;
 pub mod resolve;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod runtime;
 pub mod scene;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod sequence;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod serve;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod story_args;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod story_render;
 /// A render's summary.json and scene diagnostics
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod summary;
 /// `rur sweep` (rur-native sweep): every story of a project rendered and reported on
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod sweep;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod viewports;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "native")]
 pub mod watch;
 /// The browser host (wasm32-unknown-emscripten): one story, driven frame by frame from JavaScript
 #[cfg(feature = "web")]
