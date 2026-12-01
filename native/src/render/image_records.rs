@@ -470,6 +470,20 @@ impl DrawPreparer {
         if quads.is_empty() {
             return;
         }
+        let m = node_transform(node, ctx.origin, self.scale);
+        let quarter = !self.group_cache.fringe
+            && ((m[1].abs() < 1e-6 && m[2].abs() < 1e-6) || (m[0].abs() < 1e-6 && m[3].abs() < 1e-6));
+        // A client draws each part of a turned image (a 9-slice's nine) as a turned quad of its own, with its own
+        // corners on the 1/256 px grid and its own anti-aliasing strip, in row order: the strips overlap the parts
+        // beside them and stick out past the image's edge at every seam (fixtures/image-probe-turnslice.luau: the
+        // gamepad highlight turned 20 degrees, 931 -> 0 px at 1.5x; the parts drawn last to first leave 40). A
+        // quarter turn has no strip
+        if quads.len() > 1 && !quarter {
+            for q in quads {
+                self.turned_quads_record(ctx, node, source, vec![q], tint, fade, pixelated, hard, p, radii);
+            }
+            return;
+        }
         let mut bounds = [
             f64::INFINITY,
             f64::INFINITY,
@@ -485,7 +499,6 @@ impl DrawPreparer {
         if bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
             return;
         }
-        let m = node_transform(node, ctx.origin, self.scale);
         let inv = invert(m);
         let rect = Rect::new(
             bounds[0],
@@ -515,8 +528,6 @@ impl DrawPreparer {
             }
             TurnedSource::Layer(layer, size) => (8., None, Some(layer), size.map(f64::from), 1, true),
         };
-        let quarter = !self.group_cache.fringe
-            && ((m[1].abs() < 1e-6 && m[2].abs() < 1e-6) || (m[0].abs() < 1e-6 && m[3].abs() < 1e-6));
         let rounded = radii.iter().any(|v| *v > 0.);
         let flags = pixelated as u8
             | ((quarter as u8) << 1)
@@ -641,6 +652,7 @@ impl DrawPreparer {
 }
 
 /// The texture of a turned quad: an image asset, or a CanvasGroup's render target and its size in texels
+#[derive(Clone, Copy)]
 pub(crate) enum TurnedSource<'a> {
     Asset(&'a TextureAsset),
     Layer(TextureId, [u32; 2]),
@@ -1219,5 +1231,113 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A turned image whose parts the drawn texture shows: a 16 x 16 asset and an image node turned `turn` degrees
+    /// about (cx, cy), drawn into a fresh preparer at device scale 1
+    fn turned_image(node: Value, texels: Vec<u8>, turn: f64, rect: [f64; 4]) -> (DrawPreparer, BuildContext) {
+        let asset = TextureAsset {
+            id: AssetId("turned".into()),
+            width: 16,
+            height: 16,
+            rgba: texels.into(),
+            coverage: false,
+        };
+        let (s, c) = turn.to_radians().sin_cos();
+        let (cx, cy) = (rect[0] + rect[2] / 2., rect[1] + rect[3] / 2.);
+        let mut node = node;
+        node["matrix"] = serde_json::json!([c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy]);
+        let mut draw = DrawPreparer::new();
+        draw.scale = 1.;
+        draw.frame = 1;
+        draw.packet.width = 120;
+        draw.packet.height = 100;
+        draw.packet.texels = byte_float_texels();
+        let mut ctx = BuildContext::new(FRAME_TARGET, 120, 100, [0.; 2]);
+        let raw = Rect::new(rect[0], rect[1], rect[2], rect[3]);
+        draw.rotated_image_record(&mut ctx, &node, &asset, PhysicalRect { rect: raw, raw, snapped: false }, [0.; 4]);
+        (draw, ctx)
+    }
+
+    /// fixtures/image-probe-turnslice.luau: a client draws each part of a turned 9-slice as a turned quad of its own
+    /// with its own anti-aliasing strip, in row order; a quarter turn (no strip) stays one record of nine quads
+    #[test]
+    fn a_turned_slice_is_a_turned_quad_per_part() {
+        let node = serde_json::json!({"image": {"scaleType": "Slice", "sliceCenter": [2, 2, 14, 14], "color": [1, 1, 1]}});
+        // Each IMAGE_ROTATED record: its kind in texel 2, its bounds in texel 5, its quad count in texel 7
+        let records = |draw: &DrawPreparer| -> Vec<([f32; 4], usize)> {
+            let t = &draw.packet.texels;
+            let mut at = 64;
+            let mut out = Vec::new();
+            while at < t.len() {
+                assert_eq!(t[at + 2][0], 7.);
+                let count = t[at + 7][1] as usize;
+                out.push((t[at + 5], count));
+                at += 14 + 3 * count;
+            }
+            out
+        };
+        let (draw, _) = turned_image(node.clone(), vec![255; 1024], 20., [20., 30., 60., 40.]);
+        let (xs, ys) = ([20f32, 22., 78., 80.], [30f32, 32., 68., 70.]);
+        let parts: Vec<([f32; 4], usize)> =
+            (0..9).map(|k| ([xs[k % 3], ys[k / 3], xs[k % 3 + 1], ys[k / 3 + 1]], 1)).collect();
+        assert_eq!(records(&draw), parts);
+        let (draw, _) = turned_image(node, vec![255; 1024], 90., [20., 30., 60., 40.]);
+        assert_eq!(records(&draw), vec![([20., 30., 80., 70.], 9)]);
+    }
+
+    /// fixtures/image-probe-turnslice3.luau (PixRect2): a turned Pixelated image's anti-aliasing strip carries its
+    /// edge's own texture coordinate, and on a texel boundary (an ImageRect crop's edge) a client's point sampler
+    /// takes the texel above it: outside the right and bottom edges the texel past the crop, outside the left and
+    /// top ones the crop's own. Columns 1 and 14 and rows 5 and 12 are white, the crop (2, 6) to (14, 12) black
+    #[test]
+    fn a_turned_pixelated_strip_on_a_texel_boundary_takes_the_texel_above() -> anyhow::Result<()> {
+        let mut gpu = match pollster::block_on(super::super::gpu::GpuRenderer::headless()) {
+            Ok(gpu) => gpu,
+            Err(error) => {
+                eprintln!("skipped: no GPU adapter ({error})");
+                return Ok(());
+            }
+        };
+        let texels: Vec<u8> = (0..256)
+            .flat_map(|i| {
+                let lit = matches!(i % 16, 1 | 14) || matches!(i / 16, 5 | 12);
+                [if lit { 255 } else { 0 }, 0, 0, 255]
+            })
+            .collect();
+        let node = serde_json::json!({"image": {"scaleType": "Stretch", "color": [1, 1, 1], "resample": "Pixelated", "rectOffset": [2, 6], "rectSize": [12, 6]}});
+        let (x, y, w, h, turn) = (10., 20., 100., 60., -35f64);
+        let (mut draw, ctx) = turned_image(node, texels, turn, [x, y, w, h]);
+        draw.finish_pass(ctx);
+        gpu.render(&draw.packet)?;
+        let pixels = gpu.readback_rgba()?;
+        let (s, c) = turn.to_radians().sin_cos();
+        let (cx, cy) = (x + w / 2., y + h / 2.);
+        // [top, right, bottom, left]: strip pixels lit, and all of them
+        let mut lit = [[0; 2]; 4];
+        for j in 0..100 {
+            for i in 0..120 {
+                let (dx, dy) = (i as f64 + 0.5 - cx, j as f64 + 0.5 - cy);
+                let (lx, ly) = (c * dx + s * dy + w / 2., -s * dx + c * dy + h / 2.);
+                // Half a pixel or less outside one edge, away from the corners' mitres
+                let edge = if (2.0..h - 2.).contains(&ly) && (w + 0.05..w + 0.5).contains(&lx) {
+                    1
+                } else if (2.0..h - 2.).contains(&ly) && (-0.5..-0.05).contains(&lx) {
+                    3
+                } else if (2.0..w - 2.).contains(&lx) && (-0.5..-0.05).contains(&ly) {
+                    0
+                } else if (2.0..w - 2.).contains(&lx) && (h + 0.05..h + 0.5).contains(&ly) {
+                    2
+                } else {
+                    continue;
+                };
+                lit[edge][0] += (pixels[(j * 120 + i) * 4] > 60) as usize;
+                lit[edge][1] += 1;
+            }
+        }
+        assert!(lit.iter().all(|[_, n]| *n > 10), "{lit:?}");
+        assert_eq!(lit.map(|[on, n]| on == n || on == 0).to_vec(), vec![true; 4], "{lit:?}");
+        assert_eq!(lit.map(|[on, _]| on > 0), [false, true, true, false], "{lit:?}");
+        Ok(())
     }
 }

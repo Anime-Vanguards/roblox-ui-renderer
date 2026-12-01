@@ -999,11 +999,13 @@ float truncate12(float v) {
 	return floor(v * (4096.0 / 255.0)) / 4096.0;
 }
 
-vec4 sampleAt(int slot, int levels, vec2 uv, float lod, bool wrap, bool pixelated) {
+// `strip`: the sample lies on an edge line of the quad, where a Pixelated texel boundary is a tie the point sampler
+// gives to the texel above it (kindImageRotated)
+vec4 sampleAt(int slot, int levels, vec2 uv, float lod, bool wrap, bool pixelated, bool strip) {
 	if (pixelated) {
 		int level = min(levels - 1, max(0, int(floor(max(0.0, lod) + 0.5))));
 		ivec2 size = imageSize(slot, level);
-		ivec2 i = fixIndex(ivec2(ceil(uv * vec2(size))) - 1, size, wrap);
+		ivec2 i = fixIndex(strip ? ivec2(floor(uv * vec2(size))) : ivec2(ceil(uv * vec2(size))) - 1, size, wrap);
 		return imageTexel(slot, i, level);
 	}
 	float last = float(levels - 1);
@@ -1221,12 +1223,22 @@ vec4 kindImageRotated(ivec2 P, vec2 X) {
 		}
 	}
 	vec2 t = (sp - qb.xy) / (qb.zw - qb.xy);
+	if (fringe) {
+		// The strip's vertices carry its edge's coordinates, so across the strip the coordinate is the edge's own
+		// exactly; the division above can land a hair short of it, which a Pixelated image's texel boundary there
+		// turns into the other texel (fixtures/image-probe-turnslice3.luau PixRect2)
+		t.x = sp.x == qb.x ? 0.0 : (sp.x == qb.z ? 1.0 : t.x);
+		t.y = sp.y == qb.y ? 0.0 : (sp.y == qb.w ? 1.0 : t.y);
+	}
 	vec2 uvp = uv.xy + t * (uv.zw - uv.xy);
 	float lod = qs.x;
 	if (fringe) {
 		lod = fringeLod(l, bounds, vec2(imageSize(slot, 0)) * abs(uv.zw - uv.xy) / (qb.zw - qb.xy), m);
 	}
-	vec4 value = sampleAt(slot, levels, uvp, lod, qs.y > 0.5, pixelated);
+	// A Pixelated strip on a texel boundary (an ImageRect crop, a tile's end, a 9-slice's seam) takes the texel above
+	// the boundary, as a client's point sampler does: past a right or bottom edge, its own on a left or top one
+	// (fixtures/image-probe-turnslice3.luau PixRect, PixTile)
+	vec4 value = sampleAt(slot, levels, uvp, lod, qs.y > 0.5, pixelated, fringe);
 	// Flag 8: the texture holds premultiplied colour (a CanvasGroup's), filtered as it is
 	if ((flags & 8) != 0 && value.a > 0.0) {
 		value.rgb = min(value.rgb / value.a, vec3(1.0));

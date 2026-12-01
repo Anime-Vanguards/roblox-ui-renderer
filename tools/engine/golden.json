@@ -276,6 +276,18 @@
 			"digest": "aebd695a860ee25cb7018b220efb2e06f3f2c35b2d6fd3340992fab1ad4997dd",
 			"status": "ok"
 		},
+		"fast/edit/image-probe-turnslice": {
+			"digest": "97a7888c5d0895d24bc7ed69c671b1fbdf4e61341ed7621cbe0d23806ecc14d1",
+			"status": "ok"
+		},
+		"fast/edit/image-probe-turnslice2": {
+			"digest": "de90129bf1fcb2ee662ef921893384fc29fcdb810b3590991c18dc51354b72ce",
+			"status": "ok"
+		},
+		"fast/edit/image-probe-turnslice3": {
+			"digest": "04ba53212fee3ff23179a89f17f39a65ec1024340015266ccca24a771b695980",
+			"status": "ok"
+		},
 		"fast/edit/input-device-flow": {
 			"digest": "de70c49612e521af563810e732579e667278d187bf7569b22f2798a933cec2e6",
 			"status": "ok"
@@ -1952,6 +1964,18 @@
 			"digest": "708250b7cabd57b9a5416607c5ef14d889989358836cd29962c8e17bd9b4db64",
 			"status": "ok"
 		},
+		"fixtures/edit/image-probe-turnslice": {
+			"digest": "d949896cbf552075386b920279f3138b1c5f987c132ca02f1dc96c80b3ff51e9",
+			"status": "ok"
+		},
+		"fixtures/edit/image-probe-turnslice2": {
+			"digest": "1d97c3b8cb7a306fbbc273f3b0a3e3fe50e467d21be4f84b88ff6e14acf754f0",
+			"status": "ok"
+		},
+		"fixtures/edit/image-probe-turnslice3": {
+			"digest": "041f4ecfa8c66483735b49759a7155f783b3896b603e795dbc8e50d54d95dc78",
+			"status": "ok"
+		},
 		"fixtures/edit/input-device-flow": {
 			"digest": "23c366908687c1e6a19b13995379fde6b283b20ba94dc3b264a9bdf004927b49",
 			"status": "ok"
@@ -3614,6 +3638,18 @@
 		},
 		"fixtures/play/image-probe-ties-far": {
 			"digest": "f3735cd50c9a8fccc7e6090efd6eb9cf920788a569db32e04965b9d263f81027",
+			"status": "ok"
+		},
+		"fixtures/play/image-probe-turnslice": {
+			"digest": "e70fec77648e09337772734236ff55dd51ae98493fd033f6c65fab40320e3919",
+			"status": "ok"
+		},
+		"fixtures/play/image-probe-turnslice2": {
+			"digest": "001fc012f9b0205d6eb34112656ede6ef25887475c690e31de3e6a935e6c0018",
+			"status": "ok"
+		},
+		"fixtures/play/image-probe-turnslice3": {
+			"digest": "e5f1017106791f88be4a2230a33b1452e0ddd6310d6171ad7898a7554f31e056",
 			"status": "ok"
 		},
 		"fixtures/play/input-device-flow": {
