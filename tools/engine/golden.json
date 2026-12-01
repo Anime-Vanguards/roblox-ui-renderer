@@ -3333,7 +3333,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/chrome-health-follow": {
-			"digest": "5bc01c689b8bfe7faaaff19c53773ebe5c1a4a27f26eff7cc7db50f282bcfe8f",
+			"digest": "e80c2ebb6d08340c39dc238f49560fa8cb72fcaddef9f4337016df151be1b8c6",
 			"status": "ok"
 		},
 		"fixtures/play/chrome-input": {
@@ -3357,7 +3357,7 @@
 			"status": "ok"
 		},
 		"fixtures/play/chrome-topbar": {
-			"digest": "edc50f50e9bf690dc8cd16a0e2bc378cb87ed793c05543c55ee427c576af7357",
+			"digest": "9dced9af76c5783799706fd4354e1e2c590c93d0f1c6890d0b10be969726bca7",
 			"status": "ok"
 		},
 		"fixtures/play/corners": {
@@ -4821,7 +4821,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T15:12:59.247Z",
+	"recorded": "2026-12-01T15:35:40.934Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

@@ -7086,6 +7086,12 @@ fn context_action_case(name: &str, body: &str) -> Result<(), String> {
 /// [`context_action_case`], the lines whose label is one of `skip` left out on both sides (a known difference, named where it
 /// is skipped)
 fn context_action_case_skipping(name: &str, skip: &[&str], body: &str) -> Result<(), String> {
+    context_action_case_dropping(name, skip, &[], body)
+}
+
+/// [`context_action_case_skipping`], the events that start with one of `drop` left out of every line on both sides (a known
+/// difference, named where it is dropped)
+fn context_action_case_dropping(name: &str, skip: &[&str], drop: &[&str], body: &str) -> Result<(), String> {
     let data: Json = serde_json::from_str(include_str!("../../../../data/studio/context-action-input.json")).expect("context-action-input.json");
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
     let source = format!("{CONTEXT_ACTION_PRELUDE}\nResult = (function()\n{body}\nreturn Log\nend)()\n");
@@ -7102,8 +7108,15 @@ fn context_action_case_skipping(name: &str, skip: &[&str], body: &str) -> Result
         panic!("{name}: script failed: {message}");
     }
     let kept = |line: &String| !skip.iter().any(|label| line.split(" | ").next() == Some(*label));
-    let got: Vec<String> = env.raw_get::<LuaTable>("Result").expect("Result").sequence_values::<String>().map(|l| l.unwrap()).filter(kept).collect();
-    let client: Vec<String> = data["cases"][name].as_array().expect("case").iter().map(|l| l.as_str().unwrap().to_string()).filter(kept).collect();
+    let dropped = |line: String| match line.split_once(" | ") {
+        Some((label, events)) if !drop.is_empty() => {
+            let events: Vec<&str> = events.split(", ").filter(|event| !drop.iter().any(|prefix| event.starts_with(prefix))).collect();
+            format!("{label} | {}", events.join(", "))
+        }
+        _ => line,
+    };
+    let got: Vec<String> = env.raw_get::<LuaTable>("Result").expect("Result").sequence_values::<String>().map(|l| l.unwrap()).filter(kept).map(dropped).collect();
+    let client: Vec<String> = data["cases"][name].as_array().expect("case").iter().map(|l| l.as_str().unwrap().to_string()).filter(kept).map(dropped).collect();
     if let Ok(dir) = std::env::var("CONTEXT_ACTION_DUMP") {
         let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), got.join("\n"));
     }
@@ -7809,6 +7822,66 @@ CAS:UnbindAllActions()
     if let Err(message) = context_action_case("nav5", &body) {
         panic!("{message}");
     }
+}
+
+/// The E10 kit's helpers beside U01's prelude (parity-backlog/probe/e10-activate: its prelude.luau and cases/common.luau, with
+/// rur's Dispatch standing in for VirtualInputManager); its cases (data/studio/context-action-activate/*.luau) run after it unchanged
+fn activate_case(name: &str, file: &str, (skip, drop): (&[&str], &[&str]), case: &str) -> Result<(), String> {
+    const SHIM: &str = r##"
+local Conns, Guis = {}, {}
+local function connect(signal, fn)
+	table.insert(Conns, signal:Connect(fn))
+end
+local function handler(tag, result)
+	return function(name, state, io)
+		ev(tag .. ":" .. state.Name)
+		return result
+	end
+end
+local VIM = {
+	HandleGamepadConnect = function() end,
+	HandleGamepadButtonInput = function(_, _, code, value)
+		key(value == 1, code)
+	end,
+}
+local function finish()
+	CAS:UnbindAllActions()
+	for _, c in Conns do
+		c:Disconnect()
+	end
+	for _, g in Guis do
+		g:Destroy()
+	end
+end
+"##;
+    let common = if case.starts_with("--! common") { include_str!("../../../../data/studio/context-action-activate/common.luau") } else { "" };
+    let body = format!("{SHIM}{common}\n{}", case.replace("return finish()", "finish()"));
+    context_action_case_dropping(name, skip, drop, &body).map_err(|message| format!("{file}: {message}"))
+}
+
+/// E10: MouseButton1 and the keys ContextActionService:BindActivate bound activate the local player's tool as in a 0.747 client
+/// (parity-backlog/probe/e10-activate, two sessions alike; ree's services/context_actions.rs "Activation"): after the bindings, a
+/// bound key pressing MouseButton1 where the mouse is (the GUI under it, MouseButton1's bindings, the tool, the legacy Mouse's
+/// Button1Down) before its own legacy and UserInputService events, which a taken click makes processed; the tool the last that came
+/// into the character; BindActivate's lists of keys; a pad's bound button. Left out: a client-made tool put into a client-made
+/// model that is no character, which a client does not equip and the engine does outside a loopback run (ree backlog
+/// CLIENT-RUN-NPC-EQUIP), and extra.luau's LastInputTypeChanged (a client ran a key's after its handlers, the engine before them,
+/// and a VirtualInputManager move between two keys changed nothing: rur backlog KEY-LAST-INPUT-TYPE), and a script's Deactivate
+/// and Activate while a bound key is held with no tool to activate (four events in the client, two here: ree backlog
+/// TOOL-ACTIVATE-HELD).
+#[test]
+fn bound_keys_and_the_mouse_activate_the_tool_as_in_a_client() {
+    let none: (&[&str], &[&str]) = (&[], &[]);
+    let cases = [
+        ("activate", "activate.luau", none, include_str!("../../../../data/studio/context-action-activate/activate.luau")),
+        ("activate_tools", "tools.luau", (&["D in Other"][..], &[][..]), include_str!("../../../../data/studio/context-action-activate/tools.luau")),
+        ("activate_gui", "gui.luau", none, include_str!("../../../../data/studio/context-action-activate/gui.luau")),
+        ("activate_bind", "bind.luau", none, include_str!("../../../../data/studio/context-action-activate/bind.luau")),
+        ("activate_extra", "extra.luau", (&["Deactivate, Activate in script"][..], &["LastInputType "][..]), include_str!("../../../../data/studio/context-action-activate/extra.luau")),
+        ("activate_pad", "pad.luau", none, include_str!("../../../../data/studio/context-action-activate/pad.luau")),
+    ];
+    let failed: Vec<String> = cases.iter().filter_map(|&(name, file, known, case)| activate_case(name, file, known, case).err()).collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }
 
 /// The U04 kit's prelude (parity-backlog/probe/rur-U04-nav/prelude.luau) with rur's Dispatch standing in for VirtualInputManager

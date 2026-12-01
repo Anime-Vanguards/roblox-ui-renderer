@@ -1,0 +1,112 @@
+--! common
+-- E10 tools: which tool an input activates, its order against handlers, the legacy Mouse and UserInputService, held keys
+local character = rig("ToolChar")
+player.Character = character
+connect(CAS.LocalToolEquipped, function(t) ev("LocalToolEquipped " .. t.Name) end)
+connect(CAS.LocalToolUnequipped, function(t) ev("LocalToolUnequipped " .. t.Name) end)
+local Mouse = player:GetMouse()
+for _, s in { "Button1Down", "Button1Up", "KeyDown", "KeyUp" } do
+	connect(Mouse[s], function(a)
+		ev("Mouse." .. s .. (if type(a) == "string" then " " .. string.format("%q", a) else ""))
+	end)
+end
+local A = tool("A")
+A.Parent = character
+move(400, 500)
+frames(5)
+watchUIS()
+CAS:BindActivate(T.Keyboard, KC.F)
+table.clear(Events)
+press("F", KC.F)
+click("MB1", 0)
+-- handlers
+CAS:BindAction("P", handler("P", Pass), false, KC.F, T.MouseButton1)
+press("pass F", KC.F)
+click("pass MB1", 0)
+CAS:BindAction("S", handler("S", Sink), false, KC.F, T.MouseButton1)
+press("sink F", KC.F)
+click("sink MB1", 0)
+local function sinkOnly(which)
+	return function(_, state)
+		ev("S:" .. state.Name)
+		return if state.Name == which then Sink else Pass
+	end
+end
+CAS:BindAction("S", sinkOnly("End"), false, KC.F, T.MouseButton1)
+press("sink End F", KC.F)
+click("sink End MB1", 0)
+CAS:BindAction("S", sinkOnly("Begin"), false, KC.F, T.MouseButton1)
+press("sink Begin F", KC.F)
+click("sink Begin MB1", 0)
+CAS:UnbindAction("S")
+CAS:UnbindAction("P")
+take("unbound P and S")
+-- held across changes
+A.Parent = nil
+frames(2)
+key(true, KC.F) frames(2) clean() take("F down, no tool")
+A.Parent = character frames(2) clean() take("tool comes while F held")
+key(false, KC.F) frames(2) clean() take("F up")
+CAS:UnbindActivate(T.Keyboard, KC.F)
+key(true, KC.F) frames(2) clean() take("F down, unbound")
+CAS:BindActivate(T.Keyboard, KC.F) take("bound while held")
+key(false, KC.F) frames(2) clean() take("F up")
+button(true, 400, 500, 0) frames(2) clean() take("MB1 down")
+A.Enabled = false take("disabled while held")
+button(false, 400, 500, 0) frames(2) clean() take("MB1 up")
+A.Enabled = true
+A.ManualActivationOnly = true
+key(true, KC.F) frames(2) clean() take("ManualActivationOnly F down")
+A.ManualActivationOnly = false take("ManualActivationOnly off while held")
+key(false, KC.F) frames(2) clean() take("F up")
+-- two tools
+local B = tool("B")
+B.Parent = character frames(2) take("B in")
+try("A, B", { KC.F })
+B.Parent = nil frames(2) take("B out")
+try("A after B out", { KC.F })
+A.Parent = nil frames(2) take("A out")
+A.Parent = character frames(2) take("A in again")
+try("A again", { KC.F })
+B.Parent = character frames(2) take("B in again")
+A.Parent = nil frames(2) take("A out")
+try("B after A out", { KC.F })
+A.Parent = character frames(2) take("A in")
+try("B, A", { KC.F })
+A.Parent = nil B.Parent = nil frames(2) take("both out")
+-- a tool its Humanoid does not hold (needs a handle, has none), then given one
+local C = tool("C", { RequiresHandle = true })
+C.Parent = character frames(2) take("C in")
+try("C without a handle", { KC.F })
+local h = make("Part", nil, { Name = "Handle", Anchored = true, Position = Vector3.new(0, 300, 0) })
+h.Parent = C frames(2) take("C gets a Handle")
+try("C with a handle", { KC.F })
+C.Parent = nil frames(2) take("C out")
+-- the character leaves the Workspace and comes back
+A.Parent = character frames(2) take("A in")
+character.Parent = nil frames(2) take("character out")
+try("character out", { KC.F })
+character.Parent = workspace frames(2) take("character back")
+try("character back", { KC.F })
+-- Character is another model holding a tool, then the first again
+local other = rig("Other")
+local D = tool("D")
+D.Parent = other frames(2) take("D in Other")
+player.Character = other frames(2) take("Character = Other")
+try("Other", { KC.F })
+local E = tool("E")
+E.Parent = other frames(2) take("E in Other")
+try("Other, E", { KC.F })
+player.Character = character frames(2) take("Character back")
+try("first character", { KC.F })
+A.Parent = nil frames(2) A.Parent = character frames(2) take("A out and in")
+try("first character, A again", { KC.F })
+-- a tool in a Folder of the character
+A.Parent = nil
+local folder = make("Folder", character, { Name = "F" })
+A.Parent = folder frames(2) take("A in a Folder")
+try("A in a Folder", { KC.F })
+A.Parent = nil frames(2) take("A out")
+CAS:UnbindActivate(T.Keyboard, KC.F)
+player.Character = nil
+return finish()

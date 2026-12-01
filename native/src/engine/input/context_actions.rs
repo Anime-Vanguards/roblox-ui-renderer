@@ -52,3 +52,9 @@ pub(super) fn install(engine: &Rc<Engine>, input: &Rc<Input>) {
 pub(super) fn deliver(cx: &Cx, object: InstanceId) -> LuaResult<bool> {
     services::context_actions::deliver(cx.lua, cx.engine, object)
 }
+
+/// How many MouseButton1 presses a key's press or release `object` makes: the keys ContextActionService:BindActivate bound for
+/// its UserInputType that are its KeyCode (the engine's services::context_actions::activations; mod.rs bound_click makes them)
+pub(super) fn activations(cx: &Cx, object: InstanceId) -> usize {
+    services::context_actions::activations(cx.engine, object)
+}

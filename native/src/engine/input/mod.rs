@@ -274,6 +274,8 @@ pub struct Input {
     release_look: RefCell<FxHashSet<InstanceId>>,
     /// The unfocused TextBox with a UIDragDetector the last move came to (`hover`)
     box_mouse: Cell<Option<InstanceId>>,
+    /// The MouseButton1 press held is one a key BindActivate bound made ([`bound_click`]): no script reads it as the mouse's
+    bound_press: Cell<bool>,
     /// Objects a focused TextBox above them (measured, OT3), a held ScrollingFrame (T1) or a UIDragDetector's drag (T2) took the
     /// movement from: no InputEnded if the cursor leaves them before they got InputChanged again
     skipped: RefCell<FxHashSet<InstanceId>>,
@@ -605,6 +607,7 @@ impl Input {
             box_mouse: Cell::new(None),
             press_look: RefCell::default(),
             release_look: RefCell::default(),
+            bound_press: Cell::new(false),
             last_activation: RefCell::default(),
             skipped: RefCell::default(),
             heard: RefCell::default(),
@@ -1702,13 +1705,15 @@ fn held_thumb(cx: &Cx, button: f64, under: &[Under], x: f64, y: f64) -> Option<I
     scrolling::grabbed(cx).filter(|&frame| button == 1.0 && scrolling::along_bar(cx, frame, x, y) && under.iter().any(|u| u.id == frame && u.asked && u.open))
 }
 
-fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
+/// A mouse button pressed at (x, y); `bound`: MouseButton1 pressed by a key BindActivate bound ([`bound_click`]), which
+/// UserInputService and the InputActions do not hear. Whether the GUI or a binding took it.
+fn button_down(cx: &Cx, button: f64, x: f64, y: f64, bound: bool) -> LuaResult<bool> {
     ensure_at(cx, x, y)?;
     cx.i.clicked_this_frame.set(true);
     drag::settle(cx, x, y);
     let n = &cx.i.n;
     let type_name = button_type(button);
-    let object = cx.input_object(type_name, type_name);
+    let object = cx.input_object(if bound { BOUND_CLICK } else { type_name }, type_name);
     let (position, delta) = position_delta(cx, object, x, y);
     cx.set_input(object, "Begin", position, Some(delta));
 
@@ -1756,6 +1761,9 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
         let roots = receivers.iter().map(|&o| Some(cx.root_of(o))).collect();
         let sink_root = sink.map(|o| cx.root_of(o));
         presses.push((button, Press { button: None, sink, clickable: false, receivers: receivers.clone(), roots, sink_root, below }));
+        if button == 1.0 {
+            cx.i.bound_press.set(bound);
+        }
         presses.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     }
 
@@ -1803,7 +1811,9 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     }
     cx.flush_states();
 
-    cx.set_last_input_type(type_name);
+    if !bound {
+        cx.set_last_input_type(type_name);
+    }
     // A press the GUI did not take goes to the bindings (measured, U01: before the focused TextBox's FocusLost)
     let sunk = !processed && context_actions::deliver(cx, object)?;
     if release_late {
@@ -1815,13 +1825,16 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     if !processed {
         legacy_button(cx, button, true)?;
     }
+    if bound {
+        return Ok(processed);
+    }
     cx.fire_uis(n.InputBegan, vec![Value::Instance(object), Value::Bool(processed)]);
     // Measured: a press the GUI processed (a GuiButton or TextBox takes it, an Active object is under it) or a binding sank
     // never reaches an InputAction
     if !processed {
         deliver_to_actions(cx, button_key(cx, button), true);
     }
-    Ok(())
+    Ok(processed)
 }
 
 /// The legacy Mouse's Button1Down / Up and Button2Down / Up (the middle button has none)
@@ -1892,17 +1905,21 @@ fn release_sink(cx: &Cx, button: f64, sink: InstanceId, current: Option<&Press>,
     }
 }
 
-fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
+/// A mouse button released at (x, y); `bound` as [`button_down`]'s. Whether the GUI or a binding took it.
+fn button_up(cx: &Cx, button: f64, x: f64, y: f64, bound: bool) -> LuaResult<bool> {
     ensure_at(cx, x, y)?;
     let n = &cx.i.n;
     let type_name = button_type(button);
-    let object = cx.input_object(type_name, type_name);
+    let object = cx.input_object(if bound { BOUND_CLICK } else { type_name }, type_name);
     let (position, delta) = position_delta(cx, object, x, y);
     cx.set_input(object, "End", position, Some(delta));
 
     let current = {
         let mut presses = cx.i.presses.borrow_mut();
         let index = presses.iter().position(|(key, _)| *key == button);
+        if button == 1.0 {
+            cx.i.bound_press.set(false);
+        }
         index.map(|index| presses.remove(index).1)
     };
     drag::settle(cx, x, y);
@@ -2072,7 +2089,9 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     let unreached: Vec<InstanceId> = receivers.iter().filter(|(_, rank)| !handles(*rank)).map(|(o, _)| *o).collect();
 
     // Measured: gameProcessedEvent of the release follows what is under the release point
-    cx.set_last_input_type(type_name);
+    if !bound {
+        cx.set_last_input_type(type_name);
+    }
     // (a button or TextBox does not process the middle button, measured P6e)
     let processed = detected.is_some() || active_under(cx, &under, button) || (button <= 2.0 && sink.is_some());
     let processed = processed || context_actions::deliver(cx, object)?;
@@ -2081,7 +2100,9 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
     if !processed {
         legacy_button(cx, button, false)?;
     }
-    cx.fire_uis(n.InputEnded, vec![Value::Instance(object), Value::Bool(processed)]);
+    if !bound {
+        cx.fire_uis(n.InputEnded, vec![Value::Instance(object), Value::Bool(processed)]);
+    }
     for id in unreached {
         cx.i.released_idle.borrow_mut().insert(id);
         if cx.alive(id) {
@@ -2094,8 +2115,44 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64) -> LuaResult<()> {
         cx.i.touch(pressed);
     }
     cx.flush_states();
-    deliver_to_actions(cx, button_key(cx, button), false);
-    Ok(())
+    if !bound {
+        deliver_to_actions(cx, button_key(cx, button), false);
+    }
+    Ok(processed)
+}
+
+/// The InputObject of MouseButton1 as a bound key presses it ([`bound_click`]): one of its own
+const BOUND_CLICK: &str = "BoundMouseButton1";
+
+/// A keyboard's or gamepad's press (`down`) or release `object` that the GUI left and no binding sank: each of BindActivate's keys
+/// it is presses or releases MouseButton1 ([`button_down`] / [`button_up`] with `bound`), until the GUI or a binding takes one,
+/// which makes the key processed (no legacy KeyDown / KeyUp, UserInputService's event gameProcessed). Measured (E10:
+/// parity-backlog/probe/e10-activate, two 0.747 sessions alike): a keyboard's at the mouse, the GUI under it first (a button's
+/// MouseButton1Down, Click and Activated; a plain Frame's InputBegan), then MouseButton1's bindings with an InputObject of its own,
+/// the tool's Activated, the legacy Mouse's Button1Down; LastInputType, IsMouseButtonPressed and UserInputService hear nothing of
+/// it. A gamepad's reaches no GUI (as its buttons reach nothing the mouse is over: U04).
+fn bound_click(cx: &Cx, object: InstanceId, down: bool, gamepad: bool) -> LuaResult<bool> {
+    let times = context_actions::activations(cx, object);
+    let mouse = cx.i.mouse.get();
+    for _ in 0..times {
+        let taken = if gamepad {
+            let click = cx.input_object(BOUND_CLICK, "MouseButton1");
+            cx.set_input(click, if down { "Begin" } else { "End" }, vector3(mouse.x, mouse.y - cx.inset(), 0.0), Some(vector3(0.0, 0.0, 0.0)));
+            let sunk = context_actions::deliver(cx, click)?;
+            if !sunk {
+                legacy_button(cx, 1.0, down)?;
+            }
+            sunk
+        } else if down {
+            button_down(cx, 1.0, mouse.x, mouse.y, true)?
+        } else {
+            button_up(cx, 1.0, mouse.x, mouse.y, true)?
+        };
+        if taken {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 // Mouse wheel
@@ -2339,8 +2396,9 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
         }
         cx.i.key_receivers.borrow_mut().insert(code, receivers);
         cx.flush_states();
-        // What the GUI left goes to the bindings, which may sink it
-        let sunk = !used && context_actions::deliver(cx, object)?;
+        // What the GUI left goes to the bindings, which may sink it, then presses MouseButton1 for each of BindActivate's keys it
+        // is (measured, E10)
+        let sunk = !used && (context_actions::deliver(cx, object)? || (!chrome && bound_click(cx, object, true, input_type != "Keyboard")?));
         let used = used || sunk;
         // Measured (U01): the legacy Mouse's KeyDown for a key nothing took, before UserInputService's event; a key a focused
         // TextBox, a selection or a sinking binding took (gameProcessed true) reaches neither it nor an InputAction
@@ -2389,7 +2447,7 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
             }
         }
         cx.flush_states();
-        let processed = taken || context_actions::deliver(cx, object)?;
+        let processed = taken || context_actions::deliver(cx, object)? || bound_click(cx, object, false, input_type != "Keyboard")?;
         if !processed && input_type == "Keyboard" {
             cx.fire_legacy("KeyUp", vec![legacy_key(cx, code)])?;
         }
@@ -2681,9 +2739,9 @@ impl Input {
                     } else {
                         let (x, y) = screen_point(&cx, event);
                         if kind == "down" {
-                            button_down(&cx, button, x, y)?;
+                            button_down(&cx, button, x, y, false)?;
                         } else {
-                            button_up(&cx, button, x, y)?;
+                            button_up(&cx, button, x, y, false)?;
                         }
                     }
                 }
@@ -3520,7 +3578,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                     other => enum_arg(other).is_some() && enum_arg(other) == item,
                 };
                 if matches {
-                    let pressed = i.presses.borrow().iter().any(|(key, _)| *key == (index + 1) as f64) || (index == 0 && i.touches.any_down());
+                    let pressed = (index > 0 || !i.bound_press.get()) && i.presses.borrow().iter().any(|(key, _)| *key == (index + 1) as f64) || (index == 0 && i.touches.any_down());
                     return Ok(values([LuaValue::Boolean(pressed)]));
                 }
             }
@@ -3530,7 +3588,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
         behaviors.add_method(uis, n.GetMouseButtonsPressed, method(move |lua, engine, _, _| {
             let table = lua.create_table()?;
             for (index, type_name) in BUTTON_TYPES.iter().enumerate() {
-                let pressed = i.presses.borrow().iter().any(|(key, _)| *key == (index + 1) as f64) || (index == 0 && i.touches.any_down());
+                let pressed = (index > 0 || !i.bound_press.get()) && i.presses.borrow().iter().any(|(key, _)| *key == (index + 1) as f64) || (index == 0 && i.touches.any_down());
                 if pressed {
                     let cx = Cx { lua, engine, i: &i };
                     let object = cx.input_object(type_name, type_name);
