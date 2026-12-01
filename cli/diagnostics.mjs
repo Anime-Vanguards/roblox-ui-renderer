@@ -196,10 +196,18 @@ export function sceneDiagnostics(scene, { examples = 5, outputLines = 20 } = {})
 			missingGlyphs: [...glyphs.values()],
 			output: {
 				total: output.length,
-				lines: output.slice(0, outputLines).map(entry => `${entry.kind}: ${String(entry.message ?? "").split(/\r?\n/)[0].slice(0, 300)}`),
+				lines: output.slice(0, outputLines).map(entry => `${sidePrefix(entry)}${entry.kind}: ${String(entry.message ?? "").split(/\r?\n/)[0].slice(0, 300)}`),
 			},
 		},
 	};
+}
+
+// Whose line an output entry is in a loopback session of several clients (native/src/engine/roster.rs): `[client <userId>] `
+// or `[server] `; nothing for a run of one client, whose lines carry no side (native/src/summary.rs side_prefix)
+export function sidePrefix(entry) {
+	if (entry && entry.side === "client" && Number.isFinite(entry.userId)) return `[client ${entry.userId}] `;
+	if (entry && entry.side === "server") return "[server] ";
+	return "";
 }
 
 // The summary's `missingFonts` from a scene's diagnostics (native/src/summary.rs missing_fonts): the

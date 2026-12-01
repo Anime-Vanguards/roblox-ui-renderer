@@ -336,7 +336,7 @@ pub fn scene_diagnostics(scene: &Json) -> Diagnostics {
             let message = if matches!(message, Json::Null) { String::new() } else { message.text() };
             let first = message.split('\n').next().unwrap_or("");
             let first = first.strip_suffix('\r').unwrap_or(first);
-            Json::from(format!("{}: {}", entry.get("kind").text(), crate::js::slice_start(first, 300)))
+            Json::from(format!("{}{}: {}", side_prefix(entry), entry.get("kind").text(), crate::js::slice_start(first, 300)))
         })
         .collect();
     let summary = Json::object()
@@ -351,6 +351,16 @@ pub fn scene_diagnostics(scene: &Json) -> Diagnostics {
         )
         .with("output", Json::object().with("total", output.len()).with("lines", lines));
     Diagnostics { notes, paths, summary }
+}
+
+/// Whose line an output entry is in a loopback session of several clients (engine/roster.rs): `[client <userId>] ` or
+/// `[server] `; nothing for a run of one client, whose lines carry no side (cli/diagnostics.mjs sidePrefix)
+fn side_prefix(entry: &Json) -> String {
+    match (entry.get("side").as_str(), entry.get("userId").as_f64()) {
+        (Some("client"), Some(id)) => format!("[client {id}] "),
+        (Some("server"), _) => "[server] ".into(),
+        _ => String::new(),
+    }
 }
 
 /// What a render wrote, as summary.json holds it (cli/rur.mjs render): `result` is what `rur-native render` printed,
@@ -471,6 +481,9 @@ mod tests {
                 r#""output":{"total":2,"lines":["print: hello","warn: careful"]}}"#
             )
         );
+        // (a session of several clients: whose line each is)
+        let session = Json::parse(r#"{"nodes": [], "diagnostics": {"output": [{"kind": "print", "message": "a", "side": "client", "userId": 93}, {"kind": "warn", "message": "b", "side": "server"}]}}"#).unwrap();
+        assert_eq!(scene_diagnostics(&session).summary.get("output").get("lines").stringify(0), r#"["[client 93] print: a","[server] warn: b"]"#);
         assert_eq!(diagnostics.notes[&3], ["culled, not drawn: inside a culled ancestor"]);
         assert_eq!(diagnostics.notes[&4], ["2 wrapped lines dropped (1 shown; box too short)"]);
     }

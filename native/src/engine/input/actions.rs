@@ -21,6 +21,9 @@
 //! finger is a touch of its own, so two fingers can be down at once. An event without it is finger 0, as before the
 //! field existed; other devices have one pointer and ignore it.
 //!
+//! `client` (any action; a user id, a whole number) names the client of a loopback run the action goes to: a roster's
+//! player (`--client-profile`, engine/roster.rs). Without it an action goes to the run's first client.
+//!
 //! <point>: `node` / `target` (a path as `inspect` prints it: the full name or a dot-separated
 //! suffix of it, e.g. "StoryTarget.Stack.Button"; a name holding dots is quoted, `["Item.Name"]`),
 //! with `anchor` {x, y} (fraction of the node's size, default the centre 0.5, 0.5) and `offset`
@@ -234,6 +237,11 @@ fn check(action: &Json) -> Result<(), String> {
     if let Some(t) = optional_number(object, "t")? {
         if t < 0.0 {
             return Err(format!("`t` must be 0 or more, not {t}"));
+        }
+    }
+    if let Some(client) = optional_number(object, "client")? {
+        if client.fract() != 0.0 {
+            return Err(format!("`client` must be a user id (a whole number), not {client}"));
         }
     }
     match kind {

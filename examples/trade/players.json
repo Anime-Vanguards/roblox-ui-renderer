@@ -1,0 +1,4 @@
+[
+	{ "identity": { "userId": 41, "name": "Ana" }, "device": { "viewport": [800, 500] } },
+	{ "identity": { "userId": 93, "name": "Bo" }, "device": { "kind": "phone", "viewport": [844, 390] } }
+]

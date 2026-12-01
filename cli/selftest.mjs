@@ -34,6 +34,7 @@ export async function selftest() {
 		[process.execPath, ["tools/tests/compare_reports.mjs"]],
 		[process.execPath, ["tools/tests/compare_project.mjs"]],
 		[process.execPath, ["tools/tests/examples.mjs"]],
+		[process.execPath, ["tools/tests/roster.mjs"]],
 		// The resource-budget tools (tools/resources: the budget arithmetic, the report, a measured process tree)
 		[process.execPath, ["--test", "tools/resources/test.mjs"]],
 	];

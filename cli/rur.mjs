@@ -73,6 +73,10 @@
 // Roblox's own GUI (top bar, player list, health bar) over the game's (docs/render.md "Roblox's own GUI"). --run-context loopback --server-harness <file> [--latency <frames>] (with
 // --mode play): the story is the client of a server and client in one run (the engine's "Loopback run context"); the
 // server mounts the project and runs the harness's Server, and the client's DataModel is the server's replicated copy.
+// --client-profile <preset|file|JSON> (repeatable, layered in order): the engine's client profile; a JSON array is a
+// loopback run's roster, one real client each (render: docs/render.md "Several players"): the story mounts on the first,
+// the harness's Client runs on every one, an --actions entry's `client` (a user id) picks the client it goes to, and
+// --render-client <userId> the client whose screen the render shows (default: the first).
 // --glyph-scale <r>: the GUI is laid out and its text rasterized at r device px per GUI px, and the picture drawn at
 // --scale with the text magnified from those rasters, as a Roblox client draws a SurfaceGui (r = 1: its canvas pixels).
 // --viewport WxH (logical px), WxH@physical (divided by --scale) or --viewport-from <png> (its size,
@@ -105,7 +109,7 @@ const DEFAULT_PROJECT = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, 
 export const IMPLICIT_SNAPSHOTS = {};
 
 // Options that may be given more than once (collected into a list)
-const REPEATABLE = new Set(["mount", "load"]);
+const REPEATABLE = new Set(["mount", "load", "client-profile"]);
 
 export function parseArgs(argv) {
 	const args = { _: [] };
@@ -226,7 +230,7 @@ export function runtimeArgs(args, scenePath = null, project = null) {
 		const value = args.plugin === true ? "1" : String(args.plugin);
 		result.push("--plugin", value.trim().startsWith("{") || value === "1" || value === "0" ? value : path.resolve(value));
 	}
-	for (const key of ["story", "module", "model", "fixture", "viewport", "scale", "glyph-scale", "time", "mode", "player", "background", "place-name", "snapshot-dir", "actions", "controls", "camera", "place-id", "rotation-clipping", "topbar-inset", "device", "run-context", "server-harness", "latency"]) {
+	for (const key of ["story", "module", "model", "fixture", "viewport", "scale", "glyph-scale", "time", "mode", "player", "background", "place-name", "snapshot-dir", "actions", "controls", "camera", "place-id", "rotation-clipping", "topbar-inset", "device", "run-context", "server-harness", "latency", "render-client"]) {
 		if (args[key] !== undefined && args[key] !== true) {
 			// --actions / --controls: a JSON file or inline JSON
 			const inline = key === "actions" ? "[" : "{";
@@ -235,12 +239,91 @@ export function runtimeArgs(args, scenePath = null, project = null) {
 			result.push(`--${key === "place-name" ? "place" : key}`, value);
 		}
 	}
+	result.push(...clientProfileArgs(args));
 	// --all-layers: every enabled ScreenGui under the PlayerGui and CoreGui is drawn, not only the story gui
 	if (args["all-layers"] !== undefined && args["all-layers"] !== false && String(args["all-layers"]) !== "0") result.push("--all-layers", "1");
 	if (args.verbose) result.push("--verbose");
 	// The source files the run required (rur compare keys its Studio captures on them)
 	if (scenePath) result.push("--dependencies", path.join(path.dirname(scenePath), "dependencies.json"));
 	return result;
+}
+
+// The layers of a --client-profile value as the engine splits them (roblox-engine-emulator's client_profile.rs
+// split_spec): parts separated by `;`, a part that starts with `{` or `[` (inline JSON, a roster) running to its
+// closing bracket first, as inline JSON may hold `;`
+export function profileLayers(spec) {
+	const parts = [];
+	let rest = String(spec);
+	for (;;) {
+		const part = rest.trimStart();
+		if (!part) break;
+		const from = part.startsWith("{") || part.startsWith("[") ? jsonEnd(part) : 0;
+		const at = part.indexOf(";", from);
+		if (at < 0) {
+			parts.push(part.trim());
+			break;
+		}
+		parts.push(part.slice(0, at).trim());
+		rest = part.slice(at + 1);
+	}
+	return parts.filter(Boolean);
+}
+
+// Where the JSON value `text` starts with ends: past the bracket that closes its first one (brackets in strings left out)
+function jsonEnd(text) {
+	let depth = 0, string = false, escaped = false;
+	for (let index = 0; index < text.length; index++) {
+		const char = text[index];
+		if (string) {
+			if (escaped) escaped = false;
+			else if (char === "\\") escaped = true;
+			else if (char === '"') string = false;
+			continue;
+		}
+		if (char === '"') string = true;
+		else if (char === "{" || char === "[") depth++;
+		else if (char === "}" || char === "]") {
+			depth = Math.max(0, depth - 1);
+			if (depth === 0) return index + 1;
+		}
+	}
+	return text.length;
+}
+
+// A profile layer that names a file (not inline JSON, not a preset's bare name such as `phone`)
+const profileFile = part => !/^[[{]/.test(part) && (/[\\/]/.test(part) || /\.json$/i.test(part) || !/^[\w-]+$/.test(part));
+
+// --client-profile (repeatable) as engine arguments, in their order: each layer a preset, inline JSON or a file, the
+// files made absolute (the engine runs in the renderer's folder, or the render service's)
+export function clientProfileArgs(args) {
+	const specs = args["client-profile"] === undefined || args["client-profile"] === true ? [] : [].concat(args["client-profile"]);
+	return specs.flatMap(spec => ["--client-profile", profileLayers(spec).map(part => profileFile(part) ? path.resolve(part) : part).join(";")]);
+}
+
+// The clients a run's --client-profile roster lists (a layer that is a JSON array, inline or a file's); 1 without one.
+// One the engine cannot read counts as one: the engine says what is wrong with it
+export function rosterClients(args) {
+	const specs = args["client-profile"] === undefined || args["client-profile"] === true ? [] : [].concat(args["client-profile"]);
+	for (const part of specs.flatMap(profileLayers)) {
+		try {
+			const value = JSON.parse(/^[[{]/.test(part) ? part : profileFile(part) ? fs.readFileSync(path.resolve(part), "utf8") : "null");
+			if (Array.isArray(value)) return Math.max(1, value.length);
+		} catch {
+			// not read here
+		}
+	}
+	return 1;
+}
+
+// --render-client and an action's `client` pick a client of a loopback run (native/src/engine/roster.rs): a usage error
+// before anything runs otherwise
+export function checkClientSelectors(args, actions) {
+	const client = args["render-client"];
+	if (client !== undefined && (client === true || !/^\s*-?\d+\s*$/.test(String(client)))) throw new UsageError(`--render-client: expected a user id (a whole number), got ${client === true ? "nothing" : client}`);
+	if (args["run-context"] === "loopback") return;
+	if (client !== undefined) throw new UsageError("--render-client picks a client of a loopback run: pass --mode play --run-context loopback");
+	const tagged = actions.findIndex(action => action && action.client !== undefined);
+	if (tagged >= 0) throw new UsageError(`--actions[${tagged}] (${actions[tagged].type}): \`client\` picks a client of a loopback run: pass --mode play --run-context loopback`);
 }
 
 // --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-alloc-step <bytes>]
@@ -373,7 +456,8 @@ export async function render(args, { service = false, env = process.env } = {}) 
 	const source = args.story || args.module || args.model || args.fixture || args.scene;
 	if (!source) throw new Error("render needs --story, --module, --model, --fixture or --scene");
 	// A bad --actions list is a usage error before anything runs or is written (cli/actions.mjs)
-	if (args.actions !== undefined && !args.scene) readActions(args.actions, { time: args.time !== undefined && args.time !== true ? Number(args.time) : 1 });
+	const actions = args.actions !== undefined && !args.scene ? readActions(args.actions, { time: args.time !== undefined && args.time !== true ? Number(args.time) : 1 }) : [];
+	if (!args.scene) checkClientSelectors(args, actions);
 	const name = path.basename(String(source)).replace(/\.(story\.)?luau$|\.rbxmx?$|\.rbx$|\.json$/, "");
 	const outDir = renderOutDir(args, name);
 	fs.mkdirSync(outDir, { recursive: true });

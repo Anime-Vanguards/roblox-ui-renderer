@@ -765,7 +765,8 @@ impl Service {
         let _env_scope = scoped_env.as_ref().map(|job_env| crate::engine::env::enter(job_env.clone()));
         // The run: a request-scoped env runs in its own fresh VM without touching shared standbys;
         // a static `--model` at t=0 with empty roots runs directly in Rust without spawning a VM or
-        // standby; otherwise the kept run, a standby VM, or a fresh VM.
+        // standby; a loopback session of several clients in a fresh VM of its own (engine/roster.rs);
+        // otherwise the kept run, a standby VM, or a fresh VM.
         let (output, keep, how) = if scoped_env.is_some() {
             let output = match crate::engine::cli::try_run_static_model(&args, write_files) {
                 Ok(Some(output)) => Ok(output),
@@ -773,6 +774,8 @@ impl Service {
                 Err(error) => Err(error),
             };
             (output, None, "scoped env".to_string())
+        } else if crate::engine::cli::several_clients(&args) {
+            (run_once(&args), None, "several clients".to_string())
         } else if let Some(static_result) = crate::engine::cli::try_run_static_model(&args, write_files).transpose() {
             (static_result, None, "static model".to_string())
         } else {

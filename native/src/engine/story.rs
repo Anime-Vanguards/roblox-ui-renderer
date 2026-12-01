@@ -110,6 +110,8 @@ pub struct Project {
     pub plugin_widgets: Option<LuaTable>,
     /// The roots and mounts the project came from, for a failure's hint (crate::hints)
     pub sources: crate::hints::Sources,
+    /// A loopback session of several clients (a `--client-profile` roster: roster.rs); None in every other run
+    pub roster: Option<super::roster::Session>,
 }
 
 /// Where the project comes from.
@@ -252,7 +254,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
         None => mounting.finish(engine, &core)?,
     };
     let sources = crate::hints::Sources::new(&spec.roots, &spec.mounts);
-    Ok(Project { host, hierarchy: core.hierarchy, mount_time: core.mount_time, started: core.started, plugin_widgets, sources })
+    Ok(Project { host, hierarchy: core.hierarchy, mount_time: core.mount_time, started: core.started, plugin_widgets, sources, roster: None })
 }
 
 /// `--plugin`: the `plugin` global (story/plugin.luau) in the shared environment. Its dock widgets are

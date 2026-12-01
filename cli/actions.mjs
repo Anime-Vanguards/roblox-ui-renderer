@@ -10,6 +10,8 @@
 //   {t?, type:"stick", x, y, stick?: 1|2}   a gamepad thumbstick's position, x and y from -1 to 1 (y up); 1 the left
 //   stick (default), 2 the right; it stays there until the next stick action of that stick, (0, 0) lets it go
 //   finger: 0-9 (default 0), a touch device's finger (--device touch); other devices ignore it
+//   client: any action's, a user id (a whole number): the client of a loopback run it goes to, a --client-profile
+//   roster's player (native/src/engine/roster.rs); without it, the first client
 //   <point>: node | target (an `inspect` path or a suffix of one) [+ anchor {x, y}, offset {x, y}], or x, y
 
 import fs from "node:fs";
@@ -127,6 +129,8 @@ function check(action) {
 	if (!ACTION_TYPES.includes(action.type)) throw new Error(`unknown type "${action.type}" (one of ${ACTION_TYPES.join(", ")})`);
 	const t = optionalNumber(action, "t");
 	if (t !== undefined && t < 0) throw new Error(`\`t\` must be 0 or more, not ${t}`);
+	const client = optionalNumber(action, "client");
+	if (client !== undefined && !Number.isInteger(client)) throw new Error(`\`client\` must be a user id (a whole number), not ${client}`);
 	switch (action.type) {
 		case "move": case "down": case "up": case "wheel": {
 			const x = optionalNumber(action, "x");

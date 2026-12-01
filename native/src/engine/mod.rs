@@ -20,12 +20,15 @@ pub mod layers;
 pub mod layout;
 pub mod order;
 pub mod path2d_layout;
+pub mod roster;
 pub mod session;
 pub mod story;
 pub mod styled;
 pub mod text;
 pub mod text_service;
 
+#[cfg(test)]
+mod roster_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]

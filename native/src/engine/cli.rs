@@ -12,6 +12,8 @@
 //!       [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
 //!       [--plugin 1|<settings JSON|file>] [--all-layers 1] [--load Service/Name=<file.rbxm|.rbxmx|.rbx>]...
 //!       [--topbar-inset px] [--device desktop|touch|gamepad]
+//!       [--run-context loopback [--server-harness <file>] [--latency <frames>] [--client-profile <roster>]
+//!        [--render-client <userId>]] (several players in one run: roster.rs)
 //!
 //! `--mount` / `--instance` (in order, after the roots) place a directory, file or instance at an
 //! instance path (cli/rojo.mjs translates Rojo project files into them); with mounts and no
@@ -98,6 +100,9 @@ pub struct Args {
     pub server_harness: Option<String>,
     /// `--latency <frames>` with `--run-context loopback`: each way's delivery that many frames on (1: the next frame)
     pub latency: Option<u32>,
+    /// `--render-client <userId>` with `--run-context loopback`: the client whose screen the scene shows, by its player's user
+    /// id (a `--client-profile` roster's; roster.rs); None: the first
+    pub render_client: Option<f64>,
     /// `--glyph-scale r`: the GUI is laid out and its text rasterized at r device px per GUI px, and the picture drawn
     /// at `--scale` with the text magnified from those rasters, as a client draws a SurfaceGui (laid out at one
     /// texel per canvas px; notes/text.md "Text on a SurfaceGui in a client"). The scene header then carries
@@ -215,6 +220,11 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 let text = need()?;
                 let frames = text.parse::<u32>().map_err(|_| format!("--latency: expected a whole number of frames, got {text}"))?;
                 result.latency = Some(frames);
+            }
+            "--render-client" => {
+                let text = need()?;
+                let id = text.trim().parse::<f64>().ok().filter(|id| id.is_finite() && id.fract() == 0.0);
+                result.render_client = Some(id.ok_or_else(|| format!("--render-client: expected a user id (a whole number), got {text}"))?);
             }
             "--dump-scene" | "--out" => result.dump_scene = Some(need()?),
             "--dependencies" => result.dependencies = Some(need()?),
@@ -858,7 +868,23 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     if options.profile.device.topbar_inset.is_none() && !options.edit_mode() && !options.server() {
         options.profile.device.topbar_inset = Some(TOPBAR_HEIGHT);
     }
-    Ok(Prepared { options, roots: prepared.roots, snapshot_dir: prepared.snapshot_dir, target: (width, height), mounts: prepared.mounts })
+    // A session of several clients (a --client-profile roster, roster.rs): the same inset rules on every other client, and the
+    // story's target sized for the first client's own viewport (its roster entry may give one), less the margin
+    let mut target = (width, height);
+    if !options.roster.is_empty() {
+        let play = !options.edit_mode() && !options.server();
+        for profile in &mut options.roster {
+            if let Some(inset) = args.topbar_inset {
+                profile.device.topbar_inset = Some(inset);
+            }
+            if profile.device.topbar_inset.is_none() && play {
+                profile.device.topbar_inset = Some(TOPBAR_HEIGHT);
+            }
+        }
+        let (viewport_width, viewport_height) = options.profile.device.viewport();
+        target = ((viewport_width - 2.0 * args.margin).max(0.0), (viewport_height - 2.0 * args.margin).max(0.0));
+    }
+    Ok(Prepared { options, roots: prepared.roots, snapshot_dir: prepared.snapshot_dir, target, mounts: prepared.mounts })
 }
 
 /// The device scale a run of `args` draws its picture at when it lays out at another (`--glyph-scale`): `--scale`
@@ -940,17 +966,26 @@ fn mount_and_run(
     let run_time = capture_time(engine, args.time.unwrap_or(1.0));
     let exec_start = Instant::now();
     // Renderer-side phases (frame loop, layout, export) must not take the whole run down
-    let frame_loop = match &args.actions {
-        Some(spec) => story::load_actions(lua, spec)
+    let frame_loop = match (&project.roster, &args.actions) {
+        // (a session of several clients: one timeline by the server's clock from the join, each action to its client)
+        (Some(session), Some(spec)) => story::read_actions(spec).map_err(LuaError::runtime).and_then(|actions| session.run(lua, engine, actions, run_time)),
+        (Some(session), None) => session.run_until(lua, engine, run_time),
+        (None, Some(spec)) => story::load_actions(lua, spec)
             .map_err(LuaError::runtime)
             .and_then(|actions| story::run_timeline(lua, engine, &actions, run_time, &mut story::input_dispatch)),
-        None => super::scheduler::run_until(lua, engine, run_time),
+        (None, None) => super::scheduler::run_until(lua, engine, run_time),
     };
     mounted.protected(engine, "frame loop", frame_loop);
     mounted.settle(lua, engine).map_err(lua_error)?;
     // Widgets a plugin creates while it runs (after a yield) are exported too
     story::add_plugin_widgets(project, &mut mounted);
     story::apply_order(lua, engine, &mut mounted);
+    // (a session of several clients: a harness entry that failed on any side, after a yield too, fails the run, as does a captured
+    // client that has left)
+    if let Some(failure) = project.roster.as_ref().map(|session| session.finish(lua, engine)).transpose()?.flatten() {
+        mounted.status = "error".into();
+        mounted.failure.get_or_insert(failure);
+    }
     // (after the order replay, which finds the story target in the first root)
     if args.all_layers {
         mounted.roots = super::layers::screen_layers(engine, &mounted.roots);
@@ -1010,6 +1045,9 @@ impl Host {
     /// ones the host started with) and opens its session; returns the ready reply.
     pub fn mount(&mut self, args: &Args) -> Result<Json, String> {
         let project = self.project.take().ok_or("the host already mounted a story")?;
+        if project.roster.is_some() {
+            return Err(ROSTER_ONE_MOMENT.into());
+        }
         let source = source_of(args);
         let (mounted, exec_start) = mount_and_run(&self.lua, &self.engine, &project, args, source.as_ref(), self.target)?;
         let mut session = super::session::Session::new(&self.engine, project, mounted, self.background, true);
@@ -1163,6 +1201,7 @@ pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<Scene
         || !args.loads.is_empty()
         || args.server_harness.is_some()
         || args.latency.is_some()
+        || args.render_client.is_some()
         || args.time != Some(0.0)
         || !super::env::var("RUR_ORDER").as_deref().unwrap_or("").is_empty()
         || std::env::var_os("RUR_ENGINE_DUMP").is_some()
@@ -1426,15 +1465,29 @@ fn interpret(lua: &Lua, engine: &Engine) {
     super::lua::modules::interpret_all(lua, engine);
 }
 
+/// A session of several clients renders the moment its run reaches, in a VM of its own: not a live session or sequence
+const ROSTER_ONE_MOMENT: &str = "a --client-profile roster of several clients renders one moment (rur-native engine, rur render), not a live session or a sequence";
+
+/// A loopback run's server, started before its client, and the run's options as prepared: a roster's other clients start from
+/// them (roster.rs)
+struct Loopback {
+    server: super::Emulator,
+    options: Options,
+}
+
 /// `--run-context loopback`'s server (the emulator's "Loopback run context"): started before its client, the story's
 /// engine, with the project mounted as a server run mounts it; none for any other run. `--server-harness` needs a
-/// loopback run.
-fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) -> Result<Option<super::Emulator>, String> {
+/// loopback run, and `--render-client` and the actions' `client` a loopback client (checked before anything boots).
+fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) -> Result<Option<Loopback>, String> {
+    check_clients(args, Some(&prepared.options))?;
     if prepared.options.run_context != super::RunContext::Loopback {
         if args.server_harness.is_some() || args.latency.is_some() {
             return Err("--server-harness and --latency need --run-context loopback".into());
         }
         return Ok(None);
+    }
+    if args.session && !prepared.options.roster.is_empty() {
+        return Err(ROSTER_ONE_MOMENT.into());
     }
     let core = super::mount::ProjectSpec {
         roots: spec.roots.clone(),
@@ -1444,12 +1497,41 @@ fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) 
         model_assets: spec.model_assets.clone(),
         ..Default::default()
     };
-    super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|_| {}).map(Some)
+    let server = super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|_| {})?;
+    Ok(Some(Loopback { server, options: prepared.options.clone() }))
+}
+
+/// `--render-client` and the actions' `client` fields checked against the run's clients before anything runs (roster.rs): with
+/// the run's options as prepared (`options`), or prepared here when the run names a client (a run that names none prepares
+/// nothing more). A run from the start checks them as its server starts; one that goes on from a loaded project or a kept
+/// run checks them first.
+fn check_clients(args: &Args, options: Option<&Options>) -> Result<(), String> {
+    let actions = args.actions.as_deref().map(story::read_actions).transpose()?;
+    let named = actions.as_ref().is_some_and(|list| list.iter().any(|action| action.get("client").is_some()));
+    if args.render_client.is_none() && !named {
+        return Ok(());
+    }
+    let prepared;
+    let options = match options {
+        Some(options) => options,
+        None => {
+            prepared = prepare(args)?;
+            &prepared.options
+        }
+    };
+    super::roster::check_selectors(args.render_client, actions.as_deref(), options)
+}
+
+/// Whether `args` run a loopback session of several clients (a `--client-profile` roster of two or more: roster.rs). The
+/// render service runs each such run in a VM of its own, never in a standby or from a kept run.
+pub fn several_clients(args: &Args) -> bool {
+    let roster = |spec: &String| super::client_profile::read_spec(spec).is_ok_and(|layers| layers.iter().any(|(value, _)| value.as_array().is_some_and(|entries| entries.len() > 1)));
+    args.run_context.as_deref() == Some("loopback") && args.client_profiles.iter().any(roster)
 }
 
 /// The engine a run's story mounts in: [`super::new_engine`] of the run's options, or a loopback pair's client (its
 /// own random sequence: the run's seed plus one)
-fn story_engine(prepared: &Prepared, server: &Option<super::Emulator>) -> Result<Rc<Engine>, String> {
+fn story_engine(prepared: &Prepared, server: &Option<Loopback>) -> Result<Rc<Engine>, String> {
     if server.is_none() {
         return super::new_engine(prepared.options.clone());
     }
@@ -1460,15 +1542,21 @@ fn story_engine(prepared: &Prepared, server: &Option<super::Emulator>) -> Result
 
 /// The project of `spec` mounted in the story's VM. A loopback pair's client mounts none (its DataModel comes from the
 /// server at the join): it starts the engine alone, links with `server`, whose part of `--server-harness` starts (none:
-/// the place's own server scripts), and its player joins before the story mounts.
-fn mount_story_project(lua: &Lua, engine: &Rc<Engine>, args: &Args, spec: &story::ProjectSpec, started: Instant, server: Option<super::Emulator>) -> Result<story::Project, String> {
-    let Some(server) = server else { return story::mount_project(lua, engine, spec, started) };
+/// the place's own server scripts), and its player joins before the story mounts. With a roster of several clients the
+/// others start and link too, and each client's part of the harness starts after the join (roster.rs).
+fn mount_story_project(lua: &Lua, engine: &Rc<Engine>, args: &Args, spec: &story::ProjectSpec, started: Instant, server: Option<Loopback>) -> Result<story::Project, String> {
+    let Some(Loopback { server, options }) = server else { return story::mount_project(lua, engine, spec, started) };
     let client = story::ProjectSpec { roots: Vec::new(), snapshots: Vec::new(), snapshot_dir: None, mounts: Vec::new(), ..spec.clone() };
-    let project = story::mount_project(lua, engine, &client, started)?;
-    super::loopback::link(server, lua, engine, super::loopback::Spec { latency: args.latency.unwrap_or(1), record_server: false })?;
+    let mut project = story::mount_project(lua, engine, &client, started)?;
+    let latency = args.latency.unwrap_or(1);
+    super::loopback::link(server, lua, engine, super::loopback::Spec { latency, record_server: false })?;
+    let harness = args.server_harness.as_deref().map(std::path::Path::new);
+    if !options.roster.is_empty() {
+        project.roster = Some(super::roster::Session::begin(lua, engine, &options, latency, harness, draw_scale(args), args.render_client)?);
+        return Ok(project);
+    }
     let frame = engine.state.borrow().sched.frame_duration;
     let frame = if frame > 0.0 { frame } else { 1.0 / 60.0 };
-    let harness = args.server_harness.as_deref().map(std::path::Path::new);
     super::record::run::begin_server(lua, engine, harness, frame, 600)?;
     Ok(project)
 }
@@ -1598,6 +1686,7 @@ impl Preloaded {
         if let Some(spec) = &args.actions {
             story::read_actions(spec)?;
         }
+        check_clients(args, None)?;
         run_scene(lua, &self.engine, args, project, self.target, true)
     }
 
@@ -1608,6 +1697,10 @@ impl Preloaded {
             sink(SequenceMessage::End(Err("the preloaded VM was released".into())));
             return;
         };
+        if project.roster.is_some() {
+            sink(SequenceMessage::End(Err(ROSTER_ONE_MOMENT.into())));
+            return;
+        }
         // A profile running on this thread reads the VM when the sequence ends, after its last frame (before the end
         // goes out: the sink may write the profile then)
         let mut ending = |message: SequenceMessage| {
@@ -1620,6 +1713,7 @@ impl Preloaded {
             Some(actions) => story::read_actions(actions).map(|_| ()),
             None => Ok(()),
         }
+        .and_then(|()| check_clients(args, None))
         .and_then(|()| run_sequence(lua, &self.engine, project, args, self.target, spec, &mut ending));
         if let Err(error) = result {
             ending(SequenceMessage::End(Err(error)));
@@ -1633,11 +1727,15 @@ impl Preloaded {
         let (Some(project), Some(lua)) = (self.project.as_mut(), self.lua.as_ref()) else {
             return Err("the preloaded VM was released".into());
         };
+        if project.roster.is_some() {
+            return Err(ROSTER_ONE_MOMENT.into());
+        }
         // The reported total is the run's own work: the project load plus what follows
         project.started = Instant::now().checked_sub(std::time::Duration::from_secs_f64(project.mount_time)).unwrap_or(project.started);
         if let Some(spec) = &args.actions {
             story::read_actions(spec)?;
         }
+        check_clients(args, None)?;
         let given = given_files(args);
         let source = source_of(args);
         super::files::start_noting();
@@ -1756,6 +1854,9 @@ impl Kept {
         }
         if run_key(args) != self.key {
             return Resumed::Refused("other options".into());
+        }
+        if let Err(error) = check_clients(args, None) {
+            return Resumed::Ran(Err(error));
         }
         let engine = self.loaded.engine.clone();
         let until = capture_time(&engine, args.time.unwrap_or(1.0));
@@ -2182,6 +2283,9 @@ fn scene_output(
     exec_start: Instant,
     text: bool,
 ) -> Result<SceneOutput, String> {
+    if let Some(session) = &project.roster {
+        return session_scene_output(engine, session, args, project, mounted, source, exec_start, text);
+    }
     scene_output_core(
         engine,
         args,
@@ -2200,6 +2304,54 @@ fn scene_output(
         exec_start,
         text,
     )
+}
+
+/// [`scene_output`] of a session of several clients (roster.rs): the captured client's screen (`--render-client`; another
+/// client's is every enabled ScreenGui of its PlayerGui and CoreGui, laid out at its own viewport), with the session's status,
+/// its output (every side's lines with `side` and `userId`) and the story's required files
+#[allow(clippy::too_many_arguments)]
+fn session_scene_output(
+    engine: &Rc<Engine>,
+    session: &super::roster::Session,
+    args: &Args,
+    project: &story::Project,
+    mounted: &story::Story,
+    source: Option<&story::Source>,
+    exec_start: Instant,
+    text: bool,
+) -> Result<SceneOutput, String> {
+    let view = session.view(engine);
+    let (shown, roots) = match &view {
+        Some(other) => (other, super::layers::screen_layers(other, &[])),
+        None => (engine, mounted.roots.clone()),
+    };
+    let mut output = scene_output_core(
+        shown,
+        args,
+        &roots,
+        &mounted.status,
+        mounted.failure.as_deref(),
+        source,
+        project.hierarchy.as_deref(),
+        project.mount_time,
+        mounted.story_time,
+        project.started,
+        mounted.order.as_ref(),
+        mounted.wait_cause.as_ref(),
+        mounted.source.as_deref(),
+        &project.sources,
+        exec_start,
+        false,
+    )?;
+    if let Some(diagnostics) = output.scene.get_mut("diagnostics").and_then(Json::as_object_mut) {
+        diagnostics.insert("output".into(), super::roster::output(engine));
+    }
+    output.lines = engine.state.borrow().output.entries.len();
+    output.dependencies = super::lua::modules::required_files(engine);
+    if text {
+        output.text = serde_json::to_string(&output.scene).map_err(|e| e.to_string())?;
+    }
+    Ok(output)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2970,7 +3122,7 @@ pub(crate) fn own_fonts(directory: &std::path::Path, repo: &std::path::Path) -> 
 
 /// [`run_once`], its text engine reading `fonts` instead of the machine's
 #[cfg(test)]
-fn run_once_with_fonts(args: &Args, fonts: &crate::engine::text::FontPaths) -> Result<SceneOutput, String> {
+pub(crate) fn run_once_with_fonts(args: &Args, fonts: &crate::engine::text::FontPaths) -> Result<SceneOutput, String> {
     use crate::engine::{GuiEngine, text::TextEngine};
     run_once_with(args, |engine| *engine.text().borrow_mut() = Some(TextEngine::new(fonts.clone())))
 }

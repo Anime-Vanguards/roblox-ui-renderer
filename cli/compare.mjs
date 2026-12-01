@@ -15,7 +15,7 @@ import { OUT_DIR, sharedStatePath, textSubpixel } from "./paths.mjs";
 import { findEngine } from "./engine.mjs";
 import { assetKeyFromUri, withoutCookie } from "./assets.mjs";
 import { execFileSync } from "node:child_process";
-import { render } from "./rur.mjs";
+import { render, rosterClients } from "./rur.mjs";
 import { CLOCK_LUAU, writeClock, clockSummary, withRecordedClock } from "./clock.mjs";
 import { instancePathOf, runMounts } from "./rojo.mjs";
 import { UsageError } from "./actions.mjs";
@@ -1057,6 +1057,8 @@ export function checkTextState(flag, subpixel = textSubpixel()) {
 }
 
 export async function compare(args) {
+	// Several clients have no reference to compare with: Studio's or the sim's capture is one client's (native/src/engine/roster.rs)
+	if (rosterClients(args) > 1) throw new UsageError("compare: a --client-profile roster of several clients has no Studio or sim reference yet (the capture is one client's): compare one client, or render the others with rur render --render-client");
 	const [width, height] = String(args.viewport || "1200x900").split("x").map(Number);
 	const background = args.background ? String(args.background).split(",").map(Number) : [46, 46, 46];
 	const time = Number(args.time || 1);

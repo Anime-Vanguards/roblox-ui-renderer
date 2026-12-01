@@ -49,6 +49,7 @@ node cli/rur.mjs render --story path/to/Button.story.luau --viewport 1200x900 --
 | `--rotation-clipping enabled\|disabled` | Toggle modern Roblox clipping of rotated descendants (default `enabled`). |
 | `--mode edit\|play`, `--device desktop\|touch\|gamepad`, `--player <name>`, `--place-id <n>`, `--topbar-inset <px>` | Emulated client environment settings. In play mode the top-bar inset is 58 (a client's top bar) unless given, and Roblox's own GUI is drawn over the story's ([Roblox's own GUI](#robloxs-own-gui)); `--topbar-inset 0` shows a client without it. |
 | `--run-context loopback`, `--server-harness <file>`, `--latency <frames>` | With `--mode play`: the story runs on the client of a server and client in one run (the engine's "Loopback run context"). The server mounts the project and runs the harness's `Server` (`{ Server = function(Context) ... end }`; without it, the place's own server scripts); the client's DataModel is the server's replicated copy, kept up to date, and remotes cross both ways. `--latency` delays each way by that many frames (default 1). |
+| `--client-profile <preset\|file\|JSON>`, `--render-client <userId>` | The engine's client profile (repeatable: layers merged in order). In a loopback run a JSON array is a roster, one real client per entry, and `--render-client` picks whose screen the render shows (default: the first): [Several players in one run](#several-players-in-one-run). |
 | `--snapshot-dir <dir>` | Mount Studio-only instances previously exported via `tools/sweep/studio-assets.mjs`. |
 
 ### Output files
@@ -97,6 +98,28 @@ Pass `--plugin` (or `--plugin '{"Theme":"Dark"}'` / JSON file to seed plugin set
 ```powershell
 node cli/rur.mjs render --fixture clone-playergui.luau --load "ServerStorage/Saved=playergui.rbxm" --all-layers --viewport 844x390 --scale 1
 ```
+
+## Several players in one run
+
+A loopback run (`--mode play --run-context loopback`) can hold several players: give `--client-profile` a roster, a JSON array of client profiles (inline or a file), and each entry becomes a real client of the one server, laid out and driven at its own profile's viewport and device. The engine's roster rules apply: each entry goes over the profile the other layers make, an entry without a user id takes the lowest free one, an entry after the first without a name is `Player<n>`, two entries can't share an id, and a roster lists 64 clients at most.
+
+- **Who runs what:** the story or fixture mounts on the first client, the run's own. The harness (`--server-harness`) runs its `Server(Context)` once and its `Client(Context)` on every client: the others' first, in roster order, then the first's, as `ree run` starts them. With a roster the `Client` entry runs on the first client too, which a run of one client never does. Without a harness, the place's own scripts start on each side.
+- **Actions:** one `--actions` timeline, its clock the server's from the join, drives every client. An action's `client` (a user id) names the client it goes to; without it, the first. Actions at the same `t` go in list order. A click, drag or wheel at a `node` finds the node in that client's own layout, and every move, down, wheel and up it becomes goes to that client. Two clients' input is separate: a press held on one lasts through another's click.
+- **The picture:** `render.png` and `scene.json` show one client's screen, `--render-client <userId>`'s (default: the first). The first client's screen is the story, with `--all-layers` as ever; another client's is every enabled `ScreenGui` of its `PlayerGui` and `CoreGui`, laid out at its own viewport. To check two screens, render twice with the same arguments, each with its own `--render-client` and `--out`.
+- **Output:** `diagnostics.output` holds every side's lines in the order they were written, each client's with `"side": "client"` and its `"userId"`, the server's with `"side": "server"`. The summary's lines and `--verbose` start with `[client <userId>]` or `[server]`.
+- **Failures:** a harness entry that fails on any side, after a yield too, fails the render (`status` `error`, exit code `2`), as does a captured client that has left (`Context.Leave`). An action sent to a client that has left fails the run at its end, as an action whose node isn't found does. A `--render-client` or `client` id that no client of the run has is refused before anything runs, naming the option or action, the id and the run's clients; both need a loopback run. A client that can't start fails the run with its roster place and id, and a join the server's harness holds for 600 frames fails it too.
+- **Not covered:** `rur compare` refuses a roster of several clients (its Studio or sim capture is one client's); live sessions (`--session`) and `rur sequence` take one client. The render service runs each such render in a VM of its own.
+- **One client:** a run without a roster, or with a roster of one, renders exactly as before: no `side` or `userId` in its output, and its harness's `Client` doesn't run.
+
+`examples/trade` is a two-player trade: Ana (the story's client) offers an item, Bo's phone shows the offer, Bo taps Accept, and the server checks both by 1 s:
+
+```powershell
+node cli/rur.mjs render --fixture examples/trade/Offer.luau --roots examples/trade/src --mode play --run-context loopback `
+  --server-harness examples/trade/trade.harness.luau --client-profile examples/trade/players.json `
+  --actions examples/trade/actions.json --time 1.2 --render-client 93
+```
+
+Each client costs the run an engine, a VM, its copy of the replicated containers and its GUI caches (in examples/trade, about 4 to 6 MB of reserved memory and 7 MB of working set more a client); only the captured client is drawn, and a run of one client costs what it did before.
 
 ## Roblox's own GUI
 

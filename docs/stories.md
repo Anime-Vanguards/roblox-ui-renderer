@@ -94,6 +94,8 @@ Pass a JSON array (inline or file path) of input events scheduled at `t` seconds
 
 **Fingers:** with `--device touch`, `finger` (a whole number from `0` to `9`, default `0`) names the finger of a `move`, `down`, `up`, `click` or `drag`, so two fingers can be down at once (a pinch is two `drag`s at the same `t` with different fingers). Actions without it are finger `0`; other devices have one pointer and ignore it. Touch rules: [interaction.md](interaction.md#touch).
 
+**Clients:** in a loopback run of several players, any action's `client` (a user id) sends it to that player's client; without it, an action goes to the first client ([render.md](render.md#several-players-in-one-run)).
+
 A fixture with a sibling `<name>.actions.json` automatically replays those actions in the golden test suite.
 
 ## Writing a fixture

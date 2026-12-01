@@ -1,0 +1,4 @@
+[
+	{ "t": 0.2, "type": "click", "node": "Trade.Offer" },
+	{ "t": 0.6, "type": "click", "client": 93, "node": "Trade.Accept" }
+]

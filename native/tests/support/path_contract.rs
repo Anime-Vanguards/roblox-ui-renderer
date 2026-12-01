@@ -273,7 +273,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/engine/cli.rs",
         "pub fn parse(",
-        0x4a67882a0a6830a1,
+        0xae7aa7b113c63267,
     ),
     (
         Crate::Native,
@@ -680,6 +680,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--retries",
     "--rojo-at",
     "--record-side",
+    "--render-client",
     "--rotation-clipping",
     "--run-context",
     "--save-frames",
