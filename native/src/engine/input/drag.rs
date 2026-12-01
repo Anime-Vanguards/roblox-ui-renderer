@@ -167,16 +167,24 @@ fn set_position(cx: &Cx, id: InstanceId, scale_x: f64, offset_x: f64, scale_y: f
     cx.assign(id, "Position", value)
 }
 
-/// A move of the Draggable object `id`
+/// A move of the Draggable object `id`: it meets the pointer where it lies now (`retake_drawn`)
 pub(crate) fn move_to(cx: &Cx, id: InstanceId, x: f64, y: f64) -> LuaResult<()> {
     let Some(active) = cx.i.drag.borrow().iter().find(|active| active.target == id).copied().filter(|_| cx.alive(id)) else { return Ok(()) };
     let start = active.start_position;
     let (dx, dy) = (x - active.start_x, y - active.start_y);
-    set_position(cx, active.target, start.x.scale as f64, start.x.offset as f64 + dx, start.y.scale as f64, start.y.offset as f64 + dy)
+    set_position(cx, active.target, start.x.scale as f64, start.x.offset as f64 + dx, start.y.scale as f64, start.y.offset as f64 + dy)?;
+    cx.i.retake_drawn(cx.engine);
+    Ok(())
 }
 
-/// A move of the UIDragDetector's drag ([`settle`] first)
+/// A move of the UIDragDetector's drag ([`settle`] first): its object meets the pointer where it lies now (`retake_drawn`)
 pub(crate) fn detect(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
+    let result = detect_move(cx, x, y);
+    cx.i.retake_drawn(cx.engine);
+    result
+}
+
+fn detect_move(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     let Some(active) = *cx.i.detecting.borrow() else { return Ok(()) };
     // (a move to where the mouse is drags nothing: measured, T2)
     let Some(detector) = active.detector.filter(|_| active.last != (x, y)) else { return Ok(()) };

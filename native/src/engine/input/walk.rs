@@ -14,13 +14,23 @@ use super::Cx;
 use crate::engine::InstanceId;
 
 /// The ranks of the displayed ScreenGuis: their place in the draw order, bottom first (a higher rank draws above)
-pub(crate) struct Ranks(FxHashMap<InstanceId, usize>);
+pub(crate) struct Ranks(FxHashMap<InstanceId, usize>, Vec<InstanceId>);
 
 impl Ranks {
     pub fn new(cx: &Cx) -> Ranks {
         let state = cx.engine.state.borrow();
         let roots = cx.i.displayed_roots(cx.engine, &state);
-        Ranks(roots.into_iter().enumerate().map(|(rank, root)| (root, rank)).collect())
+        Ranks(roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect(), roots)
+    }
+
+    /// The rank of the ScreenGui `root` (None: not displayed)
+    pub fn of_root(&self, root: InstanceId) -> Option<usize> {
+        self.0.get(&root).copied()
+    }
+
+    /// The ScreenGui of `rank`
+    pub fn root(&self, rank: Option<usize>) -> Option<InstanceId> {
+        rank.and_then(|rank| self.1.get(rank).copied())
     }
 
     /// The rank of the ScreenGui `id` is drawn in (None: not in a displayed one, or gone)

@@ -533,6 +533,16 @@ fn lazy(name: NameId) -> GetterFn {
     })
 }
 
+/// AbsolutePosition / AbsoluteSize / AbsoluteRotation: as `lazy`, and the object meets the input's hit tests where it lies now
+/// (a client's read lays it out for them: input/hit.rs `laid_out`)
+fn absolute(name: NameId) -> GetterFn {
+    Rc::new(move |lua, engine, id| {
+        ensure(engine, id);
+        crate::engine::input::laid_out(engine, id);
+        Ok(read(lua, engine, id, name)?)
+    })
+}
+
 /// A layout object's getter: lays out its parent's tree first.
 fn lazy_parent(name: NameId) -> GetterFn {
     Rc::new(move |lua, engine, id| {
@@ -588,7 +598,7 @@ pub fn install(engine: &Rc<Engine>) {
     if let Some(base) = class("GuiBase2d") {
         for name in ["AbsolutePosition", "AbsoluteSize", "AbsoluteRotation"] {
             if let Some(name) = n(name) {
-                behaviors.add_getter(base, name, lazy(name));
+                behaviors.add_getter(base, name, absolute(name));
             }
         }
     }

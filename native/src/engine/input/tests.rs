@@ -3283,6 +3283,8 @@ local Inner = Instance.new("TextButton")
 Inner.Position = UDim2.fromOffset(20, 600)
 Inner.Size = UDim2.fromOffset(150, 60)
 Inner.Parent = S
+-- (a frame draws it: a touch in the frame it was made in would miss it, as in a client)
+StepDisplay(1 / 60)
 UpdateAll()
 Watch()
 for _, Name in { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated" } do
@@ -5024,6 +5026,11 @@ end
 function VIM:SendMouseWheelEvent(x, y, forward)
 	Dispatch({ type = "wheel", x = x, y = y, notches = if forward then 1 else -1 })
 end
+function VIM:SendKeyEvent(down, code)
+	Dispatch({ type = "key", key = code.Name, down = down })
+end
+-- (a client's hit lists exist from its first frame: input and GetGuiObjectsAtPosition meet the GUI as each frame drew it)
+PlayerGui:GetGuiObjectsAtPosition(0, 0)
 -- (the kit's prelude waits until UserInputService has seen an injected event, which a client takes a frame to deliver,
 -- then two frames: three frames a step, which Activated's click count can tell apart from two)
 local function touchAt(id, state, x, y)
@@ -5093,6 +5100,21 @@ fn stacked_case_of(data: &Json, name: &str) -> Result<(), String> {
     if let Ok(dir) = std::env::var("STACKED_INPUT_DUMP") {
         let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), got.join("\n"));
     }
+    // `scenes`: the "== " scenes compared; the case runs whole, its other scenes measured but not followed (U05)
+    let scenes = |log: Vec<String>| -> Vec<String> {
+        let Some(list) = case["scenes"].as_array() else { return log };
+        let wanted: Vec<&str> = list.iter().filter_map(Json::as_str).collect();
+        let mut on = false;
+        log.into_iter()
+            .filter(|line| {
+                if let Some(title) = line.strip_prefix("== ") {
+                    on = wanted.contains(&title);
+                }
+                on
+            })
+            .collect()
+    };
+    let (got, client) = (scenes(got), scenes(client));
     if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
         let from = line.saturating_sub(6);
         let context = |log: &[String]| log[from.min(log.len())..(line + 4).min(log.len())].join("\n");
@@ -5198,6 +5220,28 @@ fn draggable_objects_and_text_boxes_meet_the_mouse_as_in_a_client() {
 #[test]
 fn drags_by_a_finger_meet_what_is_under_it_as_in_a_client() {
     stacked_cases(&["jump_touch", "jump6_touch"]);
+}
+
+/// What pointer input and GetGuiObjectsAtPosition meet in the frame of a change (U05): the GUI as the last frame drew it, taken after
+/// the PreRender handlers (GetGuiObjectsAtPosition wholly but for Enabled, DisplayOrder and corners; input by places alone), a read
+/// of an object's absolute place, two taps or clicks on a button made in the frame before (IN15b), the session's first touch.
+#[test]
+fn hits_meet_the_gui_as_the_frame_drew_it() {
+    stacked_cases(&["u05_hitlist", "u05_hitlist2", "u05_taps_mouse", "u05_taps_touch", "u05_taps2_mouse", "u05_taps2_touch"]);
+}
+
+/// Objects moved to another ScreenGui, or whose ScreenGui is turned off, taken out, destroyed or moved, while the mouse or a finger
+/// is over them or pressing them (U05): a client keeps what the pointer is over, and what a press reached, per ScreenGui.
+#[test]
+fn input_is_kept_per_screen_gui_as_in_a_client() {
+    stacked_cases(&["u05_pergui_mouse", "u05_pergui_touch"]);
+}
+
+/// The second and third buttons during a UIDragDetector's drag, a dragged object's ancestor hidden, a TextBox with a detector, and a
+/// finger's Press coming back (U05; the scenes rur follows, notes/interaction.md names the others).
+#[test]
+fn drags_and_presses_coming_back_match_a_client() {
+    stacked_cases(&["u05_dragx_mouse", "u05_dragx_touch", "u05_touchkept_touch", "u05_touchkept2_touch"]);
 }
 
 /// Every case of the file STACKED_CASES names (stacked-input.json's form): for cases kept out of the repository

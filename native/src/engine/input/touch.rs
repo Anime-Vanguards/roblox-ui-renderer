@@ -177,8 +177,9 @@ struct Finger {
     y: f64,
     /// A move waiting for the frame
     pending: Option<(f64, f64)>,
-    /// The objects it is over (MouseEnter fired), topmost first
-    hover: Vec<InstanceId>,
+    /// The objects it is over (MouseEnter fired), topmost first, each with the ScreenGui it was entered in (kept per ScreenGui as the
+    /// mouse's: mod.rs `Input::hovered`, measured U05 pergui)
+    hover: Vec<(InstanceId, InstanceId)>,
     /// Those of them that were sunk as it entered them, or that a UIDragDetector's drag kept it from since it last moved on them
     /// (hover only: no InputBegan, and no InputEnded as it leaves them)
     sunk: FxHashSet<InstanceId>,
@@ -237,11 +238,28 @@ pub(crate) struct Touch {
     /// Touch scroll bars: per ScrollingFrame, the time of its last activity (a release, a CanvasPosition change) and the
     /// strength last exported
     bars: RefCell<FxHashMap<InstanceId, (f64, f64)>>,
+    /// A finger came down in this session
+    touched: Cell<bool>,
 }
 
 impl Touch {
     pub fn any_down(&self) -> bool {
         !self.fingers.borrow().is_empty()
+    }
+
+    /// The ScreenGui `root` was turned off: it forgets what the fingers are over and came down on in it (measured, U05 pergui)
+    pub fn forget_root(&self, root: InstanceId) {
+        let Ok(mut fingers) = self.fingers.try_borrow_mut() else { return };
+        for finger in fingers.iter_mut() {
+            finger.hover.retain(|&(_, r)| r != root);
+            // (and its buttons: no Activated or Click at the lift)
+            let forgotten: Vec<InstanceId> =
+                finger.press.receivers.iter().zip(&finger.press.roots).filter(|(_, r)| **r == Some(root)).map(|(&o, _)| o).collect();
+            finger.takers.retain(|o| !forgotten.contains(o));
+            for r in finger.press.roots.iter_mut().filter(|r| **r == Some(root)) {
+                *r = None;
+            }
+        }
     }
 
     /// Starts frame `frame` at virtual time `now`
@@ -304,7 +322,7 @@ impl Touch {
     pub fn held(&self, out: &mut FxHashSet<InstanceId>) {
         for finger in self.fingers.borrow().iter() {
             out.insert(finger.object);
-            out.extend(finger.hover.iter().copied());
+            out.extend(finger.hover.iter().map(|&(id, _)| id));
             out.extend(finger.pressed.iter().copied());
             out.extend(finger.press.button);
             out.extend(finger.press.sink);
@@ -369,9 +387,9 @@ impl Cx<'_> {
         let mut list = Vec::new();
         let mut set = FxHashSet::default();
         for finger in self.i.touches.fingers.borrow().iter() {
-            for &id in &finger.hover {
+            for &(id, root) in &finger.hover {
                 if set.insert(id) {
-                    list.push(id);
+                    list.push((id, root));
                 }
             }
         }
@@ -577,9 +595,15 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
         }
     }
     cx.fire_legacy("Move", Vec::new())?;
-    let hovered: Vec<(InstanceId, Option<usize>)> = hover.iter().map(|&o| (o, ranks.of(cx, o))).collect();
+    // (by the ScreenGui each was entered in, one no longer shown aside: U05 pergui)
+    let hovered: Vec<(InstanceId, Option<usize>)> = hover.iter().filter_map(|&(o, root)| ranks.of_root(root).map(|rank| (o, Some(rank)))).collect();
+    let unshown = hover.iter().copied().filter(|&(_, root)| ranks.of_root(root).is_none());
     let mut sunk_before = cx.i.touches.fingers.borrow().iter().find(|f| f.id == id).map(|f| f.sunk.clone()).unwrap_or_default();
-    let pressed_by_any = |o: InstanceId| cx.i.touches.fingers.borrow().iter().any(|f| f.pressed.contains(&o));
+    // (a finger's touch shows Press on what it came down on in the ScreenGui it found it in, or in one that forgot the touch: one
+    // moved to another since is entered there without it, U05 pergui)
+    let pressed_by_any = |o: InstanceId, root: Option<InstanceId>| {
+        cx.i.touches.fingers.borrow().iter().any(|f| f.press.receivers.iter().zip(&f.press.roots).any(|(&r, at)| r == o && (at.is_none() || *at == root)))
+    };
     // Measured (OT3): from the move after a drag starts to the release nothing under the finger gets InputChanged, is entered
     // or is left, the frame itself included
     let frozen = drag_before.is_some_and(|d| d.dragging);
@@ -657,7 +681,7 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
                 if sunk {
                     sunk_before.insert(o);
                 }
-                if !sunk && pressed_by_any(o) {
+                if !sunk && pressed_by_any(o, ranks.root(rank)) {
                     cx.i.touches.shown.borrow_mut().insert(o);
                     cx.i.touch(o);
                 }
@@ -669,12 +693,19 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
             }
         }
     }
-    let now_hovered = match detected {
+    let rooted = |o: InstanceId, rank: Option<usize>| (o, ranks.root(rank).unwrap_or_else(|| cx.root_of(o)));
+    let now_hovered: Vec<(InstanceId, InstanceId)> = match detected {
         _ if frozen => hover.clone(),
-        Some((_, rank)) => hovered.iter().filter(|(_, r)| *r != Some(rank)).map(|(o, _)| *o).chain(walk.group(Some(rank)).iter().copied()).collect(),
+        Some((_, rank)) => hovered
+            .iter()
+            .filter(|(_, r)| *r != Some(rank))
+            .map(|&(o, r)| rooted(o, r))
+            .chain(walk.group(Some(rank)).iter().map(|&o| rooted(o, Some(rank))))
+            .chain(unshown)
+            .collect(),
         None => {
-            let lower = hovered.iter().filter(|(_, rank)| !walk.handles(*rank)).map(|(o, _)| *o);
-            walk.objects().into_iter().chain(lower).collect()
+            let lower = hovered.iter().filter(|(_, rank)| !walk.handles(*rank)).map(|&(o, r)| rooted(o, r));
+            walk.groups.iter().flat_map(|(rank, objects)| objects.iter().map(move |&o| (o, *rank))).map(|(o, r)| rooted(o, r)).chain(lower).chain(unshown).collect()
         }
     };
     {
@@ -741,6 +772,11 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     let n = &cx.i.n;
     let frame = cx.i.touches.frame.get() + 1;
     let first = !cx.i.touches.any_down();
+    // (the session's first touch meets the GUI as it lies now, not as the last frame drew it: measured, U05 taps and taps2 in
+    // three sessions, a button made in the frame before; later touches, after a key or a mouse move too, do not)
+    if !cx.i.touches.touched.replace(true) {
+        cx.i.retake_drawn(cx.engine);
+    }
     cx.follow(x, y)?;
     cx.i.clicked_this_frame.set(true);
     let (object, value) = cx.touch_object();
@@ -781,7 +817,8 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
             textbox::unfocus(cx, focused, false, Some(object), true);
         }
     }
-    let press = Press { button, sink, clickable: true, receivers: receivers.clone(), below: Vec::new() };
+    let roots = receivers.iter().map(|&o| Some(cx.root_of(o))).collect();
+    let press = Press { button, sink, clickable: true, receivers: receivers.clone(), roots, sink_root: sink.map(|o| cx.root_of(o)), below: Vec::new() };
     let mut grabbed = false;
     let mut drags = None;
     if cx.i.touches.holder.get().is_none() {
@@ -824,7 +861,7 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
         x,
         y,
         pending: None,
-        hover: walk.objects(),
+        hover: walk.groups.iter().flat_map(|(rank, objects)| objects.iter().map(move |&o| (o, *rank))).map(|(o, rank)| (o, ranks.root(rank).unwrap_or_else(|| cx.root_of(o)))).collect(),
         sunk: walk.sunk.clone(),
         pressed: receivers,
         press,
@@ -854,6 +891,13 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
 /// then everything it hovers leaves (measured). The frame it dragged springs back or coasts.
 pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     process_moves_in(cx, cx.i.touches.frame.get() + 1)?;
+    // (a finger lifted somewhere else moves there first: measured, U05 pergui, lifts 2 px from the last move in ten scenes)
+    let at = cx.i.touches.fingers.borrow().iter().find(|f| f.id == id).map(|f| (f.x, f.y));
+    if at.is_some_and(|at| at != (x, y)) {
+        finger_moved(cx, id, x, y, cx.i.touches.frame.get() + 1)?;
+        // (an event of its own: its handlers run before the lift's)
+        crate::engine::scheduler::flush_deferred(cx.lua, cx.engine)?;
+    }
     let finger = {
         let mut fingers = cx.i.touches.fingers.borrow_mut();
         let index = fingers.iter().position(|f| f.id == id);
@@ -907,7 +951,9 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     // Measured: the release is processed over an object it stops at, or when the finger dragged a
     // ScrollingFrame (a tap on one is not; nor one on an inactive button)
     let mut processed = list.iter().any(|&o| active(o)) || detected.is_some() || dragging;
-    let hovered: Vec<(InstanceId, Option<usize>)> = finger.hover.iter().map(|&o| (o, ranks.of(cx, o))).collect();
+    // (by the ScreenGui each was entered in; one no longer shown keeps them as they are: U05 pergui)
+    let hovered: Vec<(InstanceId, Option<usize>)> =
+        finger.hover.iter().filter_map(|&(o, root)| ranks.of_root(root).map(|rank| (o, Some(rank)))).collect();
     let leave = |o: InstanceId, ended: bool| {
         cx.i.touches.shown.borrow_mut().remove(&o);
         cx.i.touch(o);
@@ -992,7 +1038,7 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
         }
         // Another finger on the frame takes it over (it starts counting at its next move)
         let mut fingers = cx.i.touches.fingers.borrow_mut();
-        if let Some(next) = fingers.iter_mut().find(|f| f.drag.is_none() && f.hover.contains(&drag.frame)) {
+        if let Some(next) = fingers.iter_mut().find(|f| f.drag.is_none() && f.hover.iter().any(|&(o, _)| o == drag.frame)) {
             next.drag = Some(Drag::new(drag.frame, None, (next.x, next.y)));
         }
     }

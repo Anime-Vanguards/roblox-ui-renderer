@@ -139,9 +139,20 @@ pub struct Entry {
     pub groups: Option<Rc<Vec<Group>>>,
     /// The radii its UICorner rounds its shape by, GUI px: top left, top right, bottom right, bottom left
     pub corners: [f64; 4],
+    /// The ScreenGui it is drawn in
+    pub root: InstanceId,
+    /// Its instance's serial when the order was taken (an instance given its id later is another object)
+    pub serial: u32,
 }
 
 const IDENTITY: Transform = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+impl Entry {
+    /// Whether its instance still exists (destroyed or not): an order taken before a change still holds what the change removed
+    pub fn current(&self, state: &State) -> bool {
+        state.dom.get(self.id).is_some_and(|instance| instance.serial == self.serial)
+    }
+}
 
 /// Maps a screen point into the matrix' local (unrotated) space.
 pub fn to_local(m: &Option<Transform>, x: f64, y: f64) -> (f64, f64) {
@@ -219,6 +230,7 @@ impl Corner {
 
 struct Collect<'a> {
     input: &'a Input,
+    root: InstanceId,
     state: &'a State,
     layout: &'a Layout,
     global: bool,
@@ -284,7 +296,7 @@ impl Collect<'_> {
     /// The radii `id`'s first UICorner child (or the pseudo-instance a style gives it, styled.rs) gives its corners: each
     /// corner's scale of the shorter side plus its offset (scaled by the UIScales above), at most half the shorter side (0
     /// without one)
-    fn corners(&self, id: InstanceId, record: &Record) -> [f64; 4] {
+    fn corners(&self, id: InstanceId, w: f64, h: f64, scale: f64) -> [f64; 4] {
         let Some(corner) = self.corner else { return [0.0; 4] };
         let (real, pseudo) = self.layout.child_and_pseudo_flags(self.state, id);
         if (real | pseudo) & F::UI_CORNER == 0 {
@@ -301,9 +313,9 @@ impl Collect<'_> {
                 None => return [0.0; 4],
             }
         };
-        let short = record.w.abs().min(record.h.abs());
+        let short = w.abs().min(h.abs());
         corner.radii.map(|name| match self.get(part, name) {
-            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * record.scale).clamp(0.0, short / 2.0),
+            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * scale).clamp(0.0, short / 2.0),
             _ => 0.0,
         })
     }
@@ -370,7 +382,9 @@ impl Collect<'_> {
                 clip: node_clip,
                 culled: rotation_culled || (auto && !self.is_text(child)) || (inherit.culled_parent && !child_rotated),
                 groups: groups.clone(),
-                corners: self.corners(child, record),
+                corners: self.corners(child, record.w, record.h, record.scale),
+                root: self.root,
+                serial: self.state.dom.at(child).serial,
             };
             let culled = rotation_culled;
             let child_inherit = Inherit {
@@ -576,6 +590,120 @@ impl Input {
         self.hit_dirty.set(true);
     }
 
+    /// The draw order pointer input meets (measured in 0.747 clients, U05 hitlist, hitlist2, taps): what is shown, in what order,
+    /// whether it takes input and its corners as they are now, but where each object lies as the last frame drew it
+    /// ([`Input::drawn_order`]). So an object a script made since that frame meets nothing until the next, and one it moved meets
+    /// the pointer where it was drawn; one it hid, destroyed or put below another meets it so at once. (An object hidden then has
+    /// no place drawn: it keeps its place now.) The live order until a frame was taken.
+    pub fn hit_order(&self, engine: &Engine) -> Rc<Vec<Entry>> {
+        self.hits_asked.set(true);
+        let live = self.draw_order(engine);
+        let Some(drawn) = self.drawn.borrow().clone() else { return live };
+        if Rc::ptr_eq(&live, &drawn) {
+            return live;
+        }
+        if let Some((l, d, merged)) = self.merged.borrow().as_ref() {
+            if Rc::ptr_eq(l, &live) && Rc::ptr_eq(d, &drawn) {
+                return merged.clone();
+            }
+        }
+        // (made since: a serial past the frame's count, not a starting instance's, whose serials lie past every count)
+        let (made, now) = (self.drawn_made.get(), engine.state.borrow().dom.created());
+        let at: rustc_hash::FxHashMap<InstanceId, &Entry> = drawn.iter().map(|entry| (entry.id, entry)).collect();
+        let fresh = self.fresh.borrow();
+        let merged: Vec<Entry> = live
+            .iter()
+            .filter(|entry| entry.serial <= made || entry.serial > now)
+            .map(|entry| match at.get(&entry.id) {
+                Some(old) if old.serial == entry.serial && !fresh.contains(&entry.id) => Entry {
+                    rect: old.rect,
+                    flat: old.flat,
+                    matrix: old.matrix,
+                    clip: old.clip,
+                    culled: old.culled,
+                    groups: old.groups.clone(),
+                    ..entry.clone()
+                },
+                _ => entry.clone(),
+            })
+            .collect();
+        let merged = Rc::new(merged);
+        *self.merged.borrow_mut() = Some((live, drawn, merged.clone()));
+        merged
+    }
+
+    /// The draw order as the last frame drew it, taken after its PreRender handlers and before the work they deferred
+    /// ([`Input::take_drawn`]), which GetGuiObjectsAtPosition answers from but for a ScreenGui's Enabled and DisplayOrder and the
+    /// objects' corners (measured in 0.747 clients, U05 hitlist / hitlist2: what a script made, moved, hid, destroyed or put
+    /// below another is listed so from the next frame on). The live order until a frame was taken.
+    pub fn drawn_order(&self, engine: &Engine) -> Rc<Vec<Entry>> {
+        self.hits_asked.set(true);
+        let Some(drawn) = self.drawn.borrow().clone() else { return self.draw_order(engine) };
+        if self.fresh.borrow().is_empty() {
+            return drawn;
+        }
+        // (an object a script read the place of since lies where it lies now: `laid_out`)
+        let live = self.draw_order(engine);
+        let at: rustc_hash::FxHashMap<InstanceId, &Entry> = live.iter().map(|entry| (entry.id, entry)).collect();
+        let fresh = self.fresh.borrow();
+        let order = drawn
+            .iter()
+            .map(|entry| match at.get(&entry.id).filter(|now| fresh.contains(&entry.id) && now.serial == entry.serial) {
+                Some(now) => Entry {
+                    rect: now.rect,
+                    flat: now.flat,
+                    matrix: now.matrix,
+                    clip: now.clip,
+                    culled: now.culled,
+                    groups: now.groups.clone(),
+                    ..entry.clone()
+                },
+                None => entry.clone(),
+            })
+            .collect();
+        Rc::new(order)
+    }
+
+    /// The frame's draw order, once anything asked for hits (a run without pointer input or GetGuiObjectsAtPosition builds
+    /// nothing more)
+    pub(crate) fn take_drawn(&self, engine: &Engine) {
+        if self.hits_asked.get() {
+            crate::engine::layout::update_all(engine);
+            let order = self.draw_order(engine);
+            self.drawn_made.set(engine.state.borrow().dom.created());
+            self.fresh.borrow_mut().clear();
+            *self.drawn.borrow_mut() = Some(order);
+        }
+    }
+
+    /// The input moved an object itself (a drag): it meets the pointer where it lies now (measured, T2), so the order is taken
+    /// again
+    pub(crate) fn retake_drawn(&self, engine: &Engine) {
+        if self.drawn.borrow().is_some() {
+            self.take_drawn(engine);
+        }
+    }
+
+    /// `entry`'s corners as its first UICorner rounds them now, at the size it was taken at
+    pub(crate) fn corners_now(&self, engine: &Engine, entry: &Entry) -> [f64; 4] {
+        let state = engine.state.borrow();
+        let layout_guard = engine.layout().borrow();
+        let (Some(layout), Some(corner)) = (layout_guard.as_ref(), Corner::new(&engine.reflection)) else { return entry.corners };
+        let Some(scale) = layout.record(entry.id).map(|record| record.scale) else { return entry.corners };
+        let collect = Collect {
+            input: self,
+            root: entry.root,
+            state: &state,
+            layout,
+            global: false,
+            rotation_clipping: false,
+            sequence: 0,
+            auto_none: None,
+            corner: Some(corner),
+        };
+        collect.corners(entry.id, entry.rect[2], entry.rect[3], scale)
+    }
+
     /// Hit.DrawOrder: all GuiObjects of the displayed ScreenGuis in draw order (bottom first).
     pub fn draw_order(&self, engine: &Engine) -> Rc<Vec<Entry>> {
         if !self.hit_dirty.get() {
@@ -602,6 +730,7 @@ impl Input {
                 .is_some_and(|item| &*engine.reflection.enum_item_info(item).name == "Global");
             let mut collect = Collect {
                 input: self,
+                root,
                 state: &state,
                 layout,
                 global,
@@ -670,7 +799,7 @@ impl Input {
     fn query<R>(&self, engine: &Engine, x: f64, y: f64, pick: impl Fn(&Entry) -> Option<R>) -> Vec<R> {
         crate::engine::profile::enter("hitTesting");
         crate::engine::profile::count("hitQueries", 1);
-        let order = self.draw_order(engine);
+        let order = self.hit_order(engine);
         {
             let mut last = self.hit_last.borrow_mut();
             let repeated = last.as_ref().is_some_and(|(o, lx, ly)| Rc::ptr_eq(o, &order) && *lx == x && *ly == y);
@@ -682,7 +811,12 @@ impl Input {
             }
         }
         let state = engine.state.borrow();
-        let result = order.iter().rev().filter_map(|entry| pick(entry).filter(|_| self.interactable(&state, entry.id))).collect();
+        let result = order
+            .iter()
+            .rev()
+            .filter(|entry| entry.current(&state))
+            .filter_map(|entry| pick(entry).filter(|_| self.interactable(&state, entry.id)))
+            .collect();
         crate::engine::profile::leave();
         result
     }
@@ -712,11 +846,16 @@ fn within(r: &[f64; 4], x: f64, y: f64) -> bool {
 
 /// Hit.Contains: inside the entry's shape (its turned, rounded rect) and its clip.
 pub fn contains(entry: &Entry, x: f64, y: f64) -> bool {
-    !cut_off(entry, x, y) && (entry.area != Area::Scroller || entry.matrix.is_none() || within(&entry.flat, x, y)) && in_shape(entry, x, y)
+    contains_rounded(entry, &entry.corners, x, y)
 }
 
-/// Inside the entry's turned, rounded rect
-fn in_shape(entry: &Entry, x: f64, y: f64) -> bool {
+/// [`contains`] with the corners rounded by `corners` instead
+pub fn contains_rounded(entry: &Entry, corners: &[f64; 4], x: f64, y: f64) -> bool {
+    !cut_off(entry, x, y) && (entry.area != Area::Scroller || entry.matrix.is_none() || within(&entry.flat, x, y)) && in_shape(entry, corners, x, y)
+}
+
+/// Inside the entry's turned rect, rounded by `corners`
+fn in_shape(entry: &Entry, corners: &[f64; 4], x: f64, y: f64) -> bool {
     let (lx, ly) = to_local(&entry.matrix, x, y);
     let r = &entry.rect;
     if !within(r, lx, ly) {
@@ -725,7 +864,7 @@ fn in_shape(entry: &Entry, x: f64, y: f64) -> bool {
     // (the corner's circle where the point is in its square; at most one is, the radii being at most half a side)
     let right = lx > r[0] + r[2] / 2.0;
     let below = ly > r[1] + r[3] / 2.0;
-    let radius = entry.corners[match (right, below) {
+    let radius = corners[match (right, below) {
         (false, false) => 0,
         (true, false) => 1,
         (true, true) => 2,
