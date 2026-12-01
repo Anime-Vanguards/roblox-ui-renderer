@@ -102,6 +102,9 @@ const SANS: &str = "rbxasset://fonts/families/BuilderSans.json";
 const HEALTH_BASE: &str = "rbxasset://textures/ui/TopBar/HealthBarBaseTV.png";
 const HEALTH_FILL: &str = "rbxasset://textures/ui/TopBar/HealthBarTV.png";
 const HURT_IMAGE: &str = "rbxasset://textures/ui/TopBar/HurtOverlayAsset.png";
+const POINTER: &str = "rbxasset://textures/Cursors/Gamepad/Pointer.png";
+/// The gamepad pointer's ScreenGui's DisplayOrder: over the rest of the GUI (a client draws its pointer last)
+const POINTER_ORDER: f64 = 1000.0;
 
 /// A core GUI switch as the game left it (StarterGui:SetCoreGuiEnabled, SetCore("TopbarEnabled")), with the frame of its
 /// last change (None: before the first frame, or never changed)
@@ -430,6 +433,8 @@ struct Tree {
     bottom: InstanceId,
     headers: Vec<InstanceId>,
     rows: RefCell<Rows>,
+    /// The gamepad's pointer, a gamepad's alone: its ScreenGui and the two copies of its image ([`update`])
+    pointer: Option<(InstanceId, [InstanceId; 2])>,
 }
 
 /// The player list's rows, made as the moment needs them
@@ -734,7 +739,7 @@ fn call(method: &Method, lua: &mlua::Lua, engine: &Rc<Engine>, id: InstanceId, a
 
 /// Whether `id` is one of the ScreenGuis of Roblox's GUI
 pub fn is_root(engine: &Engine, id: InstanceId) -> bool {
-    engine.gui().chrome.tree.try_borrow().is_ok_and(|tree| tree.as_ref().is_some_and(|tree| tree.bar == id || tree.list == id))
+    engine.gui().chrome.tree.try_borrow().is_ok_and(|tree| tree.as_ref().is_some_and(|tree| tree.bar == id || tree.list == id || tree.pointer.is_some_and(|(cursor, _)| cursor == id)))
 }
 
 /// The ScreenGuis to draw after the run's own: none unless [`shown`]; made the first time, and set to what the moment
@@ -750,10 +755,13 @@ pub fn roots(engine: &Engine) -> Vec<InstanceId> {
     }
     let Some(tree) = tree.as_ref() else { return Vec::new() };
     update(engine, chrome, tree);
-    for root in [tree.list, tree.bar] {
+    // (the gamepad's pointer only on a gamepad: other devices export what they did)
+    let mut roots = vec![tree.list, tree.bar];
+    roots.extend(tree.pointer.map(|(cursor, _)| cursor));
+    for &root in &roots {
         super::layout::ensure_uncharged(engine, root);
     }
-    vec![tree.list, tree.bar]
+    roots
 }
 
 /// The ScreenGuis input meets over every other (none until the first time they are drawn or laid out: [`prepare`]); they
@@ -953,6 +961,19 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     w.set(tree.hurt, "Visible", Value::Bool(flash.is_some()));
     if let Some(transparency) = flash {
         w.set(tree.hurt, "ImageTransparency", Value::Number(transparency));
+    }
+    // The gamepad's pointer (a gamepad's alone): where the mouse is (from (-1, -1) until it moves; a fraction rounds to the GUI
+    // px), hidden while MouseIconEnabled is false
+    if let Some((cursor, images)) = tree.pointer {
+        let input = super::input::get(engine);
+        let shown = input.as_ref().is_none_or(|input| input.mouse_icon_enabled(engine));
+        w.set(cursor, "Enabled", Value::Bool(shown));
+        if let Some(input) = input.filter(|_| shown) {
+            let (x, y) = input.mouse_location();
+            for id in images {
+                w.set(id, "Position", udim2(0.0, x - 7.0, 0.0, y - 7.0));
+            }
+        }
     }
 }
 
@@ -1838,7 +1859,41 @@ impl Tree {
         let bottom = clip("BottomRoundedRect", 58.0, 7.0)?;
         let bottom_box = b.panel("1", bottom, udim2(0.0, 0.0, 0.0, -8.0), udim2(1.0, 0.0, 0.0, 14.0), 0.3)?;
         b.corner(bottom_box, 0.0, 7.0)?;
-        Some(Tree { bar, list, menu, menu_hover, unibar, chat_icon, items, health, fill, hurt, holder, dismiss, dismiss_hover, title, people, body, window, scroll, bottom, headers, rows: RefCell::default() })
+        // The gamepad's pointer, over the rest: the install's texture twice, one over the other, 14 x 14 centred on the mouse
+        // (made on a gamepad alone: other devices' GUI stays as it was, instance for instance)
+        let pointer = if engine.options.profile.device.kind() == DeviceKind::Gamepad {
+            let cursor = b.screen("GamepadPointer", POINTER_ORDER)?;
+            let at = udim2(0.0, -8.0, 0.0, -8.0);
+            let first = b.image("Pointer", cursor, at.clone(), udim2(0.0, 14.0, 0.0, 14.0), POINTER, false)?;
+            let second = b.image("Pointer", cursor, at, udim2(0.0, 14.0, 0.0, 14.0), POINTER, false)?;
+            Some((cursor, [first, second]))
+        } else {
+            None
+        };
+        Some(Tree {
+            bar,
+            list,
+            menu,
+            menu_hover,
+            unibar,
+            chat_icon,
+            items,
+            health,
+            fill,
+            hurt,
+            holder,
+            dismiss,
+            dismiss_hover,
+            title,
+            people,
+            body,
+            window,
+            scroll,
+            bottom,
+            headers,
+            rows: RefCell::default(),
+            pointer,
+        })
     }
 }
 
@@ -2533,5 +2588,32 @@ end
         let pad = scene("chrome-topbar.luau", &["--mode", "play", "--device", "gamepad"]);
         assert!(!visible(&pad, "TopBarApp.MenuIcon") && !visible(&pad, "TopBarApp.Unibar") && !visible(&pad, "PlayerList"));
         assert!(visible(&pad, "TopBarApp.HealthBar"));
+    }
+
+    /// A gamepad client's pointer (CHROME-GAMEPAD-RING, U16; parity-backlog probe/rur-U16): the install's
+    /// Cursors/Gamepad/Pointer.png twice, one over the other, 14 x 14 centred on the mouse, over the rest: from (-1, -1) (the
+    /// quarter of it in the corner) until the mouse moves, then where it went; none while MouseIconEnabled is false, nor off
+    /// a gamepad
+    #[test]
+    fn a_gamepad_client_draws_its_pointer() {
+        let pad = scene("chrome-topbar.luau", &["--mode", "play", "--device", "gamepad"]);
+        assert!(visible(&pad, "GamepadPointer"));
+        let pointers: Vec<&Json> = pad["nodes"].as_array().unwrap().iter().filter(|node| node["path"] == "GamepadPointer.Pointer").collect();
+        assert_eq!(pointers.len(), 2);
+        for pointer in pointers {
+            assert_eq!(pointer["image"]["source"], super::POINTER);
+        }
+        assert_eq!(rect(&pad, "GamepadPointer.Pointer"), [-8.0, -8.0, 14.0, 14.0]);
+        let moved = scene("chrome-topbar.luau", &["--mode", "play", "--device", "gamepad", "--actions", r#"[{ "t": 0.5, "type": "move", "x": 300, "y": 300 }]"#]);
+        assert_eq!(rect(&moved, "GamepadPointer.Pointer"), [293.0, 293.0, 14.0, 14.0]);
+        // (a fixture turning the mouse icon off; scene() takes an absolute path as it is)
+        let fixture = std::env::temp_dir().join(format!("rur-pointer-off-{}.luau", std::process::id()));
+        std::fs::write(&fixture, r#"return function() game:GetService("UserInputService").MouseIconEnabled = false end"#).unwrap();
+        let off = scene(&fixture.to_string_lossy(), &["--mode", "play", "--device", "gamepad"]);
+        let _ = std::fs::remove_file(&fixture);
+        assert!(!visible(&off, "GamepadPointer"));
+        for device in ["desktop", "touch"] {
+            assert!(!visible(&scene("chrome-topbar.luau", &["--mode", "play", "--device", device]), "GamepadPointer"), "{device}");
+        }
     }
 }

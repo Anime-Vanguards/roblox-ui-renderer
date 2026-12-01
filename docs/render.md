@@ -155,6 +155,7 @@ and draws none; so does a play run with `--topbar-inset 0` (a client without the
 | Player list | 62 px down at the right edge less 170: every player's `DisplayName` (a run has others when a loopback run's `--server-harness` joins them), their teams' headers, and with leaderstats a title row and up to four stat columns; at most 304 px of rows show, the rest scrolls | desktop only (`--device desktop`, the default), until Tab or its x button hides it |
 | Health bar | 125 x 20 at the right edge less 141, 24 px down, filled to the local character's health share in green, yellow or red | while the `Humanoid` of `Players.LocalPlayer.Character` (the last one's while `Character` is nil) is below its `MaxHealth` |
 | Flash of a hit | a red vignette over the whole screen for about 0.65 s | when that `Humanoid` loses at least 5 % of its `MaxHealth` at once, or a new character has that much less health |
+| Gamepad pointer | a white dot in a grey ring, 14 x 14, centred on the mouse (`UserInputService:GetMouseLocation()`), over everything else: at (-1, -1), a quarter of it in the top-left corner, until the mouse moves | on a gamepad (`--device gamepad`) while `UserInputService.MouseIconEnabled` is true |
 
 A game changes them the way it does in a client:
 

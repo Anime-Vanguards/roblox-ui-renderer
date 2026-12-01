@@ -662,35 +662,32 @@ impl Input {
         self.clicked_this_frame.set(false);
     }
 
+    /// Whether UserInputService.MouseIconEnabled is on. Reflection's default for it is false; Roblox starts with the cursor
+    /// visible unless a script explicitly sets MouseIconEnabled = false.
+    pub fn mouse_icon_enabled(&self, engine: &Engine) -> bool {
+        let Ok(uis) = services::get_service(engine, engine.world().game, "UserInputService") else { return true };
+        let state = engine.state.borrow();
+        !state.dom.get(uis).is_some_and(|inst| matches!(inst.stored(self.n.MouseIconEnabled), Some(Value::Bool(false))))
+    }
+
     /// Snapshot of the current pointer position and cursor state (`rur sequence --cursor`).
     pub fn pointer_state(&self, engine: &Engine) -> PointerState {
         let mouse = self.mouse.get();
         let device = engine.options.profile.device.kind().name();
         let touch = matches!(device, "touch" | "phone");
         let gamepad = device == "gamepad";
-        let (icon_enabled, custom_icon) = {
-            let mut enabled = true;
-            let mut custom = None;
-            if let Ok(uis) = services::get_service(engine, engine.world().game, "UserInputService") {
-                let state = engine.state.borrow();
-                if let Some(inst) = state.dom.get(uis) {
-                    // Reflection's default for MouseIconEnabled is false; Roblox starts with the
-                    // cursor visible unless a script explicitly sets MouseIconEnabled = false.
-                    if matches!(inst.stored(self.n.MouseIconEnabled), Some(Value::Bool(false))) {
-                        enabled = false;
-                    }
-                    if let Some(Value::String(s)) = inst.stored(self.n.MouseIcon) {
-                        let uri = s.to_str_lossy();
-                        if !uri.is_empty() {
-                            custom = Some(uri.into_owned());
-                        }
-                    }
-                }
+        let icon_enabled = self.mouse_icon_enabled(engine);
+        let custom_icon = services::get_service(engine, engine.world().game, "UserInputService").ok().and_then(|uis| {
+            let state = engine.state.borrow();
+            match state.dom.get(uis)?.stored(self.n.MouseIcon) {
+                Some(Value::String(s)) if !s.to_str_lossy().is_empty() => Some(s.to_str_lossy().into_owned()),
+                _ => None,
             }
-            (enabled, custom)
-        };
+        });
         let pressed = !self.presses.borrow().is_empty() || self.touches.any_down() || self.clicked_this_frame.get();
-        let visible = mouse.positioned && icon_enabled && (!touch || pressed);
+        // (a playing gamepad client's own pointer is in the frame already: chrome.rs draws it)
+        let drawn = gamepad && crate::engine::chrome::shown(engine);
+        let visible = mouse.positioned && icon_enabled && (!touch || pressed) && !drawn;
         if !visible {
             return PointerState {
                 visible: false,
@@ -3026,6 +3023,11 @@ pub fn install(engine: &Rc<Engine>) {
     }
     let reflection = engine.reflection.clone();
     let input = Rc::new(Input::new(&reflection));
+    // (a playing gamepad client's mouse starts off the screen's corner: GetMouseLocation reads (-1, -1) until it moves, and its
+    // pointer shows there, measured U16)
+    if engine.options.profile.device.kind().name() == "gamepad" && !engine.options.edit_mode() {
+        input.mouse.set(Mouse { x: -1.0, y: -1.0, processed_x: -1.0, processed_y: -1.0, ..Mouse::default() });
+    }
     *engine.input().borrow_mut() = Some(input.clone());
     if let Ok(state) = engine.state.try_borrow() {
         input.made.borrow_mut().note(state.dom.created(), state.sched.now);
