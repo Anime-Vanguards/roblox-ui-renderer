@@ -51,6 +51,7 @@ has none unless given. With an inset, scripts read `AbsolutePosition` in Roblox 
 - Writing `CanvasPosition` immediately clamps to current layout bounds.
 - **Scroll bars:** A bar appears on an axis when `canvas > frame`. Once one bar is visible, the perpendicular axis also shows its bar whenever `canvas >= frame - (ScrollBarThickness + BorderSizePixel)`. `AbsoluteWindowSize` subtracts `ScrollBarThickness + BorderSizePixel` for each visible bar; a window the bars leave negative reads as its size (`3 - 7 - 1` reads `5`), while the clamp keeps the sign.
 - Canvas scroll offset rounds half-up to whole physical pixels, from the `f32` `CanvasPosition` (a clamp to `444.99998` reads and scrolls as `445`).
+- **Canvas children** size against the canvas as the client keeps it, by its insets from the frame's edges: `f32(f32(W + o) - f32(W - f32(C - o)))` for the frame's size `W`, its scroll offset `o` (in whole physical pixels) and the canvas `C`, in local units under a `UIScale`. A `(1, 0, 1, 0)` child reads it, an ulp off the canvas in about a fifth of frames, wherever the frame is (`fixtures/layout-canvas-basis.luau`, `-basis2.luau`).
 - **`AutomaticCanvasSize`:** Evaluates to `max(CanvasSize, content_extent + UIPadding_offsets)` (list `Padding` resolves against the frame's own `Size`).
 
 ## ScreenGuis inside GuiObjects
@@ -77,6 +78,7 @@ A `ScreenGui` parented to a `GuiObject` (also through `Folder`s, in a `Model`, i
 
 - **Physical size:** `floor(floor(TextSize * UIScale) * DPI)` in `f32`. `TextBounds` is reported in absolute (scaled) pixels.
 - **`TextBounds` round up** to a whole logical pixel (`FFlagTextBoundsRoundUpToLogicalPixels`, on in production clients and Studio), and so do `TextService:GetTextSize` and `GetTextBoundsAsync`. An `AutomaticSize` label takes the rounded bounds; line breaks, `TextScaled`'s size and `TextFits` use the unrounded ones.
+- **The first read after a new layout of the text** can return the bounds the object reported before: when the `f32` change of its unrounded `TextBounds.X` (logical px) is exactly the advance in physical pixels of the last run of spaces or tabs in the text's last paragraph. At device scale 1 that is any change by trailing or added whitespace (`"Hello"` to `"Hello "`, `"a  "` to `"a "`, a `TextSize` or font write that happens to differ by it); at other scales a rare coincidence. The next read, or the frame's layout, gives the new value. Rich text, `TextBox`es and `TextScaled` text never do, nor an `AutomaticSize` label the write resizes. An object never laid out reads `(0, 0)` that way (`fixtures/text-probe-first-read.luau`).
 - A rich line of 1 px glyphs (`TextSize` 1 at 1.5x, or a `<font size>` that small) is 2 px tall; a plain one, or a size `TextScaled` picked, 1 px.
 - An empty `TextBox` lays out its `PlaceholderText` as plain text, tags and all, even with `RichText` on, and `MaxVisibleGraphemes` cuts the placeholder as it cuts `Text`.
 - **Line fitting:** Plain text fits a box if `W <= f32(box * DPI)`; rich text only wraps when a line exceeds that by at least `1 px`.

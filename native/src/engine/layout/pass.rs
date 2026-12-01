@@ -129,6 +129,54 @@ fn locate_canvas(record: &mut Record) -> (f64, f64) {
     (canvas.x + place[4], canvas.y + place[5])
 }
 
+/// The size a ScrollingFrame's children size against on an axis, in float32 local units: a 0.747 client keeps the canvas
+/// as its two edges' insets from the frame's (the far one W - (C - o)), so the basis is f32(f32(W + o) - f32(W - f32(C - o)))
+/// for the frame's size W, its scroll offset o in whole device px and the canvas C. Measured (fixtures/layout-canvas-basis
+/// and -basis2.luau, 1x and 1.5x, a (1, 0, 1, 0) child reading it): an ulp off the canvas in about a fifth of the frames,
+/// whatever the frame's position; without a UIScale the old basis (the canvas) fitted 216 of 256 cells, this one all 256;
+/// under a UIScale some are still an ulp off (not found yet). A canvas's UIPadding is not measured: it pads C first.
+fn canvas_basis(frame: f64, offset: f64, canvas: f64) -> f64 {
+    let (frame, offset) = (f32r(frame), f32r(offset));
+    f32r(f32r(frame + offset) - f32r(frame - f32r(f32r(canvas) - offset)))
+}
+
+/// Whether a text object's first TextBounds read after this new layout of its text still gets the value it reported before.
+/// Measured in a 0.747 client (fixtures/text-probe-first-read.luau, data/studio/text-first-read.json: every pair of 18 texts
+/// in four faces, unwrapped / wrapped / rich labels, TextButtons and TextBoxes, UIScale 0.885 and 1.3, tabs, newlines and
+/// TextSize / FontFace / Size writes, at device scales 1, 1.5 and 2): the read is stale when the float32 change of the
+/// unrounded TextBounds.X (logical px) is exactly the advance in device px of the last run of spaces or tabs in the new
+/// text's last paragraph, so at 1x "Hello" -> "Hello " and "a  " -> "a ", at other scales a rare coincidence. The next read,
+/// or the frame's layout, gives the new value. Never for rich text, nor (`Pass::text_bounds_may_hold`) a TextBox, TextScaled
+/// text or an AutomaticSize label the write resizes. A label never laid out compares with 0 (it reports (0, 0) until then).
+fn holds_text_bounds(old: Option<&crate::engine::text::measure::TextMeasure>, info: &crate::engine::text::measure::TextMeasure, dpi: f64) -> bool {
+    if info.layout.rich {
+        return false;
+    }
+    let inverse = f32r(1.0 / dpi);
+    let exact = |info: &crate::engine::text::measure::TextMeasure| f32r(info.layout.width * inverse);
+    let before = old.map_or(0.0, exact);
+    // (float32 and exact: at UIScale 0.885 and 1.5x a change of 4.0000005 is not a 4 px space where one of 4.0 is)
+    let change = f32r(exact(info) - before).abs();
+    if change == 0.0 {
+        return false;
+    }
+    // (only the last paragraph's last run counts: in a narrow wrapped label "aa bb" -> "aa bb " is stale, "aa" -> "aa \nbb" not)
+    let lines = &info.layout.lines;
+    let start = lines.iter().take(lines.len().saturating_sub(1)).rposition(|line| line.paragraph_end).map_or(0, |index| index + 1);
+    let (mut last, mut run) = (0.0, 0.0);
+    for glyph in lines[start.min(lines.len())..].iter().flat_map(|line| &line.glyphs) {
+        if glyph.code == 32 || glyph.code == 9 {
+            run += glyph.advance;
+        } else if run > 0.0 {
+            (last, run) = (run, 0.0);
+        }
+    }
+    if run > 0.0 {
+        last = run;
+    }
+    last > 0.0 && change == last
+}
+
 /// Distributes `free` over `sizes`: growth by ratio, shrinkage weighted by ratio x size with items
 /// frozen at zero (measured: CSS-like flex-shrink).
 fn distribute(sizes: &mut [f64], grow: &[f64], shrink: &[f64], free: f64) {
@@ -387,6 +435,33 @@ pub(crate) struct Pass<'a> {
 }
 
 impl<'a> Pass<'a> {
+    /// Gives the TextBounds [`holds_text_bounds`] held back to their objects: `id`'s alone (its read just took the old value),
+    /// or every one (the frame's layout lays them out).
+    pub fn release_held_bounds(&mut self, id: Option<InstanceId>) {
+        if self.l.held_bounds.is_empty() {
+            return;
+        }
+        let held: Vec<(InstanceId, (f64, f64))> = match id {
+            Some(id) => self.l.held_bounds.remove(&id).map(|bounds| (id, bounds)).into_iter().collect(),
+            None => self.l.held_bounds.drain().collect(),
+        };
+        let n_bounds = self.l.ids.n.TextBounds;
+        for (id, (x, y)) in held {
+            if self.state.dom.get(id).is_some() {
+                self.set_vector(id, n_bounds, x, y);
+            }
+        }
+    }
+
+    /// Whether a text object can hold its new TextBounds back (holds_text_bounds): not a TextBox, not TextScaled text, and not
+    /// an AutomaticSize label this layout resized (measured: those read the new value at once).
+    fn text_bounds_may_hold(&self, id: InstanceId, old: Option<&Record>, record: &Record) -> bool {
+        let n = self.l.ids.n;
+        let automatic = self.code(id, n.AutomaticSize);
+        let resized = old.is_some_and(|old| old.w != record.w || old.h != record.h);
+        !self.is_a(id, self.l.ids.c.TextBox) && !self.is_true(id, n.TextScaled) && !(resized && automatic != E::NONE && automatic != E::EMPTY)
+    }
+
     // Property access
 
     /// A property as a client lays it out: the styled value where a style gives one, and a pseudo-instance's for a
@@ -3078,6 +3153,7 @@ impl<'a> Pass<'a> {
                     }
                 }
             }
+            let reused = info.is_some();
             let info = match info {
                 Some(info) => info,
                 None => {
@@ -3105,7 +3181,17 @@ impl<'a> Pass<'a> {
                     }
                 }
             }
-            self.set_vector(id, n_bounds, bounds.0, bounds.1);
+            // (a first read may not see a new layout's TextBounds yet: holds_text_bounds; the stored value stays for it)
+            if reused && self.l.held_bounds.contains_key(&id) {
+                self.l.held_bounds.insert(id, bounds);
+            } else if !reused && holds_text_bounds(old.as_ref().and_then(|old| old.text.as_deref()), &info, self.l.pixel_scale) && self.text_bounds_may_hold(id, old.as_ref(), &record) {
+                self.l.held_bounds.insert(id, bounds);
+            } else {
+                if !self.l.held_bounds.is_empty() {
+                    self.l.held_bounds.remove(&id);
+                }
+                self.set_vector(id, n_bounds, bounds.0, bounds.1);
+            }
             let box_w = record.content.w / record.scale;
             let box_h = record.content.h / record.scale;
             let slack_w = lmax(1e-6, box_w * 4.0 * f64::from(f32::EPSILON));
@@ -3373,12 +3459,12 @@ impl<'a> Pass<'a> {
             w: if auto_x { min_w } else { lmax(canvas_w - (pad_left + pad_right) * scale, 0.0) },
             h: if auto_y { min_h } else { lmax(canvas_h - (pad_top + pad_bottom) * scale, 0.0) },
         };
-        // (children of a canvas size against it in float32 local units, f32(canvas / scale))
+        // (children of a canvas size against it in float32 local units, as the frame's size and scroll make it: canvas_basis)
         if !auto_x {
-            canvas_record.local_w = Opt::some(f32r(canvas_record.content.w / scale));
+            canvas_record.local_w = Opt::some(canvas_basis(frame_w / scale, offset_x / scale, canvas_record.content.w / scale));
         }
         if !auto_y {
-            canvas_record.local_h = Opt::some(f32r(canvas_record.content.h / scale));
+            canvas_record.local_h = Opt::some(canvas_basis(frame_h / scale, offset_y / scale, canvas_record.content.h / scale));
         }
         if (auto_x || auto_y) && !has_flow {
             canvas_record.cold_mut().size_w = Some(min_w);

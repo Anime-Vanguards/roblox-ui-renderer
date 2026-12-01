@@ -224,6 +224,8 @@ fn query_layout(engine: &Engine, query: ClassId) {
             }
         }
         pass.l.query_checked = Some((pass.l.clock, pass.l.generation));
+        // (the layout a client's style pass reads lays the held TextBounds out too)
+        pass.release_held_bounds(None);
     });
 }
 
@@ -258,6 +260,8 @@ pub fn update_all(engine: &Engine) {
             pass.l.stats.time += super::elapsed(started);
             ran = true;
         }
+        // (the frame's layout lays out the TextBounds a first read did not see: pass.rs holds_text_bounds)
+        pass.release_held_bounds(None);
         pass.l.count_resorts();
         if ran && pass.l.print_stats {
             let stats = pass.l.stats;
@@ -507,6 +511,20 @@ fn read(lua: &Lua, engine: &Engine, id: InstanceId, name: NameId) -> LuaResult<L
     }
 }
 
+/// TextBounds's getter: [`lazy`], then a value the layout held back for this read (pass.rs `holds_text_bounds`) is the
+/// next read's.
+fn text_bounds(name: NameId) -> GetterFn {
+    Rc::new(move |lua, engine, id| {
+        ensure(engine, id);
+        let value = read(lua, engine, id, name)?;
+        let held = engine.layout().try_borrow().is_ok_and(|layout| layout.as_ref().is_some_and(|layout| layout.held_bounds.contains_key(&id)));
+        if held {
+            with_pass(engine, |pass| pass.release_held_bounds(Some(id)));
+        }
+        Ok(value)
+    })
+}
+
 /// A getter that lays out the instance's tree first.
 fn lazy(name: NameId) -> GetterFn {
     Rc::new(move |lua, engine, id| {
@@ -576,10 +594,11 @@ pub fn install(engine: &Rc<Engine>) {
     }
     for class_name in ["TextLabel", "TextButton", "TextBox"] {
         let Some(text_class) = class(class_name) else { continue };
-        for name in ["TextBounds", "TextFits"] {
-            if let Some(name) = n(name) {
-                behaviors.add_getter(text_class, name, lazy(name));
-            }
+        if let Some(name) = n("TextBounds") {
+            behaviors.add_getter(text_class, name, text_bounds(name));
+        }
+        if let Some(name) = n("TextFits") {
+            behaviors.add_getter(text_class, name, lazy(name));
         }
     }
     if let Some(grid_style) = class("UIGridStyleLayout") {

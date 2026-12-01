@@ -752,6 +752,11 @@ fn automatic_text_measures_in_the_room_it_has() {
 /// Every GuiObject's AbsolutePosition and AbsoluteSize below the target, from the target's origin (`%.9g`: each value
 /// reads back to its float32), and the Text of the labels named T, as the fixture `source` leaves them in `viewport`.
 fn float32_rects(source: &str, viewport: (f64, f64)) -> (std::collections::HashMap<String, [f32; 4]>, std::collections::HashMap<String, String>) {
+    float32_rects_at(source, viewport, 1.5)
+}
+
+/// [`float32_rects`] at device scale `pixel_scale`.
+fn float32_rects_at(source: &str, viewport: (f64, f64), pixel_scale: f64) -> (std::collections::HashMap<String, [f32; 4]>, std::collections::HashMap<String, String>) {
     let script = format!(
         r#"
         local Fixture = (function() {source} end)()
@@ -779,7 +784,7 @@ fn float32_rects(source: &str, viewport: (f64, f64)) -> (std::collections::HashM
         end
         "#
     );
-    let lines = run_in(&script, 1.5, 0.5, None, Some(viewport));
+    let lines = run_in(&script, pixel_scale, 0.5, None, Some(viewport));
     let (mut rects, mut texts) = (std::collections::HashMap::new(), std::collections::HashMap::new());
     for line in &lines {
         if let Some(rest) = line.strip_prefix("print: rect ") {
@@ -797,20 +802,79 @@ fn float32_rects(source: &str, viewport: (f64, f64)) -> (std::collections::HashM
 
 /// The list, grid and canvas fixtures a client was measured on in float32 (data/studio/whole/layout-f32.json), with
 /// their viewports.
-const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 5] = [
+const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 7] = [
     ("layout-f32-lists", include_str!("../../../../fixtures/layout-f32-lists.luau"), (1200.0, 900.0)),
     ("layout-f32-grids", include_str!("../../../../fixtures/layout-f32-grids.luau"), (2160.0, 1270.0)),
     ("layout-f32-lists2", include_str!("../../../../fixtures/layout-f32-lists2.luau"), (2160.0, 1270.0)),
     ("layout-canvas-unparented", include_str!("../../../../fixtures/layout-canvas-unparented.luau"), (1600.0, 880.0)),
     ("layout-nested-screengui", include_str!("../../../../fixtures/layout-nested-screengui.luau"), (1600.0, 1000.0)),
+    ("layout-canvas-basis", include_str!("../../../../fixtures/layout-canvas-basis.luau"), (2160.0, 1270.0)),
+    ("layout-canvas-basis2", include_str!("../../../../fixtures/layout-canvas-basis2.luau"), (2160.0, 1270.0)),
 ];
 
-/// Not reproduced: children of a ScrollingFrame's canvas in the list fixtures, an ulp off in about a fifth of their values
-/// (their canvas basis is neither the canvas size nor its corner-read AbsoluteCanvasSize), and the AbsoluteWindowSize
-/// layout-f32-lists2 reads (an ulp off in 9 of 48 values).
-fn float32_known(name: &str, path: &str) -> bool {
-    (name.starts_with("layout-f32-") && (path.contains("_S/") || path.contains("/S/") || (path.starts_with("/s") && path.ends_with("/T"))))
-        || (name == "layout-canvas-unparented" && path.starts_with("/cell_scaled_over/S/C"))
+/// Not reproduced yet: a canvas child under a UIScale, an ulp off in some sizes (and the positions they move), and a
+/// scale-positioned one in a frame scrolled by a fractional logical offset (a device scale's whole pixels), an ulp off in
+/// some positions; and the AbsoluteWindowSize the canvas cells read (an ulp off: it reads back through corners). Returns
+/// whether to skip the rect's position and its size; `scale` is the device scale.
+fn float32_known(name: &str, path: &str, scale: f64) -> (bool, bool) {
+    if !path.contains("/S/") {
+        return (false, false);
+    }
+    let cell = path.split('/').nth(1).unwrap_or("");
+    let uiscale = match name {
+        "layout-f32-lists2" => cell.starts_with("s2_") || cell.starts_with("s3_"),
+        "layout-canvas-basis2" => cell.starts_with("u2") || cell.starts_with("u3"),
+        _ => false,
+    };
+    let scrolled = match name {
+        "layout-f32-lists2" => cell.starts_with('s'),
+        "layout-canvas-basis" => cell.ends_with('s'),
+        "layout-canvas-basis2" => matches!(cell.as_bytes().get(2), Some(b's' | b't')),
+        "layout-canvas-unparented" => cell == "cell_scaled_over",
+        _ => false,
+    };
+    (uiscale || (scrolled && scale.fract() != 0.0), uiscale)
+}
+
+/// The canvas cells' AbsoluteCanvasSize / AbsoluteWindowSize reads (see [`float32_known`])
+fn float32_known_read(name: &str, path: &str) -> bool {
+    path.ends_with("/T") && (matches!(name, "layout-canvas-basis" | "layout-canvas-basis2") || (name == "layout-f32-lists2" && path.starts_with("/s")))
+}
+
+/// Compares the float32 fixtures' rects and reads at device scale `scale` with the client's `studio` measurements; returns
+/// (rects compared, reads compared, misses).
+fn float32_compare(studio: &serde_json::Value, scale: f64) -> (usize, usize, Vec<String>) {
+    // (without Studio's fonts the automatic labels of layout-f32-lists, `H1_T`.., measure 0 px: CI checks the rest)
+    let fonts = crate::engine::text::fonts::discover_content_root().is_some();
+    let (mut compared, mut misses, mut texts_compared) = (0, Vec::new(), 0);
+    for (name, source, viewport) in FLOAT32_FIXTURES {
+        let Some(expected) = studio["fixtures"].get(name) else { continue };
+        let (rects, texts) = float32_rects_at(source, viewport, scale);
+        for (path, want) in expected["rects"].as_object().unwrap() {
+            if !fonts && path.ends_with("_T") {
+                continue;
+            }
+            let (skip_position, skip_size) = float32_known(name, path, scale);
+            let want: Vec<f32> = rect_values(want).iter().map(|v| *v as f32).collect();
+            let got = rects.get(path).unwrap_or_else(|| panic!("{name} {path} missing"));
+            compared += 1;
+            let parts = [!skip_position, !skip_position, !skip_size, !skip_size];
+            if (0..4).any(|k| parts[k] && want[k].to_bits() != got[k].to_bits()) {
+                misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
+            }
+        }
+        for (path, want) in expected["texts"].as_object().unwrap() {
+            if float32_known_read(name, path) {
+                continue;
+            }
+            texts_compared += 1;
+            let got = texts.get(path).map(String::as_str).unwrap_or("");
+            if got != want.as_str().unwrap() {
+                misses.push(format!("{name} {path} at {scale}x: client reads {want}, ours {got}"));
+            }
+        }
+    }
+    (compared, texts_compared, misses)
 }
 
 /// UIListLayout, UIGridLayout and a ScrollingFrame's canvas against a Roblox 0.747 client bit for bit (float32;
@@ -825,38 +889,50 @@ fn float32_known(name: &str, path: &str) -> bool {
 #[test]
 fn lists_grids_and_canvases_lay_out_in_a_clients_float32() {
     let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32.json")).expect("measurements");
-    // (without Studio's fonts the automatic labels of layout-f32-lists, `H1_T`.., measure 0 px: CI checks the rest)
-    let fonts = crate::engine::text::fonts::discover_content_root().is_some();
-    let (mut compared, mut misses, mut texts_compared) = (0, Vec::new(), 0);
-    for (name, source, viewport) in FLOAT32_FIXTURES {
-        let (rects, texts) = float32_rects(source, viewport);
-        let expected = &studio["fixtures"][name];
-        for (path, want) in expected["rects"].as_object().unwrap() {
-            if float32_known(name, path) || (!fonts && path.ends_with("_T")) {
-                continue;
-            }
-            let want: Vec<f32> = rect_values(want).iter().map(|v| *v as f32).collect();
-            let got = rects.get(path).unwrap_or_else(|| panic!("{name} {path} missing"));
-            compared += 1;
-            if (0..4).any(|k| want[k].to_bits() != got[k].to_bits()) {
-                misses.push(format!("{name} {path}: client {want:?}, ours {got:?}"));
-            }
-        }
-        for (path, want) in expected["texts"].as_object().unwrap() {
-            if float32_known(name, path) {
-                continue;
-            }
-            texts_compared += 1;
-            let got = texts.get(path).map(String::as_str).unwrap_or("");
-            if got != want.as_str().unwrap() {
-                misses.push(format!("{name} {path}: client reads {want}, ours {got}"));
+    let (compared, texts_compared, misses) = float32_compare(&studio, 1.5);
+    assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
+    assert!(compared >= 2400 && texts_compared >= 120, "only {compared} rects and {texts_compared} reads compared");
+}
+
+/// A ScrollingFrame's children size against the canvas as a 0.747 client keeps it, by its insets from the frame's edges
+/// (pass.rs `canvas_basis`): f32(f32(W + o) - f32(W - f32(C - o))) for the frame's size W, the scroll offset o and the
+/// canvas C, wherever the frame is (fixtures/layout-canvas-basis.luau, -basis2.luau; data/studio/whole/layout-f32.json at
+/// 1.5x and layout-f32-1x.json at 1x: a (1, 0, 1, 0) child reads it directly). The old basis, the canvas itself, missed 48
+/// of 512 rects at 1x and 100 at 1.5x.
+#[test]
+fn canvas_children_size_against_the_frames_insets() {
+    let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32-1x.json")).expect("measurements");
+    let (compared, texts_compared, misses) = float32_compare(&studio, 1.0);
+    assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
+    assert!(compared >= 1100, "only {compared} rects compared");
+}
+
+/// The first TextBounds read after a write that lays a label's text out again (pass.rs `holds_text_bounds`), every line of
+/// fixtures/text-probe-first-read.luau against a 0.747 client's at device scales 1, 1.5 and 2 (data/studio/text-first-read.json).
+/// The widths decide which reads are stale, so it needs Studio's fonts.
+#[test]
+fn text_bounds_first_read_matches_a_client() {
+    if crate::engine::text::fonts::discover_content_root().is_none() {
+        return;
+    }
+    let data: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/text-first-read.json")).expect("measurements");
+    let source = include_str!("../../../../fixtures/text-probe-first-read.luau");
+    let mut misses = Vec::new();
+    for (scale, want) in data["scales"].as_object().unwrap() {
+        let lines = run_in(source, scale.parse().unwrap(), 3.0, None, Some((1200.0, 900.0)));
+        let got: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: first-read ")).collect();
+        let want: Vec<&str> = want.as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
+        assert_eq!(got.len(), want.len(), "{scale}x: {} lines, the client {}", got.len(), want.len());
+        for (got, want) in got.iter().zip(&want) {
+            // (a rich empty text in LegacyArial reads TextBounds.Y 14, its TextSize, in the client and its line height, 21, here:
+            // not reproduced yet; only the reads compare)
+            let (got, want) = if want.starts_with("pairs rich LegacyArial") { (got.split(" stale=").nth(1).unwrap_or(""), want.split(" stale=").nth(1).unwrap_or("")) } else { (*got, *want) };
+            if got != want {
+                misses.push(format!("{scale}x\n  client {want}\n  ours   {got}"));
             }
         }
     }
-    assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:
-{}", misses.len(), misses.join("
-"));
-    assert!(compared >= 1300 && texts_compared >= 120, "only {compared} rects and {texts_compared} reads compared");
+    assert!(misses.is_empty(), "{} lines differ from the client's:\n{}", misses.len(), misses.join("\n"));
 }
 
 /// The client's measurements of the AutomaticSize + UIAspectRatioConstraint fixtures
@@ -1971,3 +2047,4 @@ fn query_layout_cache_updates_across_calm_dirty_reparent_and_destroy_frames() {
     scheduler::run_until(&lua, &engine, t).expect("destroy");
     drop(lua);
 }
+

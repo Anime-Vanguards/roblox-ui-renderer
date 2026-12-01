@@ -557,6 +557,9 @@ pub struct Layout {
     pub(crate) query_roots_version: Option<(u64, usize)>,
     /// `(clock, generation)` at which every root in `query_roots` was already verified laid out
     pub(crate) query_checked: Option<(u64, u64)>,
+    /// Text objects whose new TextBounds a client's first read does not see yet (pass.rs `holds_text_bounds`): the value
+    /// that read leaves for the next one, or the frame's layout (pass.rs `Pass::release_held_bounds`)
+    pub(crate) held_bounds: FxHashMap<InstanceId, (f64, f64)>,
 }
 
 impl Layout {
@@ -617,6 +620,7 @@ impl Layout {
             query_roots: Vec::new(),
             query_roots_version: None,
             query_checked: None,
+            held_bounds: FxHashMap::default(),
         }
     }
 
@@ -954,6 +958,7 @@ impl Layout {
         self.root_generations.take(id);
         self.sticky.take(id);
         self.text_carries.take(id);
+        self.held_bounds.remove(&id);
         if let Some(index) = self.carry_stores.take(id) {
             self.carry_maps[index].clear();
         }
