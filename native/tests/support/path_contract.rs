@@ -359,12 +359,12 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn parse(",
         0x73d661f9db8ad9ac,
     ),
-    // (`--identity <2|4|5>` a number)
+    // (`--identity <2|4|5>` a number, `--physics on|off` a switch)
     (
         Crate::Engine,
         "src/launch.rs",
         "pub fn accept(",
-        0x6d8a7843ea3f2b26,
+        0x2d6bec3a68ed7cdf,
     ),
     // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id)
     (
@@ -665,6 +665,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--no-video",
     "--offline",
     "--pad",
+    "--physics",
     "--place-id",
     "--place-name",
     "--placeholders",
