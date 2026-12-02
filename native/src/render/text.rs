@@ -24,6 +24,9 @@ pub struct TextQuad {
     /// A synthetic italic glyph under a rotation, [skew, pivot]: the image's local (x, y) is drawn at
     /// (x + skew x (pivot - y), y) before the node's transform, so the glyph is resampled once (`rotated`)
     pub shear: Option<[f64; 2]>,
+    /// `rgba` holds straight colour (an unrotated text layer, composite_pixels), blended as Studio blends text:
+    /// round((c A + D (255 - A)) / 255); else premultiplied bytes
+    pub straight: bool,
 }
 
 #[derive(Debug)]
@@ -992,23 +995,14 @@ fn image(
         selection_mode: 0,
         selection_rects: Vec::new(),
         shear: None,
+        straight: false,
     }
 }
 fn composite(quads: &[Quad]) -> Result<Vec<TextQuad>, TextError> {
     let Some(layout) = composite_layout(quads)? else {
         return Ok(Vec::new());
     };
-    let rgba = composite_pixels(quads, layout);
-    Ok(vec![image(
-        layout.x,
-        layout.y,
-        layout.w,
-        layout.h,
-        layout.width as usize,
-        layout.height as usize,
-        rgba,
-        1.0,
-    )])
+    Ok(vec![layer_quad(layout, composite_pixels(quads, layout).into())])
 }
 /// composite()'s layer box: the quads' covers' union; None when empty
 fn composite_layout(quads: &[Quad]) -> Result<Option<TextLayout>, TextError> {
@@ -1049,12 +1043,31 @@ fn composite_layout(quads: &[Quad]) -> Result<Option<TextLayout>, TextError> {
         height: h as u32,
     }))
 }
-/// composite()'s premultiplied pixels over `layout` (composite_layout).
+/// composite()'s straight pixels over `layout` (composite_layout).
 /// The quads blend in order into a double-precision layer, straight alpha per quad (colour c A / 255 +
-/// layer (1 - A / 255), alpha A + layer alpha (1 - A / 255)); the layer is then stored as putImageData stores
-/// it: alpha round(La), straight colour min(255, round(min(round(Lc), a) * 255 / a)), premultiplied
-/// round(c a / 255) (notes/gpu.md: text as a CPU layer).
+/// layer (1 - A / 255), alpha A + layer alpha (1 - A / 255)); the layer is stored straight, alpha round(La) and
+/// colour round(Lc x 255 / La), and drawn with Studio's text blend, round((c A + D (255 - A)) / 255)
+/// (TextQuad::straight): a glyph's pixel then holds its colour and its A exactly, as the client draws it. Measured
+/// (sim client 0.747, 1.5x, u08 italic probes: synthetic italic, upright, 245 on (28, 30, 44) and (90, 200, 130) on
+/// (180, 60, 40), A from the same glyphs white on black): that blend fits 100 % of single-glyph pixels, a
+/// premultiplied layer 38 to 58 %. Where glyphs overlap the client blends them one after the other in 8 bits; one
+/// layer stays within a level of that (285 of 285 overlap pixels).
 fn composite_pixels(quads: &[Quad], layout: TextLayout) -> Vec<u8> {
+    let layer = composite_layer(quads, layout);
+    let mut rgba = vec![0; layer.len()];
+    for k in (0..rgba.len()).step_by(4) {
+        let a = snap(layer[k + 3]).clamp(0.0, 255.0);
+        rgba[k + 3] = a as u8;
+        if a > 0.0 {
+            for c in 0..3 {
+                rgba[k + c] = snap(layer[k + c] * 255.0 / layer[k + 3]).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    rgba
+}
+/// composite_pixels()'s double-precision layer over `layout`: premultiplied colour and alpha (0..255) per pixel
+fn composite_layer(quads: &[Quad], layout: TextLayout) -> Vec<f64> {
     let (x, y) = (layout.x, layout.y);
     let (w, h) = (layout.width as usize, layout.height as usize);
     let mut layer = vec![0.0; w * h * 4];
@@ -1092,18 +1105,7 @@ fn composite_pixels(quads: &[Quad], layout: TextLayout) -> Vec<u8> {
             }
         }
     }
-    let mut rgba = vec![0; layer.len()];
-    for k in (0..rgba.len()).step_by(4) {
-        let a = snap(layer[k + 3]).clamp(0.0, 255.0);
-        rgba[k + 3] = a as u8;
-        if a > 0.0 {
-            for c in 0..3 {
-                let straight = snap(snap(layer[k + c]).min(a) * 255.0 / a).min(255.0);
-                rgba[k + c] = premul(straight, a);
-            }
-        }
-    }
-    rgba
+    layer
 }
 /// A gradient quad under the node's rotation `m` (device <- node-local device px),
 /// shaded per device pixel: the padded bitmap sampled bilinearly (8-bit weights) where the pixel centre maps into the
@@ -1537,6 +1539,7 @@ pub enum TextPlan {
     },
 }
 const TEXT_CACHE_BYTES: usize = 64 << 20;
+/// A composite text layer (composite_pixels: straight bytes) over `layout`
 pub(crate) fn layer_quad(layout: TextLayout, rgba: Arc<[u8]>) -> TextQuad {
     TextQuad {
         x: layout.x,
@@ -1551,6 +1554,7 @@ pub(crate) fn layer_quad(layout: TextLayout, rgba: Arc<[u8]>) -> TextQuad {
         selection_mode: 0,
         selection_rects: Vec::new(),
         shear: None,
+        straight: true,
     }
 }
 fn moved(layout: TextLayout, by: [f64; 2]) -> TextLayout {
@@ -2464,7 +2468,13 @@ pub fn text_shadow(
         quads
             .into_iter()
             .map(|mut q| {
-                let rgba: Vec<u8> = q.rgba.iter().map(|v| snap(*v as f64 * opacity) as u8).collect();
+                // (a straight layer keeps its colour; premultiplied bytes fade with their alpha)
+                let rgba: Vec<u8> = q
+                    .rgba
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| if q.straight && i % 4 != 3 { *v } else { snap(*v as f64 * opacity) as u8 })
+                    .collect();
                 q.rgba = rgba.into();
                 q
             })
@@ -3042,11 +3052,29 @@ mod tests {
                     margin: f64::INFINITY,
                 });
             }
-            let layer = composite(&quads).unwrap();
-            let hash = layer[0].rgba.iter().fold(2166136261u32, |hash, b| {
+            // The JS renderer stored the double-precision layer as putImageData stores it (premultiplied, the
+            // straight colour rounded twice); the layer itself is composite_layer's, stored straight since U08
+            let layout = composite_layout(&quads).unwrap().unwrap();
+            let layer = composite_layer(&quads, layout);
+            let mut stored = vec![0u8; layer.len()];
+            for k in (0..stored.len()).step_by(4) {
+                let a = snap(layer[k + 3]).clamp(0.0, 255.0);
+                stored[k + 3] = a as u8;
+                if a > 0.0 {
+                    for c in 0..3 {
+                        stored[k + c] = premul(snap(snap(layer[k + c]).min(a) * 255.0 / a).min(255.0), a);
+                    }
+                }
+            }
+            let hash = stored.iter().fold(2166136261u32, |hash, b| {
                 (hash ^ (*b as u32)).wrapping_mul(16777619)
             });
             assert_eq!(hash, expected[seed], "JS reference mismatch, case {seed}");
+            let straight = composite(&quads).unwrap();
+            assert!(straight[0].straight);
+            for k in (3..stored.len()).step_by(4) {
+                assert_eq!(straight[0].rgba[k], stored[k], "the same alpha, case {seed}");
+            }
             let images = rotated(&quads, None);
             let hash = images
                 .iter()
@@ -3154,8 +3182,13 @@ mod tests {
             shade: None,
             margin: f64::INFINITY,
         };
-        let layer = composite(&[q.clone(), q]).unwrap();
-        assert_eq!(&layer[0].rgba[16..20], &[75, 150, 38, 192]);
+        let layer = composite(&[q.clone(), q.clone()]).unwrap();
+        // (straight: the colour stays, alpha 128 + 128 x 127 / 255 = 191.75)
+        assert_eq!(&layer[0].rgba[16..20], &[100, 200, 50, 192]);
+        assert!(layer[0].straight);
+        // One quad: its own colour and A = gpu8(coverage x alpha) exactly, the bytes Studio's straight blend reads
+        let one = composite(&[Quad { coverage: vec![77].into(), ..q }]).unwrap();
+        assert_eq!(&one[0].rgba[16..20], &[100, 200, 50, gpu8(77.0 / 255.0 * 128.0 / 255.0) as u8]);
     }
     /// A text shadow's glow: half strength on the glyph's edge, full one width inside, nothing one width
     /// outside; weaker once the width passes the field's reach (fixtures/shadow-probe-text2.luau)

@@ -2336,10 +2336,11 @@ impl DrawPreparer {
         mode: u8,
         selection: &[[f64; 4]],
         hard_edges: bool,
+        straight: bool,
     ) {
         let start = self.begin(ctx, transformed_bounds(m, r, 1.), clip, 15);
         self.push([4., 0., 0., 0.]);
-        self.push([0., opacity * 255., if hard_edges { 1. } else { 0. }, 0.]);
+        self.push([0., opacity * 255., if hard_edges { 1. } else { 0. }, if straight { 1. } else { 0. }]);
         self.selection(mode, selection);
         self.packet.texels[start + 2][2] = (self.packet.texels.len() - start) as f32;
         let inv = invert(m);
@@ -3219,14 +3220,9 @@ impl DrawPreparer {
                     .iter()
                     .map(|r| [r[0] + m[4], r[1] + m[5], r[2] + m[4], r[3] + m[5]])
                     .collect();
-                self.layer(
-                    ctx,
-                    at,
-                    id,
-                    clip,
-                    q.selection_mode,
-                    &selection,
-                );
+                // (a composite text layer holds straight colour and blends as Studio blends text: TextQuad::straight)
+                let blend = if q.straight { BlendMode::Image } else { BlendMode::Premultiplied };
+                self.layer_blend(ctx, at, id, clip, q.selection_mode, &selection, blend);
             } else {
                 self.text_quad(
                     ctx,
@@ -3240,6 +3236,7 @@ impl DrawPreparer {
                     q.selection_mode,
                     &selection,
                     true,
+                    q.straight,
                 );
             }
         }
@@ -3279,9 +3276,10 @@ impl DrawPreparer {
                 let clip = text_clip_rect(node, ctx.origin, self.scale);
                 let qr = Rect::new(q.x, q.y, q.w, q.h);
                 if m == [1., 0., 0., 1., m[4], m[5]] && q.opacity == 1. && q.w == q.width as f64 && q.h == q.height as f64 {
-                    self.layer(ctx, qr.translated(m[4], m[5]), id, clip, 0, &[]);
+                    let blend = if q.straight { BlendMode::Image } else { BlendMode::Premultiplied };
+                    self.layer_blend(ctx, qr.translated(m[4], m[5]), id, clip, 0, &[], blend);
                 } else {
-                    self.text_quad(ctx, qr, q.width, q.height, id, m, clip, q.opacity, 0, &[], false);
+                    self.text_quad(ctx, qr, q.width, q.height, id, m, clip, q.opacity, 0, &[], false, q.straight);
                 }
             }
         }
@@ -3500,7 +3498,7 @@ impl DrawPreparer {
             if translation {
                 self.layer(ctx, rect.translated(m[4], m[5]), id, clip, 0, &[]);
             } else {
-                self.text_quad(ctx, rect, width, height, id, m, clip, 1., 0, &[], false);
+                self.text_quad(ctx, rect, width, height, id, m, clip, 1., 0, &[], false, false);
             }
         }
         Ok(())

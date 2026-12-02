@@ -1092,6 +1092,22 @@
 			"digest": "0d9ebc0d0230f9e8819d6e53ef7b2c6fa37ed790bbc81ddef76c588caff89002",
 			"status": "ok"
 		},
+		"fast/edit/text-probe-blend-italic": {
+			"digest": "4b755336be9749ed3f251c863963d0708cd2adf0b2643076a5c5c03ebffbbe58",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-blend-italic2": {
+			"digest": "5d0ac707c95f49989ba3669abfdd0a4732554c377883783f18f4c774fd25b80a",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-blend-italic2@quarter": {
+			"digest": "becde7f4a5280e79564f0e5876336c3f380c69ff5ee5e3a61b655611748b8351",
+			"status": "ok"
+		},
+		"fast/edit/text-probe-blend-italic@quarter": {
+			"digest": "d53d9222be9461c642700c48117048e171876aedfa38aebf229071c3a8780bd9",
+			"status": "ok"
+		},
 		"fast/edit/text-probe-blend@quarter": {
 			"digest": "31640c39554e30e9579acea35fb4f8aa93cc6b4aca65849d1b74a174c232885a",
 			"status": "ok"
@@ -2780,6 +2796,22 @@
 			"digest": "91505caeba1eb697b3e8f095e60edd930c2a37982d9cf7d3bced375c2869c240",
 			"status": "ok"
 		},
+		"fixtures/edit/text-probe-blend-italic": {
+			"digest": "ff151f539d4b6c8d77c39303dd74deeebbb38c2f761f93ea7a44cadaefee40bd",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-blend-italic2": {
+			"digest": "e4fcb325314cf04e1c1754b90104831d0c83f9bbc64e9225cfb3f364146f5526",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-blend-italic2@quarter": {
+			"digest": "3908e58397b07fe105ff898f941dabb3db576738a82e9fa0634fbb1c531d7b7a",
+			"status": "ok"
+		},
+		"fixtures/edit/text-probe-blend-italic@quarter": {
+			"digest": "dddbe1e314b9e9326ff9071eef578f77d8f851cccdddba1885d96f89d4e3493a",
+			"status": "ok"
+		},
 		"fixtures/edit/text-probe-blend@quarter": {
 			"digest": "185061792eae5e306c2b02f3629c17fede21a58551b769c374faf9f7bfa6f087",
 			"status": "ok"
@@ -4356,6 +4388,14 @@
 			"digest": "1e4ddee2eb20ef727aae4f4b003246d621e5c5fab8ca232f6cccdbd9f8eb7fb5",
 			"status": "ok"
 		},
+		"fixtures/play/text-probe-blend-italic": {
+			"digest": "16a79b2ef0ed8a020fd8cffbe067d50fa542a8c62ecfeab41bd476023b93a21d",
+			"status": "ok"
+		},
+		"fixtures/play/text-probe-blend-italic2": {
+			"digest": "d31e53e8fba10b0b82cce479b8ba48efe1c1d620ef1391ae20a11ac308b16dac",
+			"status": "ok"
+		},
 		"fixtures/play/text-probe-boxwrap": {
 			"digest": "1dc17ee30e3614174318aa7970982209fa5447941fe3d9bb614be01131782b7e",
 			"status": "ok"
@@ -4897,7 +4937,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-01T21:43:40.092Z",
+	"recorded": "2026-12-02T19:13:43.035Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

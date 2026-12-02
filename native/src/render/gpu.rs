@@ -3316,4 +3316,90 @@ mod tests {
         assert!(checked > 1000 && brighter > 10, "{checked} pixels, {brighter} brighter without the ramp");
         Ok(())
     }
+
+    /// An unrotated text layer holds straight colour (text.rs TextQuad::straight) and blends as a 0.747 client blends
+    /// text, round((c A + D (255 - A)) / 255) per glyph pixel: the LAYER kind under BlendMode::Image. Measured on the
+    /// U08 italic probes (synthetic italic and upright glyphs, 245 on (28, 30, 44) and (90, 200, 130) on (180, 60, 40),
+    /// A read from the same glyphs white on black): 100 % of single-glyph pixels, where the premultiplied layer fit 38
+    /// to 58 %. The same layer drawn as a TEXT_QUAD (a magnified text) is premultiplied in the shader, as the
+    /// premultiplied layer was drawn there.
+    #[test]
+    fn a_straight_text_layer_blends_as_a_client_blends_text() -> Result<()> {
+        let mut gpu = match pollster::block_on(GpuRenderer::headless()) {
+            Ok(gpu) => gpu,
+            Err(error) => {
+                eprintln!("skipped: no GPU adapter ({error})");
+                return Ok(());
+            }
+        };
+        let colours = [[245u8, 245, 245], [90, 200, 130]];
+        let alphas = [1u8, 3, 37, 77, 128, 129, 200, 254];
+        let backdrops = [[28u8, 30, 44], [180, 60, 40]];
+        let (w, h) = (alphas.len() as u32, colours.len() as u32);
+        let mut straight = Vec::new();
+        for c in colours {
+            for a in alphas {
+                straight.extend_from_slice(&[c[0], c[1], c[2], a]);
+            }
+        }
+        let premultiplied: Vec<u8> = straight
+            .chunks(4)
+            .flat_map(|p| [0, 1, 2].map(|i| ((p[i] as u32 * p[3] as u32 + 127) / 255) as u8).into_iter().chain([p[3]]))
+            .collect();
+        let upload = |bytes: &[u8]| TextureUpload {
+            id: TextureId(8),
+            revision: 1,
+            format: TextureFormat::Rgba8,
+            class: Default::default(),
+            tiled: None,
+            levels: vec![TextureLevel { width: w, height: h, bytes: bytes.to_vec().into() }],
+        };
+        let image = |blend: BlendMode| DrawBatch {
+            image_slots: [Some(TextureId(8)), None, None, None, None, None, None, None],
+            blend,
+            ..batch()
+        };
+        for d in backdrops {
+            let backdrop = Some([d[0], d[1], d[2], 255]);
+            // The LAYER kind, straight bytes, BlendMode::Image
+            let mut p = packet(&[[0., 0., w as f32, h as f32], [0., 0., w as f32, h as f32], [18., 0., 0., 0.], [0.; 4], [0.; 4]], w, h, image(BlendMode::Image));
+            p.passes[0].clear = backdrop;
+            p.textures.push(upload(&straight));
+            gpu.reset_scene_resources();
+            gpu.render(&p)?;
+            let got = gpu.readback_rgba()?;
+            for (i, px) in straight.chunks(4).enumerate() {
+                for ch in 0..3 {
+                    let (c, a, b) = (px[ch] as u32, px[3] as u32, d[ch] as u32);
+                    let expected = ((c * a + b * (255 - a)) as f64 / 255.0).round() as u8;
+                    assert_eq!(got[i * 4 + ch], expected, "texel {i} channel {ch} over {d:?}");
+                }
+            }
+            // TEXT_QUAD mode 4 at whole pixels: straight bytes with the flag draw as the premultiplied bytes without it
+            let quad = |flag: f32| -> Vec<[f32; 4]> {
+                vec![
+                    [0., 0., w as f32, h as f32],
+                    [0., 0., w as f32, h as f32],
+                    [15., 0., 6., 0.],
+                    [4., 0., 0., 0.],
+                    [0., 255., 1., flag],
+                    [0.; 4],
+                    [1., 0., 0., 1.],
+                    [0., 0., 0., 0.],
+                    [w as f32, h as f32, 0., 0.],
+                ]
+            };
+            let mut drawn = Vec::new();
+            for (bytes, flag) in [(&straight, 1.), (&premultiplied, 0.)] {
+                let mut p = packet(&quad(flag), w, h, image(BlendMode::Premultiplied));
+                p.passes[0].clear = backdrop;
+                p.textures.push(upload(bytes));
+                gpu.reset_scene_resources();
+                gpu.render(&p)?;
+                drawn.push(gpu.readback_rgba()?);
+            }
+            assert_eq!(drawn[0], drawn[1], "over {d:?}");
+        }
+        Ok(())
+    }
 }

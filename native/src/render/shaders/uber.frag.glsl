@@ -1375,10 +1375,12 @@ vec4 kindGroup(ivec2 P, vec2 X) {
 
 // A text quad's image texel (the glyph bitmap with a transparent 1 px border, like the atlas padding),
 // premultiplied bytes: mode 3 tints the glyph coverage with the quad's colour, mode 4 reads the
-// CPU-shaded image (border included)
+// CPU-shaded image (border included), premultiplying a straight one (rec(4).w set: a text layer, text.rs
+// TextQuad::straight) as round(c a / 255)
 ivec4 quadImageTexel(int mode, vec4 h, ivec3 colour, ivec2 ij, ivec2 size) {
 	if (mode == 4) {
-		return toBytes(imageTexel(int(h.y), ivec2(h.zw) + ij, 0));
+		ivec4 t = toBytes(imageTexel(int(h.y), ivec2(h.zw) + ij, 0));
+		return rec(4).w > 0.5 ? ivec4(mulDiv255(ivec4(t.rgb, 0), t.a).rgb, t.a) : t;
 	}
 	if (ij.x < 1 || ij.y < 1 || ij.x > size.x - 2 || ij.y > size.y - 2) {
 		return ivec4(0);
