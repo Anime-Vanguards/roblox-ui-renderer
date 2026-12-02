@@ -682,7 +682,7 @@ impl DrawPreparer {
     }
 
     /// A CanvasGroup nested in a resampled group's texture: its own texture sampled in the outer texture's
-    /// space (texture_group_placement: 8-bit bilinear weights, 12-bit truncation) by the GROUP record
+    /// space (texture_group_placement: 8-bit bilinear weights, the GPU's 16-bit value) by the GROUP record
     /// (straight output, image blend).
     fn texture_group(
         &mut self,

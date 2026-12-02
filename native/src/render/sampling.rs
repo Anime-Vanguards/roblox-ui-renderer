@@ -1,7 +1,7 @@
-//! Studio's measured image sampling (notes/images.md "Measured rules"): 8-bit bilinear weights, 12-bit
-//! truncation floor(v / 255 * 4096) / 4096 (exact on a texel centre), trilinear with an 8-bit LOD fraction and
-//! derivative length max + 0.375 min, 2:1 mips horizontal pass first, Pixelated = nearest mip round(LOD) and
-//! nearest texel (an exact boundary picks the lower texel).
+//! Studio's measured image sampling (notes/images.md "Measured rules" and "The GPU's filter arithmetic"): 8-bit
+//! texel weights split level by level ([`level_weights`]), a 16-bit result ([`filtered`]), trilinear with the LOD's
+//! fraction truncated to 8 bits and the footprint length of [`footprint_length`], 2:1 mips horizontal pass first,
+//! Pixelated = nearest mip round(LOD) and nearest texel (an exact boundary picks the lower texel).
 pub use super::geometry::{alpha8, gpu8, premultiply as premultiply_bytes, quantize, snap_device};
 use std::{collections::HashMap, sync::Arc};
 
@@ -283,19 +283,47 @@ impl TapCache {
     }
 }
 
-/// Returns the low mip level and the 8-bit trilinear weight numerator.
+/// The GPU's fraction of a mip level (of 256) by the top 8 bits of the footprint length's float32 mantissa: its
+/// log2 is this table, not a formula (round(256 log2(1 + (i + 1/2) / 256)) misses 13 of the 256). Read back from this
+/// GPU's sampler, the client's, with explicit gradients over 60,000 footprints from 1 to 64 texels a pixel, square and
+/// long: each top-8-bit step of the mantissa reads one value, the same for every exponent and shape
+/// (notes/images.md "The GPU's filter arithmetic")
+const LOD_FRACTION: [u8; 256] = [
+    0, 2, 4, 5, 6, 8, 9, 11, 12, 13, 15, 16, 18, 19, 20, 22,
+    23, 24, 26, 27, 28, 30, 31, 32, 34, 35, 36, 38, 39, 40, 42, 43,
+    44, 45, 47, 48, 49, 50, 52, 53, 54, 55, 57, 58, 59, 60, 62, 63,
+    64, 65, 66, 68, 69, 70, 71, 72, 74, 75, 76, 77, 78, 79, 81, 82,
+    83, 84, 85, 86, 88, 89, 90, 91, 92, 93, 94, 95, 97, 98, 99, 100,
+    101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116, 117,
+    118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133,
+    135, 136, 137, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+    150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 162, 163, 164,
+    165, 166, 167, 168, 169, 170, 171, 172, 173, 173, 174, 175, 176, 177, 178, 179,
+    180, 181, 181, 182, 183, 184, 185, 186, 187, 188, 188, 189, 190, 191, 192, 193,
+    194, 195, 195, 196, 197, 198, 199, 200, 200, 201, 202, 203, 204, 205, 205, 206,
+    207, 208, 209, 210, 210, 211, 212, 213, 214, 214, 215, 216, 217, 218, 218, 219,
+    220, 221, 222, 222, 223, 224, 225, 226, 226, 227, 228, 229, 229, 230, 231, 232,
+    233, 233, 234, 235, 236, 236, 237, 238, 239, 239, 240, 241, 242, 242, 243, 244,
+    245, 245, 246, 247, 248, 248, 249, 250, 251, 251, 252, 253, 253, 254, 255, 255,
+];
+/// The level below a footprint of 2^`lod` texels a pixel and the 8-bit fraction of the next one the GPU blends in:
+/// the footprint's float32 exponent and [`LOD_FRACTION`] of its mantissa (an explicit level, which only tests and
+/// tools give, would be truncated to 8 bits instead). The level is clamped to the chain
 pub fn mip_levels(count: usize, lod: f64) -> (usize, u16) {
     let last = count.saturating_sub(1);
-    let clamped = (if lod.is_finite() { lod } else { 0.0 })
-        .max(0.0)
-        .min(last as f64);
-    let mut l0 = clamped.floor() as usize;
-    let mut f = ((clamped - l0 as f64) * 256.0 + 0.5).floor() as u16;
-    if f == 256 {
-        l0 += 1;
-        f = 0;
+    if lod.is_nan() || lod <= 0.0 || last == 0 {
+        return (0, 0);
     }
+    let bits = (lod.exp2() as f32).to_bits();
+    let l0 = ((bits >> 23) as i32 - 127).max(0) as usize;
+    let f = LOD_FRACTION[((bits >> 15) & 255) as usize] as u16;
     if l0 >= last { (last, 0) } else { (l0, f) }
+}
+/// A level as the record of a turned image carries it to the shader: the level below and its fraction exactly
+/// (uber.frag.glsl sampleAt reads them back), the footprint being 2^`lod` texels a pixel
+pub fn quantized_lod(lod: f64) -> f64 {
+    let (l0, f) = mip_levels(usize::MAX, lod);
+    l0 as f64 + f as f64 / 256.0
 }
 pub fn pixelated_level(count: usize, lod: f64) -> usize {
     ((lod.max(0.0) + 0.5).floor() as usize).min(count.saturating_sub(1))
@@ -322,20 +350,42 @@ pub fn footprint_length(x: [f64; 2], y: [f64; 2]) -> f64 {
         .max(FOOTPRINT_DIAGONAL * derivative_length(x[0] + y[0], x[1] + y[1]))
         .max(FOOTPRINT_DIAGONAL * derivative_length(x[0] - y[0], x[1] - y[1]))
 }
-pub fn truncate_sample(value: f64) -> f64 {
-    (value * (4096.0 / 255.0)).floor() / 4096.0
+/// [`footprint_length`] of a turned quad as the GPU takes it: each change a float32 with 9 fraction bits, truncated
+/// (explicit gradients turned at random: 97 % of 60,000 levels exact against 77 % unrounded; image-rotation's pixels
+/// unlike a client's 5,513 -> 1,255 at 1x; notes/images.md "The GPU's filter arithmetic"). A fringe strip's own level
+/// (images.rs rotated_fringe_lod) keeps the exact changes: truncated, image-probe-rotfringe read further from a client
+pub fn turned_footprint_length(x: [f64; 2], y: [f64; 2]) -> f64 {
+    let nine = |v: f64| f32::from_bits((v as f32).to_bits() & !((1 << 14) - 1)) as f64;
+    footprint_length(x.map(nine), y.map(nine))
+}
+/// The weights, of 256 in all over a sample's texels, of the four texels of one mip level whose share is `g` (256
+/// for one level; 256 - f and f for the two of a trilinear sample), from the 8-bit weights `wx` and `wy` of its right
+/// column and bottom row: [top left, top right, bottom left, bottom right]. The GPU splits the share by column, then
+/// each column by row, rounding one part of each split (halves up) and giving the other the rest: the right column
+/// takes round(g wx / 256), the left column's top texel round(left (256 - wy) / 256), the right column's bottom
+/// texel round(right wy / 256). Read back from this GPU's sampler, the client's: 200,000 random 2D samples and
+/// 100,000 trilinear ones match bit for bit, where exact products (the former model) matched 4 % and 1 %
+/// (notes/images.md "The GPU's filter arithmetic")
+#[inline(always)]
+pub fn level_weights(g: i32, wx: i32, wy: i32) -> [i32; 4] {
+    let right = (g * wx + 128) >> 8;
+    let left = g - right;
+    let top_left = (left * (256 - wy) + 128) >> 8;
+    let bottom_right = (right * wy + 128) >> 8;
+    [top_left, right - bottom_right, left - top_left, bottom_right]
+}
+/// The filtered value of a sample whose texels weigh `sum` (bytes times [`level_weights`], 256 in all): the GPU's
+/// filter returns a 16-bit unorm, round(257 sum / 256) / 65535 (a texel centre is exactly its byte / 255)
+#[inline(always)]
+pub fn filtered(sum: i32) -> f32 {
+    ((((sum as u32) * 257 + 128) >> 8) as f64 / 65535.0) as f32
 }
 
-fn bilinear(level: &MipLevel, x: [f32; 4], y: [f32; 4], channel: usize) -> f64 {
+fn level_sum(level: &MipLevel, x: [f32; 4], y: [f32; 4], g: i32, channel: usize) -> i32 {
     let (xa, xb, ya, yb) = (x[0] as usize, x[1] as usize, y[0] as usize, y[1] as usize);
-    let (ax, ay) = (x[2] as f64 / 256.0, y[2] as f64 / 256.0);
-    let a = level.data[(ya * level.width + xa) * 4 + channel] as f64;
-    let b = level.data[(ya * level.width + xb) * 4 + channel] as f64;
-    let c = level.data[(yb * level.width + xa) * 4 + channel] as f64;
-    let d = level.data[(yb * level.width + xb) * 4 + channel] as f64;
-    let top = a + (b - a) * ax;
-    let bottom = c + (d - c) * ax;
-    top + (bottom - top) * ay
+    let w = level_weights(g, x[2] as i32, y[2] as i32);
+    let at = |x: usize, y: usize| level.data[(y * level.width + x) * 4 + channel] as i32;
+    at(xa, ya) * w[0] + at(xb, ya) * w[1] + at(xa, yb) * w[2] + at(xb, yb) * w[3]
 }
 
 /// Pixel regions at least this large are sampled on the shared worker pool.
@@ -444,11 +494,8 @@ pub fn sample_quad_region(
     } else {
         None
     };
-    // Tap tables as byte offsets and 8-bit weights (bilinear4's index arithmetic, done once per
-    // column / row). The bilinear value is exactly V / 65536 for the integer
-    // V = (a * 256 + (b - a) * wx) * 256 + (bottom - top) * wy (weights k / 256, texels bytes: every
-    // step of the f64 formula is exact), and the mip blend exactly (V0 * 256 + (V1 - V0) * f) / 2^24,
-    // so both are computed in integers and converted once for truncate_sample.
+    // Tap tables as byte offsets and 8-bit weights (the index arithmetic, done once per column / row); each
+    // pixel's texels are weighed by level_weights and its value is the filter's 16-bit one (filtered).
     struct Axis {
         a: usize,
         b: usize,
@@ -476,19 +523,14 @@ pub fn sample_quad_region(
     let tables1 = second
         .as_ref()
         .map(|(l, xx, yy)| (columns(xx), rows_of(yy, l.width), &l.data));
+    /// The level's four texels weighed for a share `g` of the sample (level_weights), per channel
     #[inline(always)]
-    fn lerp4(data: &[u8], row: &Axis, col: &Axis) -> [i32; 4] {
+    fn weigh4(data: &[u8], row: &Axis, col: &Axis, g: i32) -> [i32; 4] {
         let (ia, ib, ic, id) = (row.a + col.a, row.a + col.b, row.b + col.a, row.b + col.b);
         let (pa, pb, pc, pd) = (&data[ia..ia + 4], &data[ib..ib + 4], &data[ic..ic + 4], &data[id..id + 4]);
-        std::array::from_fn(|c| {
-            let (a, b, cc, e) = (pa[c] as i32, pb[c] as i32, pc[c] as i32, pd[c] as i32);
-            let top = a * 256 + (b - a) * col.w;
-            let bottom = cc * 256 + (e - cc) * col.w;
-            top * 256 + (bottom - top) * row.w
-        })
+        let w = level_weights(g, col.w, row.w);
+        std::array::from_fn(|c| pa[c] as i32 * w[0] + pb[c] as i32 * w[1] + pc[c] as i32 * w[2] + pd[c] as i32 * w[3])
     }
-    const TO_UNIT16: f64 = 1.0 / 65536.0;
-    const TO_UNIT24: f64 = 1.0 / 16777216.0;
     let fill_row = |j: usize, row: &mut [f32]| {
         if quad.pixelated {
             for i in x0..x1 {
@@ -506,28 +548,20 @@ pub fn sample_quad_region(
             Some((cols1, rows1, data1)) => {
                 let r1 = &rows1[j - y0];
                 let data1: &[u8] = data1;
-                let f = fraction as i64;
+                let f = fraction as i32;
                 for (k, out) in row.chunks_exact_mut(4).enumerate() {
-                    let p0 = lerp4(data0, r0, &cols0[k]);
-                    let p1 = lerp4(data1, r1, &cols1[k]);
+                    let p0 = weigh4(data0, r0, &cols0[k], 256 - f);
+                    let p1 = weigh4(data1, r1, &cols1[k], f);
                     for c in 0..4 {
-                        let blended = p0[c] as i64 * 256 + (p1[c] as i64 - p0[c] as i64) * f;
-                        out[c] = truncate_sample(blended as f64 * TO_UNIT24) as f32;
+                        out[c] = filtered(p0[c] + p1[c]);
                     }
                 }
             }
             None => {
                 for (k, out) in row.chunks_exact_mut(4).enumerate() {
-                    let col = &cols0[k];
-                    let p0 = lerp4(data0, r0, col);
-                    if col.w == 0 && r0.w == 0 {
-                        for c in 0..4 {
-                            out[c] = ((p0[c] as f64 * TO_UNIT16) / 255.0) as f32;
-                        }
-                    } else {
-                        for c in 0..4 {
-                            out[c] = truncate_sample(p0[c] as f64 * TO_UNIT16) as f32;
-                        }
+                    let p0 = weigh4(data0, r0, &cols0[k], 256);
+                    for c in 0..4 {
+                        out[c] = filtered(p0[c]);
                     }
                 }
             }
@@ -564,28 +598,21 @@ pub fn sample_at(
     } else {
         mip_levels(levels.len(), lod)
     };
-    let at = |level: &MipLevel, c: usize| {
-        if pixelated {
-            let x = fix_index((u * level.width as f64).ceil() - 1.0, level.width, wrap);
-            let y = fix_index((v * level.height as f64).ceil() - 1.0, level.height, wrap);
-            level.data[(y * level.width + x) * 4 + c] as f64 / 255.0
-        } else {
-            let x = bilinear_tap_at(u * level.width as f64, level.width, wrap);
-            let y = bilinear_tap_at(v * level.height as f64, level.height, wrap);
-            bilinear(level, x, y, c)
-        }
+    if pixelated {
+        let level = &levels[l0];
+        let x = fix_index((u * level.width as f64).ceil() - 1.0, level.width, wrap);
+        let y = fix_index((v * level.height as f64).ceil() - 1.0, level.height, wrap);
+        return std::array::from_fn(|c| (level.data[(y * level.width + x) * 4 + c] as f64 / 255.0) as f32);
+    }
+    let weighed = |level: &MipLevel, g: i32, c: usize| {
+        let x = bilinear_tap_at(u * level.width as f64, level.width, wrap);
+        let y = bilinear_tap_at(v * level.height as f64, level.height, wrap);
+        level_sum(level, x, y, g, c)
     };
     std::array::from_fn(|c| {
-        let p0 = at(&levels[l0], c);
-        if pixelated {
-            p0 as f32
-        } else {
-            truncate_sample(if f > 0 {
-                p0 + (at(&levels[l0 + 1], c) - p0) * f as f64 / 256.0
-            } else {
-                p0
-            }) as f32
-        }
+        let f = f as i32;
+        let near = weighed(&levels[l0], 256 - f, c);
+        filtered(if f > 0 { near + weighed(&levels[l0 + 1], f, c) } else { near })
     })
 }
 
@@ -750,8 +777,8 @@ mod region_tests {
 mod integer_sampling_tests {
     use super::*;
 
-    /// The former per-channel f64 evaluation of sample_quad_region's pixels (bilinear, mip blend,
-    /// truncate_sample), for comparison with the integer one
+    /// sample_quad_region's pixels evaluated one by one (level_sum per channel and level, then filtered), for
+    /// comparison with its tables
     fn reference(levels: &[MipLevel], w: usize, h: usize, quad: SampleQuad, grid: SamplingGrid) -> Vec<f32> {
         let (l0, fraction) = mip_levels(levels.len(), quad.lod);
         let level = &levels[l0];
@@ -759,23 +786,53 @@ mod integer_sampling_tests {
         let ty = |l: &MipLevel| taps(false, h, quad.v0, quad.v1, l.height, quad.wrap, grid.off_y, grid.span_y);
         let (xs, ys) = (tx(level), ty(level));
         let second = (fraction > 0).then(|| (&levels[l0 + 1], tx(&levels[l0 + 1]), ty(&levels[l0 + 1])));
+        let f = fraction as i32;
         let mut out = vec![0.0; w * h * 4];
         for j in 0..h {
             for i in 0..w {
                 for c in 0..4 {
-                    let p0 = bilinear(level, xs[i], ys[j], c);
-                    let value = if let Some((l, xx, yy)) = &second {
-                        truncate_sample(p0 + (bilinear(l, xx[i], yy[j], c) - p0) * fraction as f64 / 256.0)
-                    } else if xs[i][2] == 0.0 && ys[j][2] == 0.0 {
-                        p0 / 255.0
-                    } else {
-                        truncate_sample(p0)
-                    };
-                    out[(j * w + i) * 4 + c] = value as f32;
+                    let mut sum = level_sum(level, xs[i], ys[j], 256 - f, c);
+                    if let Some((l, xx, yy)) = &second {
+                        sum += level_sum(l, xx[i], yy[j], f, c);
+                    }
+                    out[(j * w + i) * 4 + c] = filtered(sum);
                 }
             }
         }
         out
+    }
+
+    /// The GPU's own answers (this PC's, the client's: notes/images.md "The GPU's filter arithmetic"), one channel:
+    /// (level 0's texels top left, top right, bottom left, bottom right, its weights across and down; level 1's the
+    /// same; the LOD fraction; the 16-bit value read back). The first two are 2D samples whose weight products sit on
+    /// a half (wx wy / 256 = k + 1/2), where the GPU rounds the top left and bottom right weights up; the others are
+    /// trilinear. The former model (exact products, 12-bit truncation) read 29,264, 34,191, 40,143, 14,928 and 49,279 (as 16-bit values)
+    #[test]
+    fn samples_are_weighed_as_the_gpu_weighs_them() {
+        type Level = ([i32; 4], i32, i32);
+        let cases: [(Level, Level, i32, u32); 5] = [
+            (([22, 227, 108, 114], 128, 201), ([0; 4], 0, 0), 0, 29173),
+            (([172, 83, 162, 121], 176, 248), ([0; 4], 0, 0), 0, 34229),
+            (([96, 219, 250, 225], 108, 16), ([214, 187, 122, 122], 118, 72), 26, 40112),
+            (([46, 88, 9, 240], 106, 194), ([88, 36, 255, 162], 245, 33), 234, 14907),
+            (([131, 175, 193, 192], 58, 174), ([248, 202, 107, 251], 221, 23), 117, 49318),
+        ];
+        for ((t0, x0, y0), (t1, x1, y1), f, read) in cases {
+            let weigh = |t: [i32; 4], wx, wy, g| -> i32 {
+                let w = level_weights(g, wx, wy);
+                (0..4).map(|k| t[k] * w[k]).sum()
+            };
+            let sum = weigh(t0, x0, y0, 256 - f) + weigh(t1, x1, y1, f);
+            assert_eq!(filtered(sum), (read as f64 / 65535.0) as f32, "{t0:?} {f}");
+        }
+        // 2D weights tied on a half: [top left, top right, bottom left, bottom right]
+        assert_eq!(level_weights(256, 128, 201), [28, 27, 100, 101]);
+        // A texel centre is the byte itself
+        assert_eq!(filtered(77 * 256), (77.0f64 / 255.0) as f32);
+        // A level's fraction is the GPU's table of the footprint's mantissa: 4 (1 + 61.5 / 256) texels a pixel is level 2
+        // and 79 / 256 of level 3, where 256 log2 of the mantissa is 79.6; below a texel a pixel, level 0 alone
+        assert_eq!(mip_levels(8, (4.0f64 * (1.0 + 61.5 / 256.0)).log2()), (2, 79));
+        assert_eq!(mip_levels(8, 0.5f64.log2()), (0, 0));
     }
 
     #[test]

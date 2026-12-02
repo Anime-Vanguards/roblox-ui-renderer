@@ -595,17 +595,35 @@ impl DrawPreparer {
             self.packet.texels[start + 6] = [rel[0][0], rel[0][1], rel[1][0], rel[1][1]];
             self.packet.texels[start + 9] = [rel[2][0], rel[2][1], rel[3][0], rel[3][1]];
         }
+        // The strips' levels, quantized: (top, right) then (bottom, left), each edge's first and second triangle
+        // (images.rs strip_lod; uber.frag.glsl fringeLod picks one), from the first quad's texels (a record with a strip
+        // holds one quad)
+        let density = [
+            size[0] * (quads[0].u1 - quads[0].u0).abs() / (quads[0].x1 - quads[0].x0),
+            size[1] * (quads[0].v1 - quads[0].v0).abs() / (quads[0].y1 - quads[0].y0),
+        ];
+        let strip = |edge: usize, first: bool| {
+            super::sampling::quantized_lod(super::images::strip_lod(edge, first, bounds, density, inv))
+        };
+        let strips = [
+            [strip(0, true), strip(0, false), strip(1, true), strip(1, false)],
+            [strip(2, true), strip(2, false), strip(3, true), strip(3, false)],
+        ];
+        let count = quads.len();
         for q in quads {
             let su = size[0] * (q.u1 - q.u0) / (q.x1 - q.x0);
             let sv = size[1] * (q.v1 - q.v0) / (q.y1 - q.y0);
-            let rho = super::sampling::footprint_length(
+            let rho = super::sampling::turned_footprint_length(
                 [inv[0] * su, inv[1] * sv],
                 [inv[2] * su, inv[3] * sv],
             );
             self.push([q.x0, q.y0, q.x1, q.y1]);
             self.push([q.u0, q.v0, q.u1, q.v1]);
-            self.push([rho.log2(), q.wrap as u8 as f64, q.unrounded as u8 as f64, 0.]);
+            self.push([super::sampling::quantized_lod(rho.log2()), q.wrap as u8 as f64, q.unrounded as u8 as f64, 0.]);
         }
+        debug_assert_eq!(self.packet.texels.len() - start, 14 + 3 * count);
+        self.push(strips[0]);
+        self.push(strips[1]);
         // Which strip owns a pixel centre on a corner's mitre line (uber.frag.glsl ownedLocal): the left or right
         // edge's when it lies to the right of the line on the screen, or straight below it. From the line that
         // strip lies towards (ox, -oy) in local space, (ox, oy) the corner's outward directions
@@ -1264,7 +1282,8 @@ mod tests {
     #[test]
     fn a_turned_slice_is_a_turned_quad_per_part() {
         let node = serde_json::json!({"image": {"scaleType": "Slice", "sliceCenter": [2, 2, 14, 14], "color": [1, 1, 1]}});
-        // Each IMAGE_ROTATED record: its kind in texel 2, its bounds in texel 5, its quad count in texel 7
+        // Each IMAGE_ROTATED record: its kind in texel 2, its bounds in texel 5, its quad count in texel 7, then 14
+        // texels, 3 a quad and the strips' 2
         let records = |draw: &DrawPreparer| -> Vec<([f32; 4], usize)> {
             let t = &draw.packet.texels;
             let mut at = 64;
@@ -1273,7 +1292,7 @@ mod tests {
                 assert_eq!(t[at + 2][0], 7.);
                 let count = t[at + 7][1] as usize;
                 out.push((t[at + 5], count));
-                at += 14 + 3 * count;
+                at += 16 + 3 * count;
             }
             out
         };

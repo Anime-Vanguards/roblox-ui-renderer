@@ -1162,16 +1162,26 @@ pub fn rotated_fringe_lod(lx: f64, ly: f64, b: [f64; 4], density: [f64; 2], inv:
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     let (dt, dr, db, dl) = (b[1] - ly, lx - b[2], ly - b[3], b[0] - lx);
     let d = dt.max(dr).max(db).max(dl);
-    let (gx, gy) = if d == dt || d == db {
+    if d == dt || d == db {
         let t = if d == dt { lx - b[0] } else { b[2] - lx };
-        let first = t < w - d * (w + 1.0);
-        let s = density[0] * if first { 1.0 } else { w / (w + 2.0) };
-        (s, if (d == dt) == first { -s } else { s })
+        strip_lod(if d == dt { 0 } else { 2 }, t < w - d * (w + 1.0), b, density, inv)
     } else {
         let t = if d == dr { ly - b[1] } else { b[3] - ly };
-        let first = t < h - d * (h + 1.0);
+        strip_lod(if d == dr { 1 } else { 3 }, t < h - d * (h + 1.0), b, density, inv)
+    }
+}
+
+/// The level of the strip along `edge` (0 top, 1 right, 2 bottom, 3 left) of a turned quad with bounds `b`, in its
+/// first triangle or its second (rotated_fringe_lod): one value per edge and triangle, so a turned image's record
+/// carries the eight quantized (image_records.rs turned_quads_record, uber.frag.glsl fringeLod)
+pub fn strip_lod(edge: usize, first: bool, b: [f64; 4], density: [f64; 2], inv: [f64; 6]) -> f64 {
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let (gx, gy) = if matches!(edge, 0 | 2) {
+        let s = density[0] * if first { 1.0 } else { w / (w + 2.0) };
+        (s, if (edge == 0) == first { -s } else { s })
+    } else {
         let s = density[1] * if first { 1.0 } else { h / (h + 2.0) };
-        (s, if (d == dr) == first { s } else { -s })
+        (s, if (edge == 1) == first { s } else { -s })
     };
     super::sampling::footprint_length(
         [gx * inv[0] + gy * inv[1], 0.0],
@@ -1246,7 +1256,7 @@ fn rotated_image(
     let lods: Vec<f64> = densities
         .iter()
         .map(|[su, sv]| {
-            super::sampling::footprint_length([inv[0] * su, inv[1] * sv], [inv[2] * su, inv[3] * sv])
+            super::sampling::turned_footprint_length([inv[0] * su, inv[1] * sv], [inv[2] * su, inv[3] * sv])
                 .log2()
         })
         .collect();

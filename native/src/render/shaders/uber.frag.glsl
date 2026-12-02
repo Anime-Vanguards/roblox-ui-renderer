@@ -807,25 +807,100 @@ vec4 kindStroke(ivec2 P, vec2 X) {
 	return fromBytes(ivec4(mulDiv255(ivec4(rgb, 255), a8).rgb, a8));
 }
 
+// Correctly rounded float32 division x / y for x >= 0, y > 0 (normal numbers), as the CPU's
+// f32 x / y: long division of the 24-bit mantissas (the GPU's own division is approximate)
+float divRN(float x, float y) {
+	if (!(x > 0.0)) {
+		return 0.0;
+	}
+	uint bx = floatBitsToUint(x), by = floatBitsToUint(y);
+	int e = int(bx >> 23) - int(by >> 23);
+	uint mx = (bx & 0x7FFFFFu) | 0x800000u, my = (by & 0x7FFFFFu) | 0x800000u;
+	if (mx < my) {
+		mx <<= 1;
+		e -= 1;
+	}
+	// mx / my in [1, 2): the leading bit, then 24 more (23 fraction bits and a rounding bit)
+	uint r = mx - my, q = 1u;
+	for (int i = 0; i < 3; i++) {
+		r <<= 8;
+		uint digit = r / my;
+		r -= digit * my;
+		q = (q << 8) | digit;
+	}
+	uint mantissa = q >> 1;
+	if ((q & 1u) != 0u && (r != 0u || (mantissa & 1u) != 0u)) {
+		mantissa += 1u;
+		if (mantissa == 0x1000000u) {
+			mantissa >>= 1;
+			e += 1;
+		}
+	}
+	return uintBitsToFloat(uint(e + 127) << 23 | (mantissa & 0x7FFFFFu));
+}
+
 // Image sampling (as sampling.rs sample_quad_region): taps per column / row are precomputed on the CPU (exact
-// float64 geometry), the bilinear and trilinear arithmetic runs on integers (8-bit weights, 12-bit
-// truncation floor(v / 255 * 4096)).
+// float64 geometry), the filter's arithmetic runs on integers as the GPU's does (sampling.rs level_weights and
+// filtered: notes/images.md "The GPU's filter arithmetic").
 ivec4 fetchBytes(int slot, ivec2 p, int lod) {
 	return toBytes(imageTexel(slot, p, lod));
 }
 
-// Bilinear value in 1/65536 units per channel; exact is set when both weights are 0
-ivec4 bilinear(int slot, int lod, vec4 tx, vec4 ty, out bool exact) {
-	int wx = int(tx.z), wy = int(ty.z);
-	ivec4 a = fetchBytes(slot, ivec2(tx.x, ty.x), lod);
-	// A zero weight multiplies its texels by 0: skip fetching them
-	ivec4 b = wx > 0 ? fetchBytes(slot, ivec2(tx.y, ty.x), lod) : ivec4(0);
-	ivec4 c = wy > 0 ? fetchBytes(slot, ivec2(tx.x, ty.y), lod) : ivec4(0);
-	ivec4 d = wx > 0 && wy > 0 ? fetchBytes(slot, ivec2(tx.y, ty.y), lod) : ivec4(0);
-	ivec4 top = a * (256 - wx) + b * wx;
-	ivec4 bottom = c * (256 - wx) + d * wx;
-	exact = wx == 0 && wy == 0;
-	return top * (256 - wy) + bottom * wy;
+// The texel weights of a level whose share of the sample is g (of 256), from its 8-bit weights across and down:
+// (top left, top right, bottom left, bottom right) as sampling.rs level_weights splits them
+ivec4 levelWeights(int g, int wx, int wy) {
+	int right = (g * wx + 128) >> 8;
+	int left = g - right;
+	int topLeft = (left * (256 - wy) + 128) >> 8;
+	int bottomRight = (right * wy + 128) >> 8;
+	return ivec4(topLeft, right - bottomRight, left - topLeft, bottomRight);
+}
+
+// Four texels weighed by levelWeights, per channel
+ivec4 weighed(ivec4 w, ivec4 a, ivec4 b, ivec4 c, ivec4 d) {
+	return a * w.x + b * w.y + c * w.z + d * w.w;
+}
+
+// A level's texels weighed for a share g of the sample (sum of bytes times weights, per channel); a texel whose
+// weight is 0 is not fetched
+ivec4 levelSum(int slot, int lod, vec4 tx, vec4 ty, int g) {
+	ivec4 w = levelWeights(g, int(tx.z), int(ty.z));
+	ivec4 a = w.x != 0 ? fetchBytes(slot, ivec2(tx.x, ty.x), lod) : ivec4(0);
+	ivec4 b = w.y != 0 ? fetchBytes(slot, ivec2(tx.y, ty.x), lod) : ivec4(0);
+	ivec4 c = w.z != 0 ? fetchBytes(slot, ivec2(tx.x, ty.y), lod) : ivec4(0);
+	ivec4 d = w.w != 0 ? fetchBytes(slot, ivec2(tx.y, ty.y), lod) : ivec4(0);
+	return weighed(w, a, b, c, d);
+}
+
+// A 16-bit unorm value k / 65535 as the float32 nearest to it, from integers: k / 65535 is 65537 k / 2^32 plus a
+// positive tail under one unit of 65537 k, so 65537 k rounded to 24 bits with ties up (exact for every k)
+float unorm16(int k) {
+	uint n = uint(k) * 65537u;
+	if (n == 0u) {
+		return 0.0;
+	}
+	int p = findMSB(n);
+	uint m;
+	if (p > 23) {
+		int shift = p - 23;
+		m = n >> uint(shift);
+		if ((n & ((1u << uint(shift)) - 1u)) >= (1u << uint(shift - 1))) {
+			m += 1u;
+		}
+		if (m == 0x1000000u) {
+			m >>= 1u;
+			p += 1;
+		}
+	} else {
+		m = n << uint(23 - p);
+	}
+	return uintBitsToFloat(uint(p + 95) << 23 | (m & 0x7FFFFFu));
+}
+
+// The filter's 16-bit value, round(257 sum / 256) / 65535 (sampling.rs filtered)
+vec4 filtered(ivec4 sum) {
+	ivec4 k = (sum * 257 + 128) >> 8;
+	return vec4(unorm16(k.r), unorm16(k.g), unorm16(k.b), unorm16(k.a));
 }
 
 // Straight colour and alpha of an image pixel before quantization (the sampled texel, as images.rs shade takes it)
@@ -865,20 +940,12 @@ vec4 sampleImageQuad(ivec2 P, out bool ok) {
 		return vec4(byteFloat(k.r), byteFloat(k.g), byteFloat(k.b), byteFloat(k.a));
 	}
 	vec4 tx0 = rec(int(taps.x) + ij.x), ty0 = rec(int(taps.y) + ij.y);
-	bool exact;
-	ivec4 v0 = bilinear(slot, l0, tx0, ty0, exact);
+	ivec4 sum = levelSum(slot, l0, tx0, ty0, 256 - f);
 	if (f > 0) {
 		vec4 tx1 = rec(int(taps.z) + ij.x), ty1 = rec(int(taps.w) + ij.y);
-		bool unused;
-		ivec4 v1 = bilinear(slot, l0 + 1, tx1, ty1, unused);
-		uvec4 V = uvec4(v0) * uint(256 - f) + uvec4(v1) * uint(f);
-		return vec4(V / 1044480u) / 4096.0;
+		sum += levelSum(slot, l0 + 1, tx1, ty1, f);
 	}
-	if (exact) {
-		ivec4 k = v0 / 65536;
-		return vec4(byteFloat(k.r), byteFloat(k.g), byteFloat(k.b), byteFloat(k.a));
-	}
-	return vec4(v0 / 4080) / 4096.0;
+	return filtered(sum);
 }
 
 // UIGradient multipliers for images (images.rs GradientSampler): block (gx, gy, g0, 0), (colour keys,
@@ -995,10 +1062,6 @@ ivec2 fixIndex(ivec2 i, ivec2 n, bool wrap) {
 	return wrap ? ivec2(wrapIndex(i.x, n.x), wrapIndex(i.y, n.y)) : clamp(i, ivec2(0), n - 1);
 }
 
-float truncate12(float v) {
-	return floor(v * (4096.0 / 255.0)) / 4096.0;
-}
-
 // `strip`: the sample lies on an edge line of the quad, where a Pixelated texel boundary is a tie the point sampler
 // gives to the texel above it (kindImageRotated)
 vec4 sampleAt(int slot, int levels, vec2 uv, float lod, bool wrap, bool pixelated, bool strip) {
@@ -1011,16 +1074,13 @@ vec4 sampleAt(int slot, int levels, vec2 uv, float lod, bool wrap, bool pixelate
 	float last = float(levels - 1);
 	float clamped = clamp(lod, 0.0, last);
 	int l0 = int(floor(clamped));
-	int f = int(floor((clamped - float(l0)) * 256.0 + 0.5));
-	if (f == 256) {
-		l0 += 1;
-		f = 0;
-	}
+	// The LOD's fraction truncated to 8 bits (sampling.rs mip_levels)
+	int f = int(floor((clamped - float(l0)) * 256.0));
 	if (l0 >= levels - 1) {
 		l0 = levels - 1;
 		f = 0;
 	}
-	vec4 result = vec4(0.0);
+	ivec4 sum = ivec4(0);
 	for (int k = 0; k < 2; k++) {
 		int level = l0 + k;
 		if (k == 1 && f == 0) {
@@ -1040,11 +1100,9 @@ vec4 sampleAt(int slot, int levels, vec2 uv, float lod, bool wrap, bool pixelate
 		}
 		ivec2 i0 = fixIndex(base, size, wrap), i1 = fixIndex(base + 1, size, wrap);
 		vec4 tx = vec4(i0.x, i1.x, w.x, 0.0), ty = vec4(i0.y, i1.y, w.y, 0.0);
-		bool unused;
-		vec4 v = vec4(bilinear(slot, level, tx, ty, unused)) / 65536.0;
-		result = k == 0 ? v : result + (v - result) * (float(f) / 256.0);
+		sum += levelSum(slot, level, tx, ty, k == 0 ? 256 - f : f);
 	}
-	return vec4(truncate12(result.r), truncate12(result.g), truncate12(result.b), truncate12(result.a));
+	return filtered(sum);
 }
 
 float rotatedCoverage(vec2 p, vec2 halfSize, bool rounded, vec4 radii, vec4 m) {
@@ -1116,28 +1174,21 @@ vec2 fringeSample(vec2 l, vec4 b) {
 	return vec2(b.x, b.w - fringeAlong(b.w - l.y, H, d) * H);
 }
 
-// The mip level of a fringe pixel (images.rs rotated_fringe_lod): the strip triangle's texture coordinate does
-// not change across the edge and runs along it as fringeAlong lays it, so a pixel spans the edge's texels
-// (density: texels a local px along x and y) along one diagonal of the frame; the longest of across, down and
-// the two screen diagonals at 11/16 (sampling.rs footprint_length)
-float fringeLod(vec2 l, vec4 b, vec2 density, vec4 m) {
+// The mip level of a fringe pixel (images.rs rotated_fringe_lod): its strip triangle's, one per edge and triangle,
+// which the record carries quantized as the GPU takes it (images.rs strip_lod): (top, right) and (bottom, left), each
+// edge's first triangle then its second
+float fringeLod(vec2 l, vec4 b, vec4 topRight, vec4 bottomLeft) {
 	float W = b.z - b.x, H = b.w - b.y;
 	float dt = b.y - l.y, dr = l.x - b.z, db = l.y - b.w, dl = b.x - l.x;
 	float d = max(max(dt, dr), max(db, dl));
-	vec2 g;
 	if (d == dt || d == db) {
 		float t = d == dt ? l.x - b.x : b.z - l.x;
 		bool first = t < W - d * (W + 1.0);
-		float s = density.x * (first ? 1.0 : W / (W + 2.0));
-		g = vec2(s, (d == dt) == first ? -s : s);
-	} else {
-		float t = d == dr ? l.y - b.y : b.w - l.y;
-		bool first = t < H - d * (H + 1.0);
-		float s = density.y * (first ? 1.0 : H / (H + 2.0));
-		g = vec2(s, (d == dr) == first ? s : -s);
+		return d == dt ? (first ? topRight.x : topRight.y) : (first ? bottomLeft.x : bottomLeft.y);
 	}
-	float across = g.x * m.x + g.y * m.y, down = g.x * m.z + g.y * m.w;
-	return log2(max(max(abs(across), abs(down)), 0.6875 * max(abs(across + down), abs(across - down))));
+	float t = d == dr ? l.y - b.y : b.w - l.y;
+	bool first = t < H - d * (H + 1.0);
+	return d == dr ? (first ? topRight.z : topRight.w) : (first ? bottomLeft.z : bottomLeft.w);
 }
 
 // A pixel centre on the mitre line of a turned quad's corner, where the anti-aliasing strips of two edges meet,
@@ -1233,7 +1284,7 @@ vec4 kindImageRotated(ivec2 P, vec2 X) {
 	vec2 uvp = uv.xy + t * (uv.zw - uv.xy);
 	float lod = qs.x;
 	if (fringe) {
-		lod = fringeLod(l, bounds, vec2(imageSize(slot, 0)) * abs(uv.zw - uv.xy) / (qb.zw - qb.xy), m);
+		lod = fringeLod(l, bounds, rec(14 + count * 3), rec(15 + count * 3));
 	}
 	// A Pixelated strip on a texel boundary (an ImageRect crop, a tile's end, a 9-slice's seam) takes the texel above
 	// the boundary, as a client's point sampler does: past a right or bottom edge, its own on a left or top one
@@ -1272,38 +1323,6 @@ bool selectionAllowsAt(int at, vec2 X) {
 	return mode == 1 ? !inside : inside;
 }
 
-// Correctly rounded float32 division x / y for x >= 0, y > 0 (normal numbers), as the CPU's
-// f32 x / y: long division of the 24-bit mantissas (the GPU's own division is approximate)
-float divRN(float x, float y) {
-	if (!(x > 0.0)) {
-		return 0.0;
-	}
-	uint bx = floatBitsToUint(x), by = floatBitsToUint(y);
-	int e = int(bx >> 23) - int(by >> 23);
-	uint mx = (bx & 0x7FFFFFu) | 0x800000u, my = (by & 0x7FFFFFu) | 0x800000u;
-	if (mx < my) {
-		mx <<= 1;
-		e -= 1;
-	}
-	// mx / my in [1, 2): the leading bit, then 24 more (23 fraction bits and a rounding bit)
-	uint r = mx - my, q = 1u;
-	for (int i = 0; i < 3; i++) {
-		r <<= 8;
-		uint digit = r / my;
-		r -= digit * my;
-		q = (q << 8) | digit;
-	}
-	uint mantissa = q >> 1;
-	if ((q & 1u) != 0u && (r != 0u || (mantissa & 1u) != 0u)) {
-		mantissa += 1u;
-		if (mantissa == 0x1000000u) {
-			mantissa >>= 1;
-			e += 1;
-		}
-	}
-	return uintBitsToFloat(uint(e + 127) << 23 | (mantissa & 0x7FFFFFu));
-}
-
 
 // GROUP (groups.rs composite_group, texture_group: an axis-aligned CanvasGroup's shaded texture as a straight
 // layer, output straight for the image blend, which blends it once as Studio does): rect in
@@ -1329,7 +1348,8 @@ vec4 kindGroup(ivec2 P, vec2 X) {
 		b.y = int(tap.y);
 		wy = int(tap.z);
 	}
-	// Texture sample: a texel centre keeps byte / 255, a filtered one is truncated to 12 bits
+	// Texture sample: a texel centre keeps byte / 255, a filtered one is the GPU's 16-bit value (levelWeights,
+	// filtered: notes/images.md "The GPU's filter arithmetic")
 	ivec4 t00 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), a, 0));
 	vec4 s;
 	if (wx == 0 && wy == 0) {
@@ -1338,8 +1358,7 @@ vec4 kindGroup(ivec2 P, vec2 X) {
 		ivec4 t10 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(b.x, a.y), 0));
 		ivec4 t01 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(a.x, b.y), 0));
 		ivec4 t11 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), b, 0));
-		ivec4 V = (t00 * (256 - wx) + t10 * wx) * (256 - wy) + (t01 * (256 - wx) + t11 * wx) * wy;
-		s = vec4(V / 4080) / 4096.0;
+		s = filtered(weighed(levelWeights(256, wx, wy), t00, t10, t01, t11));
 	}
 	if (!(s.a > 0.0)) {
 		DISCARD
