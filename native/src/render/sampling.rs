@@ -374,11 +374,23 @@ pub fn level_weights(g: i32, wx: i32, wy: i32) -> [i32; 4] {
     let bottom_right = (right * wy + 128) >> 8;
     [top_left, right - bottom_right, left - top_left, bottom_right]
 }
+const INV_65535: f64 = 1.0 / 65535.0;
+
+const BYTE_F32: [f32; 256] = {
+    let mut table = [0.0f32; 256];
+    let mut i = 0;
+    while i < 256 {
+        table[i] = (i as f64 / 255.0) as f32;
+        i += 1;
+    }
+    table
+};
+
 /// The filtered value of a sample whose texels weigh `sum` (bytes times [`level_weights`], 256 in all): the GPU's
 /// filter returns a 16-bit unorm, round(257 sum / 256) / 65535 (a texel centre is exactly its byte / 255)
 #[inline(always)]
 pub fn filtered(sum: i32) -> f32 {
-    ((((sum as u32) * 257 + 128) >> 8) as f64 / 65535.0) as f32
+    ((((sum as u32) * 257 + 128) >> 8) as f64 * INV_65535) as f32
 }
 
 fn level_sum(level: &MipLevel, x: [f32; 4], y: [f32; 4], g: i32, channel: usize) -> i32 {
@@ -494,75 +506,142 @@ pub fn sample_quad_region(
     } else {
         None
     };
-    // Tap tables as byte offsets and 8-bit weights (the index arithmetic, done once per column / row); each
-    // pixel's texels are weighed by level_weights and its value is the filter's 16-bit one (filtered).
-    struct Axis {
+    if quad.pixelated {
+        let col_x: Vec<usize> = (x0..x1).map(|i| xs[i][0] as usize * 4).collect();
+        let row_stride = level.width * 4;
+        let data: &[u8] = &level.data;
+        let fill_row = |j: usize, row: &mut [f32]| {
+            let row_base = ys[j][0] as usize * row_stride;
+            let row_data = &data[row_base..row_base + row_stride];
+            for (&cx, out) in col_x.iter().zip(row.chunks_exact_mut(4)) {
+                let p = &row_data[cx..cx + 4];
+                out[0] = BYTE_F32[p[0] as usize];
+                out[1] = BYTE_F32[p[1] as usize];
+                out[2] = BYTE_F32[p[2] as usize];
+                out[3] = BYTE_F32[p[3] as usize];
+            }
+        };
+        if rayon::current_thread_index().is_none() && stride * (y1 - y0) >= PARALLEL_PIXELS {
+            use rayon::prelude::*;
+            out.par_chunks_mut(stride * 4)
+                .enumerate()
+                .for_each(|(row, values)| fill_row(y0 + row, values));
+        } else {
+            for (row, values) in out.chunks_mut(stride * 4).enumerate() {
+                fill_row(y0 + row, values);
+            }
+        }
+        return out;
+    }
+    // Tap tables as byte offsets and hoisted horizontal level weights (column split of level_weights done once
+    // per column instead of per pixel); each pixel's texels are weighed by level_weights and converted via filtered.
+    struct Col {
+        a: usize,
+        b: usize,
+        left: i32,
+        right: i32,
+    }
+    struct Row {
         a: usize,
         b: usize,
         w: i32,
     }
-    let columns = |taps: &[[f32; 4]]| -> Vec<Axis> {
+    let columns = |taps: &[[f32; 4]], g: i32| -> Vec<Col> {
         (x0..x1)
-            .map(|i| Axis {
-                a: taps[i][0] as usize * 4,
-                b: taps[i][1] as usize * 4,
-                w: taps[i][2] as i32,
+            .map(|i| {
+                let right = (g * taps[i][2] as i32 + 128) >> 8;
+                Col {
+                    a: taps[i][0] as usize * 4,
+                    b: taps[i][1] as usize * 4,
+                    left: g - right,
+                    right,
+                }
             })
             .collect()
     };
-    let rows_of = |taps: &[[f32; 4]], width: usize| -> Vec<Axis> {
+    let rows_of = |taps: &[[f32; 4]], width: usize| -> Vec<Row> {
+        let row_stride = width * 4;
         (y0..y1)
-            .map(|j| Axis {
-                a: taps[j][0] as usize * width * 4,
-                b: taps[j][1] as usize * width * 4,
+            .map(|j| Row {
+                a: taps[j][0] as usize * row_stride,
+                b: taps[j][1] as usize * row_stride,
                 w: taps[j][2] as i32,
             })
             .collect()
     };
-    let (cols0, rows0) = (columns(&xs), rows_of(&ys, level.width));
+    let f = fraction as i32;
+    let (cols0, rows0) = (columns(&xs, 256 - f), rows_of(&ys, level.width));
+    let row_stride0 = level.width * 4;
     let tables1 = second
         .as_ref()
-        .map(|(l, xx, yy)| (columns(xx), rows_of(yy, l.width), &l.data));
-    /// The level's four texels weighed for a share `g` of the sample (level_weights), per channel
+        .map(|(l, xx, yy)| (columns(xx, f), rows_of(yy, l.width), &l.data, l.width * 4));
     #[inline(always)]
-    fn weigh4(data: &[u8], row: &Axis, col: &Axis, g: i32) -> [i32; 4] {
-        let (ia, ib, ic, id) = (row.a + col.a, row.a + col.b, row.b + col.a, row.b + col.b);
-        let (pa, pb, pc, pd) = (&data[ia..ia + 4], &data[ib..ib + 4], &data[ic..ic + 4], &data[id..id + 4]);
-        let w = level_weights(g, col.w, row.w);
-        std::array::from_fn(|c| pa[c] as i32 * w[0] + pb[c] as i32 * w[1] + pc[c] as i32 * w[2] + pd[c] as i32 * w[3])
+    fn weigh2(row_a: &[u8], col: &Col) -> [i32; 4] {
+        let (pa, pb) = (&row_a[col.a..col.a + 4], &row_a[col.b..col.b + 4]);
+        [
+            pa[0] as i32 * col.left + pb[0] as i32 * col.right,
+            pa[1] as i32 * col.left + pb[1] as i32 * col.right,
+            pa[2] as i32 * col.left + pb[2] as i32 * col.right,
+            pa[3] as i32 * col.left + pb[3] as i32 * col.right,
+        ]
+    }
+    #[inline(always)]
+    fn weigh4(row_a: &[u8], row_b: &[u8], wy: i32, inv_wy: i32, col: &Col) -> [i32; 4] {
+        let (pa, pb) = (&row_a[col.a..col.a + 4], &row_a[col.b..col.b + 4]);
+        let (pc, pd) = (&row_b[col.a..col.a + 4], &row_b[col.b..col.b + 4]);
+        let top_left = (col.left * inv_wy + 128) >> 8;
+        let bottom_right = (col.right * wy + 128) >> 8;
+        let w0 = top_left;
+        let w1 = col.right - bottom_right;
+        let w2 = col.left - top_left;
+        let w3 = bottom_right;
+        [
+            pa[0] as i32 * w0 + pb[0] as i32 * w1 + pc[0] as i32 * w2 + pd[0] as i32 * w3,
+            pa[1] as i32 * w0 + pb[1] as i32 * w1 + pc[1] as i32 * w2 + pd[1] as i32 * w3,
+            pa[2] as i32 * w0 + pb[2] as i32 * w1 + pc[2] as i32 * w2 + pd[2] as i32 * w3,
+            pa[3] as i32 * w0 + pb[3] as i32 * w1 + pc[3] as i32 * w2 + pd[3] as i32 * w3,
+        ]
     }
     let fill_row = |j: usize, row: &mut [f32]| {
-        if quad.pixelated {
-            for i in x0..x1 {
-                let out = &mut row[(i - x0) * 4..(i - x0) * 4 + 4];
-                let at = (ys[j][0] as usize * level.width + xs[i][0] as usize) * 4;
-                for c in 0..4 {
-                    out[c] = (level.data[at + c] as f64 / 255.0) as f32;
-                }
-            }
-            return;
-        }
         let r0 = &rows0[j - y0];
         let data0: &[u8] = &level.data;
+        let row0_a = &data0[r0.a..r0.a + row_stride0];
         match &tables1 {
-            Some((cols1, rows1, data1)) => {
+            Some((cols1, rows1, data1, row_stride1)) => {
                 let r1 = &rows1[j - y0];
                 let data1: &[u8] = data1;
-                let f = fraction as i32;
+                let row0_b = &data0[r0.b..r0.b + row_stride0];
+                let row1_a = &data1[r1.a..r1.a + row_stride1];
+                let row1_b = &data1[r1.b..r1.b + row_stride1];
+                let (wy0, inv_wy0) = (r0.w, 256 - r0.w);
+                let (wy1, inv_wy1) = (r1.w, 256 - r1.w);
                 for (k, out) in row.chunks_exact_mut(4).enumerate() {
-                    let p0 = weigh4(data0, r0, &cols0[k], 256 - f);
-                    let p1 = weigh4(data1, r1, &cols1[k], f);
-                    for c in 0..4 {
-                        out[c] = filtered(p0[c] + p1[c]);
-                    }
+                    let p0 = if wy0 == 0 { weigh2(row0_a, &cols0[k]) } else { weigh4(row0_a, row0_b, wy0, inv_wy0, &cols0[k]) };
+                    let p1 = if wy1 == 0 { weigh2(row1_a, &cols1[k]) } else { weigh4(row1_a, row1_b, wy1, inv_wy1, &cols1[k]) };
+                    out[0] = filtered(p0[0] + p1[0]);
+                    out[1] = filtered(p0[1] + p1[1]);
+                    out[2] = filtered(p0[2] + p1[2]);
+                    out[3] = filtered(p0[3] + p1[3]);
+                }
+            }
+            None if r0.w == 0 => {
+                for (col, out) in cols0.iter().zip(row.chunks_exact_mut(4)) {
+                    let p0 = weigh2(row0_a, col);
+                    out[0] = filtered(p0[0]);
+                    out[1] = filtered(p0[1]);
+                    out[2] = filtered(p0[2]);
+                    out[3] = filtered(p0[3]);
                 }
             }
             None => {
-                for (k, out) in row.chunks_exact_mut(4).enumerate() {
-                    let p0 = weigh4(data0, r0, &cols0[k], 256);
-                    for c in 0..4 {
-                        out[c] = filtered(p0[c]);
-                    }
+                let row0_b = &data0[r0.b..r0.b + row_stride0];
+                let (wy0, inv_wy0) = (r0.w, 256 - r0.w);
+                for (col, out) in cols0.iter().zip(row.chunks_exact_mut(4)) {
+                    let p0 = weigh4(row0_a, row0_b, wy0, inv_wy0, col);
+                    out[0] = filtered(p0[0]);
+                    out[1] = filtered(p0[1]);
+                    out[2] = filtered(p0[2]);
+                    out[3] = filtered(p0[3]);
                 }
             }
         }
@@ -602,7 +681,8 @@ pub fn sample_at(
         let level = &levels[l0];
         let x = fix_index((u * level.width as f64).ceil() - 1.0, level.width, wrap);
         let y = fix_index((v * level.height as f64).ceil() - 1.0, level.height, wrap);
-        return std::array::from_fn(|c| (level.data[(y * level.width + x) * 4 + c] as f64 / 255.0) as f32);
+        let base = (y * level.width + x) * 4;
+        return std::array::from_fn(|c| BYTE_F32[level.data[base + c] as usize]);
     }
     let weighed = |level: &MipLevel, g: i32, c: usize| {
         let x = bilinear_tap_at(u * level.width as f64, level.width, wrap);
@@ -873,6 +953,28 @@ mod integer_sampling_tests {
                 actual.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
                 "case {case}"
             );
+        }
+    }
+
+    #[test]
+    fn filtered_and_glsl_unorm16_match_exact_f64_division() {
+        for sum in 0..=255 * 256 {
+            let k = ((sum as u32) * 257 + 128) >> 8;
+            let expected = (k as f64 / 65535.0) as f32;
+            assert_eq!(filtered(sum).to_bits(), expected.to_bits(), "sum={sum}");
+        }
+        for k in 0u32..=65535 {
+            let expected = (k as f64 / 65535.0) as f32;
+            assert_eq!((k as f64 * INV_65535) as f32, expected, "k={k}");
+            // Pure-bitwise uvec4 formula in uber.frag.glsl::filtered (no bvec4/mix, no branches)
+            let hi = (k >> 9).min(1);
+            let mid = (k >> 8).min(1) - hi;
+            let n = (k * 65537 + (k & mid)) | hi;
+            let glsl = (n as f32) * (1.0f32 / 4294967296.0);
+            assert_eq!(glsl.to_bits(), expected.to_bits(), "glsl k={k}");
+        }
+        for b in 0..256usize {
+            assert_eq!(BYTE_F32[b].to_bits(), ((b as f64 / 255.0) as f32).to_bits(), "byte={b}");
         }
     }
 }

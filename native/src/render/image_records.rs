@@ -473,199 +473,208 @@ impl DrawPreparer {
         let m = node_transform(node, ctx.origin, self.scale);
         let quarter = !self.group_cache.fringe
             && ((m[1].abs() < 1e-6 && m[2].abs() < 1e-6) || (m[0].abs() < 1e-6 && m[3].abs() < 1e-6));
-        // A client draws each part of a turned image (a 9-slice's nine) as a turned quad of its own, with its own
-        // corners on the 1/256 px grid and its own anti-aliasing strip, in row order: the strips overlap the parts
-        // beside them and stick out past the image's edge at every seam (fixtures/image-probe-turnslice.luau: the
-        // gamepad highlight turned 20 degrees, 931 -> 0 px at 1.5x; the parts drawn last to first leave 40). A
-        // quarter turn has no strip
-        if quads.len() > 1 && !quarter {
-            for q in quads {
-                self.turned_quads_record(ctx, node, source, vec![q], tint, fade, pixelated, hard, p, radii);
-            }
-            return;
-        }
-        let mut bounds = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for q in &quads {
-            bounds[0] = bounds[0].min(q.x0);
-            bounds[1] = bounds[1].min(q.y0);
-            bounds[2] = bounds[2].max(q.x1);
-            bounds[3] = bounds[3].max(q.y1);
-        }
-        if bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
-            return;
-        }
         let inv = invert(m);
-        let rect = Rect::new(
-            bounds[0],
-            bounds[1],
-            bounds[2] - bounds[0],
-            bounds[3] - bounds[1],
-        );
-        let screen = transformed_extent(m, rect);
-        let raster = transformed_bounds(m, rect, 2.);
         let clip = clip_rect(node, ctx.origin, self.scale);
-        // Reject only disjoint record bounds; edge coverage has the canonical two-pixel pad.
         let c = clip.unwrap_or(NO_CLIP);
-        if raster[2] <= c[0].max(0.)
-            || raster[0] >= c[2].min(ctx.width as f64)
-            || raster[3] <= c[1].max(0.)
-            || raster[1] >= c[3].min(ctx.height as f64)
-        {
-            return;
-        }
-        // (image slot, the batch's layer, texels, levels, premultiplied)
-        let (slot, texture, layer, size, levels, premultiplied) = match source {
-            TurnedSource::Asset(asset) => {
-                let Some((texture, levels)) = self.image_source_texture(asset) else {
-                    return;
-                };
-                (0., Some(texture), None, [asset.width as f64, asset.height as f64], levels, false)
-            }
-            TurnedSource::Layer(layer, size) => (8., None, Some(layer), size.map(f64::from), 1, true),
-        };
         let rounded = radii.iter().any(|v| *v > 0.);
+        let premultiplied = matches!(source, TurnedSource::Layer(..));
         let flags = pixelated as u8
             | ((quarter as u8) << 1)
             | ((rounded as u8) << 2)
             | ((premultiplied as u8) << 3)
             | ((hard as u8) << 4);
-        let (maps, diagonal) = if quarter {
-            ([inv, inv], [0., 0., 1.])
-        } else {
-            snapped_quad_maps(m, bounds, ctx.origin, [raster[0], raster[1]])
-        };
-        let start = self.begin(ctx, raster, clip, 7);
-        for v in local_texels(maps[0], [raster[0], raster[1]], [0., 0.]) {
-            self.push(v)
-        }
-        self.push(bounds);
-        self.push(screen);
-        self.push([slot, quads.len() as f64, flags as f64, levels as f64]);
-        self.push([tint[0], tint[1], tint[2], fade]);
-        self.push(radii.map(|r| r.max(0.)));
-        let gradient = node.get("gradient").filter(|v| v.is_object());
-        // A CanvasGroup's UIGradient is the gradient's field at each pixel's own place in the group's axes
-        // (gradients.rs GradientMesh::at), a texture over the record's pixels in image slot 1: flag 32
-        let field = gradient.map(|g| {
-            let (w, h) = ((raster[2] - raster[0]).max(1.) as u32, (raster[3] - raster[1]).max(1.) as u32);
-            let mesh = super::gradients::gradient_mesh(g, [p.raw.x, p.raw.y, p.raw.w, p.raw.h], [255.; 3], 255., bounds);
-            let key = format!(
-                "gradient-turned:{w}:{h}:{:?}:{:?}:{:?}",
-                inv.map(f64::to_bits),
-                [raster[0].to_bits(), raster[1].to_bits()],
-                mesh.bits()
-            );
-            self.group_texture(key, w, h, super::packet::TextureFormat::Rgba32Float, || {
-                let mut bytes = Vec::with_capacity(w as usize * h as usize * 16);
-                for j in 0..h {
-                    for i in 0..w {
-                        let local = apply(inv, raster[0] + i as f64 + 0.5, raster[1] + j as f64 + 0.5);
-                        for v in mesh.at(local) {
-                            bytes.extend_from_slice(&((v / 255.) as f32).to_le_bytes());
-                        }
-                    }
-                }
-                bytes
-            })
-        });
-        let gradient = gradient.filter(|_| field.is_none());
-        if field.is_some() {
-            self.packet.texels[start + 7][2] += 32.;
-        }
-        self.push([gradient.is_some() as u8 as f64, 0., 0., 0.]);
-        // The second triangle's map and the diagonal between the two (geometry.rs snapped_quad_maps); a
-        // quarter turn keeps the one exact map
-        for v in local_texels(maps[1], [raster[0], raster[1]], [0., 0.]) {
-            self.push(v)
-        }
-        self.push([diagonal[0], diagonal[1], diagonal[2], 0.]);
-        debug_assert_eq!(self.packet.texels.len() - start, 14);
-        // A hard quad (flag 16) is the pixels whose centres are in it by the edge functions on its grid corners
-        // (geometry.rs grid_quad), in texels 6 and 9 (which only a quarter turn and a UICorner read), in 1/256 px
-        // of the target, as the fragment stage's pixel coordinate counts
-        if hard && !quarter && !rounded {
-            let o = ctx.origin.map(|v| (v * 256.).round() as i64);
-            let q = grid_quad(m, Rect::new(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]), ctx.origin);
-            let rel = q.map(|c| [(c[0] - o[0]) as f32, (c[1] - o[1]) as f32]);
-            self.packet.texels[start + 6] = [rel[0][0], rel[0][1], rel[1][0], rel[1][1]];
-            self.packet.texels[start + 9] = [rel[2][0], rel[2][1], rel[3][0], rel[3][1]];
-        }
-        // The strips' levels, quantized: (top, right) then (bottom, left), each edge's first and second triangle
-        // (images.rs strip_lod; uber.frag.glsl fringeLod picks one), from the first quad's texels (a record with a strip
-        // holds one quad)
-        let density = [
-            size[0] * (quads[0].u1 - quads[0].u0).abs() / (quads[0].x1 - quads[0].x0),
-            size[1] * (quads[0].v1 - quads[0].v0).abs() / (quads[0].y1 - quads[0].y0),
-        ];
-        let strip = |edge: usize, first: bool| {
-            super::sampling::quantized_lod(super::images::strip_lod(edge, first, bounds, density, inv))
-        };
-        let strips = [
-            [strip(0, true), strip(0, false), strip(1, true), strip(1, false)],
-            [strip(2, true), strip(2, false), strip(3, true), strip(3, false)],
-        ];
-        let count = quads.len();
-        for q in quads {
-            let su = size[0] * (q.u1 - q.u0) / (q.x1 - q.x0);
-            let sv = size[1] * (q.v1 - q.v0) / (q.y1 - q.y0);
-            let rho = super::sampling::turned_footprint_length(
-                [inv[0] * su, inv[1] * sv],
-                [inv[2] * su, inv[3] * sv],
-            );
-            self.push([q.x0, q.y0, q.x1, q.y1]);
-            self.push([q.u0, q.v0, q.u1, q.v1]);
-            self.push([super::sampling::quantized_lod(rho.log2()), q.wrap as u8 as f64, q.unrounded as u8 as f64, 0.]);
-        }
-        debug_assert_eq!(self.packet.texels.len() - start, 14 + 3 * count);
-        self.push(strips[0]);
-        self.push(strips[1]);
+        let gradient_node = node.get("gradient").filter(|v| v.is_object());
+        let origin_grid = (hard && !quarter && !rounded).then(|| ctx.origin.map(|v| (v * 256.).round() as i64));
         // Which strip owns a pixel centre on a corner's mitre line (uber.frag.glsl ownedLocal): the left or right
         // edge's when it lies to the right of the line on the screen, or straight below it. From the line that
         // strip lies towards (ox, -oy) in local space, (ox, oy) the corner's outward directions
-        if !quarter && !rounded && !hard {
+        let corner_bits = (!quarter && !rounded && !hard).then(|| {
             let side = |ox: f64, oy: f64| {
                 let v = [m[0] * ox - m[2] * oy, m[1] * ox - m[3] * oy];
                 v[0] > 1e-9 || (v[0].abs() <= 1e-9 && v[1] > 0.)
             };
-            let bits = (side(-1., -1.) as u32) << 4
+            ((side(-1., -1.) as u32) << 4
                 | (side(1., -1.) as u32) << 5
                 | (side(1., 1.) as u32) << 6
-                | (side(-1., 1.) as u32) << 7;
-            self.packet.texels[start + 13][3] = bits as f32;
-        }
-        if let Some(g) = gradient {
-            // UIGradient multipliers: the raw keypoint values, not 8-bit stops, and t over the unsnapped
-            // rect; t = 0 everywhere on a zero-width or zero-height box (its first keypoint)
-            let mapping = if p.raw.w > 0. && p.raw.h > 0. {
-                super::paint::gradient_mapping(super::paint::gradient_line(g, p.raw), IDENTITY)
-            } else {
-                [0.; 3]
+                | (side(-1., 1.) as u32) << 7) as f32
+        });
+        let clamped_radii = radii.map(|r| r.max(0.));
+        let mut resolved = None;
+        // A client draws each part of a turned image (a 9-slice's nine) as a turned quad of its own, with its own
+        // corners on the 1/256 px grid and its own anti-aliasing strip, in row order: the strips overlap the parts
+        // beside them and stick out past the image's edge at every seam (fixtures/image-probe-turnslice.luau: the
+        // gamepad highlight turned 20 degrees, 931 -> 0 px at 1.5x; the parts drawn last to first leave 40). A
+        // quarter turn has no strip
+        let chunk_size = if !quarter && quads.len() > 1 { 1 } else { quads.len() };
+        for group in quads.chunks(chunk_size) {
+            let mut bounds = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for q in group {
+                bounds[0] = bounds[0].min(q.x0);
+                bounds[1] = bounds[1].min(q.y0);
+                bounds[2] = bounds[2].max(q.x1);
+                bounds[3] = bounds[3].max(q.y1);
+            }
+            if bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
+                continue;
+            }
+            let rect = Rect::new(
+                bounds[0],
+                bounds[1],
+                bounds[2] - bounds[0],
+                bounds[3] - bounds[1],
+            );
+            let screen = transformed_extent(m, rect);
+            let raster = transformed_bounds(m, rect, 2.);
+            // Reject only disjoint record bounds; edge coverage has the canonical two-pixel pad.
+            if raster[2] <= c[0].max(0.)
+                || raster[0] >= c[2].min(ctx.width as f64)
+                || raster[3] <= c[1].max(0.)
+                || raster[1] >= c[3].min(ctx.height as f64)
+            {
+                continue;
+            }
+            // (image slot, the batch's layer, texels, levels)
+            let (slot, texture, layer, size, levels) = match resolved {
+                Some(r) => r,
+                None => {
+                    let r = match source {
+                        TurnedSource::Asset(asset) => {
+                            let Some((texture, levels)) = self.image_source_texture(asset) else {
+                                return;
+                            };
+                            (0., Some(texture), None, [asset.width as f64, asset.height as f64], levels)
+                        }
+                        TurnedSource::Layer(layer, size) => (8., None, Some(layer), size.map(f64::from), 1),
+                    };
+                    resolved = Some(r);
+                    r
+                }
             };
-            self.packet.texels[start + 10][1] = (self.packet.texels.len() - start) as f32;
-            self.push([mapping[0], mapping[1], mapping[2], 0.]);
-            let colors = array(&g["color"]);
-            let fades = array(&g["transparency"]);
-            self.push([colors.len() as f64, fades.len() as f64, 0., 0.]);
-            for k in colors {
-                self.push(std::array::from_fn(|i| component(k, i, 0.)))
+            let (maps, diagonal) = if quarter {
+                ([inv, inv], [0., 0., 1.])
+            } else {
+                snapped_quad_maps(m, bounds, ctx.origin, [raster[0], raster[1]])
+            };
+            let start = self.begin(ctx, raster, clip, 7);
+            for v in local_texels(maps[0], [raster[0], raster[1]], [0., 0.]) {
+                self.push(v)
             }
-            for k in fades {
-                self.push([component(k, 0, 0.), component(k, 1, 0.), 0., 0.]);
+            self.push(bounds);
+            self.push(screen);
+            self.push([slot, group.len() as f64, flags as f64, levels as f64]);
+            self.push([tint[0], tint[1], tint[2], fade]);
+            self.push(clamped_radii);
+            // A CanvasGroup's UIGradient is the gradient's field at each pixel's own place in the group's axes
+            // (gradients.rs GradientMesh::at), a texture over the record's pixels in image slot 1: flag 32
+            let field = gradient_node.map(|g| {
+                let (w, h) = ((raster[2] - raster[0]).max(1.) as u32, (raster[3] - raster[1]).max(1.) as u32);
+                let mesh = super::gradients::gradient_mesh(g, [p.raw.x, p.raw.y, p.raw.w, p.raw.h], [255.; 3], 255., bounds);
+                let key = format!(
+                    "gradient-turned:{w}:{h}:{:?}:{:?}:{:?}",
+                    inv.map(f64::to_bits),
+                    [raster[0].to_bits(), raster[1].to_bits()],
+                    mesh.bits()
+                );
+                self.group_texture(key, w, h, super::packet::TextureFormat::Rgba32Float, || {
+                    let mut bytes = Vec::with_capacity(w as usize * h as usize * 16);
+                    for j in 0..h {
+                        for i in 0..w {
+                            let local = apply(inv, raster[0] + i as f64 + 0.5, raster[1] + j as f64 + 0.5);
+                            for v in mesh.at(local) {
+                                bytes.extend_from_slice(&((v / 255.) as f32).to_le_bytes());
+                            }
+                        }
+                    }
+                    bytes
+                })
+            });
+            let gradient = gradient_node.filter(|_| field.is_none());
+            if field.is_some() {
+                self.packet.texels[start + 7][2] += 32.;
             }
+            self.push([gradient.is_some() as u8 as f64, 0., 0., 0.]);
+            // The second triangle's map and the diagonal between the two (geometry.rs snapped_quad_maps); a
+            // quarter turn keeps the one exact map
+            for v in local_texels(maps[1], [raster[0], raster[1]], [0., 0.]) {
+                self.push(v)
+            }
+            self.push([diagonal[0], diagonal[1], diagonal[2], 0.]);
+            debug_assert_eq!(self.packet.texels.len() - start, 14);
+            // A hard quad (flag 16) is the pixels whose centres are in it by the edge functions on its grid corners
+            // (geometry.rs grid_quad), in texels 6 and 9 (which only a quarter turn and a UICorner read), in 1/256 px
+            // of the target, as the fragment stage's pixel coordinate counts
+            if let Some(o) = origin_grid {
+                let q = grid_quad(m, Rect::new(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]), ctx.origin);
+                let rel = q.map(|c| [(c[0] - o[0]) as f32, (c[1] - o[1]) as f32]);
+                self.packet.texels[start + 6] = [rel[0][0], rel[0][1], rel[1][0], rel[1][1]];
+                self.packet.texels[start + 9] = [rel[2][0], rel[2][1], rel[3][0], rel[3][1]];
+            }
+            // The strips' levels, quantized: (top, right) then (bottom, left), each edge's first and second triangle
+            // (images.rs strip_lod; uber.frag.glsl fringeLod picks one), from the first quad's texels (a record with a strip
+            // holds one quad)
+            let density = [
+                size[0] * (group[0].u1 - group[0].u0).abs() / (group[0].x1 - group[0].x0),
+                size[1] * (group[0].v1 - group[0].v0).abs() / (group[0].y1 - group[0].y0),
+            ];
+            let strip = |edge: usize, first: bool| {
+                super::sampling::quantized_lod(super::images::strip_lod(edge, first, bounds, density, inv))
+            };
+            let strips = [
+                [strip(0, true), strip(0, false), strip(1, true), strip(1, false)],
+                [strip(2, true), strip(2, false), strip(3, true), strip(3, false)],
+            ];
+            let count = group.len();
+            for q in group {
+                let su = size[0] * (q.u1 - q.u0) / (q.x1 - q.x0);
+                let sv = size[1] * (q.v1 - q.v0) / (q.y1 - q.y0);
+                let rho = super::sampling::turned_footprint_length(
+                    [inv[0] * su, inv[1] * sv],
+                    [inv[2] * su, inv[3] * sv],
+                );
+                self.push([q.x0, q.y0, q.x1, q.y1]);
+                self.push([q.u0, q.v0, q.u1, q.v1]);
+                self.push([super::sampling::quantized_lod(rho.log2()), q.wrap as u8 as f64, q.unrounded as u8 as f64, 0.]);
+            }
+            debug_assert_eq!(self.packet.texels.len() - start, 14 + 3 * count);
+            self.push(strips[0]);
+            self.push(strips[1]);
+            if let Some(bits) = corner_bits {
+                self.packet.texels[start + 13][3] = bits;
+            }
+            if let Some(g) = gradient {
+                // UIGradient multipliers: the raw keypoint values, not 8-bit stops, and t over the unsnapped
+                // rect; t = 0 everywhere on a zero-width or zero-height box (its first keypoint)
+                let mapping = if p.raw.w > 0. && p.raw.h > 0. {
+                    super::paint::gradient_mapping(super::paint::gradient_line(g, p.raw), IDENTITY)
+                } else {
+                    [0.; 3]
+                };
+                self.packet.texels[start + 10][1] = (self.packet.texels.len() - start) as f32;
+                self.push([mapping[0], mapping[1], mapping[2], 0.]);
+                let colors = array(&g["color"]);
+                let fades = array(&g["transparency"]);
+                self.push([colors.len() as f64, fades.len() as f64, 0., 0.]);
+                for k in colors {
+                    self.push(std::array::from_fn(|i| component(k, i, 0.)))
+                }
+                for k in fades {
+                    self.push([component(k, 0, 0.), component(k, 1, 0.), 0., 0.]);
+                }
+            }
+            let mut batch = DrawBatch {
+                blend: BlendMode::Image,
+                layer,
+                ..DrawBatch::default()
+            };
+            batch.image_slots[0] = texture;
+            batch.image_slots[1] = field;
+            self.emit(ctx, start, batch);
         }
-        let mut batch = DrawBatch {
-            blend: BlendMode::Image,
-            layer,
-            ..DrawBatch::default()
-        };
-        batch.image_slots[0] = texture;
-        batch.image_slots[1] = field;
-        self.emit(ctx, start, batch);
     }
 }
 

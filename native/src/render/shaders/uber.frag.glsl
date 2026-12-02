@@ -872,35 +872,16 @@ ivec4 levelSum(int slot, int lod, vec4 tx, vec4 ty, int g) {
 	return weighed(w, a, b, c, d);
 }
 
-// A 16-bit unorm value k / 65535 as the float32 nearest to it, from integers: k / 65535 is 65537 k / 2^32 plus a
-// positive tail under one unit of 65537 k, so 65537 k rounded to 24 bits with ties up (exact for every k)
-float unorm16(int k) {
-	uint n = uint(k) * 65537u;
-	if (n == 0u) {
-		return 0.0;
-	}
-	int p = findMSB(n);
-	uint m;
-	if (p > 23) {
-		int shift = p - 23;
-		m = n >> uint(shift);
-		if ((n & ((1u << uint(shift)) - 1u)) >= (1u << uint(shift - 1))) {
-			m += 1u;
-		}
-		if (m == 0x1000000u) {
-			m >>= 1u;
-			p += 1;
-		}
-	} else {
-		m = n << uint(23 - p);
-	}
-	return uintBitsToFloat(uint(p + 95) << 23 | (m & 0x7FFFFFu));
-}
-
-// The filter's 16-bit value, round(257 sum / 256) / 65535 (sampling.rs filtered)
+// The filter's 16-bit value, round(257 sum / 256) / 65535 as the nearest float32 (sampling.rs filtered).
+// k / 65535 = 65537 k / 2^32 + k / (2^32 * 65535), always strictly above 65537 k / 2^32 by less than one
+// 2^32 unit, so setting the low bit for k >= 512 and bumping odd k in [256..511] resolves every float32
+// round-to-nearest-even tie upward: bit-exact for all k in 0..=65535 without branches, tables or bvec4/mix.
 vec4 filtered(ivec4 sum) {
-	ivec4 k = (sum * 257 + 128) >> 8;
-	return vec4(unorm16(k.r), unorm16(k.g), unorm16(k.b), unorm16(k.a));
+	uvec4 k = uvec4((sum * 257 + 128) >> 8);
+	uvec4 hi = min(k >> 9u, uvec4(1u));
+	uvec4 mid = min(k >> 8u, uvec4(1u)) - hi;
+	uvec4 n = (k * 65537u + (k & mid)) | hi;
+	return vec4(n) * (1.0 / 4294967296.0);
 }
 
 // Straight colour and alpha of an image pixel before quantization (the sampled texel, as images.rs shade takes it)
@@ -1355,10 +1336,11 @@ vec4 kindGroup(ivec2 P, vec2 X) {
 	if (wx == 0 && wy == 0) {
 		s = vec4(byteFloat(t00.r), byteFloat(t00.g), byteFloat(t00.b), byteFloat(t00.a));
 	} else {
-		ivec4 t10 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(b.x, a.y), 0));
-		ivec4 t01 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(a.x, b.y), 0));
-		ivec4 t11 = toBytes(texelFetch(sampler2D(uLayer, uPointSampler), b, 0));
-		s = filtered(weighed(levelWeights(256, wx, wy), t00, t10, t01, t11));
+		ivec4 w = levelWeights(256, wx, wy);
+		ivec4 t10 = w.y != 0 ? toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(b.x, a.y), 0)) : ivec4(0);
+		ivec4 t01 = w.z != 0 ? toBytes(texelFetch(sampler2D(uLayer, uPointSampler), ivec2(a.x, b.y), 0)) : ivec4(0);
+		ivec4 t11 = w.w != 0 ? toBytes(texelFetch(sampler2D(uLayer, uPointSampler), b, 0)) : ivec4(0);
+		s = filtered(weighed(w, t00, t10, t01, t11));
 	}
 	if (!(s.a > 0.0)) {
 		DISCARD
