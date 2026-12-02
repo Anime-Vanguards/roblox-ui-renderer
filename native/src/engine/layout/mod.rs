@@ -492,6 +492,8 @@ pub struct Layout {
     pub overscroll: FxHashSet<InstanceId>,
     changed: FxHashSet<InstanceId>,
     record_version: u64,
+    /// Bumped whenever any record's hit-testing geometry changes (`Record::same_hit_geometry`), is newly stored, moved, or forgotten
+    pub(crate) geometry_version: u64,
     records: BoxSlots<Record>,
     /// By object: its child list's version, the tree's structure version and the kinds of real children it had then
     /// (`Layout::real_child_flags`)
@@ -557,6 +559,8 @@ pub struct Layout {
     pub(crate) query_roots_version: Option<(u64, usize)>,
     /// `(clock, generation)` at which every root in `query_roots` was already verified laid out
     pub(crate) query_checked: Option<(u64, u64)>,
+    /// `(clock, generation, structure_version, game)` at which `update_all` already verified every displayed root laid out
+    pub(crate) update_all_clean: Option<(u64, u64, u64, InstanceId)>,
     /// Text objects whose new TextBounds a client's first read does not see yet (pass.rs `holds_text_bounds`): the value
     /// that read leaves for the next one, or the frame's layout (pass.rs `Pass::release_held_bounds`)
     pub(crate) held_bounds: FxHashMap<InstanceId, (f64, f64)>,
@@ -585,6 +589,7 @@ impl Layout {
             overscroll: FxHashSet::default(),
             changed: FxHashSet::default(),
             record_version: 0,
+            geometry_version: 0,
             records: BoxSlots::default(),
             child_flags: Default::default(),
             pseudo_flags: Default::default(),
@@ -620,6 +625,7 @@ impl Layout {
             query_roots: Vec::new(),
             query_roots_version: None,
             query_checked: None,
+            update_all_clean: None,
             held_bounds: FxHashMap::default(),
         }
     }
@@ -948,7 +954,10 @@ impl Layout {
 
     /// Drops every piece of layout state of a freed instance.
     pub fn forget(&mut self, id: InstanceId) {
-        self.records.take(id);
+        if self.records.take(id).is_some() {
+            self.geometry_version += 1;
+        }
+        self.update_all_clean = None;
         self.child_flags.get_mut().take(id);
         self.pseudo_flags.get_mut().take(id);
         self.stamps.take(id);

@@ -231,8 +231,24 @@ fn query_layout(engine: &Engine, query: ClassId) {
 
 /// `Layout.UpdateAll(Game)`: lays out every displayed root whose tree changed (the per-frame pass).
 pub fn update_all(engine: &Engine) {
+    let (game, structure_version) = {
+        let state = engine.state.borrow();
+        (state.collection.game.unwrap_or_else(|| engine.world().game), state.dom.structure_version)
+    };
+    // Calm-frame fast path: nothing changed since the previous UpdateAll (no layout change, no tree
+    // edit, no pending scroll, no held TextBounds, no ZIndex resort).
+    {
+        let Ok(guard) = engine.layout().try_borrow() else { return };
+        let Some(layout) = guard.as_ref() else { return };
+        if layout.update_all_clean == Some((layout.clock, layout.generation, structure_version, game))
+            && layout.scrolled_is_empty()
+            && layout.held_bounds.is_empty()
+            && layout.resort_roots.is_empty()
+        {
+            return;
+        }
+    }
     let _memory = crate::memtrace::scope(crate::memtrace::Tag::Layout);
-    let game = engine.state.borrow().collection.game.unwrap_or_else(|| engine.world().game);
     let nested = crate::engine::layers::nested_screen_guis(engine, &engine.state.borrow());
     with_pass(engine, |pass| {
         let roots = pass.displayed_roots(game, &nested);
@@ -263,6 +279,11 @@ pub fn update_all(engine: &Engine) {
         // (the frame's layout lays out the TextBounds a first read did not see: pass.rs holds_text_bounds)
         pass.release_held_bounds(None);
         pass.l.count_resorts();
+        if pass.l.scrolled_is_empty() && pass.l.held_bounds.is_empty() && pass.l.resort_roots.is_empty() {
+            pass.l.update_all_clean = Some((pass.l.clock, pass.l.generation, pass.state.dom.structure_version, game));
+        } else {
+            pass.l.update_all_clean = None;
+        }
         if ran && pass.l.print_stats {
             let stats = pass.l.stats;
             eprintln!(

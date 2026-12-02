@@ -2938,6 +2938,11 @@ impl<'a> Pass<'a> {
                 self.l.records.set(id, old);
                 return;
             }
+            if !old.same_hit_geometry(&record) {
+                self.l.geometry_version += 1;
+            }
+        } else {
+            self.l.geometry_version += 1;
         }
         self.l.record_version += 1;
         record.version = self.l.record_version;
@@ -2947,6 +2952,7 @@ impl<'a> Pass<'a> {
 
     fn bump(&mut self, id: InstanceId) {
         self.l.record_version += 1;
+        self.l.geometry_version += 1;
         let version = self.l.record_version;
         if let Some(record) = self.l.records.get_mut(id) {
             record.version = version;

@@ -408,6 +408,20 @@ impl Record {
         a.same_inputs(b) && (a.both_plain(b) || (same_rect(&a.canvas, &b.canvas) && same_rect(&a.window, &b.window) && a.scroll_bars == b.scroll_bars))
     }
 
+    /// Whether two records give the same hit-testing geometry (every field `input/hit.rs` reads from a record).
+    pub fn same_hit_geometry(&self, b: &Record) -> bool {
+        let a = self;
+        a.x == b.x
+            && a.y == b.y
+            && a.w == b.w
+            && a.h == b.h
+            && a.rotation == b.rotation
+            && a.own_rotation == b.own_rotation
+            && a.visible == b.visible
+            && a.scale == b.scale
+            && (a.both_plain(b) || (same_transform(&a.outer, &b.outer) && same_rect(&a.window, &b.window)))
+    }
+
     /// Whether two records differ at most in where they are (position, rotation transforms,
     /// rotation, visibility): the subtree keeps every size and placement term and can be moved.
     pub fn same_shape(&self, b: &Record) -> bool {

@@ -213,13 +213,13 @@ struct Item {
 
 /// UICorner's class and its radii's names, top left, top right, bottom right, bottom left
 #[derive(Clone, Copy)]
-struct Corner {
+pub(crate) struct Corner {
     class: ClassId,
     radii: [NameId; 4],
 }
 
 impl Corner {
-    fn new(reflection: &Reflection) -> Option<Corner> {
+    pub(crate) fn new(reflection: &Reflection) -> Option<Corner> {
         let name = |name| reflection.name_id(name);
         Some(Corner {
             class: reflection.class_id("UICorner")?,
@@ -239,6 +239,8 @@ struct Collect<'a> {
     /// AutomaticSize.None
     auto_none: Option<u32>,
     corner: Option<Corner>,
+    /// Reused child lists across recursion levels
+    pool: Vec<Vec<InstanceId>>,
 }
 
 /// What a node's children inherit besides the matrix and clip: whether a ScrollingFrame above is scrolled away
@@ -262,15 +264,16 @@ impl Collect<'_> {
     }
 
     /// OrderedChildren: GuiChildren, sorted by ZIndex (stable) unless Global.
-    fn ordered_children(&self, id: InstanceId) -> Vec<InstanceId> {
+    fn ordered_children_into(&self, id: InstanceId, children: &mut Vec<InstanceId>) {
+        children.clear();
         if self.layout.real_child_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
-            return Vec::new();
+            return;
         }
-        let mut children = self.input.gui_children(self.state, id);
+        self.input.gui_children_into(self.state, id, children);
         if !self.global && children.len() > 1 {
             let mut prev = f64::NEG_INFINITY;
             let mut sorted = true;
-            for &child in &children {
+            for &child in children.iter() {
                 let z = self.z(child);
                 if prev > z || z.is_nan() {
                     sorted = false;
@@ -283,10 +286,10 @@ impl Collect<'_> {
                 keyed.sort_by(|a, b| {
                     if a.0 == b.0 { a.1.cmp(&b.1) } else { a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal) }
                 });
-                children = keyed.into_iter().map(|k| k.2).collect();
+                children.clear();
+                children.extend(keyed.into_iter().map(|k| k.2));
             }
         }
-        children
     }
 
     fn has_layout(&self, id: InstanceId) -> bool {
@@ -302,26 +305,10 @@ impl Collect<'_> {
         if (real | pseudo) & F::UI_CORNER == 0 {
             return [0.0; 4];
         }
-        let part = if real & F::UI_CORNER != 0 {
-            match self.state.dom.find_child_of_class(id, corner.class) {
-                Some(child) => PartRef::Instance(child),
-                None => return [0.0; 4],
-            }
-        } else {
-            match styles::pseudo(self.state, id).iter().find(|p| p.class == corner.class) {
-                Some(p) => PartRef::Pseudo(p),
-                None => return [0.0; 4],
-            }
-        };
-        let short = w.abs().min(h.abs());
-        corner.radii.map(|name| match self.get(part, name) {
-            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * scale).clamp(0.0, short / 2.0),
-            _ => 0.0,
-        })
+        self.input.corners_of(self.state, self.layout, corner, id, real, w, h, scale)
     }
 
-    fn area(&self, id: InstanceId) -> Area {
-        let class = self.state.dom.at(id).class;
+    fn area_of(&self, class: ClassId) -> Area {
         if self.input.class_is(class, self.input.c.TextBox) {
             Area::TextBox
         } else if Some(class) == self.input.c.ScrollingFrame {
@@ -332,8 +319,7 @@ impl Collect<'_> {
     }
 
     /// A TextLabel, TextButton or TextBox: culled by its centre, it keeps itself (measured, as it draws)
-    fn is_text(&self, id: InstanceId) -> bool {
-        let class = self.state.dom.at(id).class;
+    fn is_text_of(&self, class: ClassId) -> bool {
         let c = &self.input.c;
         [c.TextLabel, c.TextButton, c.TextBox].iter().any(|text| text.is_some() && self.input.class_is(class, *text))
     }
@@ -349,12 +335,21 @@ impl Collect<'_> {
         groups: Option<Rc<Vec<Group>>>,
         inherit: Inherit,
     ) {
+        if self.layout.real_child_flags(self.state, id) & (F::GUI_OBJECT | F::FOLDER) == 0 {
+            return;
+        }
+        let mut children = self.pool.pop().unwrap_or_default();
+        self.ordered_children_into(id, &mut children);
         let n = &self.input.n;
-        for child in self.ordered_children(id) {
+        let seen = self.layout.styled.get();
+        for &child in &children {
             let Some(record) = self.layout.record(child) else { continue };
             if !record.visible {
                 continue;
             }
+            let inst = self.state.dom.at(child);
+            let class = inst.class;
+            let serial = inst.serial;
             let rotation = record
                 .own_rotation
                 .unwrap_or_else(|| self.get(child, n.Rotation).and_then(Value::as_number).unwrap_or(0.0));
@@ -369,7 +364,7 @@ impl Collect<'_> {
             let node_clip = if escapes { None } else { clip };
             // Measured: a turned object whose unturned rect is wholly outside its clip is culled (both modes)
             let rotation_culled = child_rotated && outside(record, clip);
-            let auto = !inherit.scrolled && auto_culled(self.input, self.state, self.layout.styled.get(), self.auto_none, child, record, node_clip);
+            let auto = !inherit.scrolled && node_clip.is_some() && auto_culled(self.input, self.state, seen, self.auto_none, child, record, node_clip);
             let entry = Entry {
                 id: child,
                 rect: upright(record.x, record.y, record.w, record.h),
@@ -377,23 +372,22 @@ impl Collect<'_> {
                     let (x, y) = absolute_position(record);
                     upright(x, y, record.w, record.h)
                 },
-                area: self.area(child),
+                area: self.area_of(class),
                 matrix: child_matrix,
                 clip: node_clip,
-                culled: rotation_culled || (auto && !self.is_text(child)) || (inherit.culled_parent && !child_rotated),
+                culled: rotation_culled || (auto && !self.is_text_of(class)) || (inherit.culled_parent && !child_rotated),
                 groups: groups.clone(),
                 corners: self.corners(child, record.w, record.h, record.scale),
                 root: self.root,
-                serial: self.state.dom.at(child).serial,
+                serial,
             };
             let culled = rotation_culled;
             let child_inherit = Inherit {
                 scrolled: inherit.scrolled
-                    || (Some(self.state.dom.at(child).class) == self.input.c.ScrollingFrame
+                    || (Some(class) == self.input.c.ScrollingFrame
                         && self.get(child, n.CanvasPosition).and_then(Value::as_vector2).is_some_and(|p| p.x != 0.0 || p.y != 0.0)),
                 culled_parent: auto && !self.has_layout(child),
             };
-            let class = self.state.dom.at(child).class;
             let is_group = Some(class) == self.input.c.CanvasGroup;
 
             let mut child_clip = clip;
@@ -426,6 +420,10 @@ impl Collect<'_> {
                 out.push(entry);
                 self.visit(child, parent, out, child_matrix, child_clip, child_groups, child_inherit);
             }
+        }
+        children.clear();
+        if self.pool.len() < 32 {
+            self.pool.push(children);
         }
     }
 }
@@ -609,12 +607,9 @@ impl Input {
         }
         // (made since: a serial past the frame's count, not a starting instance's, whose serials lie past every count)
         let (made, now) = (self.drawn_made.get(), engine.state.borrow().dom.created());
-        let at: rustc_hash::FxHashMap<InstanceId, &Entry> = drawn.iter().map(|entry| (entry.id, entry)).collect();
         let fresh = self.fresh.borrow();
-        let merged: Vec<Entry> = live
-            .iter()
-            .filter(|entry| entry.serial <= made || entry.serial > now)
-            .map(|entry| match at.get(&entry.id) {
+        let merge_entry = |entry: &Entry, old: Option<&Entry>| -> Entry {
+            match old {
                 Some(old) if old.serial == entry.serial && !fresh.contains(&entry.id) => Entry {
                     rect: old.rect,
                     flat: old.flat,
@@ -625,9 +620,38 @@ impl Input {
                     ..entry.clone()
                 },
                 _ => entry.clone(),
-            })
-            .collect();
-        let merged = Rc::new(merged);
+            }
+        };
+        let merged = if live.len() == drawn.len() && live.iter().zip(drawn.iter()).all(|(l, d)| l.id == d.id) {
+            if fresh.is_empty()
+                && live.iter().zip(drawn.iter()).all(|(l, d)| {
+                    (l.serial <= made || l.serial > now)
+                        && l.serial == d.serial
+                        && l.area == d.area
+                        && l.corners == d.corners
+                        && l.root == d.root
+                })
+            {
+                *self.merged.borrow_mut() = Some((live, drawn.clone(), drawn.clone()));
+                return drawn;
+            }
+            let merged: Vec<Entry> = live
+                .iter()
+                .zip(drawn.iter())
+                .filter(|(entry, _)| entry.serial <= made || entry.serial > now)
+                .map(|(entry, old)| merge_entry(entry, Some(old)))
+                .collect();
+            Rc::new(merged)
+        } else {
+            let mut index_guard = self.drawn_index.borrow_mut();
+            let at = index_guard.get_or_insert_with(|| drawn.iter().enumerate().map(|(i, entry)| (entry.id, i)).collect());
+            let merged: Vec<Entry> = live
+                .iter()
+                .filter(|entry| entry.serial <= made || entry.serial > now)
+                .map(|entry| merge_entry(entry, at.get(&entry.id).map(|&i| &drawn[i])))
+                .collect();
+            Rc::new(merged)
+        };
         *self.merged.borrow_mut() = Some((live, drawn, merged.clone()));
         merged
     }
@@ -644,11 +668,16 @@ impl Input {
         }
         // (an object a script read the place of since lies where it lies now: `laid_out`)
         let live = self.draw_order(engine);
-        let at: rustc_hash::FxHashMap<InstanceId, &Entry> = live.iter().map(|entry| (entry.id, entry)).collect();
+        if let Some((d, l, cached)) = self.drawn_fresh.borrow().as_ref() {
+            if Rc::ptr_eq(d, &drawn) && Rc::ptr_eq(l, &live) {
+                return cached.clone();
+            }
+        }
         let fresh = self.fresh.borrow();
-        let order = drawn
+        let at: rustc_hash::FxHashMap<InstanceId, &Entry> = live.iter().filter(|entry| fresh.contains(&entry.id)).map(|entry| (entry.id, entry)).collect();
+        let order: Vec<Entry> = drawn
             .iter()
-            .map(|entry| match at.get(&entry.id).filter(|now| fresh.contains(&entry.id) && now.serial == entry.serial) {
+            .map(|entry| match at.get(&entry.id).filter(|now| now.serial == entry.serial) {
                 Some(now) => Entry {
                     rect: now.rect,
                     flat: now.flat,
@@ -661,7 +690,9 @@ impl Input {
                 None => entry.clone(),
             })
             .collect();
-        Rc::new(order)
+        let result = Rc::new(order);
+        *self.drawn_fresh.borrow_mut() = Some((drawn, live, result.clone()));
+        result
     }
 
     /// The frame's draw order, once anything asked for hits (a run without pointer input or GetGuiObjectsAtPosition builds
@@ -670,9 +701,21 @@ impl Input {
         if self.hits_asked.get() {
             crate::engine::layout::update_all(engine);
             let order = self.draw_order(engine);
-            self.drawn_made.set(engine.state.borrow().dom.created());
-            self.fresh.borrow_mut().clear();
-            *self.drawn.borrow_mut() = Some(order);
+            let created = engine.state.borrow().dom.created();
+            let made_changed = self.drawn_made.replace(created) != created;
+            let had_fresh = !self.fresh.borrow().is_empty();
+            if had_fresh {
+                self.fresh.borrow_mut().clear();
+            }
+            let same = self.drawn.borrow().as_ref().is_some_and(|prev| Rc::ptr_eq(prev, &order));
+            if !same {
+                *self.drawn.borrow_mut() = Some(order);
+                *self.drawn_index.borrow_mut() = None;
+            }
+            if !same || had_fresh || made_changed {
+                *self.merged.borrow_mut() = None;
+                *self.drawn_fresh.borrow_mut() = None;
+            }
         }
     }
 
@@ -684,37 +727,59 @@ impl Input {
         }
     }
 
-    /// `entry`'s corners as its first UICorner rounds them now, at the size it was taken at
-    pub(crate) fn corners_now(&self, engine: &Engine, entry: &Entry) -> [f64; 4] {
-        let state = engine.state.borrow();
-        let layout_guard = engine.layout().borrow();
-        let (Some(layout), Some(corner)) = (layout_guard.as_ref(), Corner::new(&engine.reflection)) else { return entry.corners };
-        let Some(scale) = layout.record(entry.id).map(|record| record.scale) else { return entry.corners };
-        let collect = Collect {
-            input: self,
-            root: entry.root,
-            state: &state,
-            layout,
-            global: false,
-            rotation_clipping: false,
-            sequence: 0,
-            auto_none: None,
-            corner: Some(corner),
+    #[allow(clippy::too_many_arguments)]
+    fn corners_of(&self, state: &State, layout: &Layout, corner: Corner, id: InstanceId, real: u32, w: f64, h: f64, scale: f64) -> [f64; 4] {
+        let part = if real & F::UI_CORNER != 0 {
+            match state.dom.find_child_of_class(id, corner.class) {
+                Some(child) => PartRef::Instance(child),
+                None => return [0.0; 4],
+            }
+        } else {
+            match styles::pseudo(state, id).iter().find(|p| p.class == corner.class) {
+                Some(p) => PartRef::Pseudo(p),
+                None => return [0.0; 4],
+            }
         };
-        collect.corners(entry.id, entry.rect[2], entry.rect[3], scale)
+        let short = w.abs().min(h.abs());
+        let seen = layout.styled.get();
+        corner.radii.map(|name| match styled::seen_ref_get(state, seen, part, name) {
+            Some(Value::UDim(radius)) => (radius.scale as f64 * short + radius.offset as f64 * scale).clamp(0.0, short / 2.0),
+            _ => 0.0,
+        })
+    }
+
+    /// Whether `(lx, ly)` (already verified within `entry.rect`) lies inside `entry`'s live UICorner radii
+    pub(crate) fn in_corners_now(&self, state: &State, layout: Option<&Layout>, entry: &Entry, lx: f64, ly: f64) -> bool {
+        let corners = match (layout, self.corner) {
+            (Some(layout), Some(corner)) => match layout.record(entry.id) {
+                Some(record) => {
+                    let (real, pseudo) = layout.child_and_pseudo_flags(state, entry.id);
+                    if (real | pseudo) & F::UI_CORNER == 0 {
+                        return true;
+                    }
+                    self.corners_of(state, layout, corner, entry.id, real, entry.rect[2], entry.rect[3], record.scale)
+                }
+                None => entry.corners,
+            },
+            _ => entry.corners,
+        };
+        in_corners(&entry.rect, &corners, lx, ly)
     }
 
     /// Hit.DrawOrder: all GuiObjects of the displayed ScreenGuis in draw order (bottom first).
     pub fn draw_order(&self, engine: &Engine) -> Rc<Vec<Entry>> {
-        if !self.hit_dirty.get() {
+        let layout_guard = engine.layout().borrow();
+        let Some(layout) = layout_guard.as_ref() else { return Rc::new(Vec::new()) };
+        let geometry_version = layout.geometry_version;
+        if !self.hit_dirty.get() && self.hit_geometry_version.get() == geometry_version {
             if let Some(cached) = self.hit_order.borrow().as_ref() {
                 return cached.clone();
             }
         }
         let state = engine.state.borrow();
-        let layout_guard = engine.layout().borrow();
-        let Some(layout) = layout_guard.as_ref() else { return Rc::new(Vec::new()) };
-        let mut out = Vec::new();
+        let cap = self.hit_order.borrow().as_ref().map_or(0, |prev| prev.len());
+        let mut out = Vec::with_capacity(cap);
+        let mut pool = Vec::new();
         for root in self.displayed_roots(engine, &state) {
             let class = state.dom.at(root).class;
             if !self.class_is(class, self.c.ScreenGui) {
@@ -723,11 +788,8 @@ impl Input {
             if layout.record(root).is_none() || matches!(state.dom.raw_get(root, self.n.Enabled), Some(Value::Bool(false))) {
                 continue;
             }
-            let global = state
-                .dom
-                .raw_get(root, self.n.ZIndexBehavior)
-                .and_then(Value::as_enum)
-                .is_some_and(|item| &*engine.reflection.enum_item_info(item).name == "Global");
+            let global = self.zindex_global.is_some()
+                && state.dom.raw_get(root, self.n.ZIndexBehavior).and_then(Value::as_enum) == self.zindex_global;
             let mut collect = Collect {
                 input: self,
                 root,
@@ -736,17 +798,20 @@ impl Input {
                 global,
                 rotation_clipping: engine.options.clips_descendants_supports_rotation,
                 sequence: 0,
-                auto_none: engine.reflection.enum_item("AutomaticSize", "None"),
-                corner: Corner::new(&engine.reflection),
+                auto_none: self.auto_none,
+                corner: self.corner,
+                pool: std::mem::take(&mut pool),
             };
             let mut tree = Item { entry: None, z: 0.0, sequence: 0, group: false, children: Vec::new() };
             collect.visit(root, &mut tree, &mut out, None, None, None, Inherit::default());
+            pool = collect.pool;
             if global {
                 emit_global(tree, false, &mut out);
             }
         }
         let order = Rc::new(out);
         *self.hit_order.borrow_mut() = Some(order.clone());
+        self.hit_geometry_version.set(geometry_version);
         self.hit_dirty.set(false);
         order
     }
@@ -851,16 +916,23 @@ pub fn contains(entry: &Entry, x: f64, y: f64) -> bool {
 
 /// [`contains`] with the corners rounded by `corners` instead
 pub fn contains_rounded(entry: &Entry, corners: &[f64; 4], x: f64, y: f64) -> bool {
-    !cut_off(entry, x, y) && (entry.area != Area::Scroller || entry.matrix.is_none() || within(&entry.flat, x, y)) && in_shape(entry, corners, x, y)
+    point_in_rect(entry, x, y).is_some_and(|(lx, ly)| in_corners(&entry.rect, corners, lx, ly))
 }
 
-/// Inside the entry's turned rect, rounded by `corners`
-fn in_shape(entry: &Entry, corners: &[f64; 4], x: f64, y: f64) -> bool {
-    let (lx, ly) = to_local(&entry.matrix, x, y);
-    let r = &entry.rect;
-    if !within(r, lx, ly) {
-        return false;
+/// If `(x, y)` lies inside `entry`'s unrounded shape and clip, returns its local coordinates `(lx, ly)`
+pub fn point_in_rect(entry: &Entry, x: f64, y: f64) -> Option<(f64, f64)> {
+    if cut_off(entry, x, y) {
+        return None;
     }
+    if entry.area == Area::Scroller && entry.matrix.is_some() && !within(&entry.flat, x, y) {
+        return None;
+    }
+    let (lx, ly) = to_local(&entry.matrix, x, y);
+    within(&entry.rect, lx, ly).then_some((lx, ly))
+}
+
+/// Whether local point `(lx, ly)` (already verified within `r`) lies inside the corner circles `corners`
+fn in_corners(r: &[f64; 4], corners: &[f64; 4], lx: f64, ly: f64) -> bool {
     // (the corner's circle where the point is in its square; at most one is, the radii being at most half a side)
     let right = lx > r[0] + r[2] / 2.0;
     let below = ly > r[1] + r[3] / 2.0;

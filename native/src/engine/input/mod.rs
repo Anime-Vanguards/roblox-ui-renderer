@@ -223,20 +223,22 @@ impl Made {
 
 const BUTTON_TYPES: [&str; 3] = ["MouseButton1", "MouseButton2", "MouseButton3"];
 
-/// The cached draw order is stale after any change to a GUI object or component, or to the
-/// hierarchy, except properties that only change how an object looks.
-const VISUAL_ONLY: &[&str] = &[
-    "GuiState", "BackgroundColor3", "BackgroundTransparency", "BorderColor3", "Transparency", "ImageColor3",
-    "ImageTransparency", "TextColor3", "TextTransparency", "TextStrokeColor3", "TextStrokeTransparency", "GroupColor3",
-    "GroupTransparency", "ScrollBarImageColor3", "ScrollBarImageTransparency", "AutoButtonColor", "Selected", "Active",
-    "Color", "Offset", "Thickness", "LineJoinMode", "PlaceholderColor3", "CursorPosition", "SelectionStart",
+/// Properties that `hit::draw_order` reads directly from the DOM (not solely through `layout::Record`):
+/// any other layout-affecting property invalidates the cached draw order through `Layout::geometry_version`.
+const HIT_DIRECT: &[&str] = &[
+    "DisplayOrder", "Enabled", "ZIndexBehavior", "ZIndex", "Rotation", "AutomaticSize", "CanvasPosition",
+    "ClipsDescendants", "Visible", "CornerRadius", "TopLeftRadius", "TopRightRadius", "BottomRightRadius",
+    "BottomLeftRadius",
 ];
 
 pub struct Input {
     reflection: std::sync::Arc<Reflection>,
     pub n: Names,
     pub c: Classes,
-    visual_only: FxHashSet<NameId>,
+    hit_direct: FxHashSet<NameId>,
+    pub(crate) corner: Option<hit::Corner>,
+    pub(crate) auto_none: Option<u32>,
+    pub(crate) zindex_global: Option<u32>,
     mouse: Cell<Mouse>,
     /// GuiObjects the cursor is over (MouseEnter fired, MouseLeave not yet), topmost first, each with the ScreenGui it was entered
     /// in: a client keeps them per ScreenGui (measured, U05 pergui). An object moved to another ScreenGui is entered there and
@@ -319,10 +321,13 @@ pub struct Input {
     /// ScreenGui without them, unless one gave them InputChanged since (measured, T1)
     wheel_skipped: RefCell<FxHashSet<InstanceId>>,
     hit_dirty: Cell<bool>,
+    hit_geometry_version: Cell<u64>,
     hit_order: RefCell<Option<Rc<Vec<hit::Entry>>>>,
     /// The draw order as the last frame drew it, which pointer input and GetGuiObjectsAtPosition meet (`hit_order`); None until
     /// something asked for hits (`hits_asked`)
     drawn: RefCell<Option<Rc<Vec<hit::Entry>>>>,
+    /// Lazy id -> index map for `drawn` when `hit_order` sees an order/membership change
+    drawn_index: RefCell<Option<FxHashMap<InstanceId, usize>>>,
     /// The instances made when `drawn` was taken (`dom.created()`): those made since meet no pointer
     drawn_made: Cell<u32>,
     /// Objects a script read AbsolutePosition, AbsoluteSize or AbsoluteRotation of since `drawn` was taken: they meet the hit
@@ -330,6 +335,8 @@ pub struct Input {
     fresh: RefCell<FxHashSet<InstanceId>>,
     /// `hit_order`'s last answer and the live and drawn orders it was made of
     merged: RefCell<Option<(Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>)>>,
+    /// `drawn_order`'s last fresh-patched answer and the drawn and live orders it was made of
+    drawn_fresh: RefCell<Option<(Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>)>>,
     hits_asked: Cell<bool>,
     /// The previous Hit.At query (draw order, point): the Luau same-point cache's hit counter
     hit_last: RefCell<Option<(Rc<Vec<hit::Entry>>, f64, f64)>>,
@@ -340,6 +347,8 @@ pub struct Input {
     detecting: RefCell<Option<drag::Active>>,
     /// Instances the input holds strongly (the Luau tables keep them alive): pinned in the dom
     pinned: RefCell<FxHashSet<InstanceId>>,
+    /// Reused scratch set for `sync_pins`
+    held_scratch: RefCell<FxHashSet<InstanceId>>,
     /// The legacy Mouse (Player:GetMouse) table and its signals, looked up on first use
     legacy: RefCell<Option<(LuaTable, FxHashMap<&'static str, SignalId>)>>,
     /// ContextActionService binds
@@ -386,8 +395,9 @@ pub fn get(engine: &Engine) -> Option<Rc<Input>> {
 pub fn laid_out(engine: &Engine, id: InstanceId) {
     let Ok(guard) = engine.input().try_borrow() else { return };
     let Some(input) = guard.as_ref() else { return };
-    if input.drawn.borrow().is_some() && input.fresh.borrow_mut().insert(id) {
+    if input.hits_asked.get() && input.drawn.borrow().is_some() && input.fresh.borrow_mut().insert(id) {
         *input.merged.borrow_mut() = None;
+        *input.drawn_fresh.borrow_mut() = None;
     }
 }
 
@@ -587,12 +597,18 @@ impl Input {
     fn new(reflection: &std::sync::Arc<Reflection>) -> Input {
         let n = Names::new(reflection);
         let c = Classes::new(reflection);
-        let visual_only = VISUAL_ONLY.iter().filter_map(|name| reflection.name_id(name)).collect();
+        let hit_direct = HIT_DIRECT.iter().filter_map(|name| reflection.name_id(name)).collect();
+        let corner = hit::Corner::new(reflection);
+        let auto_none = reflection.enum_item("AutomaticSize", "None");
+        let zindex_global = reflection.enum_item("ZIndexBehavior", "Global");
         Input {
             reflection: reflection.clone(),
             n,
             c,
-            visual_only,
+            hit_direct,
+            corner,
+            auto_none,
+            zindex_global,
             mouse: Cell::new(Mouse::default()),
             hovered: RefCell::default(),
             hovered_set: RefCell::default(),
@@ -631,11 +647,14 @@ impl Input {
             wheeled: RefCell::default(),
             wheel_skipped: RefCell::default(),
             hit_dirty: Cell::new(true),
+            hit_geometry_version: Cell::new(0),
             hit_order: RefCell::new(None),
             drawn: RefCell::new(None),
+            drawn_index: RefCell::new(None),
             drawn_made: Cell::new(0),
             fresh: RefCell::default(),
             merged: RefCell::new(None),
+            drawn_fresh: RefCell::new(None),
             hits_asked: Cell::new(false),
             hit_last: RefCell::new(None),
             scroll: scrolling::Scroll::default(),
@@ -643,6 +662,7 @@ impl Input {
             drag: RefCell::default(),
             detecting: RefCell::new(None),
             pinned: RefCell::default(),
+            held_scratch: RefCell::default(),
             legacy: RefCell::new(None),
             actions: context_actions::Actions::default(),
             touch_controls: Cell::new(true),
@@ -2837,22 +2857,24 @@ impl Input {
             profiled("scrolling", || scrolling::step(&cx, delta))?;
             profiled("hover", || {
                 textbox::step(&cx);
-                let shown: Vec<InstanceId> = {
-                    let state = engine.state.borrow();
-                    let mut seen = FxHashSet::default();
-                    self.hovered
-                        .borrow()
-                        .iter()
-                        .filter(|&&(_, root)| self.is_displayed(engine, &state, root))
-                        .map(|&(id, _)| id)
-                        .filter(|&id| seen.insert(id))
-                        .collect()
-                };
-                for id in shown {
-                    // (hovered objects the movement no longer reaches keep their state, measured; so do those of a ScreenGui no
-                    // longer shown, U05 pergui)
-                    if !self.stale.borrow().contains(&id) {
-                        cx.update_state(id);
+                if !self.hovered.borrow().is_empty() {
+                    let shown: Vec<InstanceId> = {
+                        let state = engine.state.borrow();
+                        let mut seen = FxHashSet::default();
+                        self.hovered
+                            .borrow()
+                            .iter()
+                            .filter(|&&(_, root)| self.is_displayed(engine, &state, root))
+                            .map(|&(id, _)| id)
+                            .filter(|&id| seen.insert(id))
+                            .collect()
+                    };
+                    for id in shown {
+                        // (hovered objects the movement no longer reaches keep their state, measured; so do those of a ScreenGui no
+                        // longer shown, U05 pergui)
+                        if !self.stale.borrow().contains(&id) {
+                            cx.update_state(id);
+                        }
                     }
                 }
             });
@@ -2901,7 +2923,8 @@ impl Input {
     /// Pins the instances the input holds (the Luau tables keep them alive) so the instance
     /// collector (lua/raw.rs) does not free them while referenced here.
     fn sync_pins(&self, engine: &Engine) {
-        let mut held: FxHashSet<InstanceId> = FxHashSet::default();
+        let mut held = self.held_scratch.borrow_mut();
+        held.clear();
         held.extend(self.hovered.borrow().iter().flat_map(|&(id, root)| [id, root]));
         held.extend(self.wheeled.borrow().iter().copied());
         held.extend(self.heard.borrow().iter().copied());
@@ -2928,7 +2951,7 @@ impl Input {
             held.insert(grab.target);
         }
         let mut pinned = self.pinned.borrow_mut();
-        if *pinned == held {
+        if *pinned == *held {
             return;
         }
         let mut state = engine.state.borrow_mut();
@@ -2942,7 +2965,7 @@ impl Input {
                 state.dom.pin(id);
             }
         }
-        *pinned = held;
+        std::mem::swap(&mut *pinned, &mut *held);
     }
 }
 
@@ -3084,7 +3107,7 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         // UIStroke, UIGradient and UIShadow only draw and never affect hit shapes or layout)
         if let Some(pseudo) = state.styled_pseudo {
             let c = &input.c;
-            if ![c.UIStroke, c.UIGradient, c.UIShadow].contains(&Some(pseudo)) {
+            if !input.hit_dirty.get() && ![c.UIStroke, c.UIGradient, c.UIShadow].contains(&Some(pseudo)) {
                 input.invalidate_hit();
             }
             return;
@@ -3129,11 +3152,16 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
             textbox::selection_changed(&input, id);
         }
         scrolling::property_changed(&engine, &input, state, id, name);
-        let gui = input.class_is(class, input.c.GuiBase2d)
-            || input.class_is(class, input.c.UIComponent)
-            || input.class_is(class, input.c.UIBase);
-        if gui && !input.visual_only.contains(&name) && !(name == n.Rotation && !input.class_is(class, input.c.GuiBase2d)) {
-            input.invalidate_hit();
+        if !input.hit_dirty.get()
+            && input.hit_direct.contains(&name)
+            && !(name == n.Rotation && !input.class_is(class, input.c.GuiBase2d))
+        {
+            let gui = input.class_is(class, input.c.GuiBase2d)
+                || input.class_is(class, input.c.UIComponent)
+                || input.class_is(class, input.c.UIBase);
+            if gui {
+                input.invalidate_hit();
+            }
         }
     }));
     let weak = Rc::downgrade(input);
@@ -3844,9 +3872,10 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             let order = i.drawn_order(engine);
             let found: Vec<InstanceId> = {
                 let state = engine.state.borrow();
+                let layout_guard = engine.layout().borrow();
+                let layout = layout_guard.as_ref();
                 // (but a ScreenGui's Enabled, its DisplayOrder and the objects' corners count as they are now: Roblox's own GUI
                 // stays above all)
-                let chrome = crate::engine::chrome::input_roots(engine);
                 let mut roots: Vec<(InstanceId, usize, usize)> = Vec::new();
                 for (index, entry) in order.iter().enumerate() {
                     match roots.last_mut() {
@@ -3854,20 +3883,34 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                         _ => roots.push((entry.root, index, index + 1)),
                     }
                 }
-                let display = |root: InstanceId| state.dom.raw_get(root, i.n.DisplayOrder).and_then(Value::as_number).unwrap_or(0.0);
-                roots.retain(|&(root, _, _)| !matches!(state.dom.raw_get(root, i.n.Enabled), Some(Value::Bool(false))));
-                roots.sort_by(|&(a, _, _), &(b, _, _)| {
-                    chrome.contains(&a).cmp(&chrome.contains(&b)).then_with(|| {
-                        if chrome.contains(&a) { std::cmp::Ordering::Equal } else { display(a).partial_cmp(&display(b)).unwrap_or(std::cmp::Ordering::Equal) }
-                    })
+                roots.retain(|&(root, _, _)| {
+                    !matches!(state.dom.raw_get(root, i.n.Enabled), Some(Value::Bool(false)))
+                        && (root == id || state.dom.is_descendant_of(root, id))
                 });
-                let listed = |entry: &hit::Entry| {
-                    entry.current(&state)
-                        && (entry.root == id || state.dom.is_descendant_of(entry.root, id))
-                        && hit::contains_rounded(entry, &[0.0; 4], x, y)
-                        && hit::contains_rounded(entry, &i.corners_now(engine, entry), x, y)
-                };
-                roots.iter().rev().flat_map(|&(_, start, end)| order[start..end].iter().rev().filter(|entry| listed(entry)).map(|entry| entry.id)).collect()
+                if roots.len() > 1 {
+                    let chrome = crate::engine::chrome::input_roots(engine);
+                    let display = |root: InstanceId| state.dom.raw_get(root, i.n.DisplayOrder).and_then(Value::as_number).unwrap_or(0.0);
+                    roots.sort_by(|&(a, _, _), &(b, _, _)| {
+                        let (ca, cb) = (chrome.contains(&a), chrome.contains(&b));
+                        ca.cmp(&cb).then_with(|| {
+                            if ca { std::cmp::Ordering::Equal } else { display(a).partial_cmp(&display(b)).unwrap_or(std::cmp::Ordering::Equal) }
+                        })
+                    });
+                }
+                let mut found = Vec::new();
+                for &(_, start, end) in roots.iter().rev() {
+                    for entry in order[start..end].iter().rev() {
+                        if !entry.current(&state) {
+                            continue;
+                        }
+                        if let Some((lx, ly)) = hit::point_in_rect(entry, x, y) {
+                            if i.in_corners_now(&state, layout, entry, lx, ly) {
+                                found.push(entry.id);
+                            }
+                        }
+                    }
+                }
+                found
             };
             let table = lua.create_table()?;
             for found in found {

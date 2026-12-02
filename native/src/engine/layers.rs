@@ -32,11 +32,15 @@ pub struct LayerOrder {
     draw: FxHashMap<InstanceId, u64>,
     /// Input and GetGuiObjectsAtPosition: coming in (a subtree's LayerCollectors parents first)
     hit: FxHashMap<InstanceId, u64>,
+    /// Cached [`nested_screen_guis`] keyed by `dom.structure_version`
+    nested_version: Option<u64>,
+    nested_cache: Vec<InstanceId>,
 }
 
 impl LayerOrder {
     /// A subtree came in: its LayerCollectors parents first (`pre`) and children first (`post`)
     fn enter(&mut self, pre: &[InstanceId], post: &[InstanceId]) {
+        self.nested_version = None;
         for &id in pre {
             self.hits += 1;
             self.hit.insert(id, self.hits);
@@ -165,7 +169,9 @@ pub fn install(engine: &Rc<Engine>) {
         if let Some(engine) = weak.upgrade() {
             if let Ok(mut order) = engine.gui().layer_order.try_borrow_mut() {
                 order.draw.remove(&id);
-                order.hit.remove(&id);
+                if order.hit.remove(&id).is_some() {
+                    order.nested_version = None;
+                }
             }
         }
     }));
@@ -177,13 +183,17 @@ pub fn install(engine: &Rc<Engine>) {
 /// or below its holder by [`LayerOrder`] (notes/layout.md "ScreenGuis inside GuiObjects"). Found among the
 /// LayerCollectors that came in through the engine.
 pub fn nested_screen_guis(engine: &Engine, state: &State) -> Vec<InstanceId> {
-    let reflection = &engine.reflection;
-    let Some(classes) = Classes::new(reflection) else { return Vec::new() };
-    let Some(screen_gui) = classes.screen_gui else { return Vec::new() };
-    let order = engine.gui().layer_order.borrow();
+    let mut order = engine.gui().layer_order.borrow_mut();
     if order.hit.is_empty() {
         return Vec::new();
     }
+    let version = state.dom.structure_version;
+    if order.nested_version == Some(version) {
+        return order.nested_cache.clone();
+    }
+    let reflection = &engine.reflection;
+    let Some(classes) = Classes::new(reflection) else { return Vec::new() };
+    let Some(screen_gui) = classes.screen_gui else { return Vec::new() };
     let mut result: Vec<InstanceId> = order
         .hit
         .keys()
@@ -211,6 +221,8 @@ pub fn nested_screen_guis(engine: &Engine, state: &State) -> Vec<InstanceId> {
         })
         .collect();
     result.sort_by_key(|&id| state.dom.at(id).serial);
+    order.nested_version = Some(version);
+    order.nested_cache = result.clone();
     result
 }
 

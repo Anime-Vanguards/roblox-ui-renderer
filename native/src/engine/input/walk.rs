@@ -8,29 +8,28 @@
 //! but get no InputBegan / InputChanged / InputEnded. The mouse's movement reaches every object of each ScreenGui it is
 //! handed to.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use super::Cx;
 use crate::engine::InstanceId;
 
 /// The ranks of the displayed ScreenGuis: their place in the draw order, bottom first (a higher rank draws above)
-pub(crate) struct Ranks(FxHashMap<InstanceId, usize>, Vec<InstanceId>);
+pub(crate) struct Ranks(Vec<InstanceId>);
 
 impl Ranks {
     pub fn new(cx: &Cx) -> Ranks {
         let state = cx.engine.state.borrow();
-        let roots = cx.i.displayed_roots(cx.engine, &state);
-        Ranks(roots.iter().enumerate().map(|(rank, &root)| (root, rank)).collect(), roots)
+        Ranks(cx.i.displayed_roots(cx.engine, &state))
     }
 
     /// The rank of the ScreenGui `root` (None: not displayed)
     pub fn of_root(&self, root: InstanceId) -> Option<usize> {
-        self.0.get(&root).copied()
+        self.0.iter().position(|&r| r == root)
     }
 
     /// The ScreenGui of `rank`
     pub fn root(&self, rank: Option<usize>) -> Option<InstanceId> {
-        rank.and_then(|rank| self.1.get(rank).copied())
+        rank.and_then(|rank| self.0.get(rank).copied())
     }
 
     /// The rank of the ScreenGui `id` is drawn in (None: not in a displayed one, or gone)
@@ -40,7 +39,7 @@ impl Ranks {
         }
         let state = cx.engine.state.borrow();
         let root = cx.i.find_root(&state, id);
-        self.0.get(&root).copied()
+        self.of_root(root)
     }
 }
 
