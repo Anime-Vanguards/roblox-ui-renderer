@@ -4932,6 +4932,119 @@ frames(2)
     );
 }
 
+/// The core script makes its ContextActionGui once, as a 0.747 touch client's does (U16, parity-backlog probe/rur-U16
+/// jobs/respawn.luau case 10, two sessions): a game that destroys it gets no other, a later bind's button goes into the
+/// destroyed frame (nothing shows) and GetButton returns it there; unbinding still cancels.
+#[test]
+fn touch_buttons_gui_is_made_once_like_a_client() {
+    let (lua, engine) = touch_client(800.0, 600.0);
+    let body = r##"
+local function handler(name, state)
+	log("handler", name, state.Name)
+	return Enum.ContextActionResult.Sink
+end
+CAS:BindAction("A", handler, true, Enum.KeyCode.Q)
+frames(2)
+log("bound", buttons())
+CAS:UnbindAction("A")
+PlayerGui.ContextActionGui:Destroy()
+frames(2)
+CAS:BindAction("B", handler, true, Enum.KeyCode.T)
+frames(2)
+log("after destroy", buttons())
+local b = CAS:GetButton("B")
+log("GetButton B", b:GetFullName(), "parent", b.Parent.Name, "in data model", b:IsDescendantOf(game))
+CAS:UnbindAction("B")
+frames(2)
+log("after unbind", buttons())
+"##;
+    let client = "bound gui 1 [ContextActionButton|||{0,123,0,70}|{0,45,0,45}]
+handler A Cancel
+after destroy nogui
+GetButton B ContextButtonFrame.ContextActionButton parent ContextButtonFrame in data model false
+handler B Cancel
+after unbind nogui";
+    run(&lua, &engine, &format!("{TOUCH_BUTTON_PRELUDE}\n{body}\nCheck([===[{client}]===])\n"));
+}
+
+/// The respawn probe's lines as the client's are kept (parity-backlog probe/rur-U16 expect.mjs `normalize`, which made
+/// data/studio/touch-respawn.json): no frame or instance numbers; without the PlayerGui's children (a client's PlayerModule
+/// makes a TouchGui), the scripts' heartbeats, the mid-respawn snapshots and events, the character script's start lines and
+/// GetBoundActionInfo (stackOrder counts the client's PlayerModule's bindings)
+fn respawn_lines(output: &[String]) -> Vec<String> {
+    let numbered = |line: &str, prefix: &str| -> Option<usize> {
+        let rest = line.strip_prefix(prefix)?;
+        let rest = rest.strip_prefix('-').unwrap_or(rest);
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        (digits > 0 && rest[digits..].starts_with(' ')).then(|| line.len() - rest.len() + digits + 1)
+    };
+    let mut out = Vec::new();
+    for line in output {
+        let mut line = match numbered(line, "f") {
+            Some(cut) => line[cut..].to_string(),
+            None => line.clone(),
+        };
+        if let Some(at) = line.find("[char] f") {
+            if let Some(cut) = numbered(&line[at + 7..], "f") {
+                line.replace_range(at + 7..at + 7 + cut, "");
+            }
+        }
+        while let Some(at) = line.find('#').filter(|&at| line[at + 1..].starts_with(|c: char| c.is_ascii_digit())) {
+            let digits = line[at + 1..].chars().take_while(char::is_ascii_digit).count();
+            line.replace_range(at..at + 1 + digits, "");
+        }
+        let dropped = ["PlayerGui:", "beats:", "PlayerGui added", "PlayerGui removed", "ContextActionTouch running", "[char] char script"];
+        let trimmed = line.trim_start();
+        if line.trim().is_empty()
+            || dropped.iter().any(|word| line.contains(word))
+            || line.starts_with("info ")
+            || line.starts_with("CharacterAdded")
+            || line.starts_with("CharacterRemoving")
+            || line.starts_with("after load")
+            || trimmed.starts_with("at added")
+            || trimmed.starts_with("at removing")
+        {
+            continue;
+        }
+        out.push(line.trim_end().to_string());
+    }
+    out
+}
+
+/// Touch buttons through respawns as a 0.747 touch client keeps them (U16: parity-backlog probe/rur-U16 jobs/respawn.luau, three
+/// sessions alike, Immediate and Deferred signals; data/studio/touch-respawn): a loopback run whose server loads the character
+/// again, dead and alive, a character script binding an action. The ContextActionGui and every button stay through a respawn; the
+/// old character's script stops (its handler gets no Cancel) and its binding stays, button and all, until the new character's
+/// script binds the name again, its button at the first free slot; a binding made in CharacterAdded comes before that one; a
+/// game that destroys the ContextActionGui gets no other.
+#[test]
+fn touch_buttons_stay_through_respawns_like_a_client() {
+    let repo = crate::engine::default_repo();
+    let dir = repo.join("data/studio/touch-respawn");
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let mount = format!("StarterPlayer/StarterCharacterScripts/U16Char={}", path("character.client.luau"));
+    let args: Vec<String> = [
+        "--repo", &repo.to_string_lossy(), "--fixture", &path("respawn.luau"), "--viewport", "1280x720", "--time", "8", "--no-snapshots", "--mode", "play",
+        "--device", "touch", "--run-context", "loopback", "--server-harness", &path("server.luau"), "--mount", &mount,
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    let scene = crate::engine::cli::run_once(&crate::engine::cli::parse(&args).unwrap()).unwrap().scene;
+    let output: Vec<String> = scene["diagnostics"]["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|line| line["message"].as_str()?.strip_prefix("U16|").map(str::to_string))
+        .collect();
+    assert_eq!(output.last().map(String::as_str), Some("done"), "{output:#?}");
+    let data: Json = serde_json::from_str(include_str!("../../../../data/studio/touch-respawn.json")).unwrap();
+    let client: Vec<String> = data["respawn"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_string()).collect();
+    let mut got = respawn_lines(&output);
+    got.retain(|line| line != "done");
+    assert_eq!(got, client, "rur's log:\n{}", output.join("\n"));
+}
+
 /// The ContextActionGui is drawn with the story (export.rs drawn_roots): a scene of a touch device's story gets the
 /// buttons' layer in the PlayerGui pass, above a play run's story (in the PlayerGui too, it came in first); a desktop's
 /// gets none. The story gui goes where a run mounts one (story.rs story_container), not into a CoreGui a play run's

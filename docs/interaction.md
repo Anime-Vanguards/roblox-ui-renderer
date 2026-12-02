@@ -91,6 +91,8 @@ On `--device touch`, `ContextActionService:BindAction(name, handler, true, ...)`
 - **Input:** a finger coming down on a button calls the action with `Begin` and that touch's `InputObject`, its moves on it `Change`, lifting it on the button `End`, lifting it anywhere else `Cancel`. A second finger takes the button over. The touch is processed (`gameProcessedEvent` true).
 - **Shown:** setting `GuiService.TouchControlsEnabled` or `UserInputService.ModalEnabled` shows or hides the buttons; the last change decides.
 - **Drawn:** with the story. The buttons' `ScreenGui` is in the `PlayerGui`, so they draw under an edit-mode story, which sits in `CoreGui`. A play-mode story is in the `PlayerGui` too and came in first, so the buttons draw above it at the same `DisplayOrder`. With `--all-layers` they draw among the `PlayerGui`'s `ScreenGui`s.
+- **Respawns:** the buttons stay through a respawn, as in a client: their `ScreenGui` keeps `ResetOnSpawn` false, and a binding stays until it is unbound or bound again. A script in the character stops with its character, so the action it bound keeps its button until the new character's script binds the name again; that button takes the first free place. A binding a `CharacterAdded` handler makes comes before the new character's scripts start.
+- **Made once:** a game that destroys `ContextActionGui` gets no other; later buttons go into the destroyed frame, so nothing shows, and `GetButton` still returns them.
 - **Not emulated:** a client hides the buttons when a key, a mouse button or a gamepad is used; rur keeps them shown.
 
 ## Mouse wheel and smooth scrolling

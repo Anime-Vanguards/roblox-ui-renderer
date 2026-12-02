@@ -28,6 +28,9 @@
 //!     SetImage / SetPosition, also while the frame is hidden, inside the action's handler, and after a script destroyed
 //!     the button or moved it; nil for an action bound without a button, one that got no slot, and once a rebind
 //!     without a button or an unbind took the button away.
+//!   - The ContextActionGui is made once (U16): a game that destroys it gets no other, a later bind's button goes into the
+//!     destroyed frame (nothing shows) and GetButton returns it there. A respawn keeps it and every button; what moves them
+//!     then is the bindings (ree: the old character's scripts stop, the new one's start after CharacterAdded's handlers).
 //! Not emulated: a key press, mouse button or gamepad connection hides the frame in the sim client, and a later touch
 //! does not show it again there (its touches fire no LastInputTypeChanged), so what a phone does is unknown.
 
@@ -52,7 +55,8 @@ local Taken = {}
 local Module = {}
 
 local function Container()
-	if Gui and Gui.Parent and Frame.Parent == Gui then
+	-- (made once: a game that destroys or moves it gets no other, later buttons go into this frame wherever it is)
+	if Gui then
 		return Frame
 	end
 	local Player = Players.LocalPlayer
