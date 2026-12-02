@@ -879,6 +879,11 @@ float unorm16(int k) {
 	if (n == 0u) {
 		return 0.0;
 	}
+	// (k = 65535 is 1: its n is 2^32 - 1, every bit set, which the Metal translation of findMSB answers -1 for, as for a
+	// signed -1, so that every channel at its full value, a texel's alpha among them, came out as about 0 there)
+	if (n == 0xFFFFFFFFu) {
+		return 1.0;
+	}
 	int p = findMSB(n);
 	uint m;
 	if (p > 23) {
