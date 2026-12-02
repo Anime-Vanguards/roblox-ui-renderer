@@ -24,6 +24,7 @@
 pub mod actions;
 mod context_actions;
 pub mod drag;
+mod gestures;
 pub mod hit;
 pub mod navigation;
 pub mod scrolling;
@@ -93,7 +94,7 @@ names!(
     IsGamepadButtonDown, GetGamepadConnected, GetImageForKeyCode, MouseIcon, MouseIconEnabled,
     MinDragAngle, MaxDragAngle, DragRotation, TouchStarted, TouchMoved, TouchEnded, AutomaticSize,
     SelectionChanged, GuiNavigationEnabled, AutoSelectGuiEnabled, ElasticBehavior, GetButton, TouchControlsEnabled,
-    ModalEnabled,
+    ModalEnabled, TouchTap, TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe, TouchDrag,
 );
 
 macro_rules! classes {
@@ -261,6 +262,8 @@ pub struct Input {
     below_held: RefCell<FxHashSet<InstanceId>>,
     /// --device touch: the fingers that are down and the ScrollingFrames coasting after a drag (touch.rs)
     pub(crate) touches: touch::Touch,
+    /// Touch gestures as the client's TouchInputService recognizes them (gestures.rs)
+    gestures: gestures::Gestures,
     /// Presses by button number (ascending, like the Luau array)
     presses: RefCell<Vec<(f64, Press)>>,
     /// Objects a released press reached in a ScreenGui that forgot it (turned off meanwhile): no event ended their Press, which
@@ -619,6 +622,7 @@ impl Input {
             hidden_idle: RefCell::default(),
             below_held: RefCell::default(),
             touches: touch::Touch::default(),
+            gestures: gestures::Gestures::default(),
             presses: RefCell::default(),
             held_look: RefCell::default(),
             let_go: RefCell::default(),
@@ -2884,6 +2888,7 @@ impl Input {
             if cx.touch_device() {
                 let (x, y) = self.mouse_location();
                 drag::settle(&cx, x, y);
+                touch::frame_start(&cx);
                 profiled("pointer", || process_move(&cx))?;
             }
             profiled("scrolling", || scrolling::step(&cx, delta))?;
@@ -2910,7 +2915,8 @@ impl Input {
                     }
                 }
             });
-            Ok(())
+            // (a client's PreRender fires the touch gestures its input step recognized, before RenderStepped)
+            self.gestures.fire(&cx)
         })();
         self.sync_pins(engine);
         result

@@ -54,6 +54,7 @@ use serde_json::Value as Json;
 use super::{
     Cx, Press, activation_count, asked_at, button_key, deliver_to_actions, drag, in_cell, json_number, position_delta,
     hit::Area,
+    gestures,
     scrolling::{self, Axis},
     textbox, vector2, vector3,
     walk::{self, Holder, Ranks},
@@ -290,6 +291,11 @@ impl Touch {
         self.times.borrow().iter().find(|(f, _)| *f == frame).map(|(_, t)| *t)
     }
 
+    /// The time of frame `frame`'s touch events: a frame the input stepped, or the one after the last it stepped
+    fn event_time(&self, frame: u64) -> f64 {
+        self.time_of(frame).unwrap_or_else(|| self.time_of(frame.wrapping_sub(1)).map_or(0.0, |t| t + self.dt()))
+    }
+
     fn dt(&self) -> f64 {
         let dt = self.last_dt.get();
         if dt > 0.0 { dt } else { 1.0 / 60.0 }
@@ -493,17 +499,32 @@ fn mark_bars(cx: &Cx, frames: &[InstanceId]) {
 
 /// Per frame: each finger's waiting move, in the order the moves came
 pub(crate) fn process_moves(cx: &Cx) -> LuaResult<()> {
-    process_moves_in(cx, cx.i.touches.frame.get())
+    process_moves_in(cx, cx.i.touches.frame.get(), true)
+}
+
+/// The input step's start of this frame's touch handling: the long press checks its time (gestures.rs)
+pub(crate) fn frame_start(cx: &Cx) {
+    let frame = cx.i.touches.frame.get();
+    cx.i.gestures.frame_start(frame, cx.i.touches.event_time(frame));
+}
+
+/// Finger `id`'s touch event goes to the gesture recognizers (gestures.rs) as frame `frame`'s, the frame's long press
+/// check first; `last`: the frame's last move
+fn gesture(cx: &Cx, id: u32, phase: gestures::Phase, (x, y): (f64, f64), frame: u64, last: bool) {
+    let time = cx.i.touches.event_time(frame);
+    cx.i.gestures.frame_start(frame, time);
+    cx.i.gestures.dispatch(id, phase, (x as f32, (y - cx.inset()) as f32), time, last);
 }
 
 /// The waiting moves as frame `frame`'s (before a finger goes down or lifts, a client handles a frame's touch events
-/// in the order they came)
-fn process_moves_in(cx: &Cx, frame: u64) -> LuaResult<()> {
+/// in the order they came); `step`: the frame's input step takes them, the last of them being the frame's last move
+fn process_moves_in(cx: &Cx, frame: u64, step: bool) -> LuaResult<()> {
     let order = std::mem::take(&mut *cx.i.touches.order.borrow_mut());
-    for id in order {
+    let count = order.len();
+    for (index, id) in order.into_iter().enumerate() {
         let pending = cx.i.touches.fingers.borrow_mut().iter_mut().find(|f| f.id == id).and_then(|f| f.pending.take());
         if let Some((x, y)) = pending {
-            finger_moved(cx, id, x, y, frame)?;
+            finger_moved(cx, id, x, y, frame, step && index + 1 == count)?;
             // (each touch event's handlers run before the next one's, as for dispatched events)
             super::scheduler::flush_deferred(cx.lua, cx.engine)?;
         }
@@ -520,7 +541,7 @@ fn process_moves_in(cx: &Cx, frame: u64) -> LuaResult<()> {
 /// a 0.747 client, T2): as for the mouse (mod.rs detector_move) the object moves, MouseMoved comes to it and to what of its
 /// ScreenGui was in the finger's cell before and holds it now, which is entered and left by MouseEnter and MouseLeave alone.
 /// A Draggable object follows a move in whose cell it is, in its ScreenGui's turn (P6e, T2).
-fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
+fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64, last: bool) -> LuaResult<()> {
     let n = &cx.i.n;
     let Some((object, from, hover, drag_before, past_slop)) = cx
         .i
@@ -787,6 +808,7 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
     // off the frame before the slop; not once it let the finger go, nor for a second finger on a frame another holds)
     let processed = list.iter().any(|&o| active(o)) || detected.is_some() || drag.is_some();
     let processed = processed || super::context_actions::deliver(cx, object)?;
+    gesture(cx, id, gestures::Phase::Change, (x, y), frame, last);
     cx.touch_signals(n.InputChanged, object, processed);
     cx.touch_signals(n.TouchMoved, object, processed);
     sync_overscroll(cx);
@@ -799,7 +821,7 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
 /// Begin) on those not sunk, which show Press, then UIS InputBegan and TouchStarted. It stops the coasting of the
 /// ScrollingFrames under it and holds its ScrollingFrame (scroll_candidate).
 pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
-    process_moves_in(cx, cx.i.touches.frame.get() + 1)?;
+    process_moves_in(cx, cx.i.touches.frame.get() + 1, false)?;
     if cx.i.touches.fingers.borrow().iter().any(|f| f.id == id) {
         // A finger that is down again: its touch ends where it is first
         let (fx, fy) = cx.i.touches.fingers.borrow().iter().find(|f| f.id == id).map(|f| (f.x, f.y)).unwrap();
@@ -910,6 +932,7 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     cx.flush_states();
     // A touch the GUI did not take goes to the bindings, which may sink it (measured, ree issue 74's kit)
     let processed = processed || super::context_actions::deliver(cx, object)?;
+    gesture(cx, id, gestures::Phase::Begin, (x, y), frame, false);
     cx.touch_signals(n.InputBegan, object, processed);
     cx.touch_signals(n.TouchStarted, object, processed);
     if first && !processed {
@@ -927,11 +950,11 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
 /// it still hovers in lower ScreenGuis, and TouchEnded. A finger that dragged a ScrollingFrame: UIS InputEnded first,
 /// then everything it hovers leaves (measured). The frame it dragged springs back or coasts.
 pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
-    process_moves_in(cx, cx.i.touches.frame.get() + 1)?;
+    process_moves_in(cx, cx.i.touches.frame.get() + 1, false)?;
     // (a finger lifted somewhere else moves there first: measured, U05 pergui, lifts 2 px from the last move in ten scenes)
     let at = cx.i.touches.fingers.borrow().iter().find(|f| f.id == id).map(|f| (f.x, f.y));
     if at.is_some_and(|at| at != (x, y)) {
-        finger_moved(cx, id, x, y, cx.i.touches.frame.get() + 1)?;
+        finger_moved(cx, id, x, y, cx.i.touches.frame.get() + 1, false)?;
         // (an event of its own: its handlers run before the lift's)
         crate::engine::scheduler::flush_deferred(cx.lua, cx.engine)?;
     }
@@ -1063,6 +1086,7 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     }
     cx.refresh_touch_hover();
     cx.flush_states();
+    gesture(cx, id, gestures::Phase::End, (x, y), cx.i.touches.frame.get() + 1, false);
     cx.touch_signals(n.TouchEnded, object, processed);
     if !cx.i.touches.any_down() {
         deliver_to_actions(cx, button_key(cx, 1.0), false);

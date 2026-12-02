@@ -4281,6 +4281,473 @@ assert(Checked == 90, "cases checked: " .. Checked)
     run(&lua, &engine, &source);
 }
 
+// Touch gestures (gestures.rs) against a 0.747 client: data/studio/touch-gestures/ holds the cases (cases.luau, bounds.luau,
+// same-frame.luau) and the lines a sim client on the frame clock logged for them with GESTURES on (client.json; two
+// sessions equal on every line, U14B). The runner is the sim kit's: touches go out one plan step a frame, every
+// UserInputService touch and gesture signal is logged with the step it fired in; 36 frames lie between two cases.
+
+/// The sim kit's runner over the test hooks; `CASES` is replaced by a case list and `CLIENT` by the client's lines
+const TOUCH_GESTURE_RUNNER: &str = r####"
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local Cases = (function()
+--@CASES@
+end)()
+local Client = [===[--@CLIENT@]===]
+local Step = 0
+local Lines = nil
+local Out = {}
+local function n(v)
+	return string.format("%.9g", v)
+end
+local function v2(v)
+	return "(" .. n(v.X) .. "," .. n(v.Y) .. ")"
+end
+local function list(t)
+	local parts = {}
+	for _, p in t do
+		table.insert(parts, v2(p))
+	end
+	return "[" .. table.concat(parts, ";") .. "]"
+end
+local function L(...)
+	if Lines then
+		table.insert(Lines, Step .. " " .. table.concat({ ... }, " "))
+	end
+end
+local function gp(b)
+	return b and "gp" or "-"
+end
+UIS.TouchStarted:Connect(function(io, p) L("start", v2(io.Position), gp(p)) end)
+UIS.TouchMoved:Connect(function(io, p) L("move", v2(io.Position), v2(io.Delta), gp(p)) end)
+UIS.TouchEnded:Connect(function(io, p) L("end", v2(io.Position), gp(p)) end)
+UIS.TouchTap:Connect(function(pos, p) L("Tap", list(pos), gp(p)) end)
+UIS.TouchTapInWorld:Connect(function(pos, p) L("TapInWorld", v2(pos), gp(p)) end)
+UIS.TouchLongPress:Connect(function(pos, state, p) L("LongPress", list(pos), state.Name, gp(p)) end)
+UIS.TouchPan:Connect(function(pos, translation, velocity, state, p)
+	L("Pan", list(pos), v2(translation), v2(velocity), state.Name, gp(p))
+end)
+UIS.TouchPinch:Connect(function(pos, scale, velocity, state, p)
+	L("Pinch", list(pos), n(scale), n(velocity), state.Name, gp(p))
+end)
+UIS.TouchRotate:Connect(function(pos, rotation, velocity, state, p)
+	L("Rotate", list(pos), n(rotation), n(velocity), state.Name, gp(p))
+end)
+UIS.TouchSwipe:Connect(function(direction, touches, p) L("Swipe", direction.Name, n(touches), gp(p)) end)
+UIS.TouchDrag:Connect(function(direction, touches, p) L("Drag", direction.Name, n(touches), gp(p)) end)
+local function Frames(N)
+	for _ = 1, N do
+		StepDisplay(1 / 60)
+	end
+	Flush()
+end
+local function Build(Scene)
+	if not Scene then
+		return nil
+	end
+	local G = Instance.new("ScreenGui")
+	G.IgnoreGuiInset = true
+	G.ScreenInsets = Enum.ScreenInsets.None
+	G.ResetOnSpawn = false
+	G.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	G.Parent = PlayerGui
+	local O = Instance.new(Scene.class)
+	for K, V in Scene.props do
+		if K == "Position" or K == "Size" or K == "CanvasSize" then
+			O[K] = UDim2.fromOffset(V[1], V[2])
+		elseif K == "ScrollingDirection" then
+			O[K] = Enum.ScrollingDirection[V]
+		else
+			O[K] = V
+		end
+	end
+	O.Parent = G
+	if O:IsA("GuiButton") then
+		for _, S in { "Activated", "MouseButton1Click", "InputBegan", "InputEnded" } do
+			O[S]:Connect(function(io)
+				L("gui." .. S, typeof(io) == "Instance" and io.UserInputState.Name or "")
+			end)
+		end
+	end
+	UpdateAll()
+	return O
+end
+local KINDS = { [0] = "down", [1] = "move", [2] = "up" }
+Frames(10)
+for _, Case in Cases do
+	local O = Build(Case.scene)
+	Frames(4)
+	Lines = { "### " .. Case.label }
+	local Last = 0
+	for K in Case.plan do
+		Last = math.max(Last, K)
+	end
+	local Canvas = nil
+	for K = 1, Last + Case.after do
+		Step = K
+		if O and O:IsA("ScrollingFrame") then
+			local Text = v2(O.CanvasPosition)
+			if Text ~= Canvas then
+				L("canvas", Text)
+				Canvas = Text
+			end
+		end
+		for _, E in Case.plan[K] or {} do
+			Dispatch({ type = KINDS[E[2]], x = E[3], y = E[4], button = 1, finger = E[1] })
+		end
+		Flush()
+		StepDisplay(1 / 60)
+	end
+	Frames(1)
+	for _, Line in Lines do
+		table.insert(Out, Line)
+	end
+	Lines = nil
+	if O then
+		O.Parent:Destroy()
+	end
+	Frames(30)
+end
+
+"####;
+
+/// The check the gesture runners end with: `Out` (rur's lines) against `Client` (the client's), line by line
+const TOUCH_GESTURE_CHECK: &str = r####"
+-- A line matches when its words match, numbers within 1e-4 of their size (the client's frame clock counts 100 ns ticks)
+local function Numbers(Word)
+	local Found = {}
+	local Shape = string.gsub(Word, "%-?[%d%.]+e?%-?%d*", function(N)
+		table.insert(Found, tonumber(N))
+		return "#"
+	end)
+	return Shape, Found
+end
+local function Same(A, B)
+	if A == B then
+		return true
+	end
+	local WA, WB = string.split(A, " "), string.split(B, " ")
+	if #WA ~= #WB then
+		return false
+	end
+	for I = 1, #WA do
+		if WA[I] ~= WB[I] then
+			local SA, NA = Numbers(WA[I])
+			local SB, NB = Numbers(WB[I])
+			if SA ~= SB or #NA ~= #NB then
+				return false
+			end
+			for J = 1, #NA do
+				if not NA[J] or not NB[J] or math.abs(NA[J] - NB[J]) > 1e-4 * math.max(1, math.abs(NB[J])) then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+-- IN12d (open): the client does not scroll an XY frame a finger drags vertically, and coasts it from the lift; rur
+-- scrolls it as a Y frame (gui.luau's Z is one: its canvas is as wide as its window, which its bar narrows). Those cases' gestures are checked, their touch and CanvasPosition rows left out.
+local UNSETTLED = { ["### in12d xy down"] = true, ["### in12d xy up"] = true, ["### swipe Z"] = true }
+local function Settled(List)
+	local Kept, Skip = {}, false
+	for _, Line in List do
+		if string.sub(Line, 1, 4) == "### " then
+			Skip = UNSETTLED[Line] or false
+		end
+		if not (Skip and string.find(Line, "^%d+ %l")) then
+			table.insert(Kept, Line)
+		end
+	end
+	return Kept
+end
+Out = Settled(Out)
+local Expected = Settled(string.split(Client, "\n"))
+local Label = "?"
+for I = 1, math.max(#Out, #Expected) do
+	local A, B = Out[I], Expected[I]
+	if B and string.sub(B, 1, 4) == "### " then
+		Label = B
+	end
+	if not (A and B and Same(A, B)) then
+		local Context = {}
+		for J = math.max(1, I - 6), math.min(#Out, I + 6) do
+			table.insert(Context, (J == I and "> " or "  ") .. Out[J])
+		end
+		error(string.format("line %d (%s) differs:\n rur:    %s\n client: %s\nrur around it:\n%s", I, Label, tostring(A), tostring(B), table.concat(Context, "\n")))
+	end
+end
+"####;
+
+/// The client's lines of `part` (data/studio/touch-gestures/client.json), one string
+fn touch_gesture_client(part: &str) -> String {
+    let client: Json = serde_json::from_str(include_str!("../../../../data/studio/touch-gestures/client.json")).expect("client.json");
+    let lines: Vec<&str> = client[part].as_array().expect(part).iter().map(|line| line.as_str().unwrap()).collect();
+    let lines = lines.join("\n");
+    assert!(!lines.contains("]===]"));
+    lines
+}
+
+/// Runs the cases of `cases` (a file of data/studio/touch-gestures/) and checks every line against the client's `part`
+fn touch_gesture_part(cases: &str, part: &str) {
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let source = format!("{TOUCH_GESTURE_RUNNER}\n{TOUCH_GESTURE_CHECK}")
+        .replace("--@CASES@", cases)
+        .replace("--@CLIENT@", &touch_gesture_client(part));
+    run(&lua, &engine, &source);
+}
+
+/// 91 cases (taps held 1-14 frames and moved 3-20 px, two and three fingers, two taps in a row; long presses held 28-60
+/// frames and moved before and after they begin, two fingers; pans at 0.5-30 px a frame on every axis, resting, held,
+/// speeding up, every other frame, two fingers; pinches in and out at 2-10 px, one finger still; rotations each way, with
+/// a pinch; a tap, press, pan and pinch on a TextButton, a Frame and a ScrollingFrame, pans into and out of a button,
+/// IN12d's XY frame dragged on each axis), every line as the client's.
+#[test]
+fn touch_gestures_fire_like_a_frame_clocked_client() {
+    touch_gesture_part(include_str!("../../../../data/studio/touch-gestures/cases.luau"), "cases");
+}
+
+/// Where gestures begin, as the client's: a pan past 120 px squared, TouchSwipe past 45000 px squared a second squared
+/// (211.8 px/s no, 212.4 yes), a pinch 10 px of spread, a rotation 5 degrees; a pan's velocity over its last 9 samples.
+#[test]
+fn touch_gestures_begin_where_a_client_begins_them() {
+    touch_gesture_part(include_str!("../../../../data/studio/touch-gestures/bounds.luau"), "bounds");
+}
+
+/// Two fingers in one frame, as the client's: the two-finger recognizers run at the frame's last move only, whatever order
+/// the moves came in; the pan's sample is that last move's centroid step.
+#[test]
+fn touch_gestures_take_a_frames_fingers_together_like_a_client() {
+    touch_gesture_part(include_str!("../../../../data/studio/touch-gestures/same-frame.luau"), "same-frame");
+}
+
+/// The GuiObject cases' helpers (the sim kit's prelude, over the test hooks): logging, a ScreenGui, touches one plan step a
+/// frame (`Steps`), and a GuiObject's gesture signals logged (`Watch`)
+const TOUCH_GESTURE_GUI_PRELUDE: &str = r####"
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local Client = [===[--@CLIENT@]===]
+local Step = 0
+local Out = {}
+local Lines = nil
+local function n(v)
+	return string.format("%.9g", v)
+end
+local function v2(v)
+	return "(" .. n(v.X) .. "," .. n(v.Y) .. ")"
+end
+local function list(t)
+	local parts = {}
+	for _, p in t do
+		table.insert(parts, v2(p))
+	end
+	return "[" .. table.concat(parts, ";") .. "]"
+end
+local function L(...)
+	if Lines then
+		table.insert(Lines, Step .. " " .. table.concat({ ... }, " "))
+	end
+end
+local function gp(b)
+	return b and "gp" or "-"
+end
+local function Frames(N)
+	for _ = 1, N do
+		StepDisplay(1 / 60)
+	end
+	Flush()
+end
+local function Screen(Name)
+	local G = Instance.new("ScreenGui")
+	G.Name = Name
+	G.IgnoreGuiInset = true
+	G.ScreenInsets = Enum.ScreenInsets.None
+	G.ResetOnSpawn = false
+	G.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	G.Parent = PlayerGui
+	return G
+end
+local function Make(Class, Parent, X, Y, W, H, Props)
+	local O = Instance.new(Class)
+	O.Position = UDim2.fromOffset(X, Y)
+	O.Size = UDim2.fromOffset(W, H)
+	for K, V in Props or {} do
+		O[K] = V
+	end
+	O.Parent = Parent
+	return O
+end
+local KINDS = { [0] = "down", [1] = "move", [2] = "up" }
+-- plan[k]: touches sent at step k; then Gap frames to the next one's first step
+local function Steps(Plan, Count, Gap)
+	for K = 1, Count do
+		Step = K
+		for _, E in Plan[K] or {} do
+			Dispatch({ type = KINDS[E[2]], x = E[3], y = E[4], button = 1, finger = E[1] })
+		end
+		Flush()
+		StepDisplay(1 / 60)
+	end
+	Frames(Gap - 1)
+end
+local function Watch(O, Label)
+	O.TouchTap:Connect(function(Pos) L(Label .. ".Tap", list(Pos)) end)
+	O.TouchLongPress:Connect(function(Pos, State) L(Label .. ".LongPress", list(Pos), State.Name) end)
+	O.TouchPan:Connect(function(Pos, Translation, Velocity, State)
+		L(Label .. ".Pan", list(Pos), v2(Translation), v2(Velocity), State.Name)
+	end)
+	O.TouchPinch:Connect(function(Pos, Scale, Velocity, State) L(Label .. ".Pinch", list(Pos), n(Scale), n(Velocity), State.Name) end)
+	O.TouchRotate:Connect(function(Pos, Rotation, Velocity, State)
+		L(Label .. ".Rotate", list(Pos), n(Rotation), n(Velocity), State.Name)
+	end)
+	O.TouchSwipe:Connect(function(Direction, Touches) L(Label .. ".Swipe", Direction.Name, n(Touches)) end)
+end
+Frames(10)
+"####;
+
+/// The GuiObject cases (data/studio/touch-gestures/gui.luau) on their scene, as the sim kit ran them
+const TOUCH_GESTURE_GUI_CASES: &str = r####"
+local Cases = (function()
+--@CASES@
+end)()
+UIS.TouchTap:Connect(function(Pos, P) L("UIS.Tap", list(Pos), gp(P)) end)
+UIS.TouchLongPress:Connect(function(Pos, State, P) L("UIS.LongPress", list(Pos), State.Name, gp(P)) end)
+UIS.TouchPan:Connect(function(Pos, Translation, Velocity, State, P)
+	L("UIS.Pan", list(Pos), v2(Translation), v2(Velocity), State.Name, gp(P))
+end)
+UIS.TouchPinch:Connect(function(Pos, Scale, Velocity, State, P) L("UIS.Pinch", list(Pos), n(Scale), n(Velocity), State.Name, gp(P)) end)
+UIS.TouchRotate:Connect(function(Pos, Rotation, Velocity, State, P)
+	L("UIS.Rotate", list(Pos), n(Rotation), n(Velocity), State.Name, gp(P))
+end)
+UIS.TouchSwipe:Connect(function(Direction, Touches, P) L("UIS.Swipe", Direction.Name, n(Touches), gp(P)) end)
+local G = Screen("Gesture")
+local P = Make("Frame", G, 50, 50, 150, 150, { Name = "P", Active = false })
+local Q = Make("Frame", G, 250, 50, 150, 150, { Name = "Q", Active = true })
+local R = Make("Frame", G, 450, 50, 150, 150, { Name = "R", Active = true })
+local T = Make("TextButton", G, 650, 50, 120, 150, { Name = "T" })
+local U = Make("TextButton", G, 50, 250, 150, 150, { Name = "U" })
+local V = Make("Frame", G, 250, 250, 200, 200, { Name = "V", Active = true })
+local W = Make("Frame", V, 50, 50, 100, 100, { Name = "W", Active = true })
+local X = Make("Frame", G, 500, 250, 250, 200, { Name = "X", Active = false })
+local Y = Make("TextButton", X, 25, 25, 100, 100, { Name = "Y" })
+local Z = Make("ScrollingFrame", G, 50, 470, 200, 120, { Name = "Z", CanvasSize = UDim2.fromOffset(200, 400) })
+for _, O in { P, R, V, X, Y, Z } do
+	Watch(O, O.Name)
+end
+U.TouchTap:Connect(function(Pos) L("U.Tap", list(Pos)) end)
+UIS.TouchEnded:Connect(function(IO, Pr) L("end", v2(IO.Position), gp(Pr)) end)
+UpdateAll()
+for _, Case in Cases do
+	Lines = { "### " .. Case.label }
+	local Last = 0
+	for K in Case.plan do
+		Last = math.max(Last, K)
+	end
+	Steps(Case.plan, Last + Case.after, 2)
+	Z.CanvasPosition = Vector2.zero
+	Frames(30)
+	for _, Line in Lines do
+		table.insert(Out, Line)
+	end
+	Lines = nil
+end
+"####;
+
+/// The client's stages for a GuiObject's handler (the sim kit's gui4 and gui6): with none anywhere only a tap reads
+/// processed over an Active object; once a script connects a gesture signal of a GuiObject in the ScreenGui every
+/// gesture does, and goes on after the disconnect; indexing the signal changes nothing
+const TOUCH_GESTURE_GUI_STAGES: &str = r####"
+Lines = {}
+UIS.TouchTap:Connect(function(_, P) L("UIS.Tap", gp(P)) end)
+UIS.TouchLongPress:Connect(function(_, S, P) L("UIS.LongPress", S.Name, gp(P)) end)
+UIS.TouchPinch:Connect(function(_, _, _, S, P) L("UIS.Pinch", S.Name, gp(P)) end)
+UIS.TouchSwipe:Connect(function(D, _, P) L("UIS.Swipe", D.Name, gp(P)) end)
+local G = Screen("One")
+local G2 = Screen("Two")
+local B0 = Make("TextButton", G, 50, 50, 150, 150, { Name = "B0" })
+local F1 = Make("Frame", G, 250, 50, 150, 150, { Name = "F1", Active = true })
+local Far = Make("Frame", G, 600, 400, 50, 50, { Name = "Far" })
+local Far2 = Make("Frame", G2, 700, 500, 50, 50, { Name = "Far2" })
+UpdateAll()
+local function Stage(Label)
+	table.insert(Lines, "### " .. Label)
+	for _, Spot in { { "B0", 125, 125 }, { "F1", 325, 125 } } do
+		local X, Y = Spot[2], Spot[3]
+		table.insert(Lines, "## tap " .. Spot[1])
+		Steps({ [1] = { { 1, 0, X, Y } }, [3] = { { 1, 2, X, Y } } }, 10, 30)
+		table.insert(Lines, "## press " .. Spot[1])
+		Steps({ [1] = { { 1, 0, X, Y } }, [36] = { { 1, 2, X, Y } } }, 40, 30)
+		table.insert(Lines, "## pinch " .. Spot[1])
+		local Plan = { [1] = { { 1, 0, X - 20, Y }, { 2, 0, X + 20, Y } } }
+		for I = 1, 4 do
+			Plan[1 + I] = { { 1, 1, X - 20 - 4 * I, Y }, { 2, 1, X + 20 + 4 * I, Y } }
+		end
+		Plan[7] = { { 1, 2, X - 36, Y }, { 2, 2, X + 36, Y } }
+		Steps(Plan, 10, 30)
+		table.insert(Lines, "## swipe " .. Spot[1])
+		Steps({ [1] = { { 1, 0, X, Y } }, [2] = { { 1, 1, X, Y - 12 } }, [3] = { { 1, 1, X, Y - 24 } }, [4] = { { 1, 1, X, Y - 36 } }, [5] = { { 1, 2, X, Y - 36 } } }, 10, 30)
+	end
+end
+--@STAGES@
+Out = Lines
+"####;
+
+/// A tap, a press, a pinch and a swipe on a TextButton and an Active Frame in each stage `stages` runs
+fn touch_gesture_gui_stages(part: &str, stages: &str) {
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let source = format!("{TOUCH_GESTURE_GUI_PRELUDE}\n{TOUCH_GESTURE_GUI_STAGES}\n{TOUCH_GESTURE_CHECK}")
+        .replace("--@CLIENT@", &touch_gesture_client(part))
+        .replace("--@STAGES@", stages);
+    run(&lua, &engine, &source);
+}
+
+/// GuiObject gestures, as the client's (39 cases on one scene, two sessions equal): the topmost Active GuiObject at a
+/// gesture's point gets its signal before UserInputService, which reads processed; one that is not Active gets none, an
+/// Active one without handlers keeps it from the objects below; a pan's point is its centroid at each event (it changes
+/// objects as it moves), a swipe's where the pan began, a pinch's and a rotation's the fingers' middle.
+#[test]
+fn touch_gestures_reach_guiobjects_like_a_client() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let source = format!("{TOUCH_GESTURE_GUI_PRELUDE}\n{TOUCH_GESTURE_GUI_CASES}\n{TOUCH_GESTURE_CHECK}")
+        .replace("--@CASES@", include_str!("../../../../data/studio/touch-gestures/gui.luau"))
+        .replace("--@CLIENT@", &touch_gesture_client("gui"));
+    run(&lua, &engine, &source);
+}
+
+/// Only a tap reads processed over an Active object until a script connects a GuiObject's gesture signal in its
+/// ScreenGui; then every gesture does, also after the disconnect (and a handler in another ScreenGui changes nothing).
+#[test]
+fn touch_gestures_land_on_guiobjects_once_a_screengui_listens() {
+    touch_gesture_gui_stages(
+        "gui-stages",
+        r#"
+Stage("no handler")
+local C1 = Far.TouchTap:Connect(function() end)
+Stage("a TouchTap handler on Far")
+C1:Disconnect()
+local C2 = Far2.TouchLongPress:Connect(function() end)
+Stage("a TouchLongPress handler on Far2 (another ScreenGui)")
+C2:Disconnect()
+Stage("disconnected again")
+local C3 = Far.TouchSwipe:Connect(function() end)
+Stage("a TouchSwipe handler on Far")
+C3:Disconnect()
+"#,
+    );
+    touch_gesture_gui_stages(
+        "gui-connect",
+        r#"
+Stage("no handler")
+local _ = Far.TouchPinch
+Stage("Far.TouchPinch indexed, not connected")
+local C = Far.TouchPinch:Connect(function() end)
+Stage("Far.TouchPinch connected")
+"#,
+    );
+}
+
 /// ScrollingEnabled false during a touch coast, in a 0.747 touch client (P6c E1 / E2): the coast ends in that frame
 /// (GetScrollVelocity reads 0) and stays ended when the frame is enabled again; a spring back is held instead (the
 /// replay test above has E3).
