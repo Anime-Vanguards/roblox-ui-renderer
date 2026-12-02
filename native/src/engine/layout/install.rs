@@ -538,7 +538,9 @@ fn text_bounds(name: NameId) -> GetterFn {
     Rc::new(move |lua, engine, id| {
         ensure(engine, id);
         let value = read(lua, engine, id, name)?;
-        let held = engine.layout().try_borrow().is_ok_and(|layout| layout.as_ref().is_some_and(|layout| layout.held_bounds.contains_key(&id)));
+        let held = engine.layout().try_borrow().is_ok_and(|layout| {
+            layout.as_ref().is_some_and(|layout| !layout.held_bounds.is_empty() && layout.held_bounds.contains_key(&id))
+        });
         if held {
             with_pass(engine, |pass| pass.release_held_bounds(Some(id)));
         }

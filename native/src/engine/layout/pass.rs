@@ -149,7 +149,7 @@ fn canvas_basis(frame: f64, offset: f64, canvas: f64) -> f64 {
 /// or the frame's layout, gives the new value. Never for rich text, nor (`Pass::text_bounds_may_hold`) a TextBox, TextScaled
 /// text or an AutomaticSize label the write resizes. A label never laid out compares with 0 (it reports (0, 0) until then).
 fn holds_text_bounds(old: Option<&crate::engine::text::measure::TextMeasure>, info: &crate::engine::text::measure::TextMeasure, dpi: f64) -> bool {
-    if info.layout.rich {
+    if info.layout.rich || old.is_some_and(|old| old.layout.width == info.layout.width) {
         return false;
     }
     let inverse = f32r(1.0 / dpi);
@@ -157,24 +157,27 @@ fn holds_text_bounds(old: Option<&crate::engine::text::measure::TextMeasure>, in
     let before = old.map_or(0.0, exact);
     // (float32 and exact: at UIScale 0.885 and 1.5x a change of 4.0000005 is not a 4 px space where one of 4.0 is)
     let change = f32r(exact(info) - before).abs();
-    if change == 0.0 {
+    // Plain space/tab advances are whole device px (round_pen), so a non-positive or fractional change cannot match.
+    if !(change > 0.0) || change.fract() != 0.0 {
         return false;
     }
     // (only the last paragraph's last run counts: in a narrow wrapped label "aa bb" -> "aa bb " is stale, "aa" -> "aa \nbb" not)
-    let lines = &info.layout.lines;
-    let start = lines.iter().take(lines.len().saturating_sub(1)).rposition(|line| line.paragraph_end).map_or(0, |index| index + 1);
-    let (mut last, mut run) = (0.0, 0.0);
-    for glyph in lines[start.min(lines.len())..].iter().flat_map(|line| &line.glyphs) {
-        if glyph.code == 32 || glyph.code == 9 {
-            run += glyph.advance;
-        } else if run > 0.0 {
-            (last, run) = (run, 0.0);
+    let mut run = 0.0;
+    'outer: for (offset, line) in info.layout.lines.iter().rev().enumerate() {
+        if offset > 0 && line.paragraph_end {
+            break;
+        }
+        for glyph in line.glyphs.iter().rev() {
+            if glyph.code == 32 || glyph.code == 9 {
+                run += glyph.advance;
+            } else if run > 0.0 {
+                break 'outer;
+            } else {
+                run = 0.0;
+            }
         }
     }
-    if run > 0.0 {
-        last = run;
-    }
-    last > 0.0 && change == last
+    run > 0.0 && change == run
 }
 
 /// Distributes `free` over `sizes`: growth by ratio, shrinkage weighted by ratio x size with items
@@ -442,11 +445,16 @@ impl<'a> Pass<'a> {
         if self.l.held_bounds.is_empty() {
             return;
         }
-        let held: Vec<(InstanceId, (f64, f64))> = match id {
-            Some(id) => self.l.held_bounds.remove(&id).map(|bounds| (id, bounds)).into_iter().collect(),
-            None => self.l.held_bounds.drain().collect(),
-        };
         let n_bounds = self.l.ids.n.TextBounds;
+        if let Some(id) = id {
+            if let Some((x, y)) = self.l.held_bounds.remove(&id) {
+                if self.state.dom.get(id).is_some() {
+                    self.set_vector(id, n_bounds, x, y);
+                }
+            }
+            return;
+        }
+        let held: Vec<(InstanceId, (f64, f64))> = self.l.held_bounds.drain().collect();
         for (id, (x, y)) in held {
             if self.state.dom.get(id).is_some() {
                 self.set_vector(id, n_bounds, x, y);
@@ -457,10 +465,19 @@ impl<'a> Pass<'a> {
     /// Whether a text object can hold its new TextBounds back (holds_text_bounds): not a TextBox, not TextScaled text, and not
     /// an AutomaticSize label this layout resized (measured: those read the new value at once).
     fn text_bounds_may_hold(&self, id: InstanceId, old: Option<&Record>, record: &Record) -> bool {
+        if self.is_a(id, self.l.ids.c.TextBox) {
+            return false;
+        }
         let n = self.l.ids.n;
-        let automatic = self.code(id, n.AutomaticSize);
+        if self.is_true(id, n.TextScaled) {
+            return false;
+        }
         let resized = old.is_some_and(|old| old.w != record.w || old.h != record.h);
-        !self.is_a(id, self.l.ids.c.TextBox) && !self.is_true(id, n.TextScaled) && !(resized && automatic != E::NONE && automatic != E::EMPTY)
+        if !resized {
+            return true;
+        }
+        let automatic = self.code(id, n.AutomaticSize);
+        automatic == E::NONE || automatic == E::EMPTY
     }
 
     // Property access
@@ -3197,7 +3214,7 @@ impl<'a> Pass<'a> {
                 }
             }
             // (a first read may not see a new layout's TextBounds yet: holds_text_bounds; the stored value stays for it)
-            if reused && self.l.held_bounds.contains_key(&id) {
+            if reused && !self.l.held_bounds.is_empty() && self.l.held_bounds.contains_key(&id) {
                 self.l.held_bounds.insert(id, bounds);
             } else if !reused && holds_text_bounds(old.as_ref().and_then(|old| old.text.as_deref()), &info, self.l.pixel_scale) && self.text_bounds_may_hold(id, old.as_ref(), &record) {
                 self.l.held_bounds.insert(id, bounds);
@@ -3936,6 +3953,137 @@ impl<'a> Pass<'a> {
 
     pub(crate) fn find_root(&self, id: InstanceId) -> InstanceId {
         self.l.find_root(self.state, self.reflection, id)
+    }
+}
+
+#[cfg(test)]
+mod holds_text_bounds_tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::engine::text::{Glyph, Line, TextLayout, TextMeasure};
+
+    fn reference_holds_text_bounds(old: Option<&TextMeasure>, info: &TextMeasure, dpi: f64) -> bool {
+        if info.layout.rich {
+            return false;
+        }
+        let inverse = f32r(1.0 / dpi);
+        let exact = |info: &TextMeasure| f32r(info.layout.width * inverse);
+        let before = old.map_or(0.0, exact);
+        let change = f32r(exact(info) - before).abs();
+        if change == 0.0 {
+            return false;
+        }
+        let lines = &info.layout.lines;
+        let start = lines.iter().take(lines.len().saturating_sub(1)).rposition(|line| line.paragraph_end).map_or(0, |index| index + 1);
+        let (mut last, mut run) = (0.0, 0.0);
+        for glyph in lines[start.min(lines.len())..].iter().flat_map(|line| &line.glyphs) {
+            if glyph.code == 32 || glyph.code == 9 {
+                run += glyph.advance;
+            } else if run > 0.0 {
+                (last, run) = (run, 0.0);
+            }
+        }
+        if run > 0.0 {
+            last = run;
+        }
+        last > 0.0 && change == last
+    }
+
+    fn glyph(code: u32, advance: f64) -> Glyph {
+        Glyph { glyph: 1, face: 0, x: 0.0, x_offset: 0.0, advance, cluster: 1, code, size: 16.0, run: 0, pen: 0.0, end: advance, offset: 0.0 }
+    }
+
+    fn line(glyphs: Vec<Glyph>, paragraph_end: bool) -> Line {
+        let width: f64 = glyphs.iter().map(|g| g.advance).sum();
+        let last = glyphs.len();
+        Line { glyphs, width, first: 1, last, paragraph_end, split: false, truncated: false, top: 0.0, height: 16.0, default_size: 16.0 }
+    }
+
+    fn measure(width: f64, rich: bool, lines: Vec<Line>) -> TextMeasure {
+        TextMeasure {
+            layout: Arc::new(TextLayout {
+                lines,
+                fits: true,
+                natural_width: width,
+                fit_width: width,
+                broken: false,
+                width,
+                height: 16.0,
+                line_height: 16.0,
+                size: 16.0,
+                face: None,
+                runs: None,
+                rich,
+                dropped: 0,
+            }),
+            text_size: 16.0,
+            effective_size: 16.0,
+            pixel_scale: 1.0,
+            absolute_x: width,
+            absolute_y: 16.0,
+            bounds_x: width,
+            bounds_y: 16.0,
+            fit_x: width,
+            fit_y: 16.0,
+            cut_to_nothing: false,
+            cut_size: None,
+            weight: 400.0,
+            style: String::new(),
+            quad_scale: None,
+            world_scale: None,
+            layout_fits: true,
+        }
+    }
+
+    #[test]
+    fn fast_holds_text_bounds_matches_forward_reference() {
+        let line_sets: Vec<Vec<Line>> = vec![
+            vec![],
+            vec![line(vec![], true)],
+            vec![line(vec![glyph(b'a' as u32, 8.0)], true)],
+            vec![line(vec![glyph(b'a' as u32, 8.0), glyph(32, 4.0)], true)],
+            vec![line(vec![glyph(b'a' as u32, 8.0), glyph(9, 16.0)], true)],
+            vec![line(vec![glyph(32, 4.0), glyph(b'a' as u32, 8.0), glyph(32, 0.0)], true)],
+            vec![line(vec![glyph(32, 4.0), glyph(b'a' as u32, 8.0), glyph(32, 0.0), glyph(b'b' as u32, 8.0)], true)],
+            vec![line(vec![glyph(32, 4.0), glyph(32, 4.0), glyph(b'a' as u32, 8.0), glyph(32, 3.0)], true)],
+            vec![
+                line(vec![glyph(b'a' as u32, 8.0), glyph(32, 4.0)], true),
+                line(vec![glyph(b'b' as u32, 8.0)], true),
+            ],
+            vec![
+                line(vec![glyph(b'a' as u32, 8.0), glyph(32, 4.0)], false),
+                line(vec![glyph(b'b' as u32, 8.0)], true),
+            ],
+            vec![
+                line(vec![glyph(b'a' as u32, 8.0), glyph(32, 4.0)], true),
+                line(vec![glyph(b'b' as u32, 8.0), glyph(32, 6.0)], false),
+                line(vec![glyph(b'c' as u32, 8.0)], false),
+            ],
+        ];
+        let widths = [0.0, -0.0, 4.0, 6.0, 8.0, 12.0, 16.0, 18.0, 24.0, 1e12, f64::NAN, f64::INFINITY];
+        for dpi in [1.0, 1.5, 2.0, 3.0] {
+            for rich in [false, true] {
+                for lines in &line_sets {
+                    for &new_w in &widths {
+                        let info = measure(new_w, rich, lines.clone());
+                        assert_eq!(
+                            holds_text_bounds(None, &info, dpi),
+                            reference_holds_text_bounds(None, &info, dpi),
+                            "dpi={dpi} rich={rich} old=None new_w={new_w}"
+                        );
+                        for &old_w in &widths {
+                            let old = measure(old_w, rich, vec![]);
+                            assert_eq!(
+                                holds_text_bounds(Some(&old), &info, dpi),
+                                reference_holds_text_bounds(Some(&old), &info, dpi),
+                                "dpi={dpi} rich={rich} old_w={old_w} new_w={new_w}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
