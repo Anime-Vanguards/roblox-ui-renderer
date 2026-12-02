@@ -3,6 +3,7 @@
 //! <!-- -->, entity escapes) plus rich layout. Works on bytes like the Luau string functions (the
 //! Lua patterns of the reference are matched by hand with the same semantics).
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::fonts::FontRegistry;
@@ -495,6 +496,7 @@ pub(crate) struct RichShaped {
 pub(crate) struct ParsedEntry {
     pub runs: Arc<Vec<Run>>,
     pub valid: bool,
+    pub largest_size: Option<f64>,
 }
 
 /// Rich TextScaled with `<font size>` runs (`LayoutParams::scaled_from`): the search runs on the largest of the label's
@@ -525,21 +527,13 @@ fn run_pixels(run_size: f64, params: &LayoutParams, scale: f64) -> f64 {
 }
 
 impl TextEngine {
-    /// The largest `<font size>` of a rich text's runs (None for none, or for markup a client rejects).
-    pub(crate) fn largest_run_size(&mut self, source: &[u8]) -> Option<f64> {
-        let parsed = self.cached_parse(source);
-        if !parsed.valid {
-            return None;
-        }
-        parsed.runs.iter().filter_map(|run| run.style.size).reduce(f64::max)
-    }
-
-    fn cached_parse(&mut self, source: &[u8]) -> Arc<ParsedEntry> {
+    pub(crate) fn cached_parse(&mut self, source: &[u8]) -> Arc<ParsedEntry> {
         if let Some(found) = self.rich_parse_cache.get(source) {
             return found.clone();
         }
         let (runs, valid) = parse(&mut self.fonts, source);
-        let entry = Arc::new(ParsedEntry { runs: Arc::new(runs), valid });
+        let largest_size = if valid { runs.iter().filter_map(|run| run.style.size).reduce(f64::max) } else { None };
+        let entry = Arc::new(ParsedEntry { runs: Arc::new(runs), valid, largest_size });
         self.rich_parse_cache.insert(source.to_vec(), entry.clone());
         entry
     }
@@ -552,12 +546,12 @@ impl TextEngine {
     /// `RichText.ContentText`: the plain text shown for rich text (TextLabel.ContentText). Measured:
     /// <uc>/<sc> do not change it; invalid markup shows the source.
     pub fn content_text(&mut self, source: &[u8]) -> Vec<u8> {
-        let (runs, valid) = parse(&mut self.fonts, source);
-        if !valid {
+        let parsed = self.cached_parse(source);
+        if !parsed.valid {
             return source.to_vec();
         }
         let mut out = Vec::with_capacity(source.len());
-        for run in runs {
+        for run in parsed.runs.iter() {
             out.extend_from_slice(&run.text);
         }
         out
@@ -570,6 +564,10 @@ impl TextEngine {
     /// the result's `runs`). Invalid markup lays out the raw source as plain text (`rich` false).
     pub fn layout_rich(&mut self, params: &LayoutParams) -> Arc<TextLayout> {
         let parsed = self.cached_parse(params.text);
+        self.layout_rich_parsed(params, &parsed)
+    }
+
+    pub(crate) fn layout_rich_parsed(&mut self, params: &LayoutParams, parsed: &ParsedEntry) -> Arc<TextLayout> {
         if !parsed.valid {
             return self.layout_core(params, None, None);
         }
@@ -589,13 +587,19 @@ impl TextEngine {
         hasher.u64(params.weight.to_bits());
         hasher.bytes(params.style.as_bytes());
         hasher.bytes(params.text);
-        // (sized runs scale with a rich TextScaled size and clamp to a UITextSizeConstraint: `run_pixels`)
-        let (n, start) = params.scaled_from.map_or((u64::MAX, u64::MAX), |(n, start)| (n.to_bits(), start.to_bits()));
-        let (low, high) = params.run_bounds.map_or((u64::MAX, u64::MAX), |(low, high)| (low.to_bits(), high.to_bits()));
-        let run_key = [n, start, low, high];
-        for value in run_key {
-            hasher.u64(value);
-        }
+        // (sized runs scale with a rich TextScaled size and clamp to a UITextSizeConstraint: `run_pixels`;
+        // text with no `<font size>` run ignores both and shares one cached shape per base size)
+        let run_key = if parsed.largest_size.is_some() {
+            let (n, start) = params.scaled_from.map_or((u64::MAX, u64::MAX), |(n, start)| (n.to_bits(), start.to_bits()));
+            let (low, high) = params.run_bounds.map_or((u64::MAX, u64::MAX), |(low, high)| (low.to_bits(), high.to_bits()));
+            let run_key = [n, start, low, high];
+            for value in run_key {
+                hasher.u64(value);
+            }
+            run_key
+        } else {
+            [u64::MAX; 4]
+        };
         let hash = hasher.finish();
         let key = (base_size.to_bits(), scale.to_bits(), params.pixel_scale.to_bits(), params.weight.to_bits(), run_key);
         let mut shaped = None;
@@ -650,8 +654,7 @@ impl TextEngine {
             // its UIScale floors to 0, `scaled_text_size`) is 1 px tall (U09: 1.5x and 3x, 48 labels).
             min_line: if params.pixel_size.is_some() { 0.0 } else if tiny { 1.0 } else { 2.0 },
         };
-        let runs = parsed.runs.clone();
-        self.layout_core(&copy, Some(&prepared), Some(&runs))
+        self.layout_core(&copy, Some(&prepared), Some(&parsed.runs))
     }
 
     fn shape_rich(&mut self, runs: &[Run], params: &LayoutParams, base_size: f64, scale: f64) -> RichShaped {
@@ -659,7 +662,7 @@ impl TextEngine {
         let mut paragraph_sizes: Vec<f64> = Vec::new();
         let mut cache_key = String::from("rich:");
         let mut segment: Vec<Codepoint> = Vec::new();
-        let mut points: Vec<Codepoint> = Vec::new();
+        let mut points = std::mem::take(&mut self.scratch_codepoints);
         let mut shaped: Vec<Glyph> = Vec::new();
         for (index, run) in runs.iter().enumerate() {
             let run_index = index as u32 + 1;
@@ -675,13 +678,12 @@ impl TextEngine {
             if index > 0 {
                 cache_key.push(';');
             }
-            cache_key.push_str(&format!(
-                "{family}/{:?}/{font_style}/{:?}/{}{}",
-                weight,
-                size,
-                if style.uppercase { 1 } else { 0 },
-                if style.small_caps { 1 } else { 0 }
-            ));
+            let _ = write!(
+                cache_key,
+                "{family}/{weight:?}/{font_style}/{size:?}/{}{}",
+                u8::from(style.uppercase),
+                u8::from(style.small_caps)
+            );
 
             let upper;
             let text: &[u8] = if style.uppercase {
@@ -692,20 +694,34 @@ impl TextEngine {
             };
             let extra: Option<&[&str]> = if style.small_caps { Some(&["smcp"]) } else { None };
 
+            points.clear();
+            super::utf8::codepoints_into(text, &mut points);
+            if !text.contains(&b'\n') && !text.contains(&b'\r') {
+                if let (false, Some(face)) = (points.is_empty(), face) {
+                    shaped.clear();
+                    shape_paragraph(&mut self.fonts, &points, face, size, extra, &mut shaped);
+                    let paragraph = paragraphs.last_mut().unwrap();
+                    paragraph.reserve(shaped.len());
+                    for mut glyph in shaped.drain(..) {
+                        glyph.run = run_index;
+                        paragraph.push(glyph);
+                    }
+                }
+                continue;
+            }
             let mut flush_segment = |segment: &mut Vec<Codepoint>, paragraphs: &mut Vec<Vec<Glyph>>, fonts: &mut FontRegistry| {
                 if let (false, Some(face)) = (segment.is_empty(), face) {
                     shaped.clear();
                     shape_paragraph(fonts, segment, face, size, extra, &mut shaped);
                     let paragraph = paragraphs.last_mut().unwrap();
-                    for glyph in shaped.iter_mut() {
+                    paragraph.reserve(shaped.len());
+                    for mut glyph in shaped.drain(..) {
                         glyph.run = run_index;
-                        paragraph.push(*glyph);
+                        paragraph.push(glyph);
                     }
                 }
                 segment.clear();
             };
-            points.clear();
-            super::utf8::codepoints_into(text, &mut points);
             segment.clear();
             for &entry in &points {
                 if entry.0 == 10 {
@@ -718,6 +734,7 @@ impl TextEngine {
             }
             flush_segment(&mut segment, &mut paragraphs, &mut self.fonts);
         }
+        self.scratch_codepoints = points;
         paragraph_sizes.push(base_size);
         round_pen(&mut paragraphs, self.subpixel);
         RichShaped { paragraphs, paragraph_sizes, cache_key }

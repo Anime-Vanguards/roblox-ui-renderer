@@ -177,6 +177,8 @@ impl TextEngine {
         // <font size> run as it clamps the label's own size, TextScaled or not ("Ab<font size=\"40\">cd</font>" under
         // MaxTextSize 30: one 30 px line; 20: everything 20)
         let run_bounds = min_effective.zip(max_effective).map(|(low, high)| (lmax((low * dpi + 1e-9).floor(), 1.0), lmax((lmax(high, low) * dpi + 1e-9).floor(), 1.0)));
+        let parsed_rich = if rich { Some(self.cached_parse(object.text)) } else { None };
+        let parsed_ref = parsed_rich.as_deref();
         let measure = |engine: &mut TextEngine, size: f64, capped: bool, pixel_size: Option<f64>, effective_size: Option<f64>, scaled_from: Option<(f64, f64)>, unwrapped: bool| {
             let params = LayoutParams {
                 text: object.text,
@@ -197,7 +199,7 @@ impl TextEngine {
                 scaled_from,
                 run_bounds,
             };
-            if rich { engine.layout_rich(&params) } else { engine.layout_plain(&params) }
+            if let Some(parsed) = parsed_ref { engine.layout_rich_parsed(&params, parsed) } else { engine.layout_plain(&params) }
         };
 
         let used_size;
@@ -227,7 +229,7 @@ impl TextEngine {
                 // The size the search runs on: the start S0 = floor(TextSize), or a larger <font size> run's, of which
                 // the label's own size is the share start / reference (`base`; richtext.rs run_pixels)
                 let start = clamp(text_size.floor(), 1.0, 100.0);
-                let reference = self.largest_run_size(object.text).map_or(start, |largest| lmax(start, largest));
+                let reference = parsed_ref.and_then(|parsed| parsed.largest_size).map_or(start, |largest| lmax(start, largest));
                 let base = move |unscaled: f64| -> f64 { if reference == start { unscaled } else { super::richtext::scaled_run(start, unscaled, reference) } };
                 let drawn = move |unscaled: f64| -> f64 {
                     let pixels = rich_scaled_pixels(base(unscaled), dpi, Some(family), Some(scale));
@@ -391,7 +393,7 @@ impl TextEngine {
         if object.scaled
             && object.billboard
             && !auto_width
-            && let Some((layout, k)) = self.billboard_scaled(object, width, height, scale, dpi)
+            && let Some((layout, k)) = self.billboard_scaled(object, parsed_ref, width, height, scale, dpi)
         {
             // TextBounds: the scaled layout's, fractional at device scale 1 and rounded up to whole logical px at
             // others (text_bounds); TextFits stays the ScreenGui rule's (a 0.747 client: MinTextSize 30 in a 40 x 22
@@ -426,7 +428,7 @@ impl TextEngine {
     /// 100, in a 60 x 17 box: 37.8675 x 16.83; "The quick brown fox jumps" in 60 x 50: three lines of 16.5); the
     /// whitespace a paragraph ends with hangs. A UITextSizeConstraint is ignored (MaxTextSize 12 in 80 x 22: 19.36).
     /// None for empty text or an empty box (the ScreenGui rule's layout stays).
-    fn billboard_scaled(&mut self, object: &TextObject, width: f64, height: f64, scale: f64, dpi: f64) -> Option<(Arc<TextLayout>, f64)> {
+    fn billboard_scaled(&mut self, object: &TextObject, parsed: Option<&super::richtext::ParsedEntry>, width: f64, height: f64, scale: f64, dpi: f64) -> Option<(Arc<TextLayout>, f64)> {
         let box_w = f32r(f32r(width * scale) * dpi);
         let box_h = f32r(f32r(height * scale) * dpi);
         if object.text.is_empty() || !(box_w > 0.0 && box_h > 0.0 && box_w.is_finite() && box_h.is_finite()) {
@@ -453,7 +455,7 @@ impl TextEngine {
                 scaled_from: None,
                 run_bounds: None,
             };
-            if object.rich { engine.layout_rich(&params) } else { engine.layout_plain(&params) }
+            if let Some(parsed) = parsed { engine.layout_rich_parsed(&params, parsed) } else { engine.layout_plain(&params) }
         };
         let fits = |layout: &TextLayout, k: f64| !layout.broken && layout.fit_width * k <= box_w * (1.0 + 1e-12) && layout.height * k <= box_h * (1.0 + 1e-12);
         // Scaled by k the text wraps at box_w / k: the larger k, the more lines, so the factors that fit run from 0 to

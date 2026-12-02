@@ -842,13 +842,49 @@ fn bounds_width(line: &Line, box_width: Option<f64>) -> f64 {
 // TextTruncate
 
 fn concat(prefix: &[Glyph], suffix: Option<&[Glyph]>, trim: bool) -> Line {
-    let mut glyphs = Vec::with_capacity(prefix.len() + suffix.map_or(0, |suffix| suffix.len()));
-    glyphs.extend_from_slice(prefix);
-    if let Some(suffix) = suffix {
-        glyphs.extend_from_slice(suffix);
+    let suffix = suffix.unwrap_or(&[]);
+    let total = prefix.len() + suffix.len();
+    let mut last_counted = total;
+    if trim {
+        while last_counted > 0 {
+            let glyph = if last_counted > prefix.len() {
+                &suffix[last_counted - 1 - prefix.len()]
+            } else {
+                &prefix[last_counted - 1]
+            };
+            if is_space(glyph.code) {
+                last_counted -= 1;
+            } else {
+                break;
+            }
+        }
     }
-    let count = glyphs.len();
-    make_line(&glyphs, 0, count, trim, false)
+    let mut pen = 0.0;
+    let mut width = 0.0;
+    let mut out = Vec::with_capacity(total);
+    for (index, glyph) in prefix.iter().chain(suffix.iter()).enumerate() {
+        let mut copy = *glyph;
+        copy.x = pen;
+        out.push(copy);
+        if index < last_counted {
+            pen += glyph.advance;
+            width += glyph.advance;
+        }
+    }
+    Line::new(out, width, 1, total)
+}
+
+fn concat_parts(first: &[Glyph], second: &[Glyph], suffix: &[Glyph]) -> Line {
+    let total = first.len() + second.len() + suffix.len();
+    let mut pen = 0.0;
+    let mut out = Vec::with_capacity(total);
+    for glyph in first.iter().chain(second.iter()).chain(suffix.iter()) {
+        let mut copy = *glyph;
+        copy.x = pen;
+        out.push(copy);
+        pen += glyph.advance;
+    }
+    Line::new(out, pen, 1, total)
 }
 
 fn trimmed_count(glyphs: &[Glyph]) -> usize {
@@ -863,7 +899,7 @@ fn trimmed_count(glyphs: &[Glyph]) -> usize {
 /// (`ellipsis_width(count)`: the one after `count` glyphs). Measured (AtEnd): a prefix only survives when
 /// adding its next character would make it wider than the ellipsis ("aaaa" in a narrow box shows "..."
 /// then "aa...", never "a...").
-fn character_prefix(glyphs: &[Glyph], limit: usize, box_width: f64, ellipsis_width: &dyn Fn(usize) -> f64) -> usize {
+fn character_prefix(glyphs: &[Glyph], limit: usize, box_width: f64, ellipsis_width: &mut dyn FnMut(usize) -> f64) -> usize {
     let limit = limit.min(glyphs.len());
     let mut widths = Vec::with_capacity(limit);
     let mut width = 0.0;
@@ -931,6 +967,56 @@ fn truncate_rich(line: &Line, box_width: f64) -> Line {
     concat(&line.glyphs[..count], None, false)
 }
 
+/// Ellipsis lookup after a rich glyph (width during scanning, glyphs once the cut point is known).
+trait RichEllipsisLookup {
+    fn width(&mut self, glyph: Option<&Glyph>) -> f64;
+    fn glyphs(&mut self, glyph: Option<&Glyph>) -> &[Glyph];
+}
+
+struct RichEllipses<'a> {
+    engine: &'a mut TextEngine,
+    face: Option<FaceId>,
+    size: f64,
+    size_bits: u64,
+    fallback: &'a Ellipsis,
+    styles: Vec<RichEllipsis>,
+}
+
+impl<'a> RichEllipses<'a> {
+    fn new(engine: &'a mut TextEngine, face: Option<FaceId>, size: f64, fallback: &'a Ellipsis) -> Self {
+        Self { engine, face, size, size_bits: size.to_bits(), fallback, styles: Vec::new() }
+    }
+
+    fn get(&mut self, glyph: Option<&Glyph>) -> &(Vec<Glyph>, f64) {
+        let (Some(face), Some(glyph)) = (self.face, glyph) else {
+            return self.fallback;
+        };
+        let glyph_size = if glyph.size != 0.0 { glyph.size } else { self.size };
+        let bits = glyph_size.to_bits();
+        if glyph.face == face && bits == self.size_bits {
+            return self.fallback;
+        }
+        if let Some(pos) = self.styles.iter().position(|style| style.0 == glyph.face && style.1 == bits) {
+            return &self.styles[pos].2;
+        }
+        let entry = self.engine.rich_ellipsis_for(face, glyph.face, glyph_size);
+        self.styles.push((glyph.face, bits, entry));
+        &self.styles.last().unwrap().2
+    }
+}
+
+impl RichEllipsisLookup for RichEllipses<'_> {
+    #[inline]
+    fn width(&mut self, glyph: Option<&Glyph>) -> f64 {
+        self.get(glyph).1
+    }
+
+    #[inline]
+    fn glyphs(&mut self, glyph: Option<&Glyph>) -> &[Glyph] {
+        &self.get(glyph).0
+    }
+}
+
 /// The line Studio draws for an unwrapped rich line wider than its box (fixtures/text-probe-richtrunc.luau,
 /// Studio 0.747 at 1.5x: 28 box widths by two modes, three alignments and one or two runs, 12 box widths
 /// between whole and half pixels, five styled texts). The box counts up to its next whole pixel ("Rel…",
@@ -939,14 +1025,13 @@ fn truncate_rich(line: &Line, box_width: f64) -> Line {
 /// draws nothing when not even the ellipsis fits. The ellipsis is the label face's, at the size and in the
 /// run of the last kept glyph (of the line's first glyph when none is kept), but as wide as the ellipsis
 /// of that glyph's own face: after a bold run "goin…" would fit 227 px by the label's ellipsis (21 px) and
-/// Studio draws "goi…". `ellipsis_at(count)` is the one after `count` kept glyphs. A bold or italic run's
+/// Studio draws "goi…". `ellipses` resolves the ellipsis after each glyph on demand. A bold or italic run's
 /// ellipsis is the label face's glyph emboldened or slanted, and with no glyph kept it has the label's
 /// colour (export.rs `export_runs`).
-fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, ellipsis_at: &dyn Fn(usize) -> Arc<(Vec<Glyph>, f64)>) -> Line {
+fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, ellipses: &mut impl RichEllipsisLookup) -> Line {
     let glyphs = &line.glyphs;
     let box_width = (box_width - 1e-6).ceil();
-    let width_at = |count: usize| ellipsis_at(count).1;
-    if box_width - width_at(0) < -1e-6 {
+    if box_width - ellipses.width(glyphs.first()) < -1e-6 {
         return concat(&[], None, false);
     }
     let keep = if mode == Truncate::SplitWord {
@@ -954,39 +1039,28 @@ fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, ellipsis_at:
         let mut keep = 0;
         for (index, glyph) in glyphs.iter().enumerate() {
             width += glyph.advance;
-            if width + width_at(index + 1) > box_width + 1e-6 {
+            if width + ellipses.width(Some(glyph)) > box_width + 1e-6 {
                 break;
             }
             keep = index + 1;
         }
         keep
     } else {
-        at_end_keep(glyphs, box_width, &width_at)
+        at_end_keep(glyphs, box_width, &mut |count| ellipses.width(glyphs.get(count.max(1) - 1)))
     };
-    let ellipsis = ellipsis_at(keep);
-    let (size, run) = match glyphs.get(keep.max(1) - 1) {
+    let last = glyphs.get(keep.max(1) - 1);
+    let (size, run) = match last {
         Some(glyph) => (glyph.size, glyph.run),
         None => (0.0, 0),
     };
-    let tail: Vec<Glyph> = ellipsis.0.iter().map(|glyph| Glyph { run, size, ..*glyph }).collect();
+    let tail: Vec<Glyph> = ellipses.glyphs(last).iter().map(|glyph| Glyph { run, size, ..*glyph }).collect();
     concat(&glyphs[..keep], Some(&tail), mode != Truncate::SplitWord)
-}
-
-/// Rich text's ellipsis after a glyph (`TextEngine::rich_ellipses`; `fallback`, the label's, when none is kept or its face
-/// and size have no entry).
-fn rich_ellipsis_after(styles: &[RichEllipsis], glyph: Option<&Glyph>, size: f64, fallback: &Ellipsis) -> Ellipsis {
-    let Some(glyph) = glyph else {
-        return fallback.clone();
-    };
-    let glyph_size = if glyph.size != 0.0 { glyph.size } else { size };
-    let found = styles.iter().find(|style| style.0 == glyph.face && style.1 == glyph_size.to_bits());
-    found.map_or_else(|| fallback.clone(), |style| style.2.clone())
 }
 
 /// An ellipsis' glyphs and width (`TextEngine::ellipsis`).
 type Ellipsis = Arc<(Vec<Glyph>, f64)>;
 
-/// One ellipsis per face and size among rich glyphs (`TextEngine::rich_ellipses`).
+/// One ellipsis per face and size among rich glyphs (`RichEllipses`).
 type RichEllipsis = (FaceId, u64, Ellipsis);
 
 /// Measured (unwrapped, line wider than the box): AtEnd keeps the longest prefix of whole words
@@ -1002,13 +1076,13 @@ fn truncate_unwrapped(line: &Line, box_width: f64, ellipsis: &[Glyph], ellipsis_
     if box_width - ellipsis_width < -1e-6 {
         return concat(&[], None, false);
     }
-    let keep = at_end_keep(glyphs, box_width, &|_| ellipsis_width);
+    let keep = at_end_keep(glyphs, box_width, &mut |_| ellipsis_width);
     concat(&glyphs[..keep], Some(ellipsis), true)
 }
 
 /// How many glyphs AtEnd keeps of an unwrapped line wider than `box_width`; `ellipsis_width(count)` is the
 /// width of the ellipsis after `count` kept glyphs (one width for plain text).
-fn at_end_keep(glyphs: &[Glyph], box_width: f64, ellipsis_width: &dyn Fn(usize) -> f64) -> usize {
+fn at_end_keep(glyphs: &[Glyph], box_width: f64, ellipsis_width: &mut dyn FnMut(usize) -> f64) -> usize {
     // 1-based counts like the Luau.
     let mut width = 0.0;
     let mut word_end = 0;
@@ -1073,18 +1147,22 @@ fn at_end_keep(glyphs: &[Glyph], box_width: f64, ellipsis_width: &dyn Fn(usize) 
 /// counts the line's trailing whitespace and never drops characters. None: the line stays as it is.
 /// `plain_first`: the last visible line is the text's first. Plain text only (rich text: `truncate_wrapped_rich`).
 fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate, plain_first: bool) -> Option<Line> {
+    let rest = match source {
+        Some(source) if line.last < source.len() => &source[line.last..],
+        _ => &[],
+    };
     // Measured (layout-probe-truncate, "Supercalifragilistic" wrapped): on a line broken inside a word
     // SplitWord cuts like AtEnd.
     if mode == Truncate::SplitWord && !line.split {
         // Measured: SplitWord keeps the whole last line with its trailing whitespace, continues with
         // characters of the rest of the paragraph while they fit beside the ellipsis ("of the Nor..."
         // where word wrap gave "of the"), and shows no ellipsis when not even that fits.
-        let mut glyphs = line.glyphs.clone();
-        if let Some(source) = source {
-            if line.last < source.len() {
-                glyphs.extend_from_slice(&source[line.last..]);
-            }
+        if rest.is_empty() {
+            return Some(split_word_fill(&line.glyphs, line.glyphs.len(), max_width, ellipsis, ellipsis_width));
         }
+        let mut glyphs = Vec::with_capacity(line.glyphs.len() + rest.len());
+        glyphs.extend_from_slice(&line.glyphs);
+        glyphs.extend_from_slice(rest);
         return Some(split_word_fill(&glyphs, line.glyphs.len(), max_width, ellipsis, ellipsis_width));
     }
 
@@ -1100,13 +1178,14 @@ fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellip
         // to the next line: "A somewhat longer label text" in 61 px one line tall is "A some…" (the part
         // "some" is wider than "A "), not "A…"
         if mode == Truncate::AtEnd {
-            let mut glyphs = line.glyphs.clone();
-            if let Some(source) = source {
-                if line.last < source.len() {
-                    glyphs.extend_from_slice(&source[line.last..]);
-                }
+            if rest.is_empty() {
+                let keep = at_end_keep(&line.glyphs, max_width, &mut |_| ellipsis_width).max(count);
+                return Some(concat(&line.glyphs[..keep], Some(ellipsis), true));
             }
-            let keep = at_end_keep(&glyphs, max_width, &|_| ellipsis_width).max(count);
+            let mut glyphs = Vec::with_capacity(line.glyphs.len() + rest.len());
+            glyphs.extend_from_slice(&line.glyphs);
+            glyphs.extend_from_slice(rest);
+            let keep = at_end_keep(&glyphs, max_width, &mut |_| ellipsis_width).max(count);
             return Some(concat(&glyphs[..keep], Some(ellipsis), true));
         }
         return Some(concat(&line.glyphs[..count], Some(ellipsis), true));
@@ -1120,7 +1199,7 @@ fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellip
     if !line.split || max_width < ellipsis_width - 1e-6 {
         return None;
     }
-    let keep = character_prefix(&line.glyphs, count, max_width, &|_| ellipsis_width);
+    let keep = character_prefix(&line.glyphs, count, max_width, &mut |_| ellipsis_width);
     Some(concat(&line.glyphs[..keep], Some(ellipsis), true))
 }
 
@@ -1134,19 +1213,27 @@ fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellip
 /// rur kept the whole line "A " and drew "A" and "A …"), and the line as it is when no character fits: 240 of 280. Open
 /// (RICH-SPLITWORD-BAND): the others keep one character more with the ellipsis past the box ("A somewh…" in 100.5 px),
 /// or a prefix without it ("Supercali" in 96 px). The ellipsis takes the run of the glyph before it.
-fn truncate_wrapped_rich(line: &Line, glyphs: &[Glyph], max_width: f64, mode: Truncate, ellipsis_after: &dyn Fn(Option<&Glyph>) -> Ellipsis) -> Option<Line> {
+fn truncate_wrapped_rich(line: &Line, rest: &[Glyph], max_width: f64, mode: Truncate, ellipses: &mut impl RichEllipsisLookup) -> Option<Line> {
     let box_width = (max_width - 1e-6).ceil();
+    let line_len = line.glyphs.len();
     let keep = if mode == Truncate::SplitWord {
         let mut width = 0.0;
         let mut keep = 0;
-        for glyph in glyphs {
-            if width + glyph.advance + ellipsis_after(Some(glyph)).1 > box_width + 1e-6 {
+        for glyph in line.glyphs.iter().chain(rest.iter()) {
+            if width + glyph.advance + ellipses.width(Some(glyph)) > box_width + 1e-6 {
                 break;
             }
             width += glyph.advance;
             keep += 1;
         }
-        let keep = trimmed_count(&glyphs[..keep]);
+        while keep > 0 {
+            let glyph = if keep <= line_len { &line.glyphs[keep - 1] } else { &rest[keep - 1 - line_len] };
+            if is_space(glyph.code) {
+                keep -= 1;
+            } else {
+                break;
+            }
+        }
         if keep == 0 {
             return None;
         }
@@ -1154,17 +1241,20 @@ fn truncate_wrapped_rich(line: &Line, glyphs: &[Glyph], max_width: f64, mode: Tr
     } else {
         let count = trimmed_count(&line.glyphs);
         let width: f64 = line.glyphs[..count].iter().map(|glyph| glyph.advance).sum();
-        if width + ellipsis_after(count.checked_sub(1).map(|last| &line.glyphs[last])).1 > box_width + 1e-6 {
+        if width + ellipses.width(count.checked_sub(1).map(|last| &line.glyphs[last])) > box_width + 1e-6 {
             return None;
         }
         count
     };
     // The ellipsis takes the size and run of the glyph before it (`truncate_rich_drawn`)
-    let last = keep.checked_sub(1).map(|last| &glyphs[last]);
-    let ellipsis = ellipsis_after(last);
+    let last = keep.checked_sub(1).map(|i| if i < line_len { &line.glyphs[i] } else { &rest[i - line_len] });
     let (size, run) = last.map_or((0.0, 0), |glyph| (glyph.size, glyph.run));
-    let tail: Vec<Glyph> = ellipsis.0.iter().map(|glyph| Glyph { run, size, ..*glyph }).collect();
-    Some(concat(&glyphs[..keep], Some(&tail), false))
+    let tail: Vec<Glyph> = ellipses.glyphs(last).iter().map(|glyph| Glyph { run, size, ..*glyph }).collect();
+    if keep <= line_len {
+        Some(concat(&line.glyphs[..keep], Some(&tail), false))
+    } else {
+        Some(concat_parts(&line.glyphs, &rest[..keep - line_len], &tail))
+    }
 }
 
 /// TextBounds.X of wrapped rich text cut by the box height (measured with `truncate_wrapped_rich`: 280 of 280 AtEnd
@@ -1221,24 +1311,31 @@ impl TextEngine {
         }
         cache_counts::miss(Cache::Shapes);
 
-        let mut result: Vec<Vec<Glyph>> = Vec::new();
         let mut points = std::mem::take(&mut self.scratch_codepoints);
         points.clear();
         codepoints_into(text, &mut points);
-        let mut paragraph: Vec<Codepoint> = Vec::new();
-        for &entry in &points {
-            if entry.0 == 10 {
-                let mut shaped = Vec::new();
-                shape_paragraph(&mut self.fonts, &paragraph, face, size, None, &mut shaped);
-                result.push(shaped);
-                paragraph.clear();
-            } else if entry.0 != 13 {
-                paragraph.push(entry);
+        let mut result: Vec<Vec<Glyph>> = if !text.contains(&b'\n') && !text.contains(&b'\r') {
+            let mut shaped = Vec::new();
+            shape_paragraph(&mut self.fonts, &points, face, size, None, &mut shaped);
+            vec![shaped]
+        } else {
+            let mut result: Vec<Vec<Glyph>> = Vec::new();
+            let mut paragraph: Vec<Codepoint> = Vec::new();
+            for &entry in &points {
+                if entry.0 == 10 {
+                    let mut shaped = Vec::new();
+                    shape_paragraph(&mut self.fonts, &paragraph, face, size, None, &mut shaped);
+                    result.push(shaped);
+                    paragraph.clear();
+                } else if entry.0 != 13 {
+                    paragraph.push(entry);
+                }
             }
-        }
-        let mut shaped = Vec::new();
-        shape_paragraph(&mut self.fonts, &paragraph, face, size, None, &mut shaped);
-        result.push(shaped);
+            let mut shaped = Vec::new();
+            shape_paragraph(&mut self.fonts, &paragraph, face, size, None, &mut shaped);
+            result.push(shaped);
+            result
+        };
         round_pen(&mut result, self.subpixel);
         self.scratch_codepoints = points;
 
@@ -1305,31 +1402,22 @@ impl TextEngine {
         value
     }
 
-    /// One ellipsis per face and size among `glyphs`: the label face's glyphs, as wide as the ellipsis of the glyph's own
+    /// One rich ellipsis for a glyph's face and size: the label face's glyphs, as wide as the ellipsis of the glyph's own
     /// face (`truncate_rich_drawn`).
-    fn rich_ellipses(&mut self, face: Option<FaceId>, size: f64, glyphs: &[Glyph]) -> Vec<RichEllipsis> {
-        let mut styles: Vec<RichEllipsis> = Vec::new();
-        let Some(face) = face else {
-            return styles;
-        };
-        for glyph in glyphs {
-            let glyph_size = if glyph.size != 0.0 { glyph.size } else { size };
-            if styles.iter().any(|style| style.0 == glyph.face && style.1 == glyph_size.to_bits()) {
-                continue;
-            }
-            let drawn = self.ellipsis(face, glyph_size);
-            let own = self.ellipsis(glyph.face, glyph_size);
-            let entry = if own.1 > 0.0 && own.1 != drawn.1 && !drawn.0.is_empty() {
-                let mut glyphs = drawn.0.clone();
-                let last = glyphs.len() - 1;
-                glyphs[last].advance += own.1 - drawn.1;
-                Arc::new((glyphs, own.1))
-            } else {
-                drawn
-            };
-            styles.push((glyph.face, glyph_size.to_bits(), entry));
+    fn rich_ellipsis_for(&mut self, face: FaceId, glyph_face: FaceId, glyph_size: f64) -> Ellipsis {
+        let drawn = self.ellipsis(face, glyph_size);
+        if glyph_face == face {
+            return drawn;
         }
-        styles
+        let own = self.ellipsis(glyph_face, glyph_size);
+        if own.1 > 0.0 && own.1 != drawn.1 && !drawn.0.is_empty() {
+            let mut glyphs = drawn.0.clone();
+            let last = glyphs.len() - 1;
+            glyphs[last].advance += own.1 - drawn.1;
+            Arc::new((glyphs, own.1))
+        } else {
+            drawn
+        }
     }
 
     /// `TextLayout.Layout`: lays out plain text (cached per inputs; equal inputs give the same Arc).
@@ -1473,10 +1561,8 @@ impl TextEngine {
 
         let wrapped_lines = lines.len();
 
-        let ellipsis = match (truncate, face) {
-            (Truncate::AtEnd | Truncate::SplitWord, Some(face)) => Some(self.ellipsis(face, size)),
-            _ => None,
-        };
+        let wants_truncate = matches!(truncate, Truncate::AtEnd | Truncate::SplitWord);
+        let mut ellipsis: Option<Ellipsis> = None;
 
         // Width is TextBounds.X (per-line Width stays the drawn width used for alignment). The trailing
         // whitespace rule applies to the last line of each paragraph (wrapped lines end trimmed).
@@ -1532,26 +1618,26 @@ impl TextEngine {
         let mut drawn_bounds: Vec<Option<f64>> = Vec::new();
         // TextBounds.X of wrapped rich text cut by the box height (`rich_cut_width`)
         let mut rich_cut = None;
-        if let (Some(ellipsis), Some(box_width)) = (&ellipsis, box_width) {
+        if let (true, Some(face_id), Some(box_width)) = (wants_truncate, face, box_width) {
             for index in 0..lines.len() {
                 if lines[index].width > box_width + 1e-6 {
+                    let ellipsis = ellipsis.get_or_insert_with(|| self.ellipsis(face_id, size));
                     let replacement = if rich {
                         let bounds = truncate_rich(&lines[index], box_width);
                         drawn_bounds.resize(lines.len(), None);
                         drawn_bounds[index] = Some(bounds.glyphs.iter().map(|glyph| glyph.advance).sum());
-                        let styles = self.rich_ellipses(face, size, &lines[index].glyphs);
-                        let line = &lines[index];
-                        let ellipsis_at = |count: usize| rich_ellipsis_after(&styles, line.glyphs.get(count.max(1) - 1), size, ellipsis);
-                        truncate_rich_drawn(line, box_width, truncate, &ellipsis_at)
+                        let mut lookup = RichEllipses::new(self, face, size, ellipsis);
+                        truncate_rich_drawn(&lines[index], box_width, truncate, &mut lookup)
                     } else {
                         truncate_unwrapped(&lines[index], box_width, &ellipsis.0, ellipsis.1, truncate)
                     };
                     lines[index] = keep(replacement, &lines[index]);
                 }
             }
-        } else if let (Some(ellipsis), Some(max_width)) = (&ellipsis, max_width) {
+        } else if let (true, Some(face_id), Some(max_width)) = (wants_truncate, face, max_width) {
             if lines.len() > fit {
                 lines.truncate(fit);
+                let ellipsis = self.ellipsis(face_id, size);
                 let index = fit - 1;
                 let source = sources[index].map(|paragraph| &paragraphs[paragraph][..]);
                 let replacement = if rich {
@@ -1562,10 +1648,8 @@ impl TextEngine {
                     };
                     let hidden = if rest.is_empty() { sources[index].and_then(|paragraph| paragraphs.get(paragraph + 1)).map_or(&[][..], |paragraph| &paragraph[..]) } else { rest };
                     rich_cut = Some(rich_cut_width(&lines, hidden, max_width));
-                    let mut glyphs = lines[index].glyphs.clone();
-                    glyphs.extend_from_slice(rest);
-                    let styles = self.rich_ellipses(face, size, &glyphs);
-                    truncate_wrapped_rich(&lines[index], &glyphs, max_width, truncate, &|glyph| rich_ellipsis_after(&styles, glyph, size, ellipsis))
+                    let mut lookup = RichEllipses::new(self, face, size, &ellipsis);
+                    truncate_wrapped_rich(&lines[index], rest, max_width, truncate, &mut lookup)
                 } else {
                     truncate_wrapped(&lines[index], source, max_width, &ellipsis.0, ellipsis.1, truncate, index == 0)
                 };
@@ -1702,6 +1786,31 @@ mod truncation_tests {
         assert!(truncate_wrapped(&line, Some(&source), 15.0, &dots.0, dots.1, Truncate::AtEnd, true).is_none());
     }
 
+    struct TestEllipses<'a> {
+        regular: &'a Ellipsis,
+        bold: Option<(FaceId, &'a Ellipsis)>,
+    }
+
+    impl TestEllipses<'_> {
+        fn pick(&self, glyph: Option<&Glyph>) -> &(Vec<Glyph>, f64) {
+            if let (Some((bold_face, bold)), Some(glyph)) = (self.bold, glyph) {
+                if glyph.face == bold_face {
+                    return bold;
+                }
+            }
+            self.regular
+        }
+    }
+
+    impl RichEllipsisLookup for TestEllipses<'_> {
+        fn width(&mut self, glyph: Option<&Glyph>) -> f64 {
+            self.pick(glyph).1
+        }
+        fn glyphs(&mut self, glyph: Option<&Glyph>) -> &[Glyph] {
+            &self.pick(glyph).0
+        }
+    }
+
     #[test]
     fn a_wrapped_rich_line_is_cut_as_a_client_cuts_it() {
         let faces: [FaceId; 2] = [1, 2];
@@ -1709,21 +1818,21 @@ mod truncation_tests {
         let source = glyphs("A somewhat longer", 10.0, 2..5, faces);
         let line = make_line(&source, 0, 2, true, false);
         let dots = ellipsis(20.0, faces[0]);
-        let after = |_: Option<&Glyph>| dots.clone();
-        let cut = |width: f64, mode: Truncate| truncate_wrapped_rich(&line, &source, width, mode, &after).map(|line| shown(&line));
+        let mut after = TestEllipses { regular: &dots, bold: None };
+        let mut cut = |width: f64, mode: Truncate| truncate_wrapped_rich(&line, &source[2..], width, mode, &mut after).map(|line| shown(&line));
         // AtEnd: the line and the ellipsis when both fit the box counted to its next pixel, else the line as it is
         assert_eq!(cut(29.2, Truncate::AtEnd).as_deref(), Some("A\u{2026}"));
         assert_eq!(cut(29.0, Truncate::AtEnd), None);
         let word = glyphs("Super", 10.0, 0..0, faces);
         let split = Line { split: true, ..make_line(&word, 0, 4, true, false) };
-        assert_eq!(truncate_wrapped_rich(&split, &word, 45.0, Truncate::AtEnd, &after), None);
+        assert_eq!(truncate_wrapped_rich(&split, &word[4..], 45.0, Truncate::AtEnd, &mut TestEllipses { regular: &dots, bold: None }), None);
         // SplitWord: the line and the rest of its paragraph cut by characters beside the ellipsis, without the
         // whitespace before it ("A …" before), the line as it is when no character fits
         assert_eq!(cut(41.0, Truncate::SplitWord).as_deref(), Some("A\u{2026}"));
         assert_eq!(cut(51.5, Truncate::SplitWord).as_deref(), Some("A s\u{2026}"));
         assert_eq!(cut(29.0, Truncate::SplitWord), None);
         // The ellipsis takes the run of the glyph before it
-        let bold = truncate_wrapped_rich(&line, &source, 66.0, Truncate::SplitWord, &after).unwrap();
+        let bold = truncate_wrapped_rich(&line, &source[2..], 66.0, Truncate::SplitWord, &mut TestEllipses { regular: &dots, bold: None }).unwrap();
         assert_eq!(shown(&bold), "A so\u{2026}");
         assert_eq!(bold.glyphs.last().map(|glyph| glyph.run), Some(2));
         // TextBounds: the visible line, or the rest of the text filled by characters into the box ("some")
@@ -1736,20 +1845,20 @@ mod truncation_tests {
         let faces: [FaceId; 2] = [1, 2];
         let line = make_line(&glyphs("Relax. This is", 10.0, 0..0, faces), 0, 14, false, false);
         let dots = ellipsis(20.0, faces[0]);
-        let at = |_: usize| dots.clone();
+        let mut at = TestEllipses { regular: &dots, bold: None };
         // "Rel" and the ellipsis are 50 px: drawn from 49.2 px on (plain text needs 50)
-        assert_eq!(shown(&truncate_rich_drawn(&line, 49.2, Truncate::AtEnd, &at)), "Rel\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 49.0, Truncate::AtEnd, &at)), "Re\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 49.2, Truncate::AtEnd, &mut at)), "Rel\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 49.0, Truncate::AtEnd, &mut at)), "Re\u{2026}");
         assert_eq!(shown(&truncate_unwrapped(&line, 49.2, &dots.0, dots.1, Truncate::AtEnd)), "Re\u{2026}");
         // AtEnd keeps whole words once one fits; SplitWord cuts anywhere and keeps a space like a character
-        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::AtEnd, &at)), "Relax.\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::SplitWord, &at)), "Relax. T\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 90.0, Truncate::SplitWord, &at)), "Relax. \u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::AtEnd, &mut at)), "Relax.\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::SplitWord, &mut at)), "Relax. T\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 90.0, Truncate::SplitWord, &mut at)), "Relax. \u{2026}");
         // Not even the ellipsis fits: nothing is drawn
-        assert!(truncate_rich_drawn(&line, 19.0, Truncate::AtEnd, &at).glyphs.is_empty());
-        assert!(truncate_rich_drawn(&line, 19.0, Truncate::SplitWord, &at).glyphs.is_empty());
+        assert!(truncate_rich_drawn(&line, 19.0, Truncate::AtEnd, &mut at).glyphs.is_empty());
+        assert!(truncate_rich_drawn(&line, 19.0, Truncate::SplitWord, &mut at).glyphs.is_empty());
         // The ellipsis is in the run and at the size of the last kept glyph, and stays an ellipsis
-        let cut = truncate_rich_drawn(&line, 60.0, Truncate::SplitWord, &at);
+        let cut = truncate_rich_drawn(&line, 60.0, Truncate::SplitWord, &mut at);
         let last = cut.glyphs.last().unwrap();
         assert!(last.is_ellipsis() && last.run == 1 && last.size == 20.0);
         // TextBounds stay the longest prefix that fits, without an ellipsis
@@ -1763,11 +1872,11 @@ mod truncation_tests {
         // 24 px, after a regular one 20
         let line = make_line(&glyphs("abcdefgh", 10.0, 2..8, faces), 0, 8, false, false);
         let (regular, bold) = (ellipsis(20.0, faces[0]), ellipsis(24.0, faces[0]));
-        let at = |count: usize| if count > 2 { bold.clone() } else { regular.clone() };
+        let mut at = TestEllipses { regular: &regular, bold: Some((faces[1], &bold)) };
         // 20 + 3 x 12 + 24 = 80 fits 80 px; with a 20 px ellipsis a fourth bold glyph would fit 88
-        assert_eq!(shown(&truncate_rich_drawn(&line, 80.0, Truncate::SplitWord, &at)), "abcde\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 88.0, Truncate::SplitWord, &at)), "abcde\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 92.0, Truncate::SplitWord, &at)), "abcdef\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 80.0, Truncate::SplitWord, &mut at)), "abcde\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 88.0, Truncate::SplitWord, &mut at)), "abcde\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 92.0, Truncate::SplitWord, &mut at)), "abcdef\u{2026}");
     }
 
     /// Whole-pixel text rounds a tab as four rounded spaces (a 0.747 client, fixtures/text-probe-tabs.luau: FredokaOne at

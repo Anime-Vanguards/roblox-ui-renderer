@@ -20,8 +20,9 @@ pub mod reveal;
 pub mod richtext;
 pub mod utf8;
 
-use std::collections::HashMap;
 use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
 
 pub use fonts::{Face, FaceId, FontPaths, FontRegistry};
 pub use layout::{
@@ -108,14 +109,14 @@ pub(crate) struct RichShapeEntry {
 /// The text engine: font registry plus the layout caches of layout.luau / richtext.luau.
 pub struct TextEngine {
     pub fonts: FontRegistry,
-    measure_cache: HashMap<u64, Vec<MeasureEntry>>,
+    measure_cache: FxHashMap<u64, Vec<MeasureEntry>>,
     measure_count: usize,
-    pub(crate) shape_cache: HashMap<u64, Vec<ShapeEntry>>,
+    pub(crate) shape_cache: FxHashMap<u64, Vec<ShapeEntry>>,
     pub(crate) shape_count: usize,
-    pub(crate) rich_parse_cache: HashMap<Vec<u8>, Arc<richtext::ParsedEntry>>,
-    pub(crate) rich_shape_cache: HashMap<u64, Vec<RichShapeEntry>>,
+    pub(crate) rich_parse_cache: FxHashMap<Vec<u8>, Arc<richtext::ParsedEntry>>,
+    pub(crate) rich_shape_cache: FxHashMap<u64, Vec<RichShapeEntry>>,
     pub(crate) rich_count: usize,
-    pub(crate) ellipsis_cache: HashMap<(FaceId, u64), Arc<(Vec<Glyph>, f64)>>,
+    pub(crate) ellipsis_cache: FxHashMap<(FaceId, u64), Arc<(Vec<Glyph>, f64)>>,
     pub(crate) scratch_codepoints: Vec<utf8::Codepoint>,
     /// Which of Studio's two text drawings is laid out (`subpixel_setting`): true, pens at quarter pixels
     /// (FFlagLegacyTextSubpixelRendering on); false, every advance a whole pixel (the flag off).
@@ -158,14 +159,14 @@ impl TextEngine {
     pub fn with_registry(fonts: FontRegistry) -> TextEngine {
         TextEngine {
             fonts,
-            measure_cache: HashMap::new(),
+            measure_cache: FxHashMap::default(),
             measure_count: 0,
-            shape_cache: HashMap::new(),
+            shape_cache: FxHashMap::default(),
             shape_count: 0,
-            rich_parse_cache: HashMap::new(),
-            rich_shape_cache: HashMap::new(),
+            rich_parse_cache: FxHashMap::default(),
+            rich_shape_cache: FxHashMap::default(),
             rich_count: 0,
-            ellipsis_cache: HashMap::new(),
+            ellipsis_cache: FxHashMap::default(),
             scratch_codepoints: Vec::new(),
             subpixel: subpixel_setting(),
         }
