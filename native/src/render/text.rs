@@ -2169,6 +2169,7 @@ fn field_glow(
     width: f64,
     scale: f64,
     decor: &[DecorationRect],
+    matrix: Option<[f64; 6]>,
 ) -> Result<Option<Vec<TextQuad>>, TextError> {
     struct Field {
         bitmap: GlyphBitmap,
@@ -2228,15 +2229,23 @@ fn field_glow(
     if fields.is_empty() && decor.is_empty() {
         return Ok(Some(Vec::new()));
     }
+    // A turned label's glow (`matrix`: the node's device matrix) is made in device space: each glyph's field quad
+    // under the turn, the pixels whose centres lie in it sampling the field once, as a client draws the quads; a glow
+    // made unturned and resampled under the turn was 3 to 9 levels off over the glow (shadow-probe-text's turned
+    // label, sim client 0.747: 14 px at 1.5x, 7 at 1x). Underlines and strikethroughs glow in the label's space, so
+    // a turned label with lines keeps that path.
+    let turned = matrix.filter(|m| decor.is_empty() && m[0] * m[3] - m[1] * m[2] != 0.0);
+    let corners = |f: &Field| -> [[f64; 2]; 4] {
+        let points = [[f.x0, f.y0], [f.x1, f.y0], [f.x0, f.y1], [f.x1, f.y1]];
+        match turned {
+            Some(m) => points.map(|[x, y]| [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]),
+            None => points,
+        }
+    };
     // (a line's glow reaches 3 sigma = 1.5 W past its rect)
     let reach = 1.5 * width;
     let bounds = fields.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, f| {
-        [
-            b[0].min(f.x0),
-            b[1].min(f.y0),
-            b[2].max(f.x1),
-            b[3].max(f.y1),
-        ]
+        corners(f).iter().fold(b, |b, [x, y]| [b[0].min(*x), b[1].min(*y), b[2].max(*x), b[3].max(*y)])
     });
     let bounds = decor.iter().fold(bounds, |b, d| {
         [b[0].min(d.exact[0] - reach), b[1].min(d.exact[1] - reach), b[2].max(d.exact[2] + reach), b[3].max(d.exact[3] + reach)]
@@ -2284,27 +2293,33 @@ fn field_glow(
         let texel = |i: usize, j: usize| f.bitmap.coverage[j.min(h - 1) * w + i.min(w - 1)] as f64;
         // The texture stretched over the whole-pixel quad: device px a texel on each axis
         let (kx, ky) = ((f.x1 - f.x0) / w as f64, (f.y1 - f.y0) / h as f64);
+        // The glow at a point (x, y) of the label's space
+        let glow = |x: f64, y: f64| {
+            let u = ((x - f.x0) / kx - 0.5).clamp(0.0, (w - 1) as f64);
+            let v = ((y - f.y0) / ky - 0.5).clamp(0.0, (h - 1) as f64);
+            let (i, j) = (u.floor() as usize, v.floor() as usize);
+            // (a GPU's filter weights have 8 bits)
+            let (su, sv) = (((u - i as f64) * 256.0 + 0.5).floor() / 256.0, ((v - j as f64) * 256.0 + 0.5).floor() / 256.0);
+            let top = texel(i, j) + (texel(i + 1, j) - texel(i, j)) * su;
+            let bottom = texel(i, j + 1) + (texel(i + 1, j + 1) - texel(i, j + 1)) * su;
+            let t = ((top + (bottom - top) * sv) / 255.0 - low) / (2.0 * half);
+            let t = t.clamp(0.0, 1.0);
+            // (each glyph's glow is faded by the shadow's Transparency before they blend: overlaps of a
+            // half transparent shadow are up to 11 levels brighter than the faded blend, shadow-probe-text)
+            strength * t * t * (3.0 - 2.0 * t) * opacity * f.alpha
+        };
+        if let Some(m) = turned {
+            turned_pixels([f.x0, f.y0, f.x1, f.y1], m, |px, py, x, y| {
+                blend(&mut layer, lw, lh, px - lx as i64, py - ly as i64, f.rgb, glow(x, y));
+            });
+            continue;
+        }
         // The quad's pixels: centres inside it
         let (first_x, last_x) = ((f.x0 - 0.5).ceil() as i64, (f.x1 - 0.5).ceil() as i64);
         let (first_y, last_y) = ((f.y0 - 0.5).ceil() as i64, (f.y1 - 0.5).ceil() as i64);
         for py in first_y..last_y {
             for px in first_x..last_x {
-                let u = ((px as f64 + 0.5 - f.x0) / kx - 0.5).clamp(0.0, (w - 1) as f64);
-                let v = ((py as f64 + 0.5 - f.y0) / ky - 0.5).clamp(0.0, (h - 1) as f64);
-                let (i, j) = (u.floor() as usize, v.floor() as usize);
-                // (a GPU's filter weights have 8 bits)
-                let (su, sv) = (((u - i as f64) * 256.0 + 0.5).floor() / 256.0, ((v - j as f64) * 256.0 + 0.5).floor() / 256.0);
-                let top = texel(i, j) + (texel(i + 1, j) - texel(i, j)) * su;
-                let bottom = texel(i, j + 1) + (texel(i + 1, j + 1) - texel(i, j + 1)) * su;
-                let t = ((top + (bottom - top) * sv) / 255.0 - low) / (2.0 * half);
-                let t = t.clamp(0.0, 1.0);
-                // (each glyph's glow is faded by the shadow's Transparency before they blend: overlaps of a
-                // half transparent shadow are up to 11 levels brighter than the faded blend, shadow-probe-text)
-                let a = strength * t * t * (3.0 - 2.0 * t) * opacity * f.alpha;
-                if a <= 0.0 {
-                    continue;
-                }
-                blend(&mut layer, lw, lh, px - lx as i64, py - ly as i64, f.rgb, a);
+                blend(&mut layer, lw, lh, px - lx as i64, py - ly as i64, f.rgb, glow(px as f64 + 0.5, py as f64 + 0.5));
             }
         }
     }
@@ -2322,7 +2337,35 @@ fn field_glow(
             rgba[k + 3] = a as u8;
         }
     }
+    if let Some(m) = turned {
+        // (device px less the node's translation, drawn unturned: TextQuad::translation_only)
+        let mut out = image(lx - m[4], ly - m[5], lw as f64, lh as f64, lw, lh, rgba, 1.0);
+        out.translation_only = true;
+        return Ok(Some(vec![out]));
+    }
     Ok(Some(vec![image(lx, ly, lw as f64, lh as f64, lw, lh, rgba, 1.0)]))
+}
+/// The device pixels a quad [x0, y0, x1, y1] of a label's space covers under the label's device matrix `m` (an
+/// invertible affine map): those whose centre maps into the quad, x0 <= x < x1 and y0 <= y < y1, as a rasterizer
+/// draws a turned quad; `each(px, py, x, y)` gets the pixel and its centre in the label's space
+fn turned_pixels(quad: [f64; 4], m: [f64; 6], mut each: impl FnMut(i64, i64, f64, f64)) {
+    let det = m[0] * m[3] - m[1] * m[2];
+    let (ia, ib, ic, id) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    let (ie, jf) = (-(ia * m[4] + ic * m[5]), -(ib * m[4] + id * m[5]));
+    let [x0, y0, x1, y1] = quad;
+    let corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(|[x, y]| [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+    let b = corners.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, [x, y]| {
+        [b[0].min(*x), b[1].min(*y), b[2].max(*x), b[3].max(*y)]
+    });
+    for py in b[1].floor() as i64..b[3].ceil() as i64 {
+        for px in b[0].floor() as i64..b[2].ceil() as i64 {
+            let (cx, cy) = (px as f64 + 0.5, py as f64 + 0.5);
+            let (x, y) = (ia * cx + ic * cy + ie, ib * cx + id * cy + jf);
+            if x >= x0 && x < x1 && y >= y0 && y < y1 {
+                each(px, py, x, y);
+            }
+        }
+    }
 }
 /// Signed distances (px, outside positive) to the edge of a coverage bitmap (0..255, `w` x `h`), over
 /// the bitmap padded by `pad` px on every side. An edge pixel's coverage places the edge within it.
@@ -2488,7 +2531,14 @@ pub fn text_shadow(
     let (placed, lines) = placements(&plain["text"], fonts, node["matrix"].is_array(), scale);
     // (the decorations from the label's own runs: the shadow's copy has no marks)
     let decor = decorations(&node["text"], fonts, &lines, scale);
-    if let Some(quads) = field_glow(&placed, &plain["text"], fonts, assets, rgb, opacity, width, scale, &decor)? {
+    // (a turned label's device matrix, as prep_text draws its glyphs under)
+    let matrix = node["matrix"].is_array().then(|| {
+        let mut m: [f64; 6] = std::array::from_fn(|i| num(&node["matrix"][i], [1.0, 0.0, 0.0, 1.0, 0.0, 0.0][i]));
+        m[4] *= scale;
+        m[5] *= scale;
+        m
+    });
+    if let Some(quads) = field_glow(&placed, &plain["text"], fonts, assets, rgb, opacity, width, scale, &decor, matrix)? {
         return Ok(quads);
     }
     let mut glyphs = Vec::new();
@@ -3228,6 +3278,37 @@ mod tests {
         assert!((exact[0] - (15.0 - 22.0 * k)).abs() < 1e-12 && (exact[3] - (176.0 + 82.0 * k)).abs() < 1e-12);
         // TextSize 56 at 1.5x: 1.5 px a texel puts every corner on a whole pixel already
         assert_eq!(field_quad(15.0, 236.0, &field, 1.5, false), field_quad(15.0, 236.0, &field, 1.5, true));
+    }
+    /// A turned label's glow quads are drawn in device space (field_glow): each pixel whose centre lies in the turned
+    /// quad samples the field once at that centre (shadow-probe-text's turned label, sim client 0.747: 14 px > 2
+    /// levels -> 0 at 1.5x, 7 -> 0 at 1x, where the glow was made unturned and resampled under the turn)
+    #[test]
+    fn a_turned_glow_quad_covers_the_pixels_whose_centres_it_holds() {
+        // A quarter turn about (10, 0): the 4 x 2 quad covers device x 8..10, y 0..4, each centre a texel centre
+        let mut hits = Vec::new();
+        turned_pixels([0.0, 0.0, 4.0, 2.0], [0.0, 1.0, -1.0, 0.0, 10.0, 0.0], |px, py, x, y| hits.push((px, py, x, y)));
+        assert_eq!(hits.len(), 8);
+        for (px, py, x, y) in &hits {
+            assert!((8..10).contains(px) && (0..4).contains(py));
+            assert_eq!((*x, *y), (*py as f64 + 0.5, 10.0 - (*px as f64 + 0.5)));
+        }
+        // 20 degrees off the grid: exactly the centres inside, each once
+        let (c, s) = (20f64.to_radians().cos(), 20f64.to_radians().sin());
+        let m = [c, s, -s, c, 31.3, 7.7];
+        let quad = [2.25, -3.5, 40.75, 18.0];
+        let mut seen = std::collections::HashSet::new();
+        turned_pixels(quad, m, |px, py, x, y| {
+            assert!(seen.insert((px, py)));
+            let (cx, cy) = (px as f64 + 0.5, py as f64 + 0.5);
+            assert!(((m[0] * x + m[2] * y + m[4]) - cx).abs() < 1e-9 && ((m[1] * x + m[3] * y + m[5]) - cy).abs() < 1e-9);
+        });
+        let inside = |cx: f64, cy: f64| {
+            let (dx, dy) = (cx - m[4], cy - m[5]);
+            let (x, y) = (c * dx + s * dy, -s * dx + c * dy);
+            x >= quad[0] && x < quad[2] && y >= quad[1] && y < quad[3]
+        };
+        let brute = (-40..80).flat_map(|py| (-40..80).map(move |px| (px, py))).filter(|(px, py)| inside(*px as f64 + 0.5, *py as f64 + 0.5)).count();
+        assert_eq!(seen.len(), brute);
     }
     /// An underline glows as a UIShadow of its rect, sigma = W / 2, at full vertex alpha whatever its thinness
     /// (fixtures/shadow-probe-glow-marks.luau, 1.5x: Studio's bytes around the 3 px underline of TextSize 40 at

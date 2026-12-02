@@ -724,6 +724,10 @@
 			"digest": "3e3919fd285821af9cbcbf33b9072fae033e5359b897c83b8ae114b3e51c88cb",
 			"status": "ok"
 		},
+		"fast/edit/shadow-probe-glow-corners": {
+			"digest": "957c74a059f038489706507a7cd3b6c6647ec5b0ce68e347f3d62b8f2fdb8c70",
+			"status": "ok"
+		},
 		"fast/edit/shadow-probe-glow-marks": {
 			"digest": "7b8f9b7ed33a9ad954dc1c6c8d54ea1586f0699192dd5089c9328d79d01785f9",
 			"status": "ok"
@@ -2428,6 +2432,10 @@
 			"digest": "69a93b11d86f97a25b8e1be5e75f2c79c0008f14ea4eb227b19f245643ec4cbc",
 			"status": "ok"
 		},
+		"fixtures/edit/shadow-probe-glow-corners": {
+			"digest": "ffc48400394d83c183ec4776b42f7c2229be3ff1bbd028cad33e5d57e236c4d4",
+			"status": "ok"
+		},
 		"fixtures/edit/shadow-probe-glow-marks": {
 			"digest": "ef8fd8676d70fb615da89112da0f184c43c4d5615f81f7876bc5b324df7587c5",
 			"status": "ok"
@@ -4078,6 +4086,10 @@
 		},
 		"fixtures/play/shadow-probe-g": {
 			"digest": "fb5f10414d1a0471f5195f3bcf384624884b894e02bbd0ab1dfe39ff9ba8da7a",
+			"status": "ok"
+		},
+		"fixtures/play/shadow-probe-glow-corners": {
+			"digest": "bffc9d27a60c59fb05e8f96075c7c20938a4264cc2b25e4c371c704f9e3c3ec2",
 			"status": "ok"
 		},
 		"fixtures/play/shadow-probe-glow-marks": {

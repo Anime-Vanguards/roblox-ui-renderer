@@ -3270,6 +3270,10 @@ impl DrawPreparer {
                 let mut m = node_transform(node, ctx.origin, self.scale);
                 m[4] += by[0];
                 m[5] += by[1];
+                if q.translation_only {
+                    // (a turned label's glow made in device space: text.rs field_glow)
+                    m = [1., 0., 0., 1., m[4], m[5]];
+                }
                 if let Some(shear) = q.shear {
                     m = sheared(m, shear);
                 }
