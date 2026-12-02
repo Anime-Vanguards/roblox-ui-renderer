@@ -3059,8 +3059,9 @@ assert(#Problems == 0, table.concat(Problems, "\n"))
     run(&lua, &engine, &source);
 }
 
-/// A touch drag's coasting as a 0.747 client runs it (P6b, clock-controlled captures): the release velocity is 1.305 x
-/// the mean of the finger's last 5 per-frame velocities (GetScrollVelocity reports it, zero while dragging), each frame
+/// A touch drag's coasting as a 0.747 client runs it (P6b, clock-controlled captures; the gain from U14's frame-clock
+/// captures): the release velocity is 1.3 x the mean of the finger's last 5 per-frame velocities (GetScrollVelocity
+/// reports it, zero while dragging), each frame
 /// the canvas moves v x 0.0165035 and v shrinks x 0.9612167, and it stops once |v| would fall under 17.477 px/s. The
 /// drag starts past 10 px (that move scrolls nothing). A finger coming down on the frame stops it after that frame's
 /// step; a touch elsewhere does not, nor does a script write of CanvasPosition.
@@ -3085,7 +3086,7 @@ for K = 5, 14 do
 end
 -- The release (sent at row 14) shows at row 15 without a step
 Near(Rows[15].y, 1100, 1e-4, "release frame")
-Near(Rows[15].v, -1.305 * 600, 0.01, "release velocity")
+Near(Rows[15].v, -1.3 * 600, 0.01, "release velocity")
 local Last = 15
 for K = 16, #Rows do
 	local V0, V1 = Rows[K - 1].v, Rows[K].v
@@ -4080,7 +4081,7 @@ fn touch_takeover_release_counts_from_the_move_before() {
     let source = format!(
         "{P6C_SCENE}\n{}",
         r##"
-local Lone = 1.305 * 600
+local Lone = 1.3 * 600
 local function Takeover(Label, Build, Rows)
 	Fresh(nil, Vector2.new(0, 1000))
 	local P = {}
@@ -4134,6 +4135,147 @@ Stop, Ratio = Takeover("T2", function(P)
 	Add(P, 15, { 1, FINISH, 160, 290 })
 end, 40)
 assert(Stop == 18 and math.abs(Ratio - 1.25) < 1e-3, string.format("T2: stopped at %d, ratio %.4f", Stop, Ratio))
+"##
+    );
+    run(&lua, &engine, &source);
+}
+
+/// Touch releases as a 0.747 touch client gives them on the sim's frame clock (U14, IN12b: every frame exactly 1/60 s, two
+/// sessions equal on every frame; data/studio/touch-release-cases.luau), replayed frame by frame (canvas Y and
+/// GetScrollVelocity up to two frames after the last release):
+/// - the release coasts at 1.3 x the mean of the velocities between the finger's last 6 samples: where it came down, then
+///   its moves from the one that starts the drag (moves inside the slop are none, so a rest or a pause there stretches
+///   the first interval); holding still before the lift changes nothing;
+/// - a finger that takes the frame over starts its samples where it was before that move; its moves until its own drag
+///   starts count where it came from; its release coasts even if that drag never started (a lone sample: no coast).
+#[test]
+fn touch_releases_count_like_a_frame_clocked_client() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let source = format!(
+        "{P6C_SCENE}\nlocal Client = (function()\n{}\nend)()\n{}",
+        include_str!("../../../../data/studio/touch-release-cases.luau"),
+        r##"
+local Cases = {}
+local function Rep(V, N)
+	local T = {}
+	for I = 1, N do
+		T[I] = V
+	end
+	return T
+end
+local function Cat(...)
+	local T = {}
+	for _, L in { ... } do
+		for _, V in L do
+			table.insert(T, V)
+		end
+	end
+	return T
+end
+-- one finger down at (200, 380), Rest frames still, one move a frame (dy; 0: none that frame), UpAfter frames still, up
+local function Lone(Label, Moves, Rest, UpAfter)
+	Cases[Label] = function(P)
+		Rest = Rest or 0
+		local X, Y = 200, 380
+		Add(P, 1, { 1, BEGIN, X, Y })
+		for I, D in Moves do
+			if D ~= 0 then
+				Y += D
+				Add(P, 1 + Rest + I, { 1, CHANGE, X, Y })
+			end
+		end
+		Add(P, 2 + Rest + #Moves + (UpAfter or 0), { 1, FINISH, X, Y })
+	end
+end
+-- finger 1 drags 6 moves of 10 px from (160, 350) and lifts at frame 15; finger 2 comes down at frame 9 and moves on
+-- (Moving: N moves of Step from frame 10) or rests until frame 16 (Still: N moves of Step from frame 16), then lifts
+local function Moving(Label, N, Step)
+	Cases[Label] = function(P)
+		Drag(P, 1, 1, 160, 350, 6, 0, -10, false)
+		Drag(P, 2, 9, 260, 380, N, 0, -(Step or 10), true)
+		Add(P, 15, { 1, FINISH, 160, 290 })
+	end
+end
+local function Still(Label, N, Step)
+	Cases[Label] = function(P)
+		Drag(P, 1, 1, 160, 350, 6, 0, -10, false)
+		Add(P, 9, { 2, BEGIN, 260, 380 })
+		local Y = 380
+		for K = 16, 15 + N do
+			Y -= Step or 10
+			Add(P, K, { 2, CHANGE, 260, Y })
+		end
+		Add(P, 16 + N, { 2, FINISH, 260, Y })
+		Add(P, 15, { 1, FINISH, 160, 290 })
+	end
+end
+Lone("L10x8", Rep(-10, 8))
+Lone("L10x8 again", Rep(-10, 8))
+Lone("L10x20", Rep(-10, 20))
+Lone("L5x20", Rep(-5, 20))
+Lone("L20x10", Rep(-20, 10))
+for K = 2, 8 do
+	Lone("B30 then " .. K, Cat(Rep(-10, 4), { -30 }, Rep(-10, K)))
+end
+for K = 3, 7 do
+	Lone("B50 then " .. K, Cat(Rep(-10, 4), { -50 }, Rep(-10, K)))
+end
+Lone("every other 20", { -10, -10, 0, -20, 0, -20, 0, -20, 0, -20, 0, -20, 0, -20 })
+for _, Hold in { 1, 2, 4 } do
+	Lone("L10x8 hold " .. Hold, Rep(-10, 8), 0, Hold)
+end
+for M = 1, 8 do
+	Lone("N10 x" .. M, Rep(-10, M))
+end
+for M = 2, 10 do
+	Lone("N5 x" .. M, Rep(-5, M))
+end
+for M = 1, 7 do
+	Lone("N12 x" .. M, Rep(-12, M))
+	Lone("N10 then 30 then 10 x" .. M, Cat({ -10, -30 }, Rep(-10, M)))
+end
+for _, Rest in { 1, 3 } do
+	for M = 4, 7 do
+		Lone(string.format("R%d N10 x%d", Rest, M), Rep(-10, M), Rest)
+	end
+end
+for M = 2, 6 do
+	Lone("10 pause3 then 10 x" .. M, Cat({ -10, 0, 0, 0 }, Rep(-10, M)))
+end
+for _, N in { 7, 8, 9, 10, 11, 12, 13, 14, 16, 26 } do
+	Moving(string.format("M f2 moving, %d after", N - 6), N)
+end
+Moving("M f2 moving 12, 4 after", 10, 12)
+Moving("M f2 moving 12, 6 after", 12, 12)
+for N = 3, 12 do
+	Still(string.format("S still, %d after", N), N)
+end
+Still("S still, 8 after, again", 8)
+Still("S still, 8 after, 15 px", 8, 15)
+Still("S still, 10 after, 15 px", 10, 15)
+local Problems = {}
+local Checked = 0
+for Label, Expected in Client do
+	local Build = Cases[Label]
+	if not Build then
+		table.insert(Problems, "no case " .. Label)
+		continue
+	end
+	Fresh(nil, Vector2.new(0, 1000))
+	local P = {}
+	Build(P)
+	local Rows = Run(P, #Expected.y)
+	Checked += 1
+	for K, Y in Expected.y do
+		local Row = Rows[K]
+		if math.abs(Row.y - Y) > 2e-3 or math.abs(Row.vy - Expected.v[K]) > 0.02 then
+			table.insert(Problems, string.format("%s row %d: rur %.4f v %.4f, client %.4f v %.4f", Label, K, Row.y, Row.vy, Y, Expected.v[K]))
+			break
+		end
+	end
+end
+assert(#Problems == 0, Checked .. " cases\n" .. table.concat(Problems, "\n"))
+assert(Checked == 90, "cases checked: " .. Checked)
 "##
     );
     run(&lua, &engine, &source);

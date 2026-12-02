@@ -27,14 +27,17 @@
 //!     along the axis, u the finger's travel since the canvas was last inside, S its distance from where it came
 //!     down when the drag started).
 //!   - Releasing: past an edge the canvas springs back (a critically damped spring, omega = 6 pi, as the wheel's
-//!     with a lower omega); inside, it coasts at 1.305 x the mean of the finger's last 5 per-frame velocities: each
+//!     with a lower omega); inside, it coasts at 1.3 x the mean of the velocities between the finger's last 6
+//!     samples (where it came down, then its moves from the one that started the drag): each
 //!     frame x -= v h and v *= 1 - 2.35 h (h = 0.99021 dt), stopping once |v| < 17.477 px/s. Coasting past an edge
 //!     starts a spring from rest at the last frame inside, f(0.1714 |v| - 0.89 p) out (p the distance left to the
 //!     edge), and the canvas shows whichever of the two is nearer the edge.
 //!   - A finger coming down on the ScrollingFrame stops its coasting (after that frame's step), a touch elsewhere
 //!     does not, and a script write of CanvasPosition does not either. When the finger dragging a frame lifts,
-//!     another finger on it takes the frame over at a move that follows a move of its own in the frame before; its
-//!     release velocity counts from where it was before that move.
+//!     another finger on it takes the frame over at its first move that leaves it more than the slop from where it came
+//!     down; its samples start where it was before that move, its moves until its own drag starts count where it came
+//!     from, the one that starts it makes the sample before it the takeover point, and its release coasts the frame even
+//!     if its own drag never started.
 //!   - ScrollingEnabled false ends a coast, holds a spring back and stops a drag from following (Drag::paused / held).
 //! Gestures (TouchTap, TouchPinch, TouchRotate, TouchPan, TouchSwipe, TouchLongPress) never fired from injected
 //! touches, with one finger or two, so none is emulated.
@@ -71,8 +74,10 @@ const SLOP: f64 = 11.5;
 const DECIDED: f64 = 1.7;
 const WAIT: f64 = 20.0;
 const WAIT_STEP: f64 = 2.0;
-/// The release velocity: GAIN x the mean of the finger's last SAMPLES per-frame velocities
-const GAIN: f64 = 1.305;
+/// The release velocity: GAIN x the mean of the velocities between the finger's last SAMPLES + 1 samples (measured on
+/// the sim's frame clock, U14: a drag of 10 px a frame releases at 780 px/s exactly, 5 px at 390, 20 px at 1,560; a move
+/// 5 samples before the release counts, 6 before does not)
+const GAIN: f64 = 1.3;
 const SAMPLES: usize = 5;
 /// Coasting: each frame x -= v h, v *= 1 - FRICTION h, h = STEP_SCALE dt; stops once |v| < STOP px/s
 const FRICTION: f64 = 2.35;
@@ -131,6 +136,8 @@ struct Drag {
     /// Where the finger came down (None: it took the frame over and starts counting at its next move)
     origin: Option<(f64, f64)>,
     dragging: bool,
+    /// The finger took the frame over from another (its release coasts whether or not its own drag started)
+    taken: bool,
     /// Past the slop at an angle that does not decide the axis yet (DECIDED, WAIT)
     waiting: bool,
     /// ScrollingEnabled false during the drag (measured, P6c): once the drag has scrolled, moves while the frame is
@@ -155,6 +162,7 @@ impl Drag {
             frame,
             origin,
             dragging: false,
+            taken: false,
             waiting: false,
             paused: false,
             held: false,
@@ -192,6 +200,8 @@ struct Finger {
     drag: Option<Drag>,
     /// (frame, x, y) where it was, one per frame, for the release velocity
     samples: Vec<(u64, f64, f64)>,
+    /// Where it came down
+    down: (f64, f64),
 }
 
 /// A ScrollingFrame's coasting / spring on one axis
@@ -512,14 +522,14 @@ fn process_moves_in(cx: &Cx, frame: u64) -> LuaResult<()> {
 /// A Draggable object follows a move in whose cell it is, in its ScreenGui's turn (P6e, T2).
 fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
     let n = &cx.i.n;
-    let Some((object, from, hover, drag_before, moved_before)) = cx
+    let Some((object, from, hover, drag_before, past_slop)) = cx
         .i
         .touches
         .fingers
         .borrow()
         .iter()
         .find(|f| f.id == id)
-        .map(|f| (f.object, (f.x, f.y), f.hover.clone(), f.drag, f.samples.last().is_some_and(|s| s.0 + 1 == frame)))
+        .map(|f| (f.object, (f.x, f.y), f.hover.clone(), f.drag, (x - f.down.0).hypot(y - f.down.1) > SLOP))
     else {
         return Ok(());
     };
@@ -545,10 +555,12 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
     let mut refused = false;
     if let Some(d) = drag.as_mut() {
         match d.origin {
-            // Measured (P6c): a finger takes the frame over at a move that follows a move of its own in the frame
-            // before (a finger that rested since it came down takes it at its second move)
-            None if moved_before => {
+            // Measured (U14, the sim's frame clock): a finger takes the frame over at its first move that leaves it more
+            // than the slop from where it came down (a finger resting since it came down: its first 15 px move, its
+            // second 10 px one; P6c had read "a move that follows a move of its own", which its 10 px cases fit too)
+            None if past_slop => {
                 d.origin = Some((x, y));
+                d.taken = true;
                 stop_motion(cx, d.frame, frame);
                 took_over = true;
             }
@@ -724,14 +736,38 @@ fn finger_moved(cx: &Cx, id: u32, x: f64, y: f64, frame: u64) -> LuaResult<()> {
             }
             if took_over {
                 // Measured (P6c, IN12b): the release velocity of a finger that took the frame over counts from where
-                // the finger was before that move, at that move's time (its first interval holds two moves: 6 moves
-                // of 10 px from the takeover read 1.2 x a lone drag's velocity, 4 moves 1.33 x, 20 moves 1 x)
+                // the finger was before that move, at that move's time
                 finger.samples.clear();
                 finger.samples.push((frame, from.0, from.1));
             } else {
-                match finger.samples.last_mut() {
-                    Some(last) if last.0 == frame => *last = (frame, x, y),
-                    _ => finger.samples.push((frame, x, y)),
+                // Measured on the sim's frame clock (U14, IN12b): a release counts from where the finger came down and
+                // its moves from the one that starts the drag; moves inside the slop are no samples (a rest or a pause
+                // there stretches the first interval: rested 1 frame, 4 moves of 10 px read 8.889 px a frame). After a
+                // takeover each move before the drag starts again counts where the finger came from, and the one that
+                // starts it makes the sample before it the takeover point (a resting finger's 8 moves of 10 px after
+                // the lift read 1.2 x a lone drag, 9 moves 1 x; a moving finger's 7 and 8)
+                let sample = match drag {
+                    Some(d) if d.dragging => {
+                        // (where a taken frame's drag starts, the sample before it is where the finger took it over: a
+                        // finger moving 12 px a frame releases at 12 px a frame, U14)
+                        if d.taken
+                            && !drag_before.is_some_and(|b| b.dragging)
+                            && let (Some(last), Some(origin)) = (finger.samples.last_mut(), d.origin)
+                        {
+                            (last.1, last.2) = origin;
+                        }
+                        Some((x, y))
+                    }
+                    Some(d) if d.taken => Some(from),
+                    Some(d) if d.origin.is_some() => None,
+                    // (no frame, or waiting to take one over)
+                    _ => Some((x, y)),
+                };
+                if let Some((sx, sy)) = sample {
+                    match finger.samples.last_mut() {
+                        Some(last) if last.0 == frame => *last = (frame, sx, sy),
+                        _ => finger.samples.push((frame, sx, sy)),
+                    }
                 }
             }
             if finger.samples.len() > 16 {
@@ -868,6 +904,7 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
         takers,
         drag: scroller.map(|frame| Drag::new(frame, Some((x, y)), (x, y))),
         samples: vec![(frame, x, y)],
+        down: (x, y),
     });
     cx.refresh_touch_hover();
     cx.flush_states();
@@ -1033,7 +1070,9 @@ pub(crate) fn up(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     if let Some(drag) = finger.drag {
         // (its touch scroll bars stay BAR_SHOWN s from the release)
         cx.i.touches.bar_activity(drag.frame, cx.now());
-        if drag.dragging {
+        // (measured, U14: a finger that took the frame over coasts it at its release before its own drag started, at
+        // its samples' velocity: none for a lone sample)
+        if drag.dragging || drag.taken {
             release_frame(cx, drag.frame, &finger.samples);
         }
         // Another finger on the frame takes it over (it starts counting at its next move)
@@ -1281,8 +1320,8 @@ fn write_canvas(cx: &Cx, frame: InstanceId, current: (f64, f64), next: (f64, f64
     cx.set(frame, cx.i.n.CanvasPosition, vector2(next.0, next.1));
 }
 
-/// The release velocity per axis: GAIN x the mean of the last SAMPLES per-frame velocities of the finger (from where
-/// it came down), px/s in the finger's direction
+/// The release velocity per axis: GAIN x the mean of the velocities between the finger's last SAMPLES + 1 samples (where
+/// it came down or took the frame over, then its moves as `finger_moved` keeps them), px/s in the finger's direction
 fn release_velocity(cx: &Cx, samples: &[(u64, f64, f64)]) -> (f64, f64) {
     let timed: Vec<(f64, f64, f64)> = samples.iter().filter_map(|&(frame, x, y)| cx.i.touches.time_of(frame).map(|t| (t, x, y))).collect();
     let mut velocities: Vec<(f64, f64)> = Vec::new();
