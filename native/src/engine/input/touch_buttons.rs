@@ -31,8 +31,11 @@
 //!   - The ContextActionGui is made once (U16): a game that destroys it gets no other, a later bind's button goes into the
 //!     destroyed frame (nothing shows) and GetButton returns it there. A respawn keeps it and every button; what moves them
 //!     then is the bindings (ree: the old character's scripts stop, the new one's start after CharacterAdded's handlers).
-//! Not emulated: a key press, mouse button or gamepad connection hides the frame in the sim client, and a later touch
-//! does not show it again there (its touches fire no LastInputTypeChanged), so what a phone does is unknown.
+//!   - The frame shows while UserInputService.PreferredInput reads Touch as well (U14): the first keyboard key turns it
+//!     KeyboardAndMouse and hides the frame for good (later touches, and writes of the two properties above, leave it
+//!     hidden), right after LastInputTypeChanged and before the key's other events (mod.rs `keyboard_used`). Mouse
+//!     buttons, the wheel, text input and a pad's buttons leave it; a pad's connection (PreferredInput Gamepad) is not
+//!     emulated (rur connects no pad mid-run).
 
 use std::rc::Rc;
 

@@ -358,6 +358,8 @@ pub struct Input {
     touch_controls: Cell<bool>,
     modal: Cell<bool>,
     touch_shown: Cell<bool>,
+    /// A keyboard key came in: UserInputService.PreferredInput reads KeyboardAndMouse from then on (`keyboard_used`)
+    keyboard_used: Cell<bool>,
     /// True if a mouse button went down since the last `clear_frame_click`, so zero-hold `click`
     /// actions still register a pressed state on the frame they occur (`rur sequence --cursor`).
     clicked_this_frame: Cell<bool>,
@@ -668,6 +670,7 @@ impl Input {
             touch_controls: Cell::new(true),
             modal: Cell::new(false),
             touch_shown: Cell::new(true),
+            keyboard_used: Cell::new(false),
             clicked_this_frame: Cell::new(false),
             sticks: Cell::new([(0.0, 0.0, true); 2]),
             pad: RefCell::default(),
@@ -823,9 +826,19 @@ impl Input {
         self.hovered.borrow().iter().map(|&(id, _)| id).filter(|&id| seen.insert(id)).collect()
     }
 
-    /// Whether the touch buttons show (touch_buttons.rs)
+    /// Whether the touch buttons show (touch_buttons.rs): the last TouchControlsEnabled / ModalEnabled write, while
+    /// PreferredInput reads Touch (measured, U14: the client's core script shows its frame while both hold)
     pub(crate) fn touch_controls_shown(&self) -> bool {
-        self.touch_shown.get()
+        self.touch_shown.get() && !self.keyboard_used.get()
+    }
+}
+
+/// UserInputService.PreferredInput's item for the device (--device): what a client of it reads until a keyboard key comes in
+fn device_preferred(engine: &Engine) -> &'static str {
+    match engine.options.profile.device.kind().name() {
+        "touch" | "phone" => "Touch",
+        "gamepad" => "Gamepad",
+        _ => "KeyboardAndMouse",
     }
 }
 
@@ -865,6 +878,22 @@ impl Cx<'_> {
             self.set(object, n.Delta, delta);
         }
         self.set(object, n.Position, position);
+    }
+
+    /// A keyboard key came in. Measured (U14, 0.747 clients, VirtualInputManager input): UserInputService.PreferredInput
+    /// turns KeyboardAndMouse at the first key (its changed signal right after LastInputTypeChanged, before the key's other
+    /// events; on a touch device the core script's touch buttons hide with it) and stays so: later touches leave it (a
+    /// touch-and-keyboard client's touch before any key turned it Touch, none after; a desktop client's never), as do mouse
+    /// buttons, the wheel, text input and a pad's buttons. A pad's connection turns it Gamepad (rur connects none mid-run).
+    fn keyboard_used(&self) -> LuaResult<()> {
+        if self.i.keyboard_used.replace(true) {
+            return Ok(());
+        }
+        let device = device_preferred(self.engine);
+        let Some(uis) = self.service("UserInputService").filter(|_| device != "KeyboardAndMouse") else { return Ok(()) };
+        self.set_silent(uis, self.i.n.PreferredInput, self.item("PreferredInput", device));
+        self.set(uis, self.i.n.PreferredInput, self.item("PreferredInput", "KeyboardAndMouse"));
+        touch_buttons::show(self.i)
     }
 
     fn set_last_input_type(&self, type_name: &str) {
@@ -2344,6 +2373,9 @@ fn key(cx: &Cx, event: &Json) -> LuaResult<()> {
     let mouse = cx.i.mouse.get();
     let position = vector3(mouse.x, mouse.y - cx.inset(), 0.0);
     cx.set_last_input_type(input_type);
+    if input_type == "Keyboard" {
+        cx.keyboard_used()?;
+    }
 
     // A focused TextBox takes a keyboard's keys, not a gamepad's (measured, U01: ButtonA reaches the bindings and the
     // InputActions with gameProcessed false, the box keeps its focus)
@@ -3717,12 +3749,10 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
     // The device (--device): what scripts branch on for controller and touch paths
     if let Some(uis) = c.UserInputService {
         if valid(n.PreferredInput) {
-            let item = match engine.options.profile.device.kind().name() {
-                "touch" | "phone" => "Touch",
-                "gamepad" => "Gamepad",
-                _ => "KeyboardAndMouse",
-            };
+            let device = device_preferred(engine);
+            let i = input.clone();
             let getter: GetterFn = Rc::new(move |lua, engine, _| {
+                let item = if i.keyboard_used.get() { "KeyboardAndMouse" } else { device };
                 Ok(engine.reflection.enum_item("PreferredInput", item).map_or(Ok(LuaValue::Nil), |item| enum_item_value(lua, engine, item))?)
             });
             behaviors.add_getter(uis, n.PreferredInput, getter);

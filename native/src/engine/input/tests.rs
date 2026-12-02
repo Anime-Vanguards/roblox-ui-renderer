@@ -4784,6 +4784,70 @@ CAS:UnbindAllActions()
     );
 }
 
+/// UserInputService.PreferredInput and the touch buttons after a keyboard key, as 0.747 clients show them (U14, IN4b;
+/// VirtualInputManager input in touch, touch-and-keyboard and desktop sim clients, each finding in two sessions or more:
+/// parity-backlog probe/rur-U14 cases in4c, in4d). The first key turns PreferredInput KeyboardAndMouse right after
+/// LastInputTypeChanged and before UserInputService.InputBegan; the core script's frame hides with it and stays hidden:
+/// later touches leave PreferredInput (and so the buttons) as they are, as do writes of TouchControlsEnabled. A tap, mouse
+/// button 2 and the wheel before the key change nothing. A gamepad device's key turns it KeyboardAndMouse too.
+#[test]
+fn touch_buttons_hide_for_good_at_a_key_like_a_client() {
+    let body = r##"
+local Events = {}
+CAS:BindAction("One", function() return Enum.ContextActionResult.Pass end, true, Enum.KeyCode.F1)
+local frame = PlayerGui.ContextActionGui.ContextButtonFrame
+UIS.LastInputTypeChanged:Connect(function(t) table.insert(Events, "last " .. t.Name) end)
+UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function() table.insert(Events, "preferred " .. UIS.PreferredInput.Name) end)
+frame:GetPropertyChangedSignal("Visible"):Connect(function() table.insert(Events, "visible " .. tostring(frame.Visible)) end)
+UIS.InputBegan:Connect(function(io) table.insert(Events, "began " .. io.UserInputType.Name) end)
+local function step(label, events, expected, preferred, visible)
+	for _, e in events do
+		Dispatch(e)
+		frames(1)
+	end
+	frames(2)
+	local got = table.concat(Events, ", ")
+	table.clear(Events)
+	assert(got == expected, label .. ": " .. got)
+	assert(UIS.PreferredInput.Name == preferred, label .. ": PreferredInput " .. UIS.PreferredInput.Name)
+	assert(frame.Visible == visible, label .. ": Visible " .. tostring(frame.Visible))
+end
+assert(UIS.PreferredInput == Enum.PreferredInput.Touch and frame.Visible, "a touch device starts with Touch and the buttons shown")
+step("a tap", { { type = "down", x = 50, y = 50, button = 1 }, { type = "up", x = 50, y = 50, button = 1 } }, "last Touch, began Touch", "Touch", true)
+step("button 2", { { type = "down", x = 60, y = 60, button = 2 }, { type = "up", x = 60, y = 60, button = 2 } }, "last MouseButton2, began MouseButton2", "Touch", true)
+step("the wheel", { { type = "wheel", x = 60, y = 60, notches = -1 } }, "last MouseWheel", "Touch", true)
+step("a key", { { type = "key", key = "Q", down = true }, { type = "key", key = "Q", down = false } }, "last Keyboard, preferred KeyboardAndMouse, visible false, began Keyboard", "KeyboardAndMouse", false)
+step("a tap after the key", { { type = "down", x = 50, y = 50, button = 1 }, { type = "up", x = 50, y = 50, button = 1 } }, "last Touch, began Touch", "KeyboardAndMouse", false)
+GuiService.TouchControlsEnabled = false
+GuiService.TouchControlsEnabled = true
+step("TouchControlsEnabled written", {}, "", "KeyboardAndMouse", false)
+step("a second key", { { type = "key", key = "E", down = true }, { type = "key", key = "E", down = false } }, "last Keyboard, began Keyboard", "KeyboardAndMouse", false)
+CAS:UnbindAllActions()
+"##;
+    let (lua, engine) = touch_client(800.0, 600.0);
+    run(&lua, &engine, &format!("{TOUCH_BUTTON_PRELUDE}\n{body}"));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Gamepad));
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+local Changes = {}
+UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function() table.insert(Changes, UIS.PreferredInput.Name) end)
+assert(UIS.PreferredInput == Enum.PreferredInput.Gamepad, "a gamepad device starts with Gamepad")
+Dispatch({ type = "key", key = "ButtonA", down = true })
+Dispatch({ type = "key", key = "ButtonA", down = false })
+StepDisplay(1 / 60)
+Flush()
+assert(#Changes == 0 and UIS.PreferredInput == Enum.PreferredInput.Gamepad, "a pad's button leaves Gamepad")
+Dispatch({ type = "key", key = "Q", down = true })
+StepDisplay(1 / 60)
+Flush()
+assert(table.concat(Changes, ",") == "KeyboardAndMouse" and UIS.PreferredInput == Enum.PreferredInput.KeyboardAndMouse, "a key: " .. table.concat(Changes, ","))
+"##,
+    );
+}
+
 /// The button size and the frame against the screen below the top bar inset: 35 x 35 at 320 px or less, else 45 x 45
 /// (measured twice at 800x320 / 800x321 without an inset and 800x378 / 800x379 with the 58 px top bar).
 #[test]
