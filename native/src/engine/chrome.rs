@@ -525,63 +525,67 @@ pub fn install(engine: &Rc<Engine>) {
             Ok(())
         }),
     );
-    // (the client's table of stat names meets each stat as it comes and goes)
-    if let Some(players_class) = reflection.class_id("Players") {
-        let weak: Weak<Engine> = Rc::downgrade(engine);
-        engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state: &mut State, _, old, new| {
-            if !under_players(state, players_class, old) && !under_players(state, players_class, new) {
-                return;
-            }
-            let Some(engine) = weak.upgrade() else { return };
-            if !shown(&engine) {
-                return;
-            }
-            let now = current_stats(state, &engine.reflection, engine.world().game);
-            engine.gui().chrome.meet_stats(now, state.sched.frame);
-        }));
-    }
-    // (the teams' places in the list: each team as it comes into Teams and leaves; a run that shows no list keeps none)
-    if let (true, Some(teams_class), Some(team_class)) = (shown(engine), reflection.class_id("Teams"), reflection.class_id("Team")) {
-        let weak: Weak<Engine> = Rc::downgrade(engine);
-        engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state: &mut State, id, old, new| {
-            let Some(instance) = state.dom.get(id).filter(|instance| instance.class == team_class) else { return };
-            let own = instance.has(flags::SCRIPT_CREATED);
-            let is_teams = |parent: Option<InstanceId>| parent.and_then(|parent| state.dom.get(parent)).is_some_and(|parent| parent.class == teams_class);
-            let (from, to) = (is_teams(old), is_teams(new));
-            if from == to {
-                return;
-            }
-            let Some(engine) = weak.upgrade() else { return };
-            let Ok(mut teams) = engine.gui().chrome.teams.try_borrow_mut() else { return };
-            if let Some(parent) = new.filter(|_| to) {
-                // (the teams there before it that the list has no place for yet, the place's, come first)
-                for &child in state.dom.at(parent).children.iter() {
-                    if child != id && state.dom.at(child).class == team_class && !teams.places.contains_key(&child) {
-                        teams.came(child, state.dom.at(child).has(flags::SCRIPT_CREATED), state.sched.frame);
+    // (the client's table of stat names and the teams' places in the list: one hierarchy hook for both, and only on runs
+    // that show Roblox's GUI; each parent check is a single DOM lookup unless it is Players, a Player, leaderstats or Teams)
+    if shown(engine) {
+        let players_class = reflection.class_id("Players");
+        let player_class = reflection.class_id("Player");
+        let teams_class = reflection.class_id("Teams");
+        let team_class = reflection.class_id("Team");
+        let stat_classes: Vec<ClassId> = STAT_CLASSES.iter().filter_map(|name| reflection.class_id(name)).collect();
+        if players_class.is_some() || (teams_class.is_some() && team_class.is_some()) {
+            let weak: Weak<Engine> = Rc::downgrade(engine);
+            engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state: &mut State, id, old, new| {
+                let (stats_old, from_teams) = classify_parent(state, players_class, player_class, teams_class, old);
+                let (stats_new, to_teams) = classify_parent(state, players_class, player_class, teams_class, new);
+                let team_moved = from_teams != to_teams;
+                if !stats_old && !stats_new && !team_moved {
+                    return;
+                }
+                let Some(engine) = weak.upgrade() else { return };
+                if stats_old || stats_new {
+                    if let (Some(players_class), Some(player_class)) = (players_class, player_class) {
+                        let now = current_stats_with(state, engine.world().game, players_class, player_class, &stat_classes);
+                        engine.gui().chrome.meet_stats(now, state.sched.frame);
                     }
                 }
-                teams.came(id, own, state.sched.frame);
-            } else {
-                teams.left(id, state.sched.frame);
-            }
-        }));
-    }
-    // (the layers that follow their button's GuiState a frame late)
-    if let Some(gui_state) = reflection.name_id("GuiState") {
-        let weak: Weak<Engine> = Rc::downgrade(engine);
-        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state: &mut State, id, name| {
-            if name != gui_state {
-                return;
-            }
-            let Some(engine) = weak.upgrade() else { return };
-            let chrome = &engine.gui().chrome;
-            let Ok(mut lagged) = chrome.lagged.try_borrow_mut() else { return };
-            if let Some(button) = lagged.get_mut(&id) {
-                let frame = state.sched.frame;
-                button.follow(layer(&engine, state, id), frame);
-                chrome.settling.set(frame + 1);
-            }
-        }));
+                if team_moved {
+                    if let Some(team_class) = team_class {
+                        let Some(instance) = state.dom.get(id).filter(|instance| instance.class == team_class) else { return };
+                        let own = instance.has(flags::SCRIPT_CREATED);
+                        let Ok(mut teams) = engine.gui().chrome.teams.try_borrow_mut() else { return };
+                        if let Some(parent) = new.filter(|_| to_teams) {
+                            // (the teams there before it that the list has no place for yet, the place's, come first)
+                            for &child in state.dom.at(parent).children.iter() {
+                                if child != id && state.dom.at(child).class == team_class && !teams.places.contains_key(&child) {
+                                    teams.came(child, state.dom.at(child).has(flags::SCRIPT_CREATED), state.sched.frame);
+                                }
+                            }
+                            teams.came(id, own, state.sched.frame);
+                        } else {
+                            teams.left(id, state.sched.frame);
+                        }
+                    }
+                }
+            }));
+        }
+        // (the layers that follow their button's GuiState a frame late)
+        if let Some(gui_state) = reflection.name_id("GuiState") {
+            let weak: Weak<Engine> = Rc::downgrade(engine);
+            engine.hooks.borrow_mut().property_changed.push(Box::new(move |state: &mut State, id, name| {
+                if name != gui_state {
+                    return;
+                }
+                let Some(engine) = weak.upgrade() else { return };
+                let chrome = &engine.gui().chrome;
+                let Ok(mut lagged) = chrome.lagged.try_borrow_mut() else { return };
+                if let Some(button) = lagged.get_mut(&id) {
+                    let frame = state.sched.frame;
+                    button.follow(layer(&engine, state, id), frame);
+                    chrome.settling.set(frame + 1);
+                }
+            }));
+        }
     }
     let (Some(starter), Some(set_enabled), Some(get_enabled), Some(set_core)) = (
         reflection.class_id("StarterGui"),
@@ -1110,9 +1114,13 @@ fn stat_number(state: &State, reflection: &super::Reflection, stat: InstanceId) 
 /// The players' stats the list knows of now, in the order a client meets them: each player in Players' order, its
 /// `leaderstats` child's values in child order (with their names now)
 fn current_stats(state: &State, reflection: &super::Reflection, game: InstanceId) -> Vec<PlayerStat> {
-    let mut out = Vec::new();
-    let (Some(players_class), Some(player_class)) = (reflection.class_id("Players"), reflection.class_id("Player")) else { return out };
+    let (Some(players_class), Some(player_class)) = (reflection.class_id("Players"), reflection.class_id("Player")) else { return Vec::new() };
     let classes: Vec<ClassId> = STAT_CLASSES.iter().filter_map(|name| reflection.class_id(name)).collect();
+    current_stats_with(state, game, players_class, player_class, &classes)
+}
+
+fn current_stats_with(state: &State, game: InstanceId, players_class: ClassId, player_class: ClassId, classes: &[ClassId]) -> Vec<PlayerStat> {
+    let mut out = Vec::new();
     let Some(players) = state.dom.find_child_of_class(game, players_class) else { return out };
     for &player in state.dom.at(players).children.iter() {
         if state.dom.at(player).class != player_class {
@@ -1128,18 +1136,37 @@ fn current_stats(state: &State, reflection: &super::Reflection, game: InstanceId
     out
 }
 
-/// Whether a parent change to or from `parent` can change the players' stats: `parent` is Players, a player or a
-/// player's child
-fn under_players(state: &State, players_class: ClassId, parent: Option<InstanceId>) -> bool {
-    let mut current = parent;
-    for _ in 0..3 {
-        let Some(id) = current.filter(|&id| state.dom.get(id).is_some()) else { return false };
-        if state.dom.at(id).class == players_class {
-            return true;
-        }
-        current = state.dom.at(id).parent;
-    }
-    false
+/// Whether a parent change to or from `parent` can affect the player list's stats or teams: `(may_change_stats, is_teams)`.
+/// Only `Players`, a `Player` under `Players`, or a `leaderstats` child of such a `Player` can change [`current_stats`], and
+/// only `Teams` can hold a `Team`; every other parent exits after one DOM lookup.
+#[inline]
+fn classify_parent(
+    state: &State,
+    players_class: Option<ClassId>,
+    player_class: Option<ClassId>,
+    teams_class: Option<ClassId>,
+    parent: Option<InstanceId>,
+) -> (bool, bool) {
+    let Some(id) = parent else { return (false, false) };
+    let Some(instance) = state.dom.get(id) else { return (false, false) };
+    let class = instance.class;
+    let is_teams = teams_class == Some(class);
+    let stats = if players_class == Some(class) {
+        true
+    } else if player_class == Some(class) {
+        instance.parent.and_then(|parent| state.dom.get(parent)).is_some_and(|parent| players_class == Some(parent.class))
+    } else if instance.name.as_bytes() == b"leaderstats" {
+        instance
+            .parent
+            .and_then(|parent| state.dom.get(parent))
+            .filter(|parent| player_class == Some(parent.class))
+            .and_then(|parent| parent.parent)
+            .and_then(|parent| state.dom.get(parent))
+            .is_some_and(|parent| players_class == Some(parent.class))
+    } else {
+        false
+    };
+    (stats, is_teams)
 }
 
 /// A stat's priority in the columns' sort: first with an `IsPrimary` BoolValue child set, else its `Priority` NumberValue
