@@ -2600,8 +2600,17 @@ end
         assert!(visible(&pad, "GamepadPointer"));
         let pointers: Vec<&Json> = pad["nodes"].as_array().unwrap().iter().filter(|node| node["path"] == "GamepadPointer.Pointer").collect();
         assert_eq!(pointers.len(), 2);
+        // (with Studio, the install's file at the client's density; without it, as on public CI, there is no install to find
+        // that file in, and the image keeps its 1x URI, which a render names among the images that failed to load)
+        let studio = crate::engine::text::fonts::discover_content_root().is_some();
         for pointer in pointers {
-            assert_eq!(pointer["image"]["source"], super::POINTER);
+            let image = &pointer["image"];
+            if studio {
+                assert_eq!(image["source"], super::POINTER);
+            } else {
+                assert_eq!(image["uri"], super::POINTER);
+                assert!(image.get("source").is_none(), "{image}");
+            }
         }
         assert_eq!(rect(&pad, "GamepadPointer.Pointer"), [-8.0, -8.0, 14.0, 14.0]);
         let moved = scene("chrome-topbar.luau", &["--mode", "play", "--device", "gamepad", "--actions", r#"[{ "t": 0.5, "type": "move", "x": 300, "y": 300 }]"#]);
