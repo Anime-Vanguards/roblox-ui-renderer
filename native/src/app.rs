@@ -5,10 +5,12 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use egui::{Color32, TextureId, Vec2};
+use egui::{TextureId, Vec2};
 use serde_json::{Value, json};
 
 mod capture;
+mod panels;
+pub(crate) mod theme;
 mod viewport_resize;
 use capture::Capture;
 use viewport_resize::ViewportResize;
@@ -16,7 +18,7 @@ use viewport_resize::ViewportResize;
 use crate::{
     NativeOptions,
     assets::{AssetEvent, AssetStore},
-    catalog::{Catalog, CatalogRow, CatalogView},
+    catalog::{Catalog, CatalogView},
     input::{PreviewInput, push},
     presentation::ScrollPresentation,
     profiler::{PhaseSample, ProfileFrame, Profiler},
@@ -88,8 +90,8 @@ fn run_window(
     restart: Arc<std::sync::Mutex<Option<Restart>>>,
 ) -> Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("RUR — Native Storybook")
-        .with_inner_size([1200.0, 800.0])
+        .with_title("RUR Storybook")
+        .with_inner_size([1360.0, 840.0])
         .with_min_inner_size([800.0, 600.0]);
     if let Some(rect) = window {
         viewport = viewport
@@ -128,7 +130,7 @@ fn run_window(
         });
     }
     eframe::run_native(
-        "RUR — Native Storybook",
+        "RUR Storybook",
         native_options,
         Box::new(move |context| {
             let mut app = NativeApp::new(context, options, restart)?;
@@ -173,6 +175,14 @@ pub struct NativeApp {
     micro: crate::microprofiler_ui::MicroProfilerView,
     show_micro: bool,
     micro_frames: u64,
+    /// The top bar's two parts' widths in the last frame: its settings (left) and actions (right)
+    bar_widths: [f32; 2],
+    /// What the story list heads each folder with, for the catalog's revision (panels.rs category_labels)
+    category_labels: Option<(u64, std::collections::HashMap<String, String>)>,
+    /// The story list's scroll offset and height in the last frame, and the frames left to bring the story just opened
+    /// into view there (0: none)
+    list_view: (f32, f32),
+    reveal_story: u8,
     fit: bool,
     paused: bool,
     loading: bool,
@@ -296,6 +306,7 @@ impl NativeApp {
         render_state.device.on_uncaptured_error(Arc::new(|error| {
             eprintln!("rur-native: wgpu error: {error}");
         }));
+        theme::install(&context.egui_ctx);
         let mut gpu = GpuRenderer::new(
             Arc::new(render_state.device.clone()),
             Arc::new(render_state.queue.clone()),
@@ -334,6 +345,10 @@ impl NativeApp {
             micro: Default::default(),
             show_micro: false,
             micro_frames: 0,
+            bar_widths: [0.0; 2],
+            category_labels: None,
+            list_view: (0.0, 0.0),
+            reveal_story: 0,
             fit: true,
             paused: false,
             loading: false,
@@ -424,7 +439,6 @@ impl NativeApp {
         self.pending_fonts = None;
         self.options.story = Some(path.clone());
         self.options.scene = None;
-        self.open_path = path.to_string_lossy().into_owned();
         self.scene = SceneStore::default();
         self.presentation = ScrollPresentation::default();
         self.drawn_motion = None;
@@ -440,6 +454,7 @@ impl NativeApp {
         self.explained = None;
         self.mount_output = Value::Null;
         self.style_links.clear();
+        self.reveal_story = 30;
         self.loading = true;
         self.dirty = false;
         self.paused = false;
@@ -809,24 +824,6 @@ impl NativeApp {
         };
     }
 
-    /// A failed or waiting story: what happened and the hint, above the preview (which shows nothing useful then)
-    fn problem_card(&self, ui: &mut egui::Ui) {
-        let (headline, color) = match &self.explained {
-            Some((true, failure)) => (failure.clone(), Color32::LIGHT_RED),
-            Some((false, at)) => (format!("The story's mount is still waiting, at {at}"), Color32::from_rgb(240, 200, 90)),
-            None => return,
-        };
-        egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.6))).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(egui::RichText::new(headline).monospace().color(color)).wrap());
-            if let Some(hint) = &self.hint {
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(hint).wrap());
-            }
-        });
-        ui.add_space(8.0);
-    }
-
     /// Test captures (capture.rs): the window's frames, the script's input and steps; true when a frame of a test
     /// script's fixed clock was played
     fn step_capture(&mut self, ctx: &egui::Context) -> bool {
@@ -904,6 +901,15 @@ impl NativeApp {
         }
     }
 
+    /// The profiler's frames to a new trace file in `--out` (trace-<date>-<time>.json: an export never replaces an earlier one)
+    fn export_trace(&mut self) {
+        let path = trace_path(&self.options.out);
+        match std::fs::create_dir_all(&self.options.out).and_then(|_| self.profiler.export(&path)) {
+            Ok(()) => self.status = format!("Saved {}", path.display()),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
     fn export_png(&mut self) {
         let path = self.options.out.join("render.png");
         self.export_png_to(&path);
@@ -934,269 +940,6 @@ impl NativeApp {
         }
     }
 
-    fn toolbar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("RUR");
-                if ui
-                    .add_enabled(self.options.story.is_some(), egui::Button::new("Reload"))
-                    .clicked()
-                {
-                    self.open_story(self.options.story.clone().unwrap());
-                }
-                if ui
-                    .selectable_label(self.paused, if self.paused { "Resume" } else { "Pause" })
-                    .clicked()
-                {
-                    self.paused = !self.paused;
-                    self.last_request = Instant::now();
-                }
-                ui.checkbox(&mut self.fit, "Fit");
-                ui.checkbox(&mut self.show_profiler, "Profiler");
-                ui.checkbox(&mut self.show_micro, "MicroProfiler").on_hover_text("Ctrl+F6");
-                if ui
-                    .add_enabled(self.texture.is_some(), egui::Button::new("Export PNG"))
-                    .clicked()
-                {
-                    self.export_png();
-                }
-                if ui.button("Export trace").clicked() {
-                    // A new file every time (trace-<date>-<time>.json): an export never replaces an earlier one
-                    let path = trace_path(&self.options.out);
-                    match std::fs::create_dir_all(&self.options.out)
-                        .and_then(|_| self.profiler.export(&path))
-                    {
-                        Ok(()) => self.status = format!("Saved {}", path.display()),
-                        Err(error) => self.error = Some(error.to_string()),
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Viewport");
-                ui.add(
-                    egui::DragValue::new(&mut self.options.viewport[0])
-                        .range(64..=8192)
-                        .speed(10.0),
-                );
-                ui.label("×");
-                ui.add(
-                    egui::DragValue::new(&mut self.options.viewport[1])
-                        .range(64..=8192)
-                        .speed(10.0),
-                );
-                ui.label("Scale");
-                ui.add(
-                    egui::DragValue::new(&mut self.options.scale)
-                        .range(0.25..=4.0)
-                        .speed(0.05),
-                );
-                if ui
-                    .add_enabled(self.options.story.is_some(), egui::Button::new("Apply"))
-                    .clicked()
-                {
-                    self.open_story(self.options.story.clone().unwrap());
-                }
-                ui.separator();
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.open_path)
-                        .hint_text("Story file path")
-                        .desired_width(240.0),
-                );
-                if ui.button("Open").clicked() && !self.open_path.trim().is_empty() {
-                    let typed = PathBuf::from(self.open_path.trim());
-                    let path =
-                        crate::paths::open_path(&self.options.repo, &self.options.project, &typed);
-                    self.open_story(path);
-                }
-            });
-        });
-    }
-
-    fn catalog_panel(&mut self, ctx: &egui::Context) {
-        let mut selected = None;
-        egui::SidePanel::left("stories")
-            .default_width(240.0)
-            .width_range(160.0..=ctx.content_rect().width() * 0.3)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.heading("Stories");
-                    if ui.small_button("Refresh").clicked() {
-                        self.catalog =
-                            Catalog::load(self.options.project.clone(), self.options.roots.clone());
-                        self.catalog_view = CatalogView::default();
-                    }
-                });
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search stories…"));
-                ui.horizontal(|ui| {
-                    // "all", then the places the catalog's stories belong to, in catalog order
-                    let mut places: Vec<&str> = vec!["all"];
-                    for entry in &self.catalog.entries {
-                        if !places.contains(&entry.place.as_str()) {
-                            places.push(&entry.place);
-                        }
-                    }
-                    for place in places {
-                        ui.selectable_value(&mut self.place, place.into(), place);
-                    }
-                });
-                if self.catalog.loading {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        let folders = self.catalog.folders.load(std::sync::atomic::Ordering::Relaxed);
-                        ui.label(format!("Looking for stories ({folders} folders)"));
-                    });
-                }
-                for note in &self.options.notes {
-                    let note = note.strip_prefix("rur: ").unwrap_or(note);
-                    if self.hint.as_deref() == Some(note) {
-                        continue;
-                    }
-                    match note.strip_prefix("Rojo project ") {
-                        // "Rojo project <file> [(why)]: mounted ...": the file's name, the rest on hover
-                        Some(rest) => {
-                            let file = rest.split(": mounted ").next().unwrap_or(rest);
-                            let name = self.options.rojo.as_deref().unwrap_or(Path::new(file)).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());
-                            ui.add(egui::Label::new(egui::RichText::new(format!("Project: {name}")).weak()).truncate()).on_hover_text(note);
-                        }
-                        None => {
-                            ui.add(egui::Label::new(egui::RichText::new(note).color(Color32::from_rgb(240, 200, 90))).wrap());
-                        }
-                    }
-                }
-                if let Some(error) = &self.catalog.error {
-                    ui.colored_label(Color32::LIGHT_RED, error);
-                }
-                self.catalog_view.update(
-                    &self.catalog.entries,
-                    self.catalog.revision,
-                    &self.search,
-                    &self.place,
-                );
-                let count = self.catalog_view.story_count;
-                if count == 0 && !self.catalog.loading && self.catalog.error.is_none() && self.catalog.entries.is_empty() {
-                    ui.add(
-                        egui::Label::new(format!(
-                            "No *.story.luau or *.story.lua files in {}. Start rur-native in your project's folder, or name it: rur-native <project folder>",
-                            self.options.project.display()
-                        ))
-                        .wrap(),
-                    );
-                } else {
-                    ui.label(if count == 1 { "1 story".to_string() } else { format!("{count} stories") });
-                }
-                let row_height = ui
-                    .spacing()
-                    .interact_size
-                    .y
-                    .max(ui.text_style_height(&egui::TextStyle::Body));
-                egui::ScrollArea::vertical()
-                    .id_salt("catalog-scroll")
-                    .show_rows(
-                        ui,
-                        row_height,
-                        self.catalog_view.rows.len(),
-                        |ui, visible| {
-                            for row in &self.catalog_view.rows[visible] {
-                                match *row {
-                                    CatalogRow::Category(index) => {
-                                        let category = &self.catalog.entries[index].category;
-                                        ui.add_sized(
-                                            [ui.available_width(), row_height],
-                                            egui::Label::new(egui::RichText::new(category).weak())
-                                                .truncate(),
-                                        )
-                                        .on_hover_text(category);
-                                    }
-                                    CatalogRow::Story(index) => {
-                                        let entry = &self.catalog.entries[index];
-                                        ui.push_id(&entry.file, |ui| {
-                                            if ui
-                                                .add_sized(
-                                                    [ui.available_width(), row_height],
-                                                    egui::Button::selectable(
-                                                        self.options.story.as_ref()
-                                                            == Some(&entry.file),
-                                                        &entry.name,
-                                                    )
-                                                    .truncate(),
-                                                )
-                                                .on_hover_text(&entry.key)
-                                                .clicked()
-                                            {
-                                                selected = Some(entry.file.clone());
-                                            }
-                                        });
-                                    }
-                                }
-                            }
-                        },
-                    );
-            });
-        if let Some(path) = selected {
-            self.open_story(path);
-        }
-    }
-
-    fn inspector(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("inspector")
-            .default_width(320.0)
-            .width_range(220.0..=ctx.content_rect().width() * 0.35)
-            .resizable(true)
-            .show(ctx, |ui| {
-                let mut events = Vec::new();
-                egui::ScrollArea::vertical()
-                    .id_salt("controls-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.heading("Controls");
-                        if self.controls.is_empty() {
-                            ui.weak("This story has no controls.");
-                        }
-                        let mut group = String::new();
-                        for (index, control) in self.controls.iter_mut().enumerate() {
-                            let path: Vec<_> = control["path"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(Value::as_str)
-                                .map(str::to_string)
-                                .collect();
-                            let next_group = path[..path.len().saturating_sub(1)].join(" / ");
-                            if group != next_group {
-                                group = next_group;
-                                ui.separator();
-                                ui.strong(&group);
-                            }
-                            ui.push_id(index, |ui| {
-                                if let Some(value) = control_widget(
-                                    ui,
-                                    control,
-                                    path.last().map(String::as_str).unwrap_or("Control"),
-                                ) {
-                                    events.push(
-                                        json!({"type":"control", "path":path, "value":value}),
-                                    );
-                                }
-                            });
-                        }
-                        if self.show_profiler {
-                            ui.separator();
-                            let _scope = crate::microprofile::scope("Profiler UI");
-                            self.profiler.show(ui);
-                        }
-                        if !self.assets.diagnostics().is_empty() {
-                            ui.separator();
-                            ui.collapsing("Asset diagnostics", |ui| {
-                                for error in self.assets.diagnostics() {
-                                    ui.colored_label(Color32::LIGHT_RED, error);
-                                }
-                            });
-                        }
-                    });
-                self.add_events(events);
-            });
-    }
 }
 
 impl eframe::App for NativeApp {
@@ -1278,9 +1021,10 @@ impl NativeApp {
         let panels = Instant::now();
         {
             let _scope = crate::microprofile::scope("UI panels");
-            self.toolbar(ctx);
+            self.status_bar(ctx);
             self.catalog_panel(ctx);
-            self.inspector(ctx);
+            self.side_panel(ctx);
+            self.top_bar(ctx);
         }
         let panels_ms = panels.elapsed().as_secs_f64() * 1000.0;
         let draw_ms = {
@@ -1297,148 +1041,7 @@ impl NativeApp {
                     self.micro.show(ui, self.profiler.is_paused());
                 });
         }
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if self.loading {
-                    ui.spinner();
-                }
-                // (a story's failure is in the card above the preview)
-                let shown = matches!(self.explained, Some((true, _)));
-                if let Some(error) = self.error.as_ref().filter(|_| !shown).or(self.draw_error.as_ref()) {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(error.lines().next().unwrap_or(error))
-                                .color(Color32::LIGHT_RED),
-                        ).truncate(),
-                    ).on_hover_text(error);
-                } else {
-                    ui.add(egui::Label::new(&self.status).truncate())
-                        .on_hover_text(&self.status);
-                }
-                let pending = self.assets.pending_count();
-                if pending > 0 {
-                    ui.label(format!("· {pending} assets loading"));
-                }
-                // (what the story draws without: a StyleLink that styles nothing, images that did not load; each with why)
-                if let Some(first) = self.style_links.first() {
-                    let more = self.style_links.len() - 1;
-                    let text = if more > 0 { format!("· {first} (+{more} more)") } else { format!("· {first}") };
-                    ui.add(egui::Label::new(egui::RichText::new(text).color(Color32::LIGHT_RED)).truncate())
-                        .on_hover_text(self.style_links.join("\n"));
-                }
-                let failed = self.assets.failed_image_messages();
-                if !failed.is_empty() {
-                    let text = format!("· {} image{} failed to load", failed.len(), if failed.len() == 1 { "" } else { "s" });
-                    ui.label(egui::RichText::new(text).color(Color32::LIGHT_RED)).on_hover_text(failed.join("\n"));
-                }
-            });
-        });
-        let mut resized_viewport = None;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            self.problem_card(ui);
-            if let Some((texture, _, size)) = self.texture {
-                let actual_size =
-                    Vec2::new(size[0] as f32, size[1] as f32) / ctx.pixels_per_point();
-                let available = ui.available_size();
-                let response = if self.fit {
-                    let size = fitted_preview_size(
-                        actual_size,
-                        (available - Vec2::splat(16.0)).max(Vec2::ZERO),
-                    );
-                    let rect = egui::Rect::from_center_size(
-                        ui.available_rect_before_wrap().center(), size,
-                    );
-                    ui.put(rect, egui::Image::new((texture, size))
-                        .fit_to_exact_size(size)
-                        .sense(egui::Sense::click_and_drag()))
-                } else {
-                    egui::ScrollArea::both().id_salt("preview-scroll").show(ui, |ui| {
-                        ui.add(egui::Image::new((texture, actual_size)).fit_to_exact_size(actual_size)
-                            .sense(egui::Sense::click_and_drag()))
-                    }).inner
-                };
-                let viewport = self.scene.viewport();
-                let resize = if self.options.story.is_some() && !self.loading {
-                    let margin = self.options.margin.unwrap_or(48) as f32;
-                    let logical_size = Vec2::new(viewport.width as f32, viewport.height as f32);
-                    let target_size = logical_size - Vec2::splat(margin * 2.0);
-                    let target_rect = response.rect
-                        .shrink2(response.rect.size() / logical_size * margin);
-                    let maximum = ((self.render_state.device.limits().max_texture_dimension_2d as f64
-                        / self.options.scale).floor() as u32)
-                        .saturating_sub(margin as u32 * 2).clamp(64, 8192);
-                    self.viewport_resize.show(
-                        ui, target_rect, [target_size.x as u32, target_size.y as u32], maximum,
-                    )
-                } else {
-                    Default::default()
-                };
-                resized_viewport = resize.viewport;
-                if !resize.captured
-                    && (response.clicked() || response.drag_started() || response.is_pointer_button_down_on())
-                {
-                    response.request_focus();
-                }
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        response.id,
-                        egui::EventFilter {
-                            tab: true,
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            escape: true,
-                        },
-                    )
-                });
-                if response.has_focus() {
-                    if let Some(caret) = self
-                        .scene
-                        .ordered_nodes()
-                        .find_map(|node| node.get("caret"))
-                    {
-                        let unit = response.rect.size() / Vec2::new(size[0] as f32, size[1] as f32);
-                        let position = response.rect.min
-                            + Vec2::new(
-                                caret["x"].as_f64().unwrap_or_default() as f32,
-                                caret["y"].as_f64().unwrap_or_default() as f32,
-                            ) * unit;
-                        let cursor_rect = egui::Rect::from_min_size(
-                            position,
-                            Vec2::new(1.0, caret["h"].as_f64().unwrap_or(16.0) as f32 * unit.y),
-                        );
-                        ctx.output_mut(|output| {
-                            output.ime = Some(egui::output::IMEOutput {
-                                rect: response.rect,
-                                cursor_rect,
-                            })
-                        });
-                    }
-                }
-                let (events, modifiers) =
-                    ctx.input(|input| (input.events.clone(), input.modifiers));
-                let events = self.input.collect(
-                    &events,
-                    response.rect,
-                    if response.contains_pointer() && !resize.captured {
-                        ui.clip_rect()
-                    } else {
-                        egui::Rect::NOTHING
-                    },
-                    [viewport.width, viewport.height],
-                    response.has_focus() && !resize.captured,
-                    modifiers,
-                );
-                self.add_events(events);
-            } else if self.explained.is_none() {
-                ui.centered_and_justified(|ui| {
-                    ui.label(if self.loading {
-                        "Loading story…"
-                    } else {
-                        "Select a story from the catalog or open a story file."
-                    });
-                });
-            }
-        });
+        let resized_viewport = self.preview(ctx);
         if let Some(viewport) = resized_viewport {
             self.options.viewport = viewport;
             if let Some(story) = self.options.story.clone() {
@@ -1692,82 +1295,6 @@ fn restore_control_values(controls: &mut [Value], overrides: &Value) {
             value.clone()
         };
     }
-}
-
-fn control_widget(ui: &mut egui::Ui, control: &mut Value, label: &str) -> Option<Value> {
-    let kind = control["kind"].as_str().unwrap_or_default().to_string();
-    let mut changed = false;
-    let mut outgoing = None;
-    match kind.as_str() {
-        "boolean" => {
-            let mut value = control["value"].as_bool().unwrap_or_default();
-            changed = ui.checkbox(&mut value, label).changed();
-            if changed {
-                control["value"] = json!(value);
-            }
-        }
-        "number" => {
-            let mut value = control["value"].as_f64().unwrap_or_default();
-            if let (Some(min), Some(max)) = (control["min"].as_f64(), control["max"].as_f64()) {
-                let mut slider = egui::Slider::new(&mut value, min..=max).text(label);
-                if let Some(step) = control["step"].as_f64().filter(|step| *step > 0.0) {
-                    slider = slider.step_by(step);
-                }
-                changed = ui.add(slider).changed();
-            } else {
-                ui.horizontal(|ui| {
-                    ui.label(label);
-                    changed = ui
-                        .add(egui::DragValue::new(&mut value).speed(0.1))
-                        .changed();
-                });
-            }
-            if changed {
-                control["value"] = json!(value);
-            }
-        }
-        "string" => {
-            ui.label(label);
-            let mut value = control["value"].as_str().unwrap_or_default().to_string();
-            changed = ui.text_edit_singleline(&mut value).changed();
-            if changed {
-                control["value"] = json!(value);
-            }
-        }
-        "color" => {
-            ui.horizontal(|ui| {
-                ui.label(label);
-                let mut color = std::array::from_fn::<_, 3, _>(|i| {
-                    control["value"][i].as_f64().unwrap_or_default() as f32
-                });
-                changed = ui.color_edit_button_rgb(&mut color).changed();
-                if changed {
-                    control["value"] = json!(color);
-                }
-            });
-        }
-        "choose" => {
-            let options = control["options"].as_array().cloned().unwrap_or_default();
-            ui.label(label);
-            egui::ComboBox::from_id_salt(label)
-                .selected_text(display_value(&control["value"]))
-                .show_ui(ui, |ui| {
-                    for (index, option) in options.iter().enumerate() {
-                        if ui
-                            .selectable_label(control["value"] == *option, display_value(option))
-                            .clicked()
-                        {
-                            control["value"] = option.clone();
-                            outgoing = Some(json!(index + 1));
-                        }
-                    }
-                });
-        }
-        _ => {
-            ui.label(format!("{label}: {}", display_value(&control["value"])));
-        }
-    }
-    outgoing.or_else(|| changed.then(|| control["value"].clone()))
 }
 
 #[cfg(test)]

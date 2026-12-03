@@ -112,6 +112,9 @@ pub(crate) struct CatalogView {
     search: String,
     place: String,
     searchable: Vec<String>,
+    /// The entries folder by folder: a folder's own stories, then its subfolders' (sorted by path alone, a subfolder's
+    /// stories would come between a folder's and head it a second time)
+    order: Vec<usize>,
     pub rows: Vec<CatalogRow>,
     pub story_count: usize,
 }
@@ -134,12 +137,16 @@ impl CatalogView {
                 .iter()
                 .map(|entry| entry.key.to_lowercase())
                 .collect();
+            let folders: Vec<String> = entries.iter().map(|entry| entry.category.to_lowercase()).collect();
+            self.order = (0..entries.len()).collect();
+            self.order.sort_by(|&a, &b| folders[a].cmp(&folders[b]).then_with(|| self.searchable[a].cmp(&self.searchable[b])));
         }
         self.rows.clear();
         self.story_count = 0;
         let query = search.to_lowercase();
         let mut category = None;
-        for (index, entry) in entries.iter().enumerate() {
+        for &index in &self.order {
+            let entry = &entries[index];
             if (place != "all" && place != entry.place) || !self.searchable[index].contains(&query)
             {
                 continue;
@@ -274,6 +281,23 @@ mod tests {
             category: category.into(),
             name: name.into(),
         }
+    }
+
+    /// A folder's own stories come before its subfolders', so it is headed once
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn a_folder_is_listed_whole_before_its_subfolders() {
+        let entries = vec![
+            story("game", "ui/Debug", "Combat"),
+            story("game", "ui/Debug/Sandbox", "Units"),
+            story("game", "ui/Debug", "Viewer"),
+        ];
+        let mut view = CatalogView::default();
+        view.update(&entries, 1, "", "all");
+        assert_eq!(
+            view.rows,
+            [CatalogRow::Category(0), CatalogRow::Story(0), CatalogRow::Story(2), CatalogRow::Category(1), CatalogRow::Story(1)]
+        );
     }
 
     #[cfg(feature = "desktop")]

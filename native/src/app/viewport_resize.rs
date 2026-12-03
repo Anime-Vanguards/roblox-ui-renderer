@@ -1,4 +1,4 @@
-use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 #[derive(Default)]
 pub(super) struct ViewportResize {
@@ -146,17 +146,19 @@ impl ViewportResize {
                 "{} × {} · release to resize · Esc to cancel",
                 drag.pending[0], drag.pending[1]
             );
-            let label =
-                ui.painter()
-                    .layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
+            let label = ui.painter().layout_no_wrap(
+                text,
+                egui::FontId::proportional(super::theme::SMALL),
+                super::theme::TEXT,
+            );
             let label_rect = Rect::from_min_size(
                 ui.clip_rect().min + Vec2::splat(8.0),
-                label.size() + Vec2::splat(8.0),
+                label.size() + Vec2::new(16.0, 10.0),
             );
             ui.painter()
-                .rect_filled(label_rect, 3.0, Color32::from_black_alpha(230));
+                .rect_filled(label_rect, super::theme::RADIUS, super::theme::RAISED);
             ui.painter()
-                .galley(label_rect.min + Vec2::splat(4.0), label, Color32::WHITE);
+                .galley(label_rect.min + Vec2::new(8.0, 5.0), label, super::theme::TEXT);
             if !ui.input(|input| input.focused)
                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
@@ -167,9 +169,9 @@ impl ViewportResize {
             }
         }
         let color = if result.captured {
-            ui.visuals().selection.stroke.color
+            super::theme::ACCENT
         } else {
-            Color32::from_gray(100)
+            super::theme::TEXT_WEAK.gamma_multiply(0.45)
         };
         ui.painter()
             .rect_stroke(outline, 0.0, Stroke::new(1.0, color), StrokeKind::Inside);

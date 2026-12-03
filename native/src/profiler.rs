@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[cfg(feature = "desktop")]
-use egui::{Color32, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Sense, Stroke, Ui, pos2, vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -488,6 +488,7 @@ impl Profiler {
     /// A fixed-height panel. Live mode paints only a bounded visible chart and static labels.
     #[cfg(feature = "desktop")]
     pub fn show(&mut self, parent: &mut Ui) {
+        use crate::app::theme;
         let (rect, _) = parent
             .allocate_exact_size(vec2(parent.available_width(), PANEL_HEIGHT), Sense::hover());
         let mut ui = parent.new_child(
@@ -497,11 +498,9 @@ impl Profiler {
         );
         ui.set_clip_rect(rect.intersect(parent.clip_rect()));
         ui.horizontal(|ui| {
-            if ui
-                .add_sized(
-                    [90.0, 24.0],
-                    egui::Button::new(if self.paused { "Resume" } else { "Pause" }),
-                )
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().button_padding.x = 8.0;
+            if theme::toggle(ui, self.paused, if self.paused { "Resume" } else { "Pause" })
                 .on_hover_text("Ctrl+P")
                 .clicked()
             {
@@ -510,30 +509,31 @@ impl Profiler {
             if ui.button("Clear").clicked() {
                 self.clear();
             }
-        });
-        ui.horizontal(|ui| {
             if ui.button("Worst frame").clicked() {
                 if let Some(id) = self.worst().map(|frame| frame.id) {
                     self.select(id);
                 }
             }
-            if ui.button("Worst active gap").clicked() {
+            if ui.button("Worst gap").on_hover_text("The worst active draw interval").clicked() {
                 if let Some(id) = self.worst_gap.as_ref().map(|frame| frame.id) {
                     self.select(id);
                 }
             }
         });
+        let half = ((rect.width() - ui.spacing().item_spacing.x) / 2.0).max(60.0);
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("profiler-channel")
-                .width(105.0)
+                .width(half)
                 .selected_text(self.channel.label())
                 .show_ui(ui, |ui| {
                     for channel in [Channel::All, Channel::Draw, Channel::Runtime] {
                         ui.selectable_value(&mut self.channel, channel, channel.label());
                     }
-                });
+                })
+                .response
+                .on_hover_text("CPU draw submission is not GPU execution, and runtime phases may overlap");
             egui::ComboBox::from_id_salt("profiler-metric")
-                .width(130.0)
+                .width(half)
                 .selected_text(if self.interval_metric {
                     "Active draw interval"
                 } else {
@@ -546,7 +546,7 @@ impl Profiler {
         });
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("profiler-scale")
-                .width(120.0)
+                .width(half)
                 .selected_text(if self.scale_ms == 0.0 {
                     "Grow to fit".into()
                 } else {
@@ -563,7 +563,7 @@ impl Profiler {
                     ui.selectable_value(&mut self.scale_ms, 0.0, "Grow to fit");
                 });
             egui::ComboBox::from_id_salt("profiler-window")
-                .width(120.0)
+                .width(half)
                 .selected_text(format!("{} frames", self.view_count))
                 .show_ui(ui, |ui| {
                     for count in [120, 240, 600, 3600] {
@@ -571,7 +571,9 @@ impl Profiler {
                     }
                 });
         });
+        ui.add_space(4.0);
         self.chart(&mut ui);
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(self.paused, egui::Button::new("Previous"))
@@ -585,65 +587,74 @@ impl Profiler {
             {
                 self.step(1);
             }
-            ui.label(if self.paused {
-                "Paused — select a frame"
-            } else {
-                "Recording — click a frame to inspect"
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(theme::weak(if self.paused { "Paused" } else { "Recording" }));
             });
         });
-        if let (Some(first), Some(last)) = (self.records.front(), self.records.back()) {
-            let mut id = self.selection.unwrap_or(last.id).clamp(first.id, last.id);
-            if ui
-                .add(egui::Slider::new(&mut id, first.id..=last.id).show_value(false))
-                .changed()
-            {
-                self.select(id);
+        // (inset by its handle's half on each side, so the handle at either end stays whole)
+        ui.spacing_mut().slider_width = (rect.width() - 24.0).max(40.0);
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            if let (Some(first), Some(last)) = (self.records.front(), self.records.back()) {
+                let mut id = self.selection.unwrap_or(last.id).clamp(first.id, last.id);
+                if ui
+                    .add(egui::Slider::new(&mut id, first.id..=last.id).show_value(false))
+                    .changed()
+                {
+                    self.select(id);
+                }
+            } else {
+                ui.add_enabled(
+                    false,
+                    egui::Slider::new(&mut 0_u64, 0..=0).show_value(false),
+                );
             }
-        } else {
-            ui.add_enabled(
-                false,
-                egui::Slider::new(&mut 0_u64, 0..=0).show_value(false),
-            );
-        }
-        ui.label(
-            egui::RichText::new("CPU draw submission ≠ GPU execution. Runtime phases may overlap.")
-                .small(),
-        );
+        });
         if self.paused {
             if let Some(record) = self.selected() {
+                ui.add_space(6.0);
                 egui::ScrollArea::vertical()
                     .id_salt("profiler-details")
                     .auto_shrink([false, false])
                     .max_height((rect.bottom() - ui.cursor().top()).max(0.0))
                     .show(&mut ui, |ui| {
-                        ui.label(format!("Frame {} · {}", record.id, record.frame.story));
+                        ui.label(theme::bold(format!("Frame {}", record.id)));
+                        ui.add(egui::Label::new(theme::weak(record.frame.story.to_string())).truncate());
+                        let mut rows: Vec<(String, String)> = Vec::new();
                         for (name, value) in phase_totals(&record.frame) {
-                            ui.monospace(format!("{name}: {value:.3} ms"));
+                            rows.push((name.to_string(), format!("{value:.3} ms")));
                         }
                         if let Some(gap) = record.active_interval_ms {
-                            ui.monospace(format!("Active draw interval: {gap:.3} ms"));
+                            rows.push(("Active draw interval".into(), format!("{gap:.3} ms")));
                         }
-                        if let Some(gpu) = record.frame.gpu_ms {
-                            ui.monospace(format!("GPU timestamp duration: {gpu:.3} ms"));
-                        } else {
-                            ui.label("GPU execution: not measured");
-                        }
+                        rows.push((
+                            "GPU timestamp duration".into(),
+                            record.frame.gpu_ms.map_or("not measured".into(), |gpu| format!("{gpu:.3} ms")),
+                        ));
                         for phase in &record.frame.phases {
-                            ui.monospace(format!("{}: {:.3} ms", phase.name, phase.duration_ms));
+                            rows.push((phase.name.to_string(), format!("{:.3} ms", phase.duration_ms)));
                         }
                         for (key, value) in &record.frame.counters {
-                            ui.monospace(format!("{key}: {value}"));
+                            rows.push((key.to_string(), format!("{value}")));
                         }
                         for sample in &record.frame.callbacks {
-                            ui.monospace(format!(
-                                "{} / {}: {:.3} ms · {}:{}",
-                                sample.phase,
-                                sample.name,
-                                sample.duration_ms,
-                                sample.source,
-                                sample.line
+                            rows.push((
+                                format!("{} / {} ({}:{})", sample.phase, sample.name, sample.source, sample.line),
+                                format!("{:.3} ms", sample.duration_ms),
                             ));
                         }
+                        egui::Grid::new("profiler-detail-rows")
+                            .num_columns(2)
+                            .spacing([12.0, 2.0])
+                            .show(ui, |ui| {
+                                for (name, value) in rows {
+                                    ui.add(egui::Label::new(theme::weak(name).size(theme::SMALL)).truncate());
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(egui::RichText::new(value).size(theme::SMALL));
+                                    });
+                                    ui.end_row();
+                                }
+                            });
                     });
             }
         }
@@ -653,8 +664,9 @@ impl Profiler {
     fn chart(&mut self, ui: &mut Ui) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 132.0), Sense::click_and_drag());
+        let response = response.on_hover_text("Click a frame to inspect it; Ctrl + wheel zooms, the wheel pans");
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 3.0, Color32::from_rgb(12, 17, 25));
+        painter.rect_filled(rect, crate::app::theme::RADIUS, crate::app::theme::CANVAS);
         // The frames shown: the newest ones, or from zoom_start while zoomed in (Ctrl + wheel)
         let visible = ((self.view_count as f32 / self.zoom).round() as usize).clamp(1, self.view_count);
         let first_id = self.records.front().map_or(0, |record| record.id);
@@ -678,14 +690,14 @@ impl Profiler {
         let budget_y = y(1000.0 / 120.0);
         painter.line_segment(
             [pos2(rect.left(), budget_y), pos2(rect.right(), budget_y)],
-            Stroke::new(1.0, Color32::from_gray(75)),
+            Stroke::new(1.0_f32, crate::app::theme::TEXT_WEAK.gamma_multiply(0.35)),
         );
         painter.text(
             pos2(rect.left() + 4.0, budget_y - 2.0),
             egui::Align2::LEFT_BOTTOM,
             "120 fps · 8.33 ms",
-            egui::FontId::monospace(10.0),
-            Color32::GRAY,
+            egui::FontId::proportional(crate::app::theme::SMALL),
+            crate::app::theme::TEXT_WEAK,
         );
         let slot = rect.width() / visible.max(1) as f32;
         let start_x = if self.zoom_start.is_some() {
@@ -697,11 +709,11 @@ impl Profiler {
             let x = start_x + (index as f32 + 0.5) * slot;
             let value = self.chart_value(record);
             let color = if self.selection == Some(record.id) {
-                Color32::WHITE
+                crate::app::theme::TEXT
             } else if value > 1000.0 / 120.0 {
-                Color32::from_rgb(237, 158, 84)
+                crate::app::theme::ERROR
             } else {
-                Color32::from_rgb(100, 161, 240)
+                crate::app::theme::ACCENT
             };
             painter.line_segment(
                 [pos2(x, rect.bottom()), pos2(x, y(value))],
@@ -712,7 +724,7 @@ impl Profiler {
                 painter.circle_filled(
                     pos2(x, y(record.frame.runtime_ms)),
                     1.5,
-                    Color32::from_rgb(187, 127, 244),
+                    crate::app::theme::TEXT_WEAK,
                 );
             }
         }
