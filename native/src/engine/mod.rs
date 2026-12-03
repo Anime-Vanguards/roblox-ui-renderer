@@ -16,6 +16,7 @@ pub mod env;
 pub mod export;
 pub mod golden;
 pub mod input;
+pub mod inspect;
 pub mod layers;
 pub mod layout;
 pub mod order;

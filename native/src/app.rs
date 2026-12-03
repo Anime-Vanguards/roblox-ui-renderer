@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 mod capture;
 mod device;
+mod inspector;
 mod panels;
 pub(crate) mod theme;
 mod viewport_resize;
@@ -186,6 +187,8 @@ pub struct NativeApp {
     reveal_story: u8,
     /// The Device control's top-bar inset changed and is applied once its drag or typing ends
     inset_edited: bool,
+    /// The element inspector (Inspect, off by default)
+    inspector: inspector::Inspector,
     fit: bool,
     paused: bool,
     loading: bool,
@@ -353,6 +356,7 @@ impl NativeApp {
             list_view: (0.0, 0.0),
             reveal_story: 0,
             inset_edited: false,
+            inspector: Default::default(),
             fit: true,
             paused: false,
             loading: false,
@@ -459,6 +463,7 @@ impl NativeApp {
         self.mount_output = Value::Null;
         self.style_links.clear();
         self.reveal_story = 30;
+        self.inspector.reset();
         self.loading = true;
         self.dirty = false;
         self.paused = false;
@@ -513,6 +518,10 @@ impl NativeApp {
             };
             match event {
                 RuntimeEvent::Reply(mut reply) => {
+                    self.inspector.receive(&reply);
+                    if reply["type"] == "inspect" {
+                        continue;
+                    }
                     if let Some(text) = reply.get("clipboard").and_then(Value::as_str) {
                         ctx.copy_text(text.to_owned());
                         self.clipboard_echo = Some(text.to_owned());
@@ -694,11 +703,21 @@ impl NativeApp {
     }
 
     fn request_frame(&mut self) {
-        if self.loading || (self.paused && self.control_queued.is_none()) || self.runtime_failed {
+        if self.loading || self.runtime_failed {
             return;
         }
         let Some(runtime) = &self.runtime else { return };
         if runtime.is_busy() {
+            return;
+        }
+        if self.paused && self.control_queued.is_none() {
+            // A paused story draws no frames: the inspector asks between them
+            if let Some(command) = self.inspector.command() {
+                if let Err(error) = runtime.try_command(command) {
+                    self.error = Some(error);
+                    self.runtime_failed = true;
+                }
+            }
             return;
         }
         let now = Instant::now();
@@ -709,8 +728,12 @@ impl NativeApp {
         } else {
             now.duration_since(self.last_request).as_secs_f64().min(0.25)
         };
-        let command = json!({"cmd":"frame", "dt":dt,
+        let mut command = json!({"cmd":"frame", "dt":dt,
             "cadence":"display", "events":self.pending_events, "presentation":self.presentation.snapshot()});
+        // (what the element inspector asks of this frame: nothing while it is off)
+        if let Some(ask) = self.inspector.ask() {
+            command["inspect"] = ask;
+        }
         match runtime.try_command(command) {
             Ok(()) => {
                 self.pending_events.clear();
@@ -855,6 +878,8 @@ impl NativeApp {
     fn script_step(&mut self, step: &Value) {
         if step.get("device").is_some() {
             self.device_step(&step["device"]);
+        } else if let Some(on) = step["inspect"].as_bool() {
+            self.inspector.set_on(on);
         } else {
             eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
         }

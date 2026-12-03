@@ -11,6 +11,10 @@
 //!        export; the reply carries the scene delta, or `unchanged` when nothing could have changed
 //!   {"cmd":"control","path":["Group","Name"],"value":...}   sets a UI Labs control source
 //!   {"cmd":"scene"}   the full one-shot export of the current state
+//!   {"cmd":"inspect","inspect":{"at":[x,y],"depth":n,"pinned":id}}   the storybook's element inspector (inspect.rs)
+//!        between frames; a frame command's `inspect` asks the same of the frame it draws. The reply's `inspected` holds
+//!        `hovered` (the GuiObject drawn at the point `depth` below the topmost, 0 by default), `count` (how many are
+//!        there), `top` (the topmost one's instance serial) and `pinned` (the object of that instance serial)
 //!   {"cmd":"quit"}
 //! The first reply ("ready") also carries the controls and the mount diagnostics.
 //!
@@ -588,6 +592,23 @@ impl Session {
         }
     }
 
+    /// The element inspector's answer (inspect.rs) added to a reply whose command asked for it (`inspect`)
+    fn inspected(&self, mut reply: Json, command: &Json) -> Json {
+        let Some(ask) = command.get("inspect") else { return reply };
+        let at = ask["at"].as_array().and_then(|xy| Some((xy.first()?.as_f64()?, xy.get(1)?.as_f64()?)));
+        let depth = ask["depth"].as_u64().unwrap_or(0) as usize;
+        let hits = at.and_then(|(x, y)| super::inspect::at(&self.engine, x, y, depth));
+        let pinned = ask["pinned"].as_u64().and_then(|serial| super::inspect::find(&self.engine, serial as u32));
+        if let Json::Object(map) = &mut reply {
+            let (count, top, hovered) = match hits {
+                Some((count, top, hovered)) => (count, Some(top), Some(hovered)),
+                None => (0, None, None),
+            };
+            map.insert("inspected".into(), json!({ "hovered": hovered, "count": count, "top": top, "pinned": pinned }));
+        }
+        reply
+    }
+
     /// One decoded command; None for "quit".
     pub fn handle(&mut self, lua: &Lua, command: &Json) -> Option<Json> {
         let reply = match command.get("cmd").and_then(Json::as_str) {
@@ -596,8 +617,10 @@ impl Session {
                 let dt = command.get("dt").and_then(json_number).unwrap_or(0.0);
                 let cadence = command.get("cadence").and_then(Json::as_str);
                 let events = command.get("events").and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[]);
-                self.frame_with(lua, dt, cadence, events, command.get("presentation"))
+                let reply = self.frame_with(lua, dt, cadence, events, command.get("presentation"));
+                self.inspected(reply, command)
             }
+            Some("inspect") => self.inspected(json!({ "type": "inspect" }), command),
             Some("control") => {
                 let path = command.get("path").cloned().unwrap_or(Json::Array(Vec::new()));
                 let value = command.get("value").cloned().unwrap_or(Json::Null);

@@ -42,6 +42,11 @@ impl NativeApp {
             if theme::toggle(ui, self.fit, "Fit").on_hover_text("Fit the preview to the window").clicked() {
                 self.fit = !self.fit;
             }
+            let hint = "Point at an element to see its name, place and size; click one to pin it and measure the others against it";
+            if theme::toggle(ui, self.inspector.on, "Inspect").on_hover_text(hint).clicked() {
+                let on = !self.inspector.on;
+                self.inspector.set_on(on);
+            }
         });
     }
 
@@ -247,6 +252,10 @@ impl NativeApp {
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .show(ui, |ui| {
+                        if self.inspector.on {
+                            super::inspector::section(ui, &mut self.inspector);
+                            ui.add_space(24.0);
+                        }
                         theme::section(ui, "Controls");
                         if self.controls.is_empty() {
                             ui.label(theme::weak("This story has no controls."));
@@ -383,6 +392,33 @@ impl NativeApp {
                         Default::default()
                     };
                     resized_viewport = resize.viewport;
+                    // The inspector takes the pointer: what is under it, a click to pin (the story gets neither)
+                    let inspecting = self.inspector.on;
+                    if inspecting {
+                        let canvas = Vec2::new(viewport.width as f32, viewport.height as f32);
+                        self.inspector.at = response.hover_pos().filter(|_| !resize.captured).map(|pointer| {
+                            let at = (pointer - response.rect.min) / response.rect.size() * canvas;
+                            [at.x as f64, at.y as f64]
+                        });
+                        if response.clicked() && !resize.captured {
+                            self.inspector.click();
+                        }
+                        // (the wheel steps through the objects under the pointer)
+                        if response.hovered() {
+                            let notches: f32 = ui.input(|input| {
+                                input.events.iter().filter_map(|event| match event {
+                                    egui::Event::MouseWheel { unit, delta, .. } => Some(match unit {
+                                        egui::MouseWheelUnit::Line => delta.y,
+                                        egui::MouseWheelUnit::Point => delta.y / 50.0,
+                                        egui::MouseWheelUnit::Page => delta.y * 3.0,
+                                    }),
+                                    _ => None,
+                                }).sum()
+                            });
+                            self.inspector.scroll(notches);
+                        }
+                        self.inspector.paint(&ui.painter_at(response.rect.intersect(ui.clip_rect())), response.rect, canvas);
+                    }
                     if !resize.captured && (response.clicked() || response.drag_started() || response.is_pointer_button_down_on()) {
                         response.request_focus();
                     }
@@ -406,7 +442,7 @@ impl NativeApp {
                     let events = self.input.collect(
                         &events,
                         response.rect,
-                        if response.contains_pointer() && !resize.captured { ui.clip_rect() } else { egui::Rect::NOTHING },
+                        if response.contains_pointer() && !resize.captured && !inspecting { ui.clip_rect() } else { egui::Rect::NOTHING },
                         [viewport.width, viewport.height],
                         response.has_focus() && !resize.captured,
                         modifiers,
