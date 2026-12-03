@@ -115,7 +115,10 @@ fn locate(record: &mut Record, origin_x: f64, origin_y: f64, parent: ParentPlace
 }
 
 /// Positions a ScrollingFrame's window and canvas from its record position and canvas terms;
-/// returns the canvas content origin its children are placed from (LocateCanvas).
+/// returns the canvas content origin its children are placed from (LocateCanvas). Measured (fixtures/layout-canvas-basis,
+/// -basis2, -window.luau, layout-f32-lists2.luau; a 0.747 client at 1x, 1.5x and 2x, UIScale 0.6 to 1.45): the canvas
+/// starts at f32(x - m) for the frame's x and the distance its scroll moves it, m (`canvas_offset`), and a child is placed
+/// from there in float32; in double a frame scrolled by a fractional logical offset put some children an ulp off.
 fn locate_canvas(record: &mut Record) -> (f64, f64) {
     let place = record.canvas_place.expect("canvas place");
     let (x, y) = (record.x, record.y);
@@ -124,20 +127,47 @@ fn locate_canvas(record: &mut Record) -> (f64, f64) {
     window.x = x + place[0];
     window.y = y;
     let canvas = cold.canvas.get_or_insert_with(Rect::default);
-    canvas.x = x + place[1] - place[2];
-    canvas.y = y - place[3];
-    (canvas.x + place[4], canvas.y + place[5])
+    canvas.x = f32r(f32r(x + place[1]) - place[2]);
+    canvas.y = f32r(y - place[3]);
+    (f32r(canvas.x + place[4]), f32r(canvas.y + place[5]))
+}
+
+/// A ScrollingFrame's scroll offset on an axis: its float32 CanvasPosition rounded to whole device px (half up), in
+/// float32 logical px (a clamp to 444.99998 reads 445 and scrolls 668 device px at 1.5x, as 445 does:
+/// fixtures/layout-canvas-unparented.luau cell_scaled_over; 20 device px at 1.5x is 13.333333, as `locate_canvas` needs).
+fn scroll_offset(scroll: f64, dpi: f64) -> f64 {
+    f32r((f32r(scroll) * dpi + 0.5).floor() / dpi)
+}
+
+/// How far a ScrollingFrame's canvas is moved by its scroll offset `offset` (`scroll_offset`) in a frame of scale `scale`: the
+/// client keeps the offset in local units, f32(o x f32(1 / scale)) (as `canvas_basis` does), and places the canvas back
+/// through the scale, f32(that x scale). Measured (fixtures/layout-canvas-window.luau; a 0.747 client at 1x, 1.5x and 2x,
+/// UIScale 0.885 and 1.3): 22 px under UIScale 1.3 moves it 21.999998, which put two children of a frame at y = 15 an ulp
+/// off; over every canvas fixture, 3,868 of 3,868 child positions.
+fn canvas_offset(offset: f64, scale: f64) -> f64 {
+    let inverse = f32r(1.0 / scale);
+    // (a UIScale of 0 has no local units: the offset as it is, as before)
+    if !inverse.is_finite() {
+        return f32r(offset);
+    }
+    f32r(f32r(offset * inverse) * scale)
 }
 
 /// The size a ScrollingFrame's children size against on an axis, in float32 local units: a 0.747 client keeps the canvas
 /// as its two edges' insets from the frame's (the far one W - (C - o)), so the basis is f32(f32(W + o) - f32(W - f32(C - o)))
-/// for the frame's size W, its scroll offset o in whole device px and the canvas C. Measured (fixtures/layout-canvas-basis
-/// and -basis2.luau, 1x and 1.5x, a (1, 0, 1, 0) child reading it): an ulp off the canvas in about a fifth of the frames,
-/// whatever the frame's position; without a UIScale the old basis (the canvas) fitted 216 of 256 cells, this one all 256;
-/// under a UIScale some are still an ulp off (not found yet). A canvas's UIPadding is not measured: it pads C first.
-fn canvas_basis(frame: f64, offset: f64, canvas: f64) -> f64 {
-    let (frame, offset) = (f32r(frame), f32r(offset));
-    f32r(f32r(frame + offset) - f32r(frame - f32r(f32r(canvas) - offset)))
+/// for the frame's size W, its scroll offset o in whole device px and the canvas C, each in the frame's local units: W its
+/// own (unscaled) size, o and C multiplied by f32(1 / scale). Measured (fixtures/layout-canvas-basis and -basis2.luau,
+/// layout-f32-lists2.luau, 1x and 1.5x, a (1, 0, 1, 0) child reading it): an ulp off the canvas in about a fifth of the
+/// frames, whatever the frame's position; without a UIScale the old basis (the canvas) fitted 216 of 256 cells, this one
+/// all 256; with fixtures/layout-canvas-window.luau (UIScale 0.6 to 1.45, 1x, 1.5x and 2x) all 3,868 child sizes measured
+/// (W / s, o / s and C / s fitted 156 of the 192 UIScale'd (1, 0, 1, 0) children of -basis2). A canvas's UIPadding is not
+/// measured: it pads C first.
+fn canvas_basis(frame: f64, offset: f64, canvas: f64, scale: f64) -> f64 {
+    let inverse = f32r(1.0 / scale);
+    // (a UIScale of 0 has no local units: divided, as before)
+    let (offset, canvas) = if inverse.is_finite() { (offset * inverse, canvas * inverse) } else { (offset / scale, canvas / scale) };
+    let (frame, offset, canvas) = (f32r(frame), f32r(offset), f32r(canvas));
+    f32r(f32r(frame + offset) - f32r(frame - f32r(canvas - offset)))
 }
 
 /// Whether a text object's first TextBounds read after this new layout of its text still gets the value it reported before.
@@ -3036,14 +3066,14 @@ impl<'a> Pass<'a> {
         }
         // (from the float32 CanvasPosition, as `layout_scrolling`)
         let dpi = self.l.pixel_scale;
-        let offset_x = (f32r(scroll_x) * dpi + 0.5).floor() / dpi;
-        let offset_y = (f32r(scroll_y) * dpi + 0.5).floor() / dpi;
+        let (offset_x, offset_y) = (scroll_offset(scroll_x, dpi), scroll_offset(scroll_y, dpi));
         let Some(record) = self.l.records.get_mut(id) else { return false };
         let place = record.canvas_place.unwrap();
-        if place[2] == offset_x && place[3] == offset_y {
+        let (moved_x, moved_y) = (canvas_offset(offset_x, record.scale), canvas_offset(offset_y, record.scale));
+        if place[2] == moved_x && place[3] == moved_y {
             return false;
         }
-        record.cold_mut().canvas_place = Some([place[0], place[1], offset_x, offset_y, place[4], place[5]]);
+        record.cold_mut().canvas_place = Some([place[0], place[1], moved_x, moved_y, place[4], place[5]]);
         if let Some(bars) = record.cold_mut().scroll_bars.as_mut() {
             bars.scroll_x = offset_x;
             bars.scroll_y = offset_y;
@@ -3261,11 +3291,14 @@ impl<'a> Pass<'a> {
         self.l.unmark_scrolled(id);
         let n = self.l.ids.n;
         let scale = record.scale;
-        let thickness = self.num(id, n.ScrollBarThickness).unwrap_or(12.0) * scale;
+        let thickness_local = self.num(id, n.ScrollBarThickness).unwrap_or(12.0);
+        let thickness = thickness_local * scale;
         // Measured (layout-probe-scrollborder): a visible bar takes its thickness plus
         // BorderSizePixel off the window.
-        let border = lmax(self.num(id, n.BorderSizePixel).unwrap_or(0.0), 0.0) * scale;
+        let border_local = lmax(self.num(id, n.BorderSizePixel).unwrap_or(0.0), 0.0);
+        let border = border_local * scale;
         let gutter = thickness + border;
+        let gutter_local = thickness_local + border_local;
         let canvas_size = self.udim2(id, n.CanvasSize);
         let direction = self.code(id, n.ScrollingDirection);
         let auto_canvas = self.code(id, n.AutomaticCanvasSize);
@@ -3441,23 +3474,48 @@ impl<'a> Pass<'a> {
         // reads back through the canvas's far corner from the frame's AbsolutePosition, f32(f32(x + canvas) - x) (1643 at
         // x = 543.20007 reads 1643.00012).
         self.set_vector(id, n_canvas, f32r(f32r(record.x + canvas_w) - record.x), f32r(f32r(record.y + canvas_h) - record.y));
+        // (the frame's own size in its local units, unless an automatic size grew it past the base it keeps there: what its
+        // canvas children size against, canvas_basis, and what its window is cut from)
+        let grown = record.local_sizing_w.is_some();
+        let local_frame_w = if grown { None } else { record.local_outer_w.get() }.unwrap_or(frame_w / scale);
+        let local_frame_h = if grown { None } else { record.local_outer_h.get() }.unwrap_or(frame_h / scale);
         // (measured, layout-canvas-unparented.luau U_*: a window the bars leave negative reads as its size, 3 - 7 - 1 as 5;
         // the clamp above keeps the sign, 11 + 5 = 16)
-        self.set_vector(id, n_window, window_w.abs(), window_h.abs());
+        // Measured (fixtures/layout-canvas-basis, -basis2, -window.luau, layout-f32-lists2.luau; a 0.747 client at 1x, 1.5x
+        // and 2x, UIScale 0.6 to 1.45, bars 5, 7 and 12 px): AbsoluteWindowSize reads where the bar starts, less the frame's
+        // position x, and never follows the scroll: the bar g = f32(gutter x s) wide at the frame's far corner, placed through
+        // its centre (`locate`) with half of the frame less the window cut from its local size, b = f32(W - f32(f32(L - gutter)
+        // x s)): f32(f32(f32(f32(f32(x + W) - g) + b / 2) - b / 2) - x). 396 of 404 values (W - g fitted 68); the other 8
+        // an ulp off, no rule found (rur.md LA5b-WINDOW). Without a bar the window is the frame.
+        let window_read = |x: f64, frame: f64, local_frame: f64, window: f64| {
+            if window == frame {
+                return window.abs();
+            }
+            let bar = f32r(gutter_local * scale);
+            let width = f32r(frame - f32r(f32r(local_frame - gutter_local) * scale));
+            let half = f32r(width * 0.5);
+            let start = f32r(f32r(f32r(f32r(x + frame) - bar) + half) - half);
+            f32r(start - x).abs()
+        };
+        self.set_vector(
+            id,
+            n_window,
+            window_read(record.x, frame_w, local_frame_w, window_w),
+            window_read(record.y, frame_h, local_frame_h, window_h),
+        );
 
         // Measured: the canvas offset is rounded to whole physical pixels (half up), from the float32 CanvasPosition (a
         // clamp to 444.99998 reads 445 and scrolls 668 device px at 1.5x, as 445 does: fixtures/layout-canvas-unparented.luau
         // cell_scaled_over). A left bar shifts the canvas only when the vertical axis is inset; the content clip always
         // excludes bars.
         let dpi = self.l.pixel_scale;
-        let offset_x = (f32r(scroll_x) * dpi + 0.5).floor() / dpi;
-        let offset_y = (f32r(scroll_y) * dpi + 0.5).floor() / dpi;
+        let (offset_x, offset_y) = (scroll_offset(scroll_x, dpi), scroll_offset(scroll_y, dpi));
         let left_width = if left_bar && show_vertical { gutter } else { 0.0 };
         let canvas_shift = if inset_x { left_width } else { 0.0 };
 
         // Measured (layout-probe-autocanvas*): UIPadding scale resolves against the canvas.
         let (pad_left, pad_right, pad_top, pad_bottom) = self.padding(id, canvas_w / scale, canvas_h / scale);
-        record.cold_mut().canvas_place = Some([left_width, canvas_shift, offset_x, offset_y, pad_left * scale, pad_top * scale]);
+        record.cold_mut().canvas_place = Some([left_width, canvas_shift, canvas_offset(offset_x, scale), canvas_offset(offset_y, scale), pad_left * scale, pad_top * scale]);
         record.cold_mut().window = Some(Rect { x: 0.0, y: 0.0, w: window_w, h: window_h });
         record.cold_mut().canvas = Some(Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h });
         record.cold_mut().scroll_bars = Some(ScrollBars {
@@ -3493,10 +3551,10 @@ impl<'a> Pass<'a> {
         };
         // (children of a canvas size against it in float32 local units, as the frame's size and scroll make it: canvas_basis)
         if !auto_x {
-            canvas_record.local_w = Opt::some(canvas_basis(frame_w / scale, offset_x / scale, canvas_record.content.w / scale));
+            canvas_record.local_w = Opt::some(canvas_basis(local_frame_w, offset_x, canvas_record.content.w, scale));
         }
         if !auto_y {
-            canvas_record.local_h = Opt::some(canvas_basis(frame_h / scale, offset_y / scale, canvas_record.content.h / scale));
+            canvas_record.local_h = Opt::some(canvas_basis(local_frame_h, offset_y, canvas_record.content.h, scale));
         }
         if (auto_x || auto_y) && !has_flow {
             canvas_record.cold_mut().size_w = Some(min_w);

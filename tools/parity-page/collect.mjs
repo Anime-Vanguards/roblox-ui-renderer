@@ -25,6 +25,7 @@ export const CATEGORIES = [
 			['layout-autosize-aspect', 'AutomaticSize with aspect ratios', 'data/studio/whole/autosize-aspect.json'],
 			['layout-float32', 'Lists, grids and canvases', 'data/studio/whole/layout-f32.json'],
 			['layout-canvas-1x', 'Canvas children at device scale 1', 'data/studio/whole/layout-f32-1x.json'],
+			['layout-canvas-2x', 'Canvas children at device scale 2', 'data/studio/whole/layout-f32-2x.json'],
 		],
 	},
 	{

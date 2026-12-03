@@ -808,7 +808,7 @@ fn float32_rects_at(source: &str, viewport: (f64, f64), pixel_scale: f64) -> (st
 
 /// The list, grid and canvas fixtures a client was measured on in float32 (data/studio/whole/layout-f32.json), with
 /// their viewports.
-const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 7] = [
+const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 8] = [
     ("layout-f32-lists", include_str!("../../../../fixtures/layout-f32-lists.luau"), (1200.0, 900.0)),
     ("layout-f32-grids", include_str!("../../../../fixtures/layout-f32-grids.luau"), (2160.0, 1270.0)),
     ("layout-f32-lists2", include_str!("../../../../fixtures/layout-f32-lists2.luau"), (2160.0, 1270.0)),
@@ -816,36 +816,22 @@ const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 7] = [
     ("layout-nested-screengui", include_str!("../../../../fixtures/layout-nested-screengui.luau"), (1600.0, 1000.0)),
     ("layout-canvas-basis", include_str!("../../../../fixtures/layout-canvas-basis.luau"), (2160.0, 1270.0)),
     ("layout-canvas-basis2", include_str!("../../../../fixtures/layout-canvas-basis2.luau"), (2160.0, 1270.0)),
+    ("layout-canvas-window", include_str!("../../../../fixtures/layout-canvas-window.luau"), (1600.0, 1000.0)),
 ];
 
-/// Not reproduced yet: a canvas child under a UIScale, an ulp off in some sizes (and the positions they move), and a
-/// scale-positioned one in a frame scrolled by a fractional logical offset (a device scale's whole pixels), an ulp off in
-/// some positions; and the AbsoluteWindowSize the canvas cells read (an ulp off: it reads back through corners). Returns
-/// whether to skip the rect's position and its size; `scale` is the device scale.
-fn float32_known(name: &str, path: &str, scale: f64) -> (bool, bool) {
-    if !path.contains("/S/") {
-        return (false, false);
-    }
-    let cell = path.split('/').nth(1).unwrap_or("");
-    let uiscale = match name {
-        "layout-f32-lists2" => cell.starts_with("s2_") || cell.starts_with("s3_"),
-        "layout-canvas-basis2" => cell.starts_with("u2") || cell.starts_with("u3"),
-        _ => false,
-    };
-    let scrolled = match name {
-        "layout-f32-lists2" => cell.starts_with('s'),
-        "layout-canvas-basis" => cell.ends_with('s'),
-        "layout-canvas-basis2" => matches!(cell.as_bytes().get(2), Some(b's' | b't')),
-        "layout-canvas-unparented" => cell == "cell_scaled_over",
-        _ => false,
-    };
-    (uiscale || (scrolled && scale.fract() != 0.0), uiscale)
-}
-
-/// The canvas cells' AbsoluteCanvasSize / AbsoluteWindowSize reads (see [`float32_known`])
-fn float32_known_read(name: &str, path: &str) -> bool {
-    path.ends_with("/T") && (matches!(name, "layout-canvas-basis" | "layout-canvas-basis2") || (name == "layout-f32-lists2" && path.starts_with("/s")))
-}
+/// Not reproduced yet (rur.md LA5b-WINDOW): the AbsoluteWindowSize these canvas cells read under a UIScale, an ulp off the
+/// bar rule `layout_scrolling` follows (8 of 404 values, the same at every device scale). Each must still differ: one that
+/// matches is taken out.
+const FLOAT32_KNOWN_READS: [(&str, &str); 8] = [
+    ("layout-canvas-basis2", "/u2n_0/T"),
+    ("layout-canvas-basis2", "/u2s_0/T"),
+    ("layout-canvas-basis2", "/u2t_0/T"),
+    ("layout-canvas-basis2", "/u3n_0/T"),
+    ("layout-canvas-basis2", "/u3s_0/T"),
+    ("layout-canvas-basis2", "/u3t_0/T"),
+    ("layout-canvas-window", "/w1/T"),
+    ("layout-canvas-window", "/g9/T"),
+];
 
 /// Compares the float32 fixtures' rects and reads at device scale `scale` with the client's `studio` measurements; returns
 /// (rects compared, reads compared, misses), and records every rect and read for the parity page as `id`, the known
@@ -861,15 +847,11 @@ fn float32_compare(studio: &serde_json::Value, scale: f64, id: &str) -> (usize, 
             if !fonts && path.ends_with("_T") {
                 continue;
             }
-            let (skip_position, skip_size) = float32_known(name, path, scale);
             let want: Vec<f32> = rect_values(want).iter().map(|v| *v as f32).collect();
             let got = rects.get(path).unwrap_or_else(|| panic!("{name} {path} missing"));
             compared += 1;
-            let parts = [!skip_position, !skip_position, !skip_size, !skip_size];
-            if (0..4).any(|k| parts[k] && want[k].to_bits() != got[k].to_bits()) {
-                misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
-            }
             if (0..4).any(|k| want[k].to_bits() != got[k].to_bits()) {
+                misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
                 differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
             }
         }
@@ -879,7 +861,8 @@ fn float32_compare(studio: &serde_json::Value, scale: f64, id: &str) -> (usize, 
             if !same {
                 differ.push(Miss::new(format!("{name} {path} (read)"), fixture(name)));
             }
-            if float32_known_read(name, path) {
+            if FLOAT32_KNOWN_READS.contains(&(name, path.as_str())) {
+                assert!(!same, "{name} {path} at {scale}x now reads as the client's: take it out of FLOAT32_KNOWN_READS");
                 continue;
             }
             texts_compared += 1;
@@ -916,16 +899,28 @@ fn lists_grids_and_canvases_lay_out_in_a_clients_float32() {
 }
 
 /// A ScrollingFrame's children size against the canvas as a 0.747 client keeps it, by its insets from the frame's edges
-/// (pass.rs `canvas_basis`): f32(f32(W + o) - f32(W - f32(C - o))) for the frame's size W, the scroll offset o and the
-/// canvas C, wherever the frame is (fixtures/layout-canvas-basis.luau, -basis2.luau; data/studio/whole/layout-f32.json at
-/// 1.5x and layout-f32-1x.json at 1x: a (1, 0, 1, 0) child reads it directly). The old basis, the canvas itself, missed 48
-/// of 512 rects at 1x and 100 at 1.5x.
+/// (pass.rs `canvas_basis`): f32(f32(W + o) - f32(W - f32(C - o))) for the frame's own size W, the scroll offset o and the
+/// canvas C in its local units (o and C times f32(1 / UIScale)), wherever the frame is, and are placed from the canvas at
+/// f32(x - f32(o x UIScale)) (`canvas_offset`) (fixtures/layout-canvas-basis.luau, -basis2.luau, -window.luau;
+/// data/studio/whole/layout-f32.json at 1.5x and layout-f32-1x.json at 1x: a (1, 0, 1, 0) child reads the basis
+/// directly). The old basis, the canvas itself, missed 48 of 512 rects at 1x and 100 at 1.5x; under a UIScale, W / s,
+/// o / s and C / s missed 18 of 96 sizes.
 #[test]
 fn canvas_children_size_against_the_frames_insets() {
     let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32-1x.json")).expect("measurements");
     let (compared, texts_compared, misses) = float32_compare(&studio, 1.0, "layout-canvas-1x");
     assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
-    assert!(compared >= 1100, "only {compared} rects compared");
+    assert!(compared >= 1500, "only {compared} rects compared");
+}
+
+/// The canvas rules above at device scale 2, a phone's (fixtures/layout-canvas-window.luau, data/studio/whole/layout-f32-2x.json:
+/// UIScale 0.6 to 1.45, bars 5, 7 and 12 px, five scrolls, each a whole number of device px).
+#[test]
+fn canvas_children_lay_out_alike_at_device_scale_2() {
+    let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32-2x.json")).expect("measurements");
+    let (compared, texts_compared, misses) = float32_compare(&studio, 2.0, "layout-canvas-2x");
+    assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
+    assert!(compared >= 370 && texts_compared >= 40, "only {compared} rects and {texts_compared} reads compared");
 }
 
 /// Rich TextScaled whose start size fits its box (TM1): the start is laid out at S0 x DPI drawn through the UIScale
