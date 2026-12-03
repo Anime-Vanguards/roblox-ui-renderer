@@ -38,7 +38,7 @@ impl NativeApp {
     /// The top bar's left part: how the preview shows the story
     fn view_settings(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            self.size_control(ui);
+            self.device_control(ui);
             if theme::toggle(ui, self.fit, "Fit").on_hover_text("Fit the preview to the window").clicked() {
                 self.fit = !self.fit;
             }
@@ -73,32 +73,6 @@ impl NativeApp {
                 ui.checkbox(&mut self.show_micro, "MicroProfiler").on_hover_text("Ctrl+F6");
             });
         });
-    }
-
-    /// The viewport's size and scale, applied by reopening the story
-    fn size_control(&mut self, ui: &mut egui::Ui) {
-        let label = format!("{} × {}  ·  {}×", self.options.viewport[0], self.options.viewport[1], self.options.scale);
-        let response = ui.button(label).on_hover_text("Viewport and scale");
-        egui::Popup::from_toggle_button_response(&response)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .gap(6.0)
-            .width(260.0)
-            .show(|ui| {
-                ui.set_min_width(260.0);
-                theme::form_row(ui, "Width", |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.viewport[0]).range(64..=8192).speed(10.0));
-                });
-                theme::form_row(ui, "Height", |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.viewport[1]).range(64..=8192).speed(10.0));
-                });
-                theme::form_row(ui, "Scale", |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.scale).range(0.25..=4.0).speed(0.05));
-                });
-                ui.add_space(4.0);
-                if ui.add_enabled(self.options.story.is_some(), egui::Button::new("Apply")).clicked() {
-                    self.open_story(self.options.story.clone().unwrap());
-                }
-            });
     }
 
     /// The story list: search, places, the stories by folder, and a field to open any story file
@@ -397,7 +371,7 @@ impl NativeApp {
                     };
                     let viewport = self.scene.viewport();
                     let resize = if self.options.story.is_some() && !self.loading {
-                        let margin = self.options.margin.unwrap_or(48) as f32;
+                        let margin = self.options.story_margin() as f32;
                         let logical_size = Vec2::new(viewport.width as f32, viewport.height as f32);
                         let target_size = logical_size - Vec2::splat(margin * 2.0);
                         let target_rect = response.rect.shrink2(response.rect.size() / logical_size * margin);

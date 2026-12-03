@@ -71,6 +71,8 @@ pub struct RuntimeOptions {
     pub snapshot_dir: Option<PathBuf>,
     pub no_snapshots: bool,
     pub offline: bool,
+    /// Edit or play, the input device, the top bar's inset (the storybook's Device control)
+    pub device: crate::StoryDevice,
 }
 
 impl RuntimeOptions {
@@ -82,15 +84,14 @@ impl RuntimeOptions {
             viewport: options.viewport,
             scale: options.scale,
             time: options.time,
-            margin: options
-                .margin
-                .unwrap_or(if options.headless { 0 } else { 48 }),
+            margin: options.story_margin(),
             controls: options.controls.clone(),
             roots: options.roots.clone(),
             rojo: options.rojo.clone(),
             snapshot_dir: options.snapshot_dir.clone(),
             no_snapshots: options.no_snapshots,
             offline: options.offline,
+            device: options.device.clone(),
         }
     }
 }
@@ -152,6 +153,8 @@ impl RuntimeOptions {
             "--session".into(),
             "1".into(),
         ];
+        // (`render --mode play --device touch --topbar-inset <px>`; a standby VM is kept for one device)
+        place.extend(self.device.arguments());
         // In checkout mode the engine infers the asset base from the roots, as before. In standalone
         // mode it gets the selected project, which also tells apart their preloaded engines.
         if crate::paths::is_standalone() {
@@ -709,6 +712,7 @@ mod tests {
             margin: 0,
             controls: json!({}),
             snapshot_dir: None,
+            device: Default::default(),
             no_snapshots: true,
             offline: true,
         }
@@ -879,6 +883,7 @@ mod tests {
             snapshot_dir: None,
             no_snapshots: false,
             offline: true,
+            device: Default::default(),
         };
         for _ in 0..2 {
             let started = Instant::now();

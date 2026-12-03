@@ -9,6 +9,7 @@ use egui::{TextureId, Vec2};
 use serde_json::{Value, json};
 
 mod capture;
+mod device;
 mod panels;
 pub(crate) mod theme;
 mod viewport_resize;
@@ -183,6 +184,8 @@ pub struct NativeApp {
     /// into view there (0: none)
     list_view: (f32, f32),
     reveal_story: u8,
+    /// The Device control's top-bar inset changed and is applied once its drag or typing ends
+    inset_edited: bool,
     fit: bool,
     paused: bool,
     loading: bool,
@@ -349,6 +352,7 @@ impl NativeApp {
             category_labels: None,
             list_view: (0.0, 0.0),
             reveal_story: 0,
+            inset_edited: false,
             fit: true,
             paused: false,
             loading: false,
@@ -849,7 +853,11 @@ impl NativeApp {
 
     /// A test script's own step for the app (capture.rs RUR_TEST_UI)
     fn script_step(&mut self, step: &Value) {
-        eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
+        if step.get("device").is_some() {
+            self.device_step(&step["device"]);
+        } else {
+            eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
+        }
     }
 
     /// While a test script runs on the fixed clock, waits for the reply to the frame in flight: the story moves on in

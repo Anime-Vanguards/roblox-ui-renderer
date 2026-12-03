@@ -163,9 +163,56 @@ pub struct NativeOptions {
     /// exist, project files it would not choose between), for the storybook to show
     #[arg(skip)]
     pub notes: Vec<String>,
+    /// How the storybook runs its stories (its Device control; set in the app, not on the command line)
+    #[arg(skip)]
+    pub device: StoryDevice,
+}
+
+/// How the desktop storybook runs a story, as `rur render`'s options give it: Studio's edit viewport or a playing client
+/// (Roblox's top bar and player list drawn over the story), the client's input device, and the top bar's inset in play
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryDevice {
+    pub play: bool,
+    /// `desktop`, `touch` or `gamepad` (`--device`)
+    pub input: &'static str,
+    /// The top bar's height in play (`--topbar-inset`; a 0.747 client's is 58, 0 shows a client without it)
+    pub inset: u32,
+}
+
+impl Default for StoryDevice {
+    fn default() -> Self {
+        StoryDevice { play: false, input: "desktop", inset: 58 }
+    }
+}
+
+impl StoryDevice {
+    /// The engine options of the device (`--mode play --device touch --topbar-inset 30`): none in edit mode on a desktop
+    pub fn arguments(&self) -> Vec<String> {
+        let mut arguments = Vec::new();
+        if self.play {
+            arguments.extend(["--mode".into(), "play".into()]);
+        }
+        if self.input != "desktop" {
+            arguments.extend(["--device".into(), self.input.into()]);
+        }
+        if self.play && self.inset != 58 {
+            arguments.extend(["--topbar-inset".into(), self.inset.to_string()]);
+        }
+        arguments
+    }
 }
 
 impl NativeOptions {
+    /// The canvas around the story target (`--margin`; 48 in the desktop app, 0 headless). A playing client's screen
+    /// has none: in play the story target is the whole screen, Roblox's top bar at its top
+    pub fn story_margin(&self) -> u32 {
+        if self.device.play {
+            0
+        } else {
+            self.margin.unwrap_or(if self.headless { 0 } else { 48 })
+        }
+    }
+
     pub fn resolve(mut self) -> Result<Self> {
         let cwd = std::env::current_dir().context("Reading current working directory")?;
         self.repo = absolute(&cwd, &self.repo);

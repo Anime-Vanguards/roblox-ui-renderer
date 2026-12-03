@@ -27,7 +27,7 @@ pub const ACCENT: Color32 = Color32::from_rgb(0x5B, 0x9B, 0xFF);
 /// The accent's fill behind selected rows and toggles that are on
 pub const ACCENT_FILL: Color32 = Color32::from_rgb(0x1F, 0x35, 0x5A);
 /// Text and outlines on the accent's fill
-const ACCENT_TEXT: Color32 = Color32::from_rgb(0xD6, 0xE6, 0xFF);
+pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xD6, 0xE6, 0xFF);
 pub const ERROR: Color32 = Color32::from_rgb(0xF2, 0x63, 0x66);
 /// The red's fill behind a failure
 pub const ERROR_FILL: Color32 = Color32::from_rgb(0x33, 0x1C, 0x1F);
