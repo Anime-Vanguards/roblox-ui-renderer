@@ -4748,6 +4748,81 @@ Stage("Far.TouchPinch connected")
     );
 }
 
+/// Touches that arrive between render steps (timed input, a script's touch after the render step), as the client's
+/// ("between": VirtualInputManager from Heartbeat): a gesture a finger's down or lift recognizes (a tap, a pinch's and a pan's
+/// End) fires before the next RenderStepped, in the window its TouchStarted / TouchEnded fired in. The Begin and Change
+/// lines are a move's and are left out: rur takes a move that arrives between frames at the next PreRender step, after
+/// RenderStepped, where the client takes it before (rur.md IN12e).
+#[test]
+fn touch_gestures_of_a_lift_between_frames_fire_before_the_render_step() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let client: Vec<String> =
+        touch_gesture_client("between").lines().filter(|line| !line.contains(" Begin ") && !line.contains(" Change ")).map(String::from).collect();
+    assert_eq!(client.len(), 11);
+    let source = r#"
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local R = 0
+local Lines = {}
+local function L(Text)
+	table.insert(Lines, R .. " " .. Text)
+end
+RunService.RenderStepped:Connect(function()
+	R += 1
+end)
+UIS.TouchStarted:Connect(function(io) L("start " .. io.Position.X) end)
+UIS.TouchEnded:Connect(function(io) L("end " .. io.Position.X) end)
+UIS.TouchTap:Connect(function(p) L("tap " .. #p) end)
+UIS.TouchPinch:Connect(function(_, s, _, st) L("pinch " .. st.Name .. " " .. string.format("%.4g", s)) end)
+UIS.TouchPan:Connect(function(_, t, _, st) L("pan " .. st.Name .. " " .. string.format("%g", t.X)) end)
+local function Frames(N)
+	for _ = 1, N do
+		StepDisplay(1 / 60)
+	end
+	Flush()
+end
+local KINDS = { [0] = "down", [1] = "move", [2] = "up" }
+-- a frame, then the events (the client's job: Heartbeat:Wait(), then VirtualInputManager)
+local function At(Events)
+	StepDisplay(1 / 60)
+	Flush()
+	for _, E in Events do
+		Dispatch({ type = KINDS[E[2]], x = E[3], y = E[4], button = 1, finger = E[1] })
+	end
+	Flush()
+end
+Frames(10)
+R = 0
+At({ { 1, 0, 100, 100 } })
+At({ { 1, 2, 100, 100 } })
+Frames(10)
+At({ { 1, 0, 300, 300 }, { 2, 0, 360, 300 } })
+for I = 1, 3 do
+	At({ { 1, 1, 300 - 10 * I, 300 }, { 2, 1, 360 + 10 * I, 300 } })
+end
+At({ { 1, 2, 270, 300 }, { 2, 2, 390, 300 } })
+Frames(10)
+At({ { 1, 0, 500, 300 } })
+for I = 1, 3 do
+	At({ { 1, 1, 500 + 20 * I, 300 } })
+end
+At({ { 1, 2, 560, 300 } })
+Frames(10)
+local Got = {}
+for _, Line in Lines do
+	if not string.find(Line, " Begin ") and not string.find(Line, " Change ") then
+		table.insert(Got, Line)
+	end
+end
+local Want = string.split([===[--@CLIENT@]===], "\n")
+if table.concat(Got, "\n") ~= table.concat(Want, "\n") then
+	error("rur:\n" .. table.concat(Got, "\n") .. "\nclient:\n" .. table.concat(Want, "\n"))
+end
+"#
+    .replace("--@CLIENT@", &client.join("\n"));
+    run(&lua, &engine, &source);
+}
+
 /// ScrollingEnabled false during a touch coast, in a 0.747 touch client (P6c E1 / E2): the coast ends in that frame
 /// (GetScrollVelocity reads 0) and stays ended when the frame is enabled again; a spring back is held instead (the
 /// replay test above has E3).

@@ -2845,7 +2845,10 @@ impl Input {
         if !self.pad.borrow().is_empty() {
             take_pad(&cx)?;
         }
-        Ok(())
+        // A finger that went down or lifted since the last PreRender step (timed input between frames, a script's touch
+        // after the render step) recognized its gestures then: a client takes such a touch at this frame's input step and
+        // fires them before RenderStepped, the frame its TouchStarted / TouchEnded handlers ran in
+        self.gestures.fire(&cx)
     }
 
     /// Per frame (PreRender, virtual time): presented poses, a touch screen's pending moves, smooth scrolling,
