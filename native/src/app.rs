@@ -8,7 +8,9 @@ use anyhow::{Context, Result};
 use egui::{Color32, TextureId, Vec2};
 use serde_json::{Value, json};
 
+mod capture;
 mod viewport_resize;
+use capture::Capture;
 use viewport_resize::ViewportResize;
 
 use crate::{
@@ -98,10 +100,13 @@ fn run_window(
     if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") {
         viewport = viewport.with_active(false);
     }
-    // RUR_TEST_SCREENSHOT: the window opens in the background, off the screen and out of the taskbar, and never
+    // Test captures (capture.rs): the window opens in the background, off the screen and out of the taskbar, and never
     // takes the focus
-    if std::env::var_os("RUR_TEST_SCREENSHOT").is_some_and(|path| !path.is_empty()) {
+    if Capture::active() {
         viewport = viewport.with_active(false).with_taskbar(false).with_position([-20000.0, 0.0]);
+        if let Some(size) = Capture::initial_size() {
+            viewport = viewport.with_inner_size(size);
+        }
     }
     let mut native_options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
@@ -210,23 +215,10 @@ pub struct NativeApp {
     frames: u64,
     /// `--actions` in the desktop app: timed input played into the preview once the story is shown
     replay: Option<DesktopReplay>,
-    /// RUR_TEST_SCREENSHOT=<png>: the window's own frame, saved once the stories and the story have settled
-    screenshot: Option<TestScreenshot>,
-}
-
-/// RUR_TEST_SCREENSHOT=<png>: once the story list and the story have settled for a second, the window's frame is
-/// saved there and the window closes. The picture comes from the app's own frame, never the screen.
-struct TestScreenshot {
-    path: PathBuf,
-    settled: Option<Instant>,
-    requested: bool,
-}
-
-impl TestScreenshot {
-    fn from_env() -> Option<Self> {
-        let path = std::env::var_os("RUR_TEST_SCREENSHOT").filter(|path| !path.is_empty())?;
-        Some(TestScreenshot { path: PathBuf::from(path), settled: None, requested: false })
-    }
+    /// Test captures of the window's own frames (RUR_TEST_SCREENSHOT, RUR_TEST_UI, RUR_TEST_RECORD: capture.rs)
+    capture: Option<Capture>,
+    /// Replies taken while a test script's fixed clock waits for the story's frame (the lockstep), applied first
+    held: std::collections::VecDeque<RuntimeEvent>,
 }
 
 /// Timed input events (a `--actions` file of {t, type, ...} live session events in canvas logical
@@ -370,7 +362,8 @@ impl NativeApp {
             restart,
             frames: 0,
             replay: None,
-            screenshot: TestScreenshot::from_env(),
+            capture: Capture::from_env(),
+            held: Default::default(),
         };
         if let Some(path) = app.options.actions.clone() {
             match DesktopReplay::load(&path) {
@@ -496,7 +489,7 @@ impl NativeApp {
         self.clipboard_echo = None;
         self.catalog.poll();
         loop {
-            let Some(event) = self.runtime.as_ref().and_then(RuntimeWorker::poll) else {
+            let Some(event) = self.held.pop_front().or_else(|| self.runtime.as_ref().and_then(RuntimeWorker::poll)) else {
                 break;
             };
             match event {
@@ -692,6 +685,8 @@ impl NativeApp {
         let now = Instant::now();
         let dt = if self.paused {
             0.0
+        } else if self.capture.as_ref().is_some_and(Capture::fixed) {
+            capture::FRAME
         } else {
             now.duration_since(self.last_request).as_secs_f64().min(0.25)
         };
@@ -832,34 +827,45 @@ impl NativeApp {
         ui.add_space(8.0);
     }
 
-    /// RUR_TEST_SCREENSHOT: asks for the window's frame once everything has settled for a second, saves it and closes
-    fn step_screenshot(&mut self, ctx: &egui::Context) {
-        let settled = !self.catalog.loading && !self.loading && self.assets.pending_count() == 0;
-        let Some(shot) = self.screenshot.as_mut() else {
-            return;
+    /// Test captures (capture.rs): the window's frames, the script's input and steps; true when a frame of a test
+    /// script's fixed clock was played
+    fn step_capture(&mut self, ctx: &egui::Context) -> bool {
+        let settled = !self.catalog.loading
+            && !self.loading
+            && self.assets.pending_count() == 0
+            && (self.options.story.is_none() || self.texture.is_some() || self.runtime_failed);
+        let Some(capture) = self.capture.as_mut() else {
+            return false;
         };
-        let image = ctx.input(|input| {
-            input.events.iter().find_map(|event| match event {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
-        if let Some(image) = image {
-            let rgba: Vec<u8> = image.pixels.iter().flat_map(|pixel| pixel.to_array()).collect();
-            match crate::story_render::write_png(&shot.path, &rgba, image.size[0] as u32, image.size[1] as u32) {
-                Ok(()) => eprintln!("rur-native: RUR_TEST_SCREENSHOT: saved {}", shot.path.display()),
-                Err(error) => eprintln!("rur-native: RUR_TEST_SCREENSHOT: {error:#}"),
+        let played = capture.step(ctx, settled);
+        for step in capture.take_app_steps() {
+            match step {
+                capture::AppStep::Png(path) => self.export_png_to(&path),
+                capture::AppStep::Other(step) => self.script_step(&step),
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(capture) = &self.capture {
+            capture.paint_pointer(ctx);
+        }
+        played
+    }
+
+    /// A test script's own step for the app (capture.rs RUR_TEST_UI)
+    fn script_step(&mut self, step: &Value) {
+        eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
+    }
+
+    /// While a test script runs on the fixed clock, waits for the reply to the frame in flight: the story moves on in
+    /// lockstep with the frames, however long they take to draw
+    fn lockstep(&mut self) {
+        if !self.capture.as_ref().is_some_and(Capture::fixed) || self.request_started.is_none() {
             return;
         }
-        if !settled {
-            shot.settled = None;
-        } else if !shot.requested && shot.settled.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1) {
-            shot.requested = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        if let Some(runtime) = &self.runtime {
+            if let Ok(event) = runtime.recv_timeout(Duration::from_secs(10)) {
+                self.held.push_back(event);
+            }
         }
-        ctx.request_repaint();
     }
 
     /// Feeds the desktop replay's due events (DesktopReplay); exports the trace when it has finished
@@ -899,11 +905,19 @@ impl NativeApp {
     }
 
     fn export_png(&mut self) {
+        let path = self.options.out.join("render.png");
+        self.export_png_to(&path);
+    }
+
+    /// The preview's pixels, as `rur-native render` writes them, to `path`
+    fn export_png_to(&mut self, path: &Path) {
         let result = (|| -> Result<PathBuf> {
             let (_, _, [width, height]) = self.texture.context("Open a story before exporting")?;
             let rgba = self.gpu.readback_png_rgba()?;
-            std::fs::create_dir_all(&self.options.out)?;
-            let path = self.options.out.join("render.png");
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let path = path.to_path_buf();
             image::save_buffer_with_format(
                 &path,
                 &rgba,
@@ -1186,6 +1200,12 @@ impl NativeApp {
 }
 
 impl eframe::App for NativeApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(capture) = self.capture.as_mut() {
+            capture.hook(raw_input);
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // MicroProfiler: record while its view is open and the profiler runs; one marker per frame
         crate::microprofile::set_enabled(self.show_micro && !self.profiler.is_paused());
@@ -1204,7 +1224,11 @@ impl NativeApp {
     fn update_frame(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let now = Instant::now();
         let frame_interval = now.duration_since(self.last_frame).as_secs_f64();
-        let dt = frame_interval.min(0.25);
+        // (a test script's fixed clock: a frame of it, or none while it holds for a recorded frame)
+        let dt = match &self.capture {
+            Some(capture) if capture.fixed() => if capture.holding() { 0.0 } else { capture::FRAME },
+            _ => frame_interval.min(0.25),
+        };
         self.last_frame = now;
         // eframe's CPU time for the previous display callback: its update, input and egui painting,
         // without egui-wgpu's surface acquire, queue submission and present
@@ -1243,6 +1267,7 @@ impl NativeApp {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F6)) {
             self.show_micro = !self.show_micro;
         }
+        self.lockstep();
         {
             let _scope = crate::microprofile::scope("Receive replies");
             let received = Instant::now();
@@ -1421,8 +1446,11 @@ impl NativeApp {
             }
         }
         self.step_replay(ctx);
-        self.step_screenshot(ctx);
-        self.request_frame();
+        let played = self.step_capture(ctx);
+        // (on a test script's fixed clock the story moves on a frame with each frame of the script, and only then)
+        if played || !self.capture.as_ref().is_some_and(Capture::fixed) {
+            self.request_frame();
+        }
         let scrolling = self
             .drawn_motion
             .as_ref()

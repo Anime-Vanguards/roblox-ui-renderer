@@ -381,7 +381,7 @@ fn hide_console(command: &mut Command) {
 
 /// The libx264 threads for a frame of `pixels`: about one per 0.4 megapixels, 2 to 8 (a UI crop is small;
 /// x264's default, one and a half per core, only wakes threads that wait)
-fn x264_threads(pixels: u64) -> u32 {
+pub(crate) fn x264_threads(pixels: u64) -> u32 {
     ((pixels as f64 / 400_000.0).ceil() as u32).clamp(2, 8)
 }
 
