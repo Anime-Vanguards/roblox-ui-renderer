@@ -566,6 +566,8 @@ fn text_bounds_round_up_to_whole_logical_pixels() {
     assert_eq!(printed, expected(plain, scaled, service), "{lines:#?}");
 }
 
+use crate::parity_record::{fixture, record, Miss};
+
 /// AutomaticSize with UIPadding and UISizeConstraint against a Roblox 0.747 client's rects
 /// (data/studio/whole/autosize-constraint.json): on an automatic axis the constraint bounds the content inside the
 /// padding offsets (MinSize 22 and 6 + 6 px of padding make a label holding 8 px of text 34 wide), MaxSize then caps
@@ -581,7 +583,7 @@ fn automatic_size_constraints_bound_the_content_inside_the_padding() {
         ("layout-autosize-constraint", include_str!("../../../../fixtures/layout-autosize-constraint.luau")),
         ("layout-autosize-constraint2", include_str!("../../../../fixtures/layout-autosize-constraint2.luau")),
     ];
-    let (mut compared, mut misses) = (0, Vec::new());
+    let (mut compared, mut misses, mut differ) = (0, Vec::new(), Vec::new());
     for (name, source) in fixtures {
         let script = format!(
             r#"
@@ -633,8 +635,10 @@ fn automatic_size_constraints_bound_the_content_inside_the_padding() {
                 continue;
             }
             misses.push(format!("{name} {path}: Studio {want:?}, ours {got:?}"));
+            differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
         }
     }
+    record("layout-autosize-constraint", compared, &differ);
     assert!(misses.is_empty(), "{} of {compared} rects differ from Studio's:\n{}", misses.len(), misses.join("\n"));
     assert!(compared > if fonts { 260 } else { 220 }, "only {compared} rects compared");
 }
@@ -700,7 +704,7 @@ fn automatic_frames_measure_against_their_own_size() {
         ("layout-autolist-scalepad", include_str!("../../../../fixtures/layout-autolist-scalepad.luau")),
         ("layout-autonested-scalepos", include_str!("../../../../fixtures/layout-autonested-scalepos.luau")),
     ];
-    let (mut compared, mut misses) = (0, Vec::new());
+    let (mut compared, mut misses, mut differ) = (0, Vec::new(), Vec::new());
     for (name, source) in fixtures {
         let ours = cell_rects(source, 1.5);
         for (path, want) in studio["fixtures"][name].as_object().unwrap() {
@@ -708,9 +712,11 @@ fn automatic_frames_measure_against_their_own_size() {
             compared += 1;
             if !(got.len() >= 4 && (0..4).all(|k| (want[k] - got[k]).abs() < 0.01)) {
                 misses.push(format!("{name} {path}: client {:?}, ours {got:?}", &want[..4]));
+                differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
             }
         }
     }
+    record("layout-autosize-measure", compared, &differ);
     assert!(misses.is_empty(), "{} of {compared} rects differ from the client's:\n{}", misses.len(), misses.join("\n"));
     assert!(compared > 560, "only {compared} rects compared");
 }
@@ -842,11 +848,12 @@ fn float32_known_read(name: &str, path: &str) -> bool {
 }
 
 /// Compares the float32 fixtures' rects and reads at device scale `scale` with the client's `studio` measurements; returns
-/// (rects compared, reads compared, misses).
-fn float32_compare(studio: &serde_json::Value, scale: f64) -> (usize, usize, Vec<String>) {
+/// (rects compared, reads compared, misses), and records every rect and read for the parity page as `id`, the known
+/// differences above among its misses.
+fn float32_compare(studio: &serde_json::Value, scale: f64, id: &str) -> (usize, usize, Vec<String>) {
     // (without Studio's fonts the automatic labels of layout-f32-lists, `H1_T`.., measure 0 px: CI checks the rest)
     let fonts = crate::engine::text::fonts::discover_content_root().is_some();
-    let (mut compared, mut misses, mut texts_compared) = (0, Vec::new(), 0);
+    let (mut compared, mut misses, mut texts_compared, mut differ) = (0, Vec::new(), 0, Vec::new());
     for (name, source, viewport) in FLOAT32_FIXTURES {
         let Some(expected) = studio["fixtures"].get(name) else { continue };
         let (rects, texts) = float32_rects_at(source, viewport, scale);
@@ -862,19 +869,33 @@ fn float32_compare(studio: &serde_json::Value, scale: f64) -> (usize, usize, Vec
             if (0..4).any(|k| parts[k] && want[k].to_bits() != got[k].to_bits()) {
                 misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
             }
+            if (0..4).any(|k| want[k].to_bits() != got[k].to_bits()) {
+                differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
+            }
         }
         for (path, want) in expected["texts"].as_object().unwrap() {
+            let got = texts.get(path).map(String::as_str).unwrap_or("");
+            let same = got == want.as_str().unwrap();
+            if !same {
+                differ.push(Miss::new(format!("{name} {path} (read)"), fixture(name)));
+            }
             if float32_known_read(name, path) {
                 continue;
             }
             texts_compared += 1;
-            let got = texts.get(path).map(String::as_str).unwrap_or("");
-            if got != want.as_str().unwrap() {
+            if !same {
                 misses.push(format!("{name} {path} at {scale}x: client reads {want}, ours {got}"));
             }
         }
     }
+    let read = expected_reads(studio);
+    record(id, compared + read, &differ);
     (compared, texts_compared, misses)
+}
+
+/// How many reads the float32 fixtures' `studio` measurements hold, the known ones included
+fn expected_reads(studio: &serde_json::Value) -> usize {
+    FLOAT32_FIXTURES.iter().filter_map(|(name, _, _)| studio["fixtures"].get(name)).map(|expected| expected["texts"].as_object().map_or(0, |texts| texts.len())).sum()
 }
 
 /// UIListLayout, UIGridLayout and a ScrollingFrame's canvas against a Roblox 0.747 client bit for bit (float32;
@@ -889,7 +910,7 @@ fn float32_compare(studio: &serde_json::Value, scale: f64) -> (usize, usize, Vec
 #[test]
 fn lists_grids_and_canvases_lay_out_in_a_clients_float32() {
     let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32.json")).expect("measurements");
-    let (compared, texts_compared, misses) = float32_compare(&studio, 1.5);
+    let (compared, texts_compared, misses) = float32_compare(&studio, 1.5, "layout-float32");
     assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
     assert!(compared >= 2400 && texts_compared >= 120, "only {compared} rects and {texts_compared} reads compared");
 }
@@ -902,7 +923,7 @@ fn lists_grids_and_canvases_lay_out_in_a_clients_float32() {
 #[test]
 fn canvas_children_size_against_the_frames_insets() {
     let studio: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/whole/layout-f32-1x.json")).expect("measurements");
-    let (compared, texts_compared, misses) = float32_compare(&studio, 1.0);
+    let (compared, texts_compared, misses) = float32_compare(&studio, 1.0, "layout-canvas-1x");
     assert!(misses.is_empty(), "{} of {compared} rects and {texts_compared} reads differ from the client's:\n{}", misses.len(), misses.join("\n"));
     assert!(compared >= 1100, "only {compared} rects compared");
 }
@@ -1088,7 +1109,7 @@ const ASPECT_KNOWN: [&str; 0] = [];
 #[test]
 fn aspect_constrained_automatic_frames_fit_their_base_size_first() {
     let studio = aspect_measured();
-    let (mut compared, mut misses, mut known) = (0, Vec::new(), 0);
+    let (mut compared, mut misses, mut known, mut differ) = (0, Vec::new(), 0, Vec::new());
     for (name, source) in ASPECT_FIXTURES {
         let ours = cell_rects(source, 1.5);
         let expected = studio["fixtures"][name].as_object().unwrap();
@@ -1101,6 +1122,9 @@ fn aspect_constrained_automatic_frames_fit_their_base_size_first() {
             let (want, got) = (rect_values(want), rect_values(&ours[path]));
             compared += 1;
             let same = got.len() >= 4 && (0..4).all(|k| (want[k] - got[k]).abs() < 0.01);
+            if !same {
+                differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
+            }
             if ASPECT_KNOWN.contains(&path.as_str()) {
                 assert!(!same, "{name} {path} now matches the client: take it out of ASPECT_KNOWN");
                 known += 1;
@@ -1109,6 +1133,7 @@ fn aspect_constrained_automatic_frames_fit_their_base_size_first() {
             }
         }
     }
+    record("layout-autosize-aspect", compared, &differ);
     assert!(misses.is_empty(), "{} of {compared} rects differ from the client's:\n{}", misses.len(), misses.join("\n"));
     assert_eq!(known, ASPECT_KNOWN.len());
     assert!(compared >= 615, "only {compared} rects compared");

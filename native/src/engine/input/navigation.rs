@@ -563,6 +563,7 @@ mod tests {
     /// pinned so a change to the model shows what it gains or loses.
     #[test]
     fn random_scenes_follow_the_client() {
+        const DATA: &str = "data/studio/navigation-random-scenes.json";
         const CODES: &str = "123456789abcdefghijklmnopqrstuvwxyz";
         let data: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/navigation-random-scenes.json")).expect("dataset");
         let (mut matched, mut total, mut misses) = (0, 0, Vec::new());
@@ -597,6 +598,8 @@ mod tests {
                 }
             }
         }
+        let differ: Vec<_> = misses.iter().map(|miss| crate::parity_record::Miss::new(miss.split(':').next().unwrap_or(miss), DATA)).collect();
+        crate::parity_record::record("navigation-buttons", total, &differ);
         assert!(total > 7000, "{total}");
         assert_eq!((matched, total), (MATCHED, TOTAL), "misses:\n{}", misses.join("\n"));
     }
@@ -699,6 +702,8 @@ mod tests {
                 }
             }
         }
+        let differ: Vec<_> = misses.iter().map(|miss| crate::parity_record::Miss::new(miss.split(':').next().unwrap_or(miss), "data/studio/navigation-stick-scenes.json")).collect();
+        crate::parity_record::record("navigation-stick", total, &differ);
         assert_eq!((matched, total), (STICK_MATCHED, STICK_TOTAL), "misses:\n{}", misses.join("\n"));
     }
 

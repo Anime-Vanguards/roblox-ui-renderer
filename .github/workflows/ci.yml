@@ -68,9 +68,35 @@ jobs:
       # This one cargo command also builds the library and rur-native (cargo builds a package's
       # binaries for its integration tests), so the library and its test binary compile side by side
       # instead of one after the other.
+      # RUR_PARITY_RECORDS: where the tests that compare with a client's captures write what they found, for the parity
+      # page (native/src/parity_record.rs)
       - name: Rust tests
         working-directory: native
+        env:
+          RUR_PARITY_RECORDS: ${{ runner.temp }}/parity-records
         run: cargo test --release --locked --lib --test image_math --test paint --test text_corpus -- --skip engine::input::tests::textbox_focus_caret_and_editing --skip render::gpu::tests::native_gpu_quad_alpha_texture_groups_and_clipped_glyph --skip render::gpu::tests::partial_redraws_match_whole_frames --skip render::image_records::tests::native_snapped_image_pixels_match_canonical_canvas --skip render::scene_draw::tests::a_turned_shapes_square_corner_has_hard_edges --skip render::gpu::tests::a_turned_glyph_layer_has_hard_edges --skip render::gpu::tests::a_straight_text_layer_blends_as_a_client_blends_text --skip render::scene_draw::tests::a_whole_turn_is_drawn_as_a_turned_quad --skip render::image_records::tests::a_turned_pixelated_strip_on_a_texel_boundary_takes_the_texel_above
+      # The parity page (tools/parity-page/README.md): what the parity tests above found, as parity.json and a static
+      # page, kept as the parity-page artifact that the pages job publishes from main.
+      - name: Build the parity page
+        if: ${{ !cancelled() }}
+        env:
+          SITE: ${{ runner.temp }}/parity-page
+        run: |
+          node --test tools/parity-page/test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/parity-page/collect.mjs --records "${{ runner.temp }}/parity-records" --out "${{ runner.temp }}/parity.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/parity-page/build.mjs --data "${{ runner.temp }}/parity.json" --out $env:SITE --site "https://${{ github.repository_owner }}.github.io"
+          exit $LASTEXITCODE
+      - name: Keep the parity page
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-page
+          path: ${{ runner.temp }}/parity-page
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
       # The plain release build of the default features. The test step built all of it already, so
       # this finds it fresh; it still builds whatever a failed test step left out.
       - name: Build
@@ -118,3 +144,33 @@ jobs:
           path: ${{ runner.temp }}/resource-figures
           retention-days: 90
           if-no-files-found: ignore
+
+  # The parity page (tools/parity-page/README.md) goes to GitHub Pages from main. This job only publishes the page
+  # the job above built: it checks out nothing and runs no code of the repository. It can't fail the run (Pages may
+  # not be enabled yet), and the repository variable PARITY_PAGE=off turns it off.
+  pages:
+    if: ${{ !cancelled() && !github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PARITY_PAGE != 'off' }}
+    needs: test
+    name: Publish the parity page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: parity-page
+          path: parity-page
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: parity-page
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

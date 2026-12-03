@@ -51,6 +51,9 @@ pub mod hints;
 pub mod rojo;
 pub mod term;
 pub mod paths;
+/// What the client-capture tests found, for the parity page (tools/parity-page)
+#[cfg(test)]
+pub(crate) mod parity_record;
 pub mod presentation;
 #[cfg(feature = "native")]
 pub mod process;
