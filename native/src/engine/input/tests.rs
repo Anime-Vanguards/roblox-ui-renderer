@@ -2056,7 +2056,9 @@ end
 local Arrow = Key("Down")
 assert(Arrow == "B00.Lost Down, B10.Gained Down, Gui.Changed false B00 B10, +Down true, -Down false", Arrow)
 local Right = Key("Right")
-assert(Right == "B10.Lost Right, B11.Gained Right, Gui.Changed false B10 B11, +Right true, -Right true", Right)
+-- (Right's release is the game's: P6 read it processed in a place whose default player scripts bind the arrow keys;
+-- R100-NAV p6kd, the same case in a place without them: unprocessed, like Down's)
+assert(Right == "B10.Lost Right, B11.Gained Right, Gui.Changed false B10 B11, +Right true, -Right false", Right)
 Key("W")
 Key("A")
 local Cleared = Key("ButtonSelect")
@@ -7048,7 +7050,8 @@ fn run_returning(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
 /// cursor is Hover, a press makes the hovered objects without a hovered descendant Press, leaving while held is Idle and
 /// coming back Press, a TextBox, an Active frame and a label take states as buttons do, Interactable false is
 /// NonInteractable under the cursor, a hidden object is Idle; the state styles apply in the frame the input arrives, and the
-/// session's first selection does not hold.
+/// session's first selection holds and shows Hover (f41-f43: R100-NAV's two sessions with the client's `--viewport`; the
+/// first captures, without one, dropped it).
 #[test]
 fn style_states_states_match_a_client() {
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
@@ -7284,9 +7287,11 @@ f39 TB.MouseLeave
 f39 TB.GuiState=Idle
 f39 TB.Styled bt=0
 f40 STATE away B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
-f41 B.GuiState=Idle
-f41 B.GuiState=Idle
-f42 STATE B selected B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
+f41 B.GuiState=Hover
+f41 B.Styled bt=0.25
+f42 STATE B selected B=Hover/bt0.25/b1 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
+f43 B.GuiState=Idle
+f43 B.Styled bt=0
 f44 STATE unselected B=Idle/bt0/b3 Fr=Idle/bt0/b3 C=Idle/bt0/b3 FA=Idle/bt0/b3 IB=NonInteractable/bt0.75/b1 TL=Idle/bt0/b3 TB=Idle/bt0/b3 Ctt=0
 f45 B.GuiState=NonInteractable
 f45 B.Styled bt=0.75
@@ -7395,9 +7400,10 @@ f20 S.GuiState=Enum.GuiState.Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// A keyboard-and-mouse client's selections (ree's st4_select2 case, two roblox-sim sessions with native mouse input that
-/// agree): the session's first one does not hold (SelectionGained, SelectionLost, two Changed "GuiState" reading Idle;
-/// SelectedObject nil), every later one holds and shows Hover, a frame or ten after a move, hovered or not
+/// A keyboard-and-mouse client's selections (ree's st4_select2 case, roblox-sim sessions with native mouse input and the
+/// client's `--viewport`, R100-NAV): every one holds and shows Hover, the session's first one 20 frames after a move too, a
+/// frame or ten after a move, hovered or not. (ST4b's captures, where the first did not hold, came from headless clients
+/// without a viewport, whose 1 x 1 camera drops it.)
 #[test]
 fn style_states_selection_match_a_client() {
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
@@ -7460,10 +7466,10 @@ return table.concat(finish(), "\n")
 "##;
     let client = r##"f19 -- the session's first selection, 20 frames after the last move
 f20 B.SelectionGained
-f20 B.SelectionLost
-f20 B.GuiState=Idle
-f20 B.GuiState=Idle
-f22 STATE B Idle Idle nil MouseMovement true true true true
+f20 B.GuiState=Hover
+f22 STATE B Hover Idle B MouseMovement true true true true
+f23 B.SelectionLost
+f23 B.GuiState=Idle
 f25 -- a move, then a selection the next frame
 f27 C.SelectionGained
 f27 C.GuiState=Hover
@@ -7485,10 +7491,11 @@ f55 C.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// The first selection is the session's, not a script's (ree's st4_select3 case run twice in one roblox-sim session, two
-/// sessions that agree): the first run's selection does not hold, the second's, the same code, holds and shows Hover
+/// A session's first selection holds like the next (ree's st4_select3 case run twice in one session): with the client's
+/// `--viewport` both runs' selections hold and show Hover (R100-NAV's F3 and st4b sel3 sessions). ST4b's first run did not
+/// hold because its headless client had no viewport (a 1 x 1 camera: F1, F4).
 #[test]
-fn style_states_first_selection_is_the_sessions() {
+fn style_states_first_selection_holds_like_the_next() {
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
     let case = r##"
 -- ST4b selection 3: a job that selects one button of its own ScreenGui; run twice in one session (is the drop per session?)
@@ -7511,17 +7518,12 @@ GuiService.SelectedObject = nil
 frames(3)
 return table.concat(finish(), "\n")
 "##;
-    let first = r##"f5 X.SelectionGained
-f5 X.SelectionLost
-f5 X.GuiState=Idle
-f5 X.GuiState=Idle
-f7 STATE Idle nil"##;
     let second = r##"f5 X.SelectionGained
 f5 X.GuiState=Hover
 f7 STATE Hover X
 f8 X.SelectionLost
 f8 X.GuiState=Idle"##;
-    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), first);
+    assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
 
@@ -8153,11 +8155,11 @@ CAS:UnbindAllActions()
 /// U01: with a button selected, which navigation inputs the bindings still get (the kit's stack2.luau, two 0.747 sessions): the
 /// selection takes the presses of the arrows, WASD, the D-pad and Thumbstick1, and ButtonSelect's when it acts; their releases but
 /// the D-pad's go on; KeypadEnter activates nothing; Thumbstick1 is processed only while the navigation holds it (a selection made
-/// and not cleared since), Thumbstick2 never. Not followed: a selected button's Left release, which these sessions (an InputAction
-/// bound to Left) read unprocessed and P6's (nothing bound) processed (backlog NAV-RELEASE-LEFT).
+/// and not cleared since), Thumbstick2 never. A selected button's Left release reads unprocessed and reaches the bindings, as
+/// R100-NAV measured for every arrow key and WASD.
 #[test]
 fn context_actions_meet_a_selection_as_in_a_client() {
-    let skip = ["selected none: Left up", "selected pass: Left up", "selected sink: Left up"];
+    let skip: [&str; 0] = [];
     let result = context_action_case_skipping(
         "stack2",
         &skip,
@@ -8283,10 +8285,9 @@ local VIM = {
 /// client's order, before SelectedObject's Changed; a moved selection cancels nothing; a script's clear lets them go and the
 /// next selection cancels again; a binding made during the selection gets no D-pad press; the destroyed selection moves to the
 /// other button with no Cancels, and the navigation keeps holding the stick and the D-pad (U04, SELECTION-DESTROY-RESELECT).
-/// Left out: Left's release, which these sessions read unprocessed and P6's processed (backlog NAV-RELEASE-LEFT).
 #[test]
 fn a_selections_start_cancels_the_navigation_bindings() {
-    let after_the_destroy = ["dropped: Left up"];
+    let after_the_destroy: [&str; 0] = [];
     let body = format!(
         "{NAV_KIT_SHIM}{}",
         r##"

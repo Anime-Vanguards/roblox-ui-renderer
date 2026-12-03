@@ -2710,11 +2710,15 @@ fn navigate_stick(cx: &Cx, x: f32, y: f32) -> LuaResult<()> {
     Ok(())
 }
 
-/// gameProcessed of a key's release with something selected (measured per key): true for the D-pad, the Left
-/// and Right arrows and ButtonA, false for the Up and Down arrows, WASD and ButtonSelect.
+/// gameProcessed of a key's release with something selected (measured per key): true for the D-pad and ButtonA, whose
+/// releases the bindings never get; false for the arrow keys, WASD and ButtonSelect, which go on to the bindings, whether
+/// the press moved the selection or found nothing there (R100-NAV rel, three 0.747 sessions: nothing, an InputAction, a
+/// passing and a sinking binding bound; a sinking binding makes the release processed). P6's nav_keys read the Left / Right
+/// releases processed because its place ran the default player scripts, which bind the arrow keys: the same case reads
+/// them unprocessed in a place without them (R100-NAV p6ka / p6kb against p6kd).
 fn navigation_release_processed(cx: &Cx, code_name: &str) -> bool {
     match code_name {
-        "DPadUp" | "DPadDown" | "DPadLeft" | "DPadRight" | "Left" | "Right" => navigating(cx),
+        "DPadUp" | "DPadDown" | "DPadLeft" | "DPadRight" => navigating(cx),
         "ButtonA" => cx.i.selected.get().is_some_and(|s| cx.alive(s)),
         _ => false,
     }
@@ -3487,47 +3491,28 @@ fn settle_selection(cx: &Cx) -> LuaResult<()> {
     select(cx, gui_service, target, "None", false)
 }
 
-/// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run is its own (measured in
-/// a 0.747 client, two sessions each; ST4b st4_select, st4_select2, st4_select3 with roblox-sim's native mouse input,
-/// st4_select3n without it): after the mouse's input (a click before it, or a move 20 frames before it) it does not hold
-/// ([`drop_first_selection`]); before any (a sim client without native input; rur's input is a real mouse's), it holds and
-/// shows Idle, with no Changed "GuiState" either way. Every later selection holds and shows Hover, in the same script or a
-/// later one (select-press measured it after keys). Whether it was such a first one.
+/// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run, made before the mouse
+/// sent any input, holds and shows Idle, with no Changed "GuiState" (ST4b st4_select3n, a sim client without native input;
+/// rur's input is a real mouse's). One made after the mouse's input holds and shows Hover like every later one (R100-NAV:
+/// st4_select2 and st_states again with the client's `--viewport`, two sessions; ST4b's captures, where it did not hold,
+/// came from headless clients without one, whose 1 x 1 camera dropped it, F1 / F3 / F4 sessions). Whether it was such a
+/// first one.
 fn first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) -> LuaResult<bool> {
     let i = cx.i;
     if i.selected_once.get() || !keyboard_and_mouse_play(cx) {
         return Ok(false);
     }
     if i.mouse_input.get() {
-        drop_first_selection(cx, gui_service, target);
-    } else {
-        i.quiet_selection.set(Some(target));
-        set_selected(cx, gui_service, Some(target), "None")?;
+        return Ok(false);
     }
+    i.quiet_selection.set(Some(target));
+    set_selected(cx, gui_service, Some(target), "None")?;
     Ok(true)
 }
 
 /// A play run on a keyboard-and-mouse device (`--device desktop`), where the measured selection rules hold
 fn keyboard_and_mouse_play(cx: &Cx) -> bool {
     !cx.engine.options.edit_mode() && cx.engine.options.profile.device.kind() == crate::engine::client_profile::DeviceKind::Desktop
-}
-
-/// A keyboard-and-mouse client's first selection after the mouse's input: SelectionGained, then SelectionLost, then Changed
-/// "GuiState" twice on the object, both reading Idle, and SelectedObject reads nil ([`first_selection`]). Not measured, chosen
-/// here: SelectedObject's Changed fires for both writes, no SelectionChanged.
-fn drop_first_selection(cx: &Cx, gui_service: InstanceId, target: InstanceId) {
-    let i = cx.i;
-    i.selected_once.set(true);
-    let way = cx.item("GuiNavigationDirection", "None");
-    cx.set(gui_service, i.n.SelectedObject, Value::Instance(target));
-    cx.fire(target, i.n.SelectionGained, vec![way.clone()]);
-    cx.set(gui_service, i.n.SelectedObject, Value::Nil);
-    cx.fire(target, i.n.SelectionLost, vec![way]);
-    // (Hover as it is selected, then its own state again: two Changed "GuiState", whose handlers read the second)
-    if i.interactable(&cx.engine.state.borrow(), target) {
-        cx.set(target, i.n.GuiState, cx.item("GuiState", "Hover"));
-    }
-    cx.update_state(target);
 }
 
 fn lowest_selectable(cx: &Cx, parent: InstanceId) -> Option<InstanceId> {
