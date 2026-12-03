@@ -481,6 +481,33 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
     })
 }
 
+/// The face of a family a Roblox client measures and draws a requested weight and style with (Studio 0.747, roblox-sim: all 18
+/// weights and styles of the 45 family files a client has, 810 of 810): the face asked for, else the family's Bold (700) from
+/// SemiBold up or its Regular (400) below, in the style asked, else in the other style. CSS's closest weight, which rur used,
+/// differs in 74 of the 810: SourceSansPro ExtraBold is Bold where the family has Black, Roboto ExtraLight is Regular where it
+/// has Thin, and a family without the style asked takes its Regular or Bold.
+fn client_face<'a>(faces: &'a [FamilyFace], requested: f64, style: &str) -> Option<&'a FamilyFace> {
+    let find = |weight: f64, same_style: bool| faces.iter().find(|face| face.weight == weight && (face.style == style) == same_style);
+    let fallback = if requested >= 600.0 { 700.0 } else { 400.0 };
+    find(requested, true).or_else(|| find(fallback, true)).or_else(|| find(fallback, false)).or_else(|| find(400.0, true)).or_else(|| find(400.0, false))
+}
+
+/// A family's faces in the order [`FontRegistry::get_face`] tries them: the one a client picks ([`client_face`]), then, for when
+/// it can't be read offline, the others by style and CSS weight distance.
+fn ranked<'a>(faces: &'a [FamilyFace], weight: f64, style: &str) -> Vec<&'a FamilyFace> {
+    let pick = client_face(faces, weight, style);
+    let mut candidates: Vec<&FamilyFace> = faces.iter().collect();
+    candidates.sort_by(|a, b| {
+        let picked = |face: &FamilyFace| if pick.is_some_and(|pick| std::ptr::eq(pick, face)) { 0 } else { 1 };
+        let style_a = if a.style == style { 0 } else { 1 };
+        let style_b = if b.style == style { 0 } else { 1 };
+        picked(a).cmp(&picked(b)).then(style_a.cmp(&style_b)).then_with(|| {
+            weight_distance(weight, a.weight).partial_cmp(&weight_distance(weight, b.weight)).unwrap_or(std::cmp::Ordering::Equal)
+        })
+    });
+    candidates
+}
+
 /// CSS-style closeness of a candidate weight to the requested one.
 fn weight_distance(requested: f64, candidate: f64) -> f64 {
     if candidate == requested {
@@ -711,8 +738,8 @@ impl FontRegistry {
         id
     }
 
-    /// `Fonts.GetFace`: the closest face of a family (style first, then CSS weight distance), else
-    /// Source Sans Pro Regular; None, with the family in [`Self::unavailable`], when neither can be read.
+    /// `Fonts.GetFace`: the face of a family a client picks ([`client_face`]), else Source Sans Pro Regular; None, with the
+    /// family in [`Self::unavailable`], when neither can be read.
     pub fn get_face(&mut self, family: &str, weight: f64, style: &str) -> Option<FaceId> {
         let key = (family.to_string(), weight.to_bits(), style.to_string());
         if let Some(cached) = self.face_cache.get(&key) {
@@ -720,14 +747,7 @@ impl FontRegistry {
         }
         let mut result = None;
         if let Some(data) = self.load_family(family) {
-            let mut candidates: Vec<&FamilyFace> = data.faces.iter().collect();
-            candidates.sort_by(|a, b| {
-                let style_a = if a.style == style { 0 } else { 1 };
-                let style_b = if b.style == style { 0 } else { 1 };
-                style_a.cmp(&style_b).then_with(|| {
-                    weight_distance(weight, a.weight).partial_cmp(&weight_distance(weight, b.weight)).unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
+            let candidates = ranked(&data.faces, weight, style);
             for (index, candidate) in candidates.iter().enumerate() {
                 let Some(path) = self.resolve_uri(&candidate.asset_id) else {
                     continue;
@@ -835,6 +855,40 @@ fn font_asset(uri: &str) -> Option<AssetRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The face a Roblox client measures a weight and style with (Studio 0.747, roblox-sim, 2026-12-03: the face each of the 810
+    /// weights and styles of the 45 family files a client has measures as): the one asked for, else Bold from SemiBold up and
+    /// Regular below, in the style asked, else in the other. The families' own face lists (content/fonts/families).
+    #[test]
+    fn a_weight_a_family_lacks_is_its_bold_or_regular() {
+        let family = |faces: &[(f64, &str)]| -> Vec<FamilyFace> {
+            faces.iter().map(|&(weight, style)| FamilyFace { name: String::new(), weight, style: style.into(), asset_id: String::new() }).collect()
+        };
+        let pick = |faces: &[FamilyFace], weight: f64, style: &str| {
+            let first = ranked(faces, weight, style)[0];
+            (first.weight, first.style.clone())
+        };
+        let source_sans = family(&[
+            (200.0, "normal"), (200.0, "italic"), (300.0, "normal"), (300.0, "italic"), (400.0, "normal"), (400.0, "italic"),
+            (600.0, "normal"), (600.0, "italic"), (700.0, "normal"), (700.0, "italic"), (900.0, "normal"), (900.0, "italic"),
+        ]);
+        assert_eq!(pick(&source_sans, 800.0, "normal"), (700.0, "normal".into()), "ExtraBold: Bold, not Black");
+        assert_eq!(pick(&source_sans, 100.0, "normal"), (400.0, "normal".into()), "Thin: Regular, not ExtraLight");
+        assert_eq!(pick(&source_sans, 500.0, "italic"), (400.0, "italic".into()));
+        assert_eq!(pick(&source_sans, 900.0, "italic"), (900.0, "italic".into()));
+        let roboto = family(&[
+            (100.0, "normal"), (100.0, "italic"), (300.0, "normal"), (300.0, "italic"), (400.0, "normal"), (400.0, "italic"),
+            (500.0, "normal"), (500.0, "italic"), (700.0, "normal"), (700.0, "italic"), (900.0, "normal"), (900.0, "italic"),
+        ]);
+        assert_eq!(pick(&roboto, 200.0, "normal"), (400.0, "normal".into()), "ExtraLight: Regular, not Thin or Light");
+        assert_eq!(pick(&roboto, 600.0, "normal"), (700.0, "normal".into()));
+        let grenze = family(&[(100.0, "normal"), (200.0, "normal"), (300.0, "normal"), (400.0, "normal"), (500.0, "normal"), (600.0, "normal"), (700.0, "normal"), (800.0, "normal"), (900.0, "normal")]);
+        assert_eq!(pick(&grenze, 600.0, "italic"), (700.0, "normal".into()), "no italic: Bold, not SemiBold");
+        assert_eq!(pick(&grenze, 100.0, "italic"), (400.0, "normal".into()), "no italic: Regular, not Thin");
+        assert_eq!(pick(&grenze, 600.0, "normal"), (600.0, "normal".into()));
+        let builder_sans = family(&[(100.0, "normal"), (300.0, "normal"), (400.0, "normal"), (500.0, "normal"), (600.0, "normal"), (700.0, "normal"), (800.0, "normal")]);
+        assert_eq!(pick(&builder_sans, 800.0, "italic"), (700.0, "normal".into()), "no italic: Bold, though the family has ExtraBold");
+    }
 
     /// A pinned family or face is its own cache file, and a missing one is reported as the content id
     /// download.rs fetch_fonts downloads
