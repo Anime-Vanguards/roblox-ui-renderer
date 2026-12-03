@@ -1,6 +1,6 @@
 # Desktop storybook (`rur native`)
 
-The desktop storybook runs stories interactively in-process on a live GPU window—with searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, and a built-in frame-time profiler.
+The desktop storybook runs stories interactively in-process on a live GPU window—with searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, and a built-in frame-time profiler.
 
 ## Launching
 
@@ -16,9 +16,36 @@ rur-native path/to/project
 
 The **Stories** panel lists stories across every place in the project, notes which project file was mounted, warns about missing Rojo `$path`s, and reports if discovery hits safety limits (e.g., an accidentally huge folder). If a story errors or hangs in `WaitForChild`, the preview banner displays the error alongside any project-file [hint](projects.md#rojo-projects-and-explicit-mounts).
 
-The status bar names what the story draws without: a `StyleLink` that styles nothing (no `StyleSheet`, or one that is not in the DataModel, as when the project file does not mount the sheet), and how many images failed to load; hover it for each one and why.
+The status bar names the open story and what it draws without: a `StyleLink` that styles nothing (no `StyleSheet`, or one that is not in the DataModel, as when the project file does not mount the sheet), and how many images failed to load; hover it for each one and why.
 
 Drag the preview borders to resize the viewport. Control changes update live without remounting the story. Mouse wheel scrolling predicts at display refresh rate between engine ticks using Studio's measured scroll spring.
+
+The top bar holds the **Device** control, **Fit** (the preview fitted to the window, else at its own size with scroll bars) and **Inspect**; then **Reload**, **Pause**, **Export** (the preview as a PNG, the profiler's trace) and **View** (the profiler panel, and the MicroProfiler, `Ctrl+F6`). `Ctrl+P` pauses the profiler. The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
+
+## Devices and screen sizes
+
+The **Device** control runs the story as `rur render` does with the same options, so you can check UI at a phone's size and see what Roblox's own UI covers:
+
+| Setting | Choices | `rur render` option |
+|---|---|---|
+| Mode | **Edit** (Studio's edit viewport, as UI Labs mounts a story) or **Play** (a playing client: the story in the local player's `PlayerGui`, Roblox's top bar and player list drawn over it, [Roblox's own GUI](render.md#robloxs-own-gui)) | `--mode edit\|play` |
+| Input | Desktop, Touch or Gamepad (`UserInputService`'s device; touch hides the player list, gamepad the menu button) | `--device` |
+| Top bar inset | The top bar's inset in Play, 58 px as on a client; `0` shows a client without it | `--topbar-inset` |
+| Screen | Phone, portrait (390 × 844 at 3×) and landscape (844 × 390 at 3×), Tablet (1180 × 820 at 2×), Desktop (1920 × 1080 at 1×), Console (1920 × 1080 at 1×, a gamepad), or a custom size and scale | `--viewport`, `--scale` |
+
+A choice applies at once: the story opens again with its controls as they were. Picking a screen (or Apply for a custom size) also closes the panel; Mode, Input and Top bar inset keep it open. A screen also picks its input (a phone or tablet is touch, the console a gamepad), which you can change after. In Play the story fills the screen with no canvas around it, as in `rur render`; in Edit the canvas keeps its margin (`--margin`, 48 px). The settings last until you close the app; there is no command-line flag for them.
+
+The preview is then the picture `rur render` draws: for example Play, Touch and Phone, landscape draw what `rur render --story <file> --mode play --device touch --viewport 844x390 --scale 3` writes to `render.png`, pixel for pixel (and Edit what it writes with `--margin 48`).
+
+## Inspecting elements
+
+Turn on **Inspect** to check sizes and alignment:
+
+- **Hover** the preview: the GuiObject under the pointer is outlined, with its name and size above it. It is the topmost object the engine's hit order gives as the last frame drew it (what `GetGuiObjectsAtPosition` answers; Roblox's own top bar and player list are above the story, as for input). **Scroll** to step down to the objects below it, and back up: a transparent frame laid over a whole window is often the topmost. The panel says which of how many it is.
+- The right panel shows its **name, class and path**, its **AbsolutePosition** and its **AbsoluteSize**, in logical (GUI) pixels.
+- **Click** an element to pin it, and click it again (or **Unpin**) to let it go. With one pinned, hovering another draws **rulers** between their edges with the distances in pixels: across the gap where they are apart, else between their left and right (top and bottom) edges, as a browser's dev tools do.
+
+While Inspect is on, the pointer's moves, clicks and wheel don't reach the story; the keyboard still does. The inspector reads what the last frame laid out without running the story's getters, so it changes nothing the story can see; turned off, it costs nothing.
 
 ## Replaying input (`--actions`)
 
