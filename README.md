@@ -1,6 +1,6 @@
 # rur — Offline Renderer for Roblox UI
 
-`rur` runs Roblox UI code outside Roblox—supporting UI Labs, Flipbook, Vide, React/Roact, and Fusion stories, raw Luau modules, saved `.rbxm`/`.rbxmx` trees, and test fixtures—inside an emulated engine, lays it out to match Roblox Studio, and renders it at Studio's device scale.
+`rur` runs Roblox UI code in an emulated engine outside Roblox, lays it out to match Roblox Studio, and renders it at Studio's device scale. It supports UI Labs, Flipbook, Vide, React/Roact, and Fusion stories, raw Luau modules, saved `.rbxm`/`.rbxmx` trees, and test fixtures.
 
 All layout and compositing rules are calibrated against lossless Roblox Studio captures and numeric dumps, so humans and coding agents can preview, test, and debug UI without opening Studio.
 
@@ -34,7 +34,7 @@ The desktop storybook (`rur native`): browse project stories, interact with mous
 - **Interactive desktop storybook & WebAssembly build** — Preview stories live with pointer/keyboard input, reactive controls, and a built-in profiler on desktop (`rur native`) or in the browser (Wasm).
 - **Animation & before/after diffs (`rur sequence`, `rur diff`)** — Replay timed input scripts, export frame-by-frame PNGs, layout traces, and MP4 videos, or compare a story at any Git commit against your working tree.
 - **Studio parity checks (`rur compare`)** — Capture the same story in Roblox Studio and diff both layout rects and pixels side by side.
-- **Text-first inspection (`inspect`)** — Query the laid-out tree, hit-test coordinates, generate zoomed crops, and diff two renders—built for fast human and agent debugging.
+- **Text-first inspection (`inspect`)** — Query the laid-out tree, hit-test coordinates, generate zoomed crops, and diff two renders. It is built so humans and agents can debug quickly.
 
 ## Quick start
 
@@ -62,7 +62,7 @@ rur-native diff --git-ref HEAD --story src/Button.story.luau                   #
 
 What works out of the box with a release binary:
 - **Rojo & Wally auto-detection:** Run inside a Rojo project folder and `rur-native` automatically mounts `default.project.json` (or the sole `*.project.json`), or pass `--rojo <file>` ([docs/projects.md](docs/projects.md#rojo-projects-and-explicit-mounts)).
-- **Story frameworks:** UI Labs and [Flipbook](docs/stories.md#flipbook-stories-and-storybooks) stories (React, Roact, Fusion, Vide) work out of the box.
+- **Story frameworks:** UI Labs and [Flipbook](docs/stories.md#flipbook-stories-and-storybooks) stories (React, Roact, Fusion, Vide) work without extra setup.
 - **Assets & 3D viewports:** Reads built-in fonts and textures from your local Roblox Studio install, downloads uncached assets and cloud fonts automatically, and renders `ViewportFrame` 3D content via [ror](docs/viewports.md) if installed. PNG renders and the storybook require a GPU driver.
 - **Bug reports:** If stories fail, run `rur-native debug-report` to generate a shareable diagnostic summary ([docs/setup.md](docs/setup.md#when-stories-fail-rur-native-debug-report)).
 
@@ -70,7 +70,7 @@ See [docs/setup.md](docs/setup.md#release-binaries) for supported platforms, sta
 
 ### Option 2: Build from source (Node CLI + native binary)
 
-Required for the Node CLI (`cli/rur.mjs`), Studio comparison tools, or contributing. Needs **Rust 1.90+** with a C++ toolchain, **Node 18+**, and a **Roblox Studio install** (for fonts and `rbxasset://` textures; `rur` ships none). See [docs/setup.md](docs/setup.md).
+Build from source to use the Node CLI (`cli/rur.mjs`) or the Studio comparison tools, or to contribute. You need **Rust 1.90+** with a C++ toolchain, **Node 18+**, and a **Roblox Studio install** (for fonts and `rbxasset://` textures; `rur` ships none). See [docs/setup.md](docs/setup.md).
 
 ```powershell
 git clone https://github.com/Anime-Vanguards/roblox-ui-renderer
@@ -103,7 +103,7 @@ Current limitations:
 - **Minor pixel differences:** Small sub-pixel edge differences remain on color emoji edges, single pixels at thin `Path2D` corners, rotated image edges within 0.01 px of a pixel center, single pixels of some minified semi-transparent textures (3 to 4 levels), and color steps on rotated `UIGradient`s.
 - **Text rendering modes:** Roblox switches between whole-pixel and quarter-pixel text via a server flag. `rur` implements both and defaults to production's current whole-pixel mode (`--text-subpixel on` selects quarter-pixel; see [docs/text.md](docs/text.md#text-modes)).
 - **Blurred text `UIShadow`:** `UIShadow` with `Mode = Text` and `BlurRadius > 0` glows from each glyph's distance field as Studio 0.747 does (color emoji in their own colors, underlines and strikethroughs too). Two differences remain: in quarter-pixel text mode a glyph's glow can sit a pixel off, and at device scale 3 a glow one pixel wide (`BlurRadius` 1) rounds the corners of glyphs a little more in Studio. `Inset`, `ShowBehindParent`, and unblurred text shadows match exactly.
-- **Partial story runs:** Stories relying on Studio-only instances, yielding mounts, or unemulated services run as far as they can; `rur sweep` classifies these separately from renderer bugs.
+- **Partial story runs:** Stories that rely on Studio-only instances or unemulated services, or that yield while mounting, run as far as they can; `rur sweep` classifies these separately from renderer bugs.
 
 ## Contributing, security, and license
 

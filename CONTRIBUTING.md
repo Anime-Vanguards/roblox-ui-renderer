@@ -13,7 +13,7 @@ Open pull requests here as usual. Once approved, a maintainer imports the change
 - **Small fixes** (typos, clear bugs with a test): open a PR directly.
 - **Larger changes** (new features, CLI flags, behavior changes, refactors): open an issue first to agree on the design before writing code.
 - **Visual differences from Studio:** use the "Looks different from Studio" issue template with side-by-side Studio output ([Measuring against Studio](#measuring-against-studio)).
-- **Security issues:** never file publicly—follow [SECURITY.md](SECURITY.md).
+- **Security issues:** never file them publicly; follow [SECURITY.md](SECURITY.md).
 
 Search existing issues before opening a duplicate.
 
@@ -38,9 +38,9 @@ cd native; cargo test --release; cd ..   # Rust engine, renderer, and glyph test
 
 The core engine lives in [roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator), pinned by commit in `native/Cargo.toml`. When editing both repositories together, run `node tools/emulator.mjs link` to build against a sibling checkout.
 
-`npm test` checks engine output against digests in `tools/engine/golden.json`. Because text metrics depend on the exact Studio version's fonts (`fonts.studio` in `golden.json`), a few text entries may differ on another Studio build—mention that in your PR instead of re-recording goldens. See [docs/testing.md](docs/testing.md) for per-suite requirements.
+`npm test` checks engine output against digests in `tools/engine/golden.json`. Because text metrics depend on the exact Studio version's fonts (`fonts.studio` in `golden.json`), a few text entries may differ on another Studio build. Mention that in your PR instead of re-recording goldens. See [docs/testing.md](docs/testing.md) for per-suite requirements.
 
-Note: Code comments occasionally reference private lab notes (`notes/*.md`). Those notes are not published; `docs/` summarizes every rule they established.
+Code comments occasionally reference private lab notes (`notes/*.md`). Those notes are not published; `docs/` summarizes every rule they established.
 
 ## Pull request guidelines
 
@@ -77,7 +77,7 @@ AI tools are welcome—the maintainers use them too—with four rules:
 
 ## Review process
 
-Issues and PRs receive an initial automated triage/review (usually within an hour), escalating to a maintainer when needed. For bugs or feature requests filed as issues, maintainers handle the implementation directly—you don't need to submit a PR.
+Issues and PRs first get an automated triage/review (usually within an hour), which passes them to a maintainer when needed. Maintainers implement bugs and feature requests filed as issues themselves, so you don't need to submit a PR.
 
 PRs are screened for security first, then reviewed for quality and fit. Push requested fixes to the same PR branch for re-review. Changes to build scripts, CI, dependencies, or agent instructions always require maintainer sign-off.
 
