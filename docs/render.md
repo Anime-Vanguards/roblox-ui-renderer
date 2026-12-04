@@ -71,7 +71,7 @@ For details on the background render service, kept runs, `--no-service`, and `--
 node cli/rur.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop Stage
 ```
 
-Mounts the story once and captures frames at `from + i / fps`. Whenever `fps` divides 60, frame `i` is pixel-identical to `rur render --time <t>`.
+`rur sequence` mounts the story once and captures frames at `from + i / fps`. Whenever `fps` divides 60, frame `i` is pixel-identical to `rur render --time <t>`.
 
 - **Range:** `--from` plus `--to` (exclusive), `--frames N`, or `--duration S` (default 1 s); `--fps` (default 60).
 - **Cropping & options:** `--crop <node>` (bounding box on frame 0, rounded to even dimensions for video) or `--crop x,y,w,h`; `--pad px`; `--actions`; `--cursor` (draw the platform's default cursor at scripted pointer positions with hover, text, drag and click states at the device scale; off by default); `--no-png`; `--no-video`; `--scenes` (save every frame's `scene.json`); `--cost` (write per-frame deterministic `cost.json`, [cost.md](cost.md)).
@@ -83,8 +83,8 @@ Use `--rojo <file.project.json>` or repeatable `--mount Service/Name=<dir|file>`
 
 ## Git ref renders and before/after diffs (`--git-ref`, `rur diff`)
 
-- **`--git-ref <ref>`:** Extracts project roots, Rojo `$path`s, `--mount` sources, and the story from `<ref>` into `<state dir>/git-refs/` using a temporary Git index (with `core.longpaths` on Windows), leaving your working tree and index untouched. Files missing at `<ref>` (e.g., newly added stories or gitignored Wally `Packages/`) fall back to the working tree with a stderr note. Requires `git` on `PATH` (`native/src/gitref.rs`).
-- **`rur diff --git-ref <ref> --story <file>` (`rur-native diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes, printing summaries, up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
+- **`--git-ref <ref>`:** Extracts project roots, Rojo `$path`s, `--mount` sources, and the story from `<ref>` into `<state dir>/git-refs/` using a temporary Git index (with `core.longpaths` on Windows). Your working tree and index are left untouched. Files missing at `<ref>` (e.g., newly added stories or gitignored Wally `Packages/`) fall back to the working tree with a stderr note. Requires `git` on `PATH` (`native/src/gitref.rs`).
+- **`rur diff --git-ref <ref> --story <file>` (`rur-native diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes. It prints summaries and up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and writes pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
 
 ## Plugin UIs (`--plugin`)
 
@@ -112,7 +112,7 @@ and 1.5:
 
 Without the attribute (or with another value) a `ScreenGui` is a `ScreenGui`. The scene's layer for such a `ScreenGui`
 names its kind (`"world": "BillboardGui"`), and the render service's summary counts them (`worldGuis`, when there are
-any), so a caller can tell an older rur, which draws them as `ScreenGui`s.
+any), so a caller can recognize an older rur, which draws them as `ScreenGui`s.
 
 ```lua
 local screen = Instance.new("ScreenGui")
@@ -127,7 +127,7 @@ A loopback run (`--mode play --run-context loopback`) can hold several players: 
 - **Actions:** one `--actions` timeline, its clock the server's from the join, drives every client. An action's `client` (a user id) names the client it goes to; without it, the first. Actions at the same `t` go in list order. A click, drag or wheel at a `node` finds the node in that client's own layout, and every move, down, wheel and up it becomes goes to that client. Two clients' input is separate: a press held on one lasts through another's click.
 - **The picture:** `render.png` and `scene.json` show one client's screen, `--render-client <userId>`'s (default: the first). The first client's screen is the story, with `--all-layers` as ever; another client's is every enabled `ScreenGui` of its `PlayerGui` and `CoreGui`, laid out at its own viewport. To check two screens, render twice with the same arguments, each with its own `--render-client` and `--out`.
 - **Output:** `diagnostics.output` holds every side's lines in the order they were written, each client's with `"side": "client"` and its `"userId"`, the server's with `"side": "server"`. The summary's lines and `--verbose` start with `[client <userId>]` or `[server]`.
-- **Failures:** a harness entry that fails on any side, after a yield too, fails the render (`status` `error`, exit code `2`), as does a captured client that has left (`Context.Leave`). An action sent to a client that has left fails the run at its end, as an action whose node isn't found does. A `--render-client` or `client` id that no client of the run has is refused before anything runs, naming the option or action, the id and the run's clients; both need a loopback run. A client that can't start fails the run with its roster place and id, and a join the server's harness holds for 600 frames fails it too.
+- **Failures:** a harness entry that fails on any side, after a yield too, fails the render (`status` `error`, exit code `2`), as does a captured client that has left (`Context.Leave`). An action sent to a client that has left fails the run at its end, as an action whose node isn't found does. A `--render-client` or `client` id that no client of the run has is an error before anything runs, and the error names the option or action, the id and the run's clients; both need a loopback run. A client that can't start fails the run with its roster place and id, and a join the server's harness holds for 600 frames fails it too.
 - **Not covered:** `rur compare` refuses a roster of several clients (its Studio or sim capture is one client's); live sessions (`--session`) and `rur sequence` take one client. The render service runs each such render in a VM of its own.
 - **One client:** a run without a roster, or with a roster of one, renders exactly as before: no `side` or `userId` in its output, and its harness's `Client` doesn't run.
 
@@ -179,7 +179,7 @@ A game changes them the way it does in a client:
 - What moves moves as in a client, frame by frame: the Unibar narrowing or widening after chat changes (from where it is when
   chat changes again), the player list sliding in by its width when it is shown again, the flash fading in and out (a further
   hit does not restart it while it fades in), the buttons' highlights. A call in a
-  `Heartbeat` handler or after a `task.wait` shows from the next frame, as in a client; one in `PreSimulation` in its own.
+  `Heartbeat` handler or after a `task.wait` shows from the next frame, as in a client; one in `PreSimulation` shows in its own frame.
 - `ScreenGui`s of the game draw under all of it, whatever their `DisplayOrder` (Roblox draws its own GUI in the `CoreGui`
   pass). A `ScreenGui` with `ScreenInsets` `CoreUISafeInsets` (the default) is laid out below the 58 px inset.
 
@@ -200,7 +200,7 @@ device's thumbstick and jump button, Roblox's chat window, and the menu a click 
 node cli/rur.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 ```
 
-Renders every story in the project in `--jobs` worker processes (`rur-native render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `rur-native render` process of its own instead. Writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
+`rur sweep` renders every story in the project in `--jobs` worker processes (`rur-native render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `rur-native render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
 
 **Sweep options:**
 - `--filter a|b`: render only stories whose path matches any pipe-separated substring.
@@ -221,7 +221,7 @@ A caller should read the headline or `report.json` whenever stdout has one: exit
 
 ## Recording 3D scenes (`rur record`)
 
-`rur record` runs a Luau harness in play mode using the emulator's 3D recorder (`ree record`; see [ree's CLI docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md)) with `rur`'s project setup, producing `scene.rbxm`, `playback.json`, `events.json`, `camera.json`, and `summary.json` ready for [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer).
+`rur record` runs a Luau harness in play mode using the emulator's 3D recorder (`ree record`; see [ree's CLI docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md)) with `rur`'s project setup. It produces `scene.rbxm`, `playback.json`, `events.json`, `camera.json`, and `summary.json`, ready for [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer).
 
 ```powershell
 node cli/rur.mjs record --harness path/to/Harness.luau --seconds 3 --fps 60 --out out/record/demo --context '{"Scenario":"rain"}'
