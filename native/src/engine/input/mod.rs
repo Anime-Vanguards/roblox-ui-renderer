@@ -95,6 +95,7 @@ names!(
     MinDragAngle, MaxDragAngle, DragRotation, TouchStarted, TouchMoved, TouchEnded, AutomaticSize,
     SelectionChanged, GuiNavigationEnabled, AutoSelectGuiEnabled, ElasticBehavior, GetButton, TouchControlsEnabled,
     ModalEnabled, TouchTap, TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe, TouchDrag,
+    PointerAction, MouseBehavior, MouseDeltaSensitivity,
 );
 
 macro_rules! classes {
@@ -125,10 +126,16 @@ struct Mouse {
     inside: bool,
     /// True once any pointer event positioned the cursor inside the viewport, until `leave`.
     positioned: bool,
-    last_move_delta: (f32, f32),
     processed_x: f64,
     processed_y: f64,
     pending: bool,
+    /// Relative motion (a `move` of `dx`, `dy`: a mouse the window locks) waiting for the frame's input phase
+    relative: (f64, f64),
+    relative_pending: bool,
+    /// The frame's motion while UserInputService.MouseBehavior locks the mouse (GetMouseDelta)
+    frame_delta: (f32, f32),
+    /// Whether MouseBehavior was LockCenter at the last input step (`locked_motion`)
+    centred: bool,
 }
 
 /// Cursor appearance for `rur sequence --cursor`, derived from the device and the UI under the pointer.
@@ -231,6 +238,13 @@ const HIT_DIRECT: &[&str] = &[
     "ClipsDescendants", "Visible", "CornerRadius", "TopLeftRadius", "TopRightRadius", "BottomRightRadius",
     "BottomLeftRadius",
 ];
+
+/// A draw order the hit tests walk (`hit_order`, `drawn`)
+type Order = Rc<Vec<hit::Entry>>;
+/// A cached order and the two orders it was made of (`merged`, `drawn_fresh`)
+type OrderMade = (Order, Order, Order);
+/// Hovered objects and the roots they were reached under (`hovered`)
+type Pairs = Vec<(InstanceId, InstanceId)>;
 
 pub struct Input {
     reflection: std::sync::Arc<Reflection>,
@@ -337,12 +351,12 @@ pub struct Input {
     /// tests where they lie now (`laid_out`)
     fresh: RefCell<FxHashSet<InstanceId>>,
     /// `hit_order`'s last answer and the live and drawn orders it was made of
-    merged: RefCell<Option<(Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>)>>,
+    merged: RefCell<Option<OrderMade>>,
     /// `drawn_order`'s last fresh-patched answer and the drawn and live orders it was made of
-    drawn_fresh: RefCell<Option<(Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>, Rc<Vec<hit::Entry>>)>>,
+    drawn_fresh: RefCell<Option<OrderMade>>,
     hits_asked: Cell<bool>,
     /// The previous Hit.At query (draw order, point): the Luau same-point cache's hit counter
-    hit_last: RefCell<Option<(Rc<Vec<hit::Entry>>, f64, f64)>>,
+    hit_last: RefCell<Option<(Order, f64, f64)>>,
     pub(crate) scroll: scrolling::Scroll,
     pub(crate) text: textbox::TextState,
     /// The Draggable objects' drags, topmost first, and the UIDragDetector's (both when a press reaches both: measured, T2)
@@ -371,6 +385,9 @@ pub struct Input {
     /// The gamepad's buttons and sticks since the last input step, one slot per input object in the order each first came:
     /// a client takes them at its input step, after the keyboard and the mouse (`queue_pad`, `take_pad`)
     pad: RefCell<Vec<(String, Vec<Json>)>>,
+    /// A playing client's wheel PointerActions (notches, processed), waiting for the frame's point after the render-step bindings
+    /// (`wheel`, `fire_pointer_actions`)
+    pointer_actions: RefCell<Vec<(f64, bool)>>,
     /// The selected object whose next change the client checks the selection at, and its rect then (`watch_changed`): armed
     /// at each frame's step, moved to a new selection while armed, spent by the first change
     watch: Cell<Option<(InstanceId, Option<navigation::Rect>)>>,
@@ -678,6 +695,7 @@ impl Input {
             clicked_this_frame: Cell::new(false),
             sticks: Cell::new([(0.0, 0.0, true); 2]),
             pad: RefCell::default(),
+            pointer_actions: RefCell::default(),
             watch: Cell::new(None),
             check: Cell::new(None),
             repainting: Cell::new(false),
@@ -1008,10 +1026,10 @@ impl Cx<'_> {
         let LuaValue::Table(mouse) = shared.raw_get::<LuaValue>("__rurMouse")? else { return Ok(None) };
         let mut signals = FxHashMap::default();
         for name in ["Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "WheelForward", "WheelBackward", "KeyDown", "KeyUp"] {
-            if let LuaValue::UserData(ud) = mouse.raw_get::<LuaValue>(name)? {
-                if let Ok(signal) = ud.borrow::<super::lua::types::LSignal>() {
-                    signals.insert(name, signal.0);
-                }
+            if let LuaValue::UserData(ud) = mouse.raw_get::<LuaValue>(name)?
+                && let Ok(signal) = ud.borrow::<super::lua::types::LSignal>()
+            {
+                signals.insert(name, signal.0);
             }
         }
         *self.i.legacy.borrow_mut() = Some((mouse.clone(), signals));
@@ -1153,11 +1171,20 @@ impl Met {
 }
 
 fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
+    move_to_with(cx, x, y, None)
+}
+
+/// [`move_to`] with the InputObject's Delta given (a locked mouse's motion: [`locked_motion`]), else the move's own
+fn move_to_with(cx: &Cx, x: f64, y: f64, delta: Option<(f64, f64)>) -> LuaResult<()> {
     let n = &cx.i.n;
     let movement = cx.input_object("MouseMovement", "MouseMovement");
     let mut mouse = cx.i.mouse.get();
     let first = !mouse.inside;
-    let (dx, dy) = if first { (0.0, 0.0) } else { (x - mouse.processed_x, y - mouse.processed_y) };
+    let (dx, dy) = match delta {
+        Some(delta) => delta,
+        None if first => (0.0, 0.0),
+        None => (x - mouse.processed_x, y - mouse.processed_y),
+    };
     mouse.x = x;
     mouse.y = y;
     mouse.processed_x = x;
@@ -1165,7 +1192,6 @@ fn move_to(cx: &Cx, x: f64, y: f64) -> LuaResult<()> {
     mouse.pending = false;
     mouse.inside = true;
     mouse.positioned = true;
-    mouse.last_move_delta = (dx as f32, dy as f32);
     cx.i.mouse.set(mouse);
     // (a move takes hidden objects' hover again: visibility_changed)
     cx.i.hidden_idle.borrow_mut().clear();
@@ -1258,7 +1284,7 @@ fn detector_move(cx: &Cx, ranks: &walk::Ranks, target: InstanceId, x: f64, y: f6
         moved(id);
     }
     let previous = cx.i.hovered.borrow().clone();
-    let (before, others): (Vec<(InstanceId, InstanceId)>, Vec<(InstanceId, InstanceId)>) =
+    let (before, others): (Pairs, Pairs) =
         previous.into_iter().partition(|&(_, root)| rank.is_some() && ranks.of_root(root) == rank);
     let before: Vec<InstanceId> = before.into_iter().map(|(id, _)| id).collect();
     cx.i.skipped.borrow_mut().extend(here.iter().copied().filter(|id| before.contains(id)));
@@ -1524,11 +1550,93 @@ fn process_move(cx: &Cx) -> LuaResult<()> {
     if cx.touch_device() {
         return touch::process_moves(cx);
     }
-    let mouse = cx.i.mouse.get();
+    if locked_motion(cx)? {
+        return Ok(());
+    }
+    let mut mouse = cx.i.mouse.get();
+    if mouse.relative_pending {
+        // (a free mouse's relative motion moves the cursor)
+        mouse.x += mouse.relative.0;
+        mouse.y += mouse.relative.1;
+        mouse.relative = (0.0, 0.0);
+        mouse.relative_pending = false;
+        mouse.pending = true;
+        cx.i.mouse.set(mouse);
+    }
     if mouse.pending {
         move_to(cx, mouse.x, mouse.y)?;
     }
     Ok(())
+}
+
+/// The mouse while UserInputService.MouseBehavior locks it (LockCenter, LockCurrentPosition), measured on a 0.747 client
+/// (VirtualInputManager moves on the sim's frame clock, two sessions alike; PLAY-2): the cursor stays where it was locked
+/// (LockCenter: the screen's centre, where it moves at the lock's first input phase with an InputChanged of no motion, even
+/// from the centre, as the first input phase after the lock ends fires one where it stayed; LockCurrentPosition fires none at
+/// either), and each input phase with motion fires one InputChanged of MouseMovement at that point whose Delta is the frame's
+/// relative motion, summed, times MouseDeltaSensitivity (an absolute move gives none); GetMouseDelta reads that motion until
+/// the next input phase, and none in a frame without it or while the mouse is free. Whether the mouse is locked.
+fn locked_motion(cx: &Cx) -> LuaResult<bool> {
+    let n = &cx.i.n;
+    let Some(uis) = cx.service("UserInputService") else { return Ok(false) };
+    let mut mouse = cx.i.mouse.get();
+    let was_centred = mouse.centred;
+    // (a move in the input phase where the centre lock ends fires its own Change in place of that one: not measured)
+    let moved = mouse.pending || mouse.relative_pending;
+    let (behavior, sensitivity) = {
+        let state = cx.engine.state.borrow();
+        let behavior = match state.dom.raw_get(uis, n.MouseBehavior) {
+            Some(Value::EnumItem(item)) => Some(*item),
+            _ => None,
+        };
+        let sensitivity = match state.dom.raw_get(uis, n.MouseDeltaSensitivity) {
+            Some(Value::Number(value)) => *value,
+            _ => 1.0,
+        };
+        (behavior, sensitivity)
+    };
+    let reflection = &cx.engine.reflection;
+    let centre = behavior.is_some() && behavior == reflection.enum_item("MouseBehavior", "LockCenter");
+    if !centre && (behavior.is_none() || behavior != reflection.enum_item("MouseBehavior", "LockCurrentPosition")) {
+        if was_centred {
+            mouse.centred = false;
+            cx.i.mouse.set(mouse);
+            if !moved && mouse.inside {
+                move_to_with(cx, mouse.x, mouse.y, Some((0.0, 0.0)))?;
+            }
+        }
+        return Ok(false);
+    }
+    let (x, y) = if centre {
+        let (width, height) = cx.engine.options.profile.device.viewport();
+        (width / 2.0, height / 2.0)
+    } else {
+        (mouse.processed_x, mouse.processed_y)
+    };
+    let recentred = centre && (!was_centred || mouse.processed_x != x || mouse.processed_y != y || !mouse.inside);
+    let released = was_centred && !centre && !moved;
+    let motion = (mouse.relative.0 * sensitivity, mouse.relative.1 * sensitivity);
+    mouse.x = x;
+    mouse.y = y;
+    mouse.pending = false;
+    mouse.relative = (0.0, 0.0);
+    mouse.relative_pending = false;
+    mouse.centred = centre;
+    // (a locked mouse is the window's: its first InputChanged is a Change, measured, as the recentring's is)
+    mouse.inside = true;
+    if recentred || released {
+        cx.i.mouse.set(mouse);
+        move_to_with(cx, x, y, Some((0.0, 0.0)))?;
+        return Ok(true);
+    }
+    if moved {
+        mouse.frame_delta = (motion.0 as f32, motion.1 as f32);
+        cx.i.mouse.set(mouse);
+        move_to_with(cx, x, y, Some(motion))?;
+    } else {
+        cx.i.mouse.set(mouse);
+    }
+    Ok(true)
 }
 
 /// The pointer left the viewport: hovered objects are left, the movement input ends.
@@ -1546,7 +1654,7 @@ fn leave(cx: &Cx) -> LuaResult<()> {
     mouse.inside = false;
     cx.i.mouse.set(mouse);
     let ranks = walk::Ranks::new(cx);
-    let (hovered, kept): (Vec<(InstanceId, InstanceId)>, Vec<(InstanceId, InstanceId)>) =
+    let (hovered, kept): (Pairs, Pairs) =
         std::mem::take(&mut *cx.i.hovered.borrow_mut()).into_iter().partition(|&(_, root)| ranks.of_root(root).is_some());
     *cx.i.hovered.borrow_mut() = kept;
     cx.i.stale.borrow_mut().clear();
@@ -1820,10 +1928,11 @@ fn button_down(cx: &Cx, button: f64, x: f64, y: f64, bound: bool) -> LuaResult<b
     // Measured: a click elsewhere releases the focused TextBox first (FocusLost(false, input)), before the InputBegan of what it
     // reaches (T2's jump4); one that reaches no GUI object, after the bindings ran for it (below; U01's stack)
     let release_focus = || {
-        if let Some(focused) = textbox::focused_box(cx) {
-            if sink != Some(focused) && button <= 2.0 {
-                textbox::unfocus(cx, focused, false, Some(object), true);
-            }
+        if let Some(focused) = textbox::focused_box(cx)
+            && sink != Some(focused)
+            && button <= 2.0
+        {
+            textbox::unfocus(cx, focused, false, Some(object), true);
         }
     };
     let release_late = !processed && receivers.is_empty();
@@ -1924,7 +2033,8 @@ fn activation_count(cx: &Cx, button: InstanceId) -> f64 {
 /// activated it): MouseButton1Down arms it until its next MouseButton1Up, so a press that ended elsewhere leaves it armed
 /// for the next release on it, whatever press that ends (OT3). A Draggable button whose drag the release ends is clicked but
 /// not activated, moved or not (T2).
-fn release_sink(cx: &Cx, button: f64, sink: InstanceId, current: Option<&Press>, dragged: bool, x: f64, y: f64, object: InstanceId) {
+fn release_sink(cx: &Cx, button: f64, sink: InstanceId, current: Option<&Press>, dragged: bool, at: (f64, f64), object: InstanceId) {
+    let (x, y) = at;
     let n = &cx.i.n;
     if !cx.is(sink, cx.i.c.GuiButton) || button > 2.0 {
         return;
@@ -2035,16 +2145,16 @@ fn button_up(cx: &Cx, button: f64, x: f64, y: f64, bound: bool) -> LuaResult<boo
         }
     }
     let mut ranks_to_visit = if detected.is_some() { vec![detected] } else { walk::visit_order(&reach, &receivers) };
-    if let Some(rank) = sink_rank {
-        if !ranks_to_visit.contains(&rank) {
-            ranks_to_visit.push(rank);
-        }
+    if let Some(rank) = sink_rank
+        && !ranks_to_visit.contains(&rank)
+    {
+        ranks_to_visit.push(rank);
     }
     // (a TextBox takes a press by its rect without being a receiver)
     let press_rank = current.as_ref().and_then(|c| c.sink_root).map(|root| ranks.of_root(root));
     for rank in ranks_to_visit {
         if let (Some(sink), true) = (sink, sink_rank == Some(rank)) {
-            release_sink(cx, button, sink, current.as_ref(), dragged.contains(&sink), x, y, object);
+            release_sink(cx, button, sink, current.as_ref(), dragged.contains(&sink), (x, y), object);
         }
         let theirs: Vec<InstanceId> = receivers.iter().filter(|(_, r)| *r == rank).map(|(o, _)| *o).collect();
         let pressed_there = !theirs.is_empty();
@@ -2329,6 +2439,13 @@ fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
         cx.fire_legacy(if notches > 0.0 { "WheelForward" } else { "WheelBackward" }, Vec::new())?;
     }
     cx.fire_uis(n.InputChanged, vec![Value::Instance(object), Value::Bool(processed)]);
+    // (then PointerAction: on a playing client after the frame's render-step bindings, `fire_pointer_actions`; in an edit session
+    // and on a server at once, not measured)
+    if !cx.engine.options.edit_mode() && !cx.engine.options.server() {
+        cx.i.pointer_actions.borrow_mut().push((notches, processed));
+    } else {
+        cx.fire_uis(n.PointerAction, vec![Value::Number(notches), vector2(0.0, 0.0), Value::Number(0.0), Value::Bool(processed)]);
+    }
     // (the engine looks for the actions with a walk over the DataModel: a place without an InputAction skips it, so a wheel
     // costs what it did before the wheel reached actions)
     let any_action = || cx.i.c.InputAction.is_some_and(|class| cx.engine.state.borrow_mut().dom.count_of_class(class) > 0);
@@ -2602,6 +2719,9 @@ fn stick(cx: &Cx, event: &Json) -> LuaResult<()> {
     let pushed = x.abs() >= 0.6 || y.abs() >= 0.6;
     sticks[index] = (x, y, !pushed);
     cx.i.sticks.set(sticks);
+    // (a stick's change makes the gamepad the last input, LastInputTypeChanged before its InputChanged: measured, a 0.747 client
+    // with VirtualInputManager's pad, PLAY-2)
+    cx.set_last_input_type("Gamepad1");
     if index == 0 && pushed && armed {
         navigate_stick(cx, x, y)?;
     }
@@ -2778,6 +2898,14 @@ impl Input {
                     let (x, y) = touch::point(&cx, finger, event);
                     touch::moved(&cx, finger, x, y)?;
                 }
+                Some("move") if event.get("x").is_none() && event.get("y").is_none() && (event.get("dx").is_some() || event.get("dy").is_some()) => {
+                    // a relative move (the window's raw motion while the cursor is locked: locked_motion)
+                    let mut mouse = self.mouse.get();
+                    mouse.relative.0 += json_number(event.get("dx")).unwrap_or(0.0);
+                    mouse.relative.1 += json_number(event.get("dy")).unwrap_or(0.0);
+                    mouse.relative_pending = true;
+                    self.mouse.set(mouse);
+                }
                 Some("move") => {
                     // Measured: the engine handles a move to the same position like any move
                     let (x, y) = screen_point(&cx, event);
@@ -2840,6 +2968,10 @@ impl Input {
         let cx = Cx { lua, engine, i: self };
         settle_selection(&cx)?;
         if !cx.touch_device() {
+            // (GetMouseDelta reads this frame's locked motion only: locked_motion)
+            let mut mouse = self.mouse.get();
+            mouse.frame_delta = (0.0, 0.0);
+            self.mouse.set(mouse);
             let (x, y) = self.mouse_location();
             drag::settle(&cx, x, y);
             let result = profiled("pointer", || process_move(&cx));
@@ -2853,6 +2985,22 @@ impl Input {
         // after the render step) recognized its gestures then: a client takes such a touch at this frame's input step and
         // fires them before RenderStepped, the frame its TouchStarted / TouchEnded handlers ran in
         self.gestures.fire(&cx)
+    }
+
+    /// Per frame on a playing client at the engine's Tween phase (after the render-step bindings, before RenderStepped and
+    /// PreRender): the wheel's PointerActions, each (notches, (0, 0), 0, processed). Measured on a 0.747 client (PLAY-2:
+    /// VirtualInputManager's wheel on the sim's frame clock, four takes alike, a binding at RenderPriority.Last + 1 and Heartbeat
+    /// and PreRender handlers around it): the wheel's InputChanged runs at the frame's input step and its PointerAction after
+    /// that frame's bindings, before PreRender, so Roblox's camera, which zooms by it in its binding, zooms a frame later.
+    fn fire_pointer_actions(self: &Rc<Self>, lua: &Lua, engine: &Rc<Engine>) {
+        if self.pointer_actions.borrow().is_empty() {
+            return;
+        }
+        let cx = Cx { lua, engine, i: self };
+        let actions = std::mem::take(&mut *self.pointer_actions.borrow_mut());
+        for (notches, processed) in actions {
+            cx.fire_uis(self.n.PointerAction, vec![Value::Number(notches), vector2(0.0, 0.0), Value::Number(0.0), Value::Bool(processed)]);
+        }
     }
 
     /// Per frame (PreRender, virtual time): presented poses, a touch screen's pending moves, smooth scrolling,
@@ -3067,14 +3215,14 @@ impl Input {
             }
         }
         let color = styled::get(state, id, self.n.BackgroundColor3).and_then(Value::as_color3);
-        if let Some(color) = color {
-            if !matches!(styled::get(state, id, self.n.AutoButtonColor), Some(Value::Bool(false))) {
-                let bg = tint(color, press);
-                result.insert(
-                    "interaction".into(),
-                    json!({ "state": state_name, "bg": bg.iter().map(|v| super::export::number(*v)).collect::<Vec<_>>() }),
-                );
-            }
+        if let Some(color) = color
+            && !matches!(styled::get(state, id, self.n.AutoButtonColor), Some(Value::Bool(false)))
+        {
+            let bg = tint(color, press);
+            result.insert(
+                "interaction".into(),
+                json!({ "state": state_name, "bg": bg.iter().map(|v| super::export::number(*v)).collect::<Vec<_>>() }),
+            );
         }
         if result.is_empty() { None } else { Some(result) }
     }
@@ -3110,6 +3258,18 @@ pub fn install(engine: &Rc<Engine>) {
             None => Ok(()),
         }),
     );
+    if !engine.options.edit_mode() && !engine.options.server() {
+        let weak = Rc::downgrade(&input);
+        engine.state.borrow_mut().sched.add_hook(
+            Phase::Tween,
+            Rc::new(move |lua, engine, _| {
+                if let Some(input) = weak.upgrade() {
+                    input.fire_pointer_actions(lua, engine);
+                }
+                Ok(())
+            }),
+        );
+    }
     // (the frame's draw order as pointer input and GetGuiObjectsAtPosition meet it: on a playing client after the PreRender handlers,
     // before the work they defer, measured U05 hitlist2 "where"; a server's and edit mode's RenderEvents hooks each end in a flush of
     // the deferred queue, so there it is taken at the PreRender step's start instead: `step`)
@@ -3199,7 +3359,7 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         scrolling::property_changed(&engine, &input, state, id, name);
         if !input.hit_dirty.get()
             && input.hit_direct.contains(&name)
-            && !(name == n.Rotation && !input.class_is(class, input.c.GuiBase2d))
+            && (name != n.Rotation || input.class_is(class, input.c.GuiBase2d))
         {
             let gui = input.class_is(class, input.c.GuiBase2d)
                 || input.class_is(class, input.c.UIComponent)
@@ -3621,7 +3781,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
         }));
         let i = input.clone();
         behaviors.add_method(uis, n.GetMouseDelta, method(move |lua, _, _, _| {
-            let (x, y) = i.mouse.get().last_move_delta;
+            let (x, y) = i.mouse.get().frame_delta;
             Ok(values([vector2_lua(lua, x as f64, y as f64)?]))
         }));
         let i = input.clone();
@@ -3840,7 +4000,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             let i = input.clone();
             let setter: SetterFn = Rc::new(move |_, engine, id, value| {
                 let LuaValue::Boolean(on) = value else {
-                    return raise(&format!("Unable to assign property {label}. bool expected, got {}", value.type_name()));
+                    return raise(format!("Unable to assign property {label}. bool expected, got {}", value.type_name()));
                 };
                 if which { i.navigation_enabled.set(on) } else { i.auto_select_enabled.set(on) }
                 super::lua::instance::set_property(engine, id, name, Value::Bool(on));
@@ -3863,7 +4023,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             let i = input.clone();
             let setter: SetterFn = Rc::new(move |_, engine, id, value| {
                 let LuaValue::Boolean(on) = value else {
-                    return raise(&format!("Unable to assign property {label}. bool expected, got {}", value.type_name()));
+                    return raise(format!("Unable to assign property {label}. bool expected, got {}", value.type_name()));
                 };
                 let cell = if controls { &i.touch_controls } else { &i.modal };
                 let changed = cell.replace(on) != on;
@@ -3927,10 +4087,10 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                         if !entry.current(&state) {
                             continue;
                         }
-                        if let Some((lx, ly)) = hit::point_in_rect(entry, x, y) {
-                            if i.in_corners_now(&state, layout, entry, lx, ly) {
-                                found.push(entry.id);
-                            }
+                        if let Some((lx, ly)) = hit::point_in_rect(entry, x, y)
+                            && i.in_corners_now(&state, layout, entry, lx, ly)
+                        {
+                            found.push(entry.id);
                         }
                     }
                 }

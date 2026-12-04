@@ -5734,10 +5734,10 @@ fn respawn_lines(output: &[String]) -> Vec<String> {
             Some(cut) => line[cut..].to_string(),
             None => line.clone(),
         };
-        if let Some(at) = line.find("[char] f") {
-            if let Some(cut) = numbered(&line[at + 7..], "f") {
-                line.replace_range(at + 7..at + 7 + cut, "");
-            }
+        if let Some(at) = line.find("[char] f")
+            && let Some(cut) = numbered(&line[at + 7..], "f")
+        {
+            line.replace_range(at + 7..at + 7 + cut, "");
         }
         while let Some(at) = line.find('#').filter(|&at| line[at + 1..].starts_with(|c: char| c.is_ascii_digit())) {
             let digits = line[at + 1..].chars().take_while(char::is_ascii_digit).count();
@@ -7025,24 +7025,6 @@ fn run_stepping(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
         }
     }
     panic!("test script did not finish")
-}
-
-/// Runs `source` with the test hooks; panics with the script's error, else returns what it returns, as text
-fn run_returning(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
-    let script = {
-        let mut state = engine.state.borrow_mut();
-        let class = engine.reflection.class_id("ModuleScript").unwrap();
-        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
-    };
-    let env = engine_lua::modules::environment(lua, engine, script).expect("environment");
-    hooks(lua, engine, &env).expect("hooks");
-    let function = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
-    let call = engine_lua::globals::call(lua, engine, function, LuaMultiValue::new()).expect("call");
-    match call.outcome().unwrap() {
-        CallOutcome::Finished(values) => values.into_iter().next().and_then(|value| value.as_string().map(|text| text.to_string_lossy())).unwrap_or_default(),
-        CallOutcome::Failed(message, _) => panic!("test script failed: {message}"),
-        CallOutcome::Pending => panic!("test script did not finish"),
-    }
 }
 
 /// GuiState and :Hover / :Press / :NonInteractable / :Idle state styles under the mouse, as a 0.747 client runs them (ST0's
@@ -9033,4 +9015,131 @@ fn removed_selections_move_as_a_clients() {
             panic!("{message}");
         }
     }
+}
+
+
+/// A mouse that UserInputService.MouseBehavior locks, measured on a 0.747 client (VirtualInputManager's absolute and relative moves
+/// on the sim's frame clock, two sessions alike; PLAY-2): the cursor stays where it was locked (LockCenter: it moves to the screen's
+/// centre at the lock's first input step, with an InputChanged of no motion even from the centre, and the first input step after
+/// that lock fires one where it stayed; LockCurrentPosition neither), each input step with motion fires one InputChanged at that
+/// point whose Delta is the frame's relative motion summed, times MouseDeltaSensitivity, and an absolute move none; GetMouseDelta
+/// reads the frame's motion while locked and nothing otherwise. The wheel's InputChanged is followed by PointerAction(notches,
+/// (0, 0), 0, processed) (at once in an edit session: not measured; a playing client's below), and a stick's change makes the
+/// gamepad the last input.
+#[test]
+fn a_locked_mouse_reports_its_motion_and_the_wheel_its_pointer_action() {
+    let (lua, engine) = start(1280.0, 720.0);
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+local function Frame()
+	TakeInput()
+	Flush()
+end
+local Seen = {}
+UIS.InputChanged:Connect(function(Input)
+	if Input.UserInputType == Enum.UserInputType.MouseMovement then
+		table.insert(Seen, `{Input.Position.X},{Input.Position.Y} {Input.Delta.X},{Input.Delta.Y}`)
+	end
+end)
+local Wheels = {}
+UIS.PointerAction:Connect(function(Wheel, Pan, Pinch, Sunk)
+	table.insert(Wheels, `{Wheel} {Pan.X},{Pan.Y} {Pinch} {Sunk}`)
+end)
+Dispatch({ type = "move", x = 420, y = 310 })
+Frame()
+assert(UIS:GetMouseDelta() == Vector2.zero, "a free mouse has no delta")
+Seen = {}
+UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+Dispatch({ type = "move", dx = 10, dy = 5 })
+Frame()
+assert(UIS:GetMouseDelta() == Vector2.new(10, 5), tostring(UIS:GetMouseDelta()))
+Dispatch({ type = "move", dx = -3, dy = 7 })
+Dispatch({ type = "move", dx = 2, dy = 2 })
+Frame()
+assert(UIS:GetMouseDelta() == Vector2.new(-1, 9), tostring(UIS:GetMouseDelta()))
+Frame()
+assert(UIS:GetMouseDelta() == Vector2.zero, "no motion this frame")
+Dispatch({ type = "move", x = 500, y = 500 })
+Frame()
+assert(UIS:GetMouseLocation() == Vector2.new(420, 310), tostring(UIS:GetMouseLocation()))
+UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+Frame()
+assert(UIS:GetMouseLocation() == Vector2.new(640, 360), tostring(UIS:GetMouseLocation()))
+UIS.MouseDeltaSensitivity = 2
+Dispatch({ type = "move", dx = 10, dy = 5 })
+Frame()
+assert(UIS:GetMouseDelta() == Vector2.new(20, 10), tostring(UIS:GetMouseDelta()))
+UIS.MouseDeltaSensitivity = 1
+UIS.MouseBehavior = Enum.MouseBehavior.Default
+Frame()
+UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+Frame()
+Frame()
+local Joined = table.concat(Seen, "|")
+assert(Joined == "420,310 10,5|420,310 -1,9|420,310 0,0|640,360 0,0|640,360 20,10|640,360 0,0|640,360 0,0", Joined)
+UIS.MouseBehavior = Enum.MouseBehavior.Default
+Dispatch({ type = "move", dx = 5, dy = -10 })
+Frame()
+assert(UIS:GetMouseLocation() == Vector2.new(645, 350) and UIS:GetMouseDelta() == Vector2.zero, tostring(UIS:GetMouseLocation()))
+assert(#Seen == 8 and string.sub(Seen[8], 1, 8) == "645,350 ", table.concat(Seen, "|"))
+UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+Frame()
+UIS.MouseBehavior = Enum.MouseBehavior.Default
+Frame()
+assert(#Seen == 8, table.concat(Seen, "|"))
+Dispatch({ type = "wheel", x = 400, y = 300, notches = 1 })
+Dispatch({ type = "wheel", x = 400, y = 300, notches = -2 })
+Flush()
+Joined = table.concat(Wheels, "|")
+assert(Joined == "1 0,0 0 false|-2 0,0 0 false", Joined)
+local Last = {}
+UIS.LastInputTypeChanged:Connect(function(Type)
+	table.insert(Last, Type.Name)
+end)
+Dispatch({ type = "stick", x = 0, y = 1 })
+Frame()
+assert(table.concat(Last, ",") == "Gamepad1", table.concat(Last, ","))
+"##,
+    );
+}
+
+/// A playing client's wheel, measured on a 0.747 client (VirtualInputManager's wheel on the sim's frame clock, four takes alike;
+/// PLAY-2): its InputChanged runs at the frame's input step and its PointerAction after that frame's render-step bindings (one
+/// at RenderPriority.Last + 1 too), before PreRender, so Roblox's camera, which zooms by it in its binding, zooms a frame later.
+#[test]
+fn a_playing_clients_wheel_fires_pointer_action_after_the_bindings() {
+    let (lua, engine) = start_with(1280.0, 720.0, "play", None);
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Order = {}
+UIS.InputChanged:Connect(function(Input)
+	if Input.UserInputType == Enum.UserInputType.MouseWheel then
+		table.insert(Order, "wheel " .. Input.Position.Z)
+	end
+end)
+UIS.PointerAction:Connect(function(Wheel, Pan, Pinch, Sunk)
+	table.insert(Order, `pointer {Wheel} {Pan.X},{Pan.Y} {Pinch} {Sunk}`)
+end)
+RunService:BindToRenderStep("Last", Enum.RenderPriority.Last.Value + 1, function()
+	table.insert(Order, "binding")
+end)
+RunService.PreRender:Connect(function()
+	table.insert(Order, "prerender")
+end)
+Dispatch({ type = "wheel", x = 400, y = 300, notches = 1 })
+Dispatch({ type = "wheel", x = 400, y = 300, notches = -2 })
+Flush()
+StepDisplay(1 / 60)
+StepDisplay(1 / 60)
+local Joined = table.concat(Order, ",")
+assert(Joined == "wheel 1,wheel -2,binding,pointer 1 0,0 0 false,pointer -2 0,0 0 false,prerender,binding,prerender", Joined)
+"##,
+    );
 }

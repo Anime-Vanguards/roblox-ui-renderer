@@ -234,22 +234,24 @@ fn check(action: &Json) -> Result<(), String> {
     if !TYPES.contains(&kind) {
         return Err(format!("unknown type \"{kind}\" (one of {})", TYPES.join(", ")));
     }
-    if let Some(t) = optional_number(object, "t")? {
-        if t < 0.0 {
-            return Err(format!("`t` must be 0 or more, not {t}"));
-        }
+    if let Some(t) = optional_number(object, "t")?
+        && t < 0.0
+    {
+        return Err(format!("`t` must be 0 or more, not {t}"));
     }
-    if let Some(client) = optional_number(object, "client")? {
-        if client.fract() != 0.0 {
-            return Err(format!("`client` must be a user id (a whole number), not {client}"));
-        }
+    if let Some(client) = optional_number(object, "client")?
+        && client.fract() != 0.0
+    {
+        return Err(format!("`client` must be a user id (a whole number), not {client}"));
     }
     match kind {
         "move" | "down" | "up" | "wheel" => {
             let x = optional_number(object, "x")?;
             let y = optional_number(object, "y")?;
-            if kind == "move" && (x.is_none() || y.is_none()) {
-                return Err("move: needs x and y".into());
+            // (a relative move: `dx`, `dy` alone, a locked mouse's motion)
+            let relative = kind == "move" && x.is_none() && y.is_none() && (optional_number(object, "dx")?.is_some() || optional_number(object, "dy")?.is_some());
+            if kind == "move" && !relative && (x.is_none() || y.is_none()) {
+                return Err("move: needs x and y (or dx and dy: relative motion)".into());
             }
             if kind == "down" || kind == "up" {
                 check_button(object)?;
@@ -280,25 +282,25 @@ fn check(action: &Json) -> Result<(), String> {
             click_point(action)?;
             check_button(object)?;
             check_finger(object)?;
-            if let Some(hold) = optional_number(object, "hold")? {
-                if hold < 0.0 {
-                    return Err(format!("`hold` must be 0 or more, not {hold}"));
-                }
+            if let Some(hold) = optional_number(object, "hold")?
+                && hold < 0.0
+            {
+                return Err(format!("`hold` must be 0 or more, not {hold}"));
             }
         }
         "drag" => {
             drag_points(action)?;
             check_button(object)?;
             check_finger(object)?;
-            if let Some(steps) = optional_number(object, "steps")? {
-                if steps < 1.0 || steps > 10000.0 || steps.fract() != 0.0 {
-                    return Err(format!("`steps` must be a whole number from 1 to 10000, not {steps}"));
-                }
+            if let Some(steps) = optional_number(object, "steps")?
+                && (!(1.0..=10000.0).contains(&steps) || steps.fract() != 0.0)
+            {
+                return Err(format!("`steps` must be a whole number from 1 to 10000, not {steps}"));
             }
-            if let Some(duration) = optional_number(object, "duration")? {
-                if duration < 0.0 {
-                    return Err(format!("`duration` must be 0 or more, not {duration}"));
-                }
+            if let Some(duration) = optional_number(object, "duration")?
+                && duration < 0.0
+            {
+                return Err(format!("`duration` must be 0 or more, not {duration}"));
             }
         }
         _ => {}
@@ -529,7 +531,7 @@ mod schema_tests {
         assert!(error(r#"[{"type": "move", "x": 1, "y": 1}, {"type": "clik"}]"#).starts_with("--actions[1] (clik): unknown type \"clik\""));
         assert_eq!(error(r#"[{"x": 1}]"#), "--actions[0]: `type` is missing (one of move, down, up, wheel, leave, key, text, paste, click, drag, stick)");
         assert_eq!(error(r#"[{"type": "move", "x": "1", "y": 2}]"#), "--actions[0] (move): `x` must be a number, not a string");
-        assert_eq!(error(r#"[{"type": "move", "x": 1}]"#), "--actions[0] (move): move: needs x and y");
+        assert_eq!(error(r#"[{"type": "move", "x": 1}]"#), "--actions[0] (move): move: needs x and y (or dx and dy: relative motion)");
         assert_eq!(error(r#"[{"type": "key"}]"#), "--actions[0] (key): `key` (a string) is missing");
         assert_eq!(error(r#"[{"t": -1, "type": "leave"}]"#), "--actions[0] (leave): `t` must be 0 or more, not -1");
         assert_eq!(error(r#"[{"type": "click"}]"#), "--actions[0] (click): click: needs `node` (or `target`) or x, y");

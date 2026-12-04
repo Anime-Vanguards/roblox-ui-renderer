@@ -78,7 +78,7 @@ Pass a JSON array (inline or file path) of input events scheduled at `t` seconds
 
 | `type` | Fields |
 |---|---|
-| `move` | `x`, `y` (or a `node` point), `finger` |
+| `move` | `x`, `y` (or a `node` point), `finger`; or `dx`, `dy`: relative motion, the way a mouse moves that `UserInputService.MouseBehavior` locks (the camera's right drag, first person, shift lock): the cursor stays put and the motion is the InputChanged's `Delta` and `GetMouseDelta`'s answer ([interaction.md](interaction.md#a-locked-mouse)); a free mouse moves by it |
 | `down`, `up` | `x`, `y` (default: current pointer), `button` `1` / `2` / `3` (default `1`), `finger` |
 | `click` | Point, `button`, `finger`, `hold` (seconds between down and up) |
 | `drag` | `from` and `to` points, `button`, `finger`, `steps` (default `10`), `duration` (default `0.25` s) |

@@ -105,6 +105,10 @@ On `--device touch`, `ContextActionService:BindAction(name, handler, true, ...)`
 - **Made once:** a game that destroys `ContextActionGui` gets no other; later buttons go into the destroyed frame, so nothing shows, and `GetButton` still returns them.
 - **Not emulated:** a client hides the buttons when a key, a mouse button or a gamepad is used; rur keeps them shown.
 
+## A locked mouse
+
+Measured on a 0.747 client (VirtualInputManager on the sim's frame clock). While `UserInputService.MouseBehavior` is `LockCenter` or `LockCurrentPosition` the cursor stays where it was locked (`LockCenter`: the screen's centre, where it moves at the lock's first input step with an `InputChanged` of no motion, even from the centre; the first input step after a `LockCenter` lock fires one where it stayed; `LockCurrentPosition` fires none at either). Each frame whose input step brings motion fires one `InputChanged` of `MouseMovement` at that point, its `Delta` the frame's relative motion (`move` with `dx`, `dy`) summed and times `MouseDeltaSensitivity`; an absolute move gives none. `GetMouseDelta()` answers the frame's motion while the mouse is locked and nothing otherwise. The wheel's `InputChanged` runs at the frame's input step and, on a playing client, its `PointerAction(notches, Vector2.zero, 0, processed)` after that frame's render-step bindings, before `RenderStepped` and `PreRender`, so Roblox's camera, which zooms by it in its binding, zooms the frame after. In an edit session `PointerAction` follows the `InputChanged` at once (not measured).
+
 ## Mouse wheel and smooth scrolling
 
 - **Pages:** the wheel over a frame with a `UIPageLayout` (a child, or one a `::UIPageLayout` style rule gives it) turns its pages, one a wheel event: back to the next page, forward to the one before (past an end only when `Circular`), unless `ScrollWheelInputEnabled` is false or a `ScrollingFrame` takes the wheel. The page switches at once, as `JumpTo` does here.

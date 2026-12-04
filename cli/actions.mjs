@@ -135,7 +135,9 @@ function check(action) {
 		case "move": case "down": case "up": case "wheel": {
 			const x = optionalNumber(action, "x");
 			const y = optionalNumber(action, "y");
-			if (action.type === "move" && (x === undefined || y === undefined)) throw new Error("move: needs x and y");
+			// (a relative move: `dx`, `dy` alone, a locked mouse's motion)
+			const relative = action.type === "move" && x === undefined && y === undefined && (optionalNumber(action, "dx") !== undefined || optionalNumber(action, "dy") !== undefined);
+			if (action.type === "move" && !relative && (x === undefined || y === undefined)) throw new Error("move: needs x and y (or dx and dy: relative motion)");
 			if (action.type === "down" || action.type === "up") checkButton(action);
 			if (action.type !== "wheel") checkFinger(action);
 			if (action.type === "wheel") {
