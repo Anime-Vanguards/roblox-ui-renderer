@@ -76,7 +76,7 @@ crate, binaries and test program out before one is stored.
 
 The key names the target, the C runtime, the runner image, the toolchain, the build and
 `build-cache.mjs`'s hash of `native/Cargo.toml`, `native/Cargo.lock` and `native/.cargo/config.toml` with
-rur-native's own version left out. A version bump changes nothing else in them, so the release commit finds the cache its dry
+rur-native's own version left out. A version bump changes nothing else in them, so the release commit finds the cache that the dry
 runs before it stored. When the key is not stored (a new engine pin, a changed dependency), the newest
 cache of the same build is restored and Cargo compiles what changed, by the same checks of each crate's
 inputs as in any local build; the run then stores its own. A run that found its key stores nothing.
@@ -236,7 +236,7 @@ profiled recording and render tests assert that nothing was written. These rejec
 in the Windows workflow subset, because they stop before GPU startup. The release workflow runs the
 inventory explicitly (`path_contract::`) before the installed tests.
 
-### Where the workflow runs them
+### Where the workflow runs the installed tests
 
 The Linux and macOS `build` jobs package the marked `dist` binary they just built, then build the
 unmarked comparison binary and the test program with the release profile and run the inventory and the
