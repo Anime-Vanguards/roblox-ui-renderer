@@ -86,6 +86,30 @@ The **Output** pane (`Ctrl+4`, or `F9`, the key that opens a Roblox client's dev
 
 It works the same in Edit and Play. The panel is closed by default, and closed it costs nothing: the storybook asks the engine for no lines and draws no panel. Lines written before you open it are still there when you do, up to the newest 5,000.
 
+## App mode
+
+`--app` shows one story as a whole window, for a desktop tool whose interface is a rur story. It needs `--story`.
+
+```powershell
+rur-native --story path/to/Tool.story.luau --app --title "My Tool" --icon tool.png --host
+```
+
+- The story fills the window. None of the storybook's own interface is shown: no top bar, pane strip, panes or status bar. The storybook's shortcuts (`Ctrl+1` to `Ctrl+5`, `F9`, `Ctrl+F6`, `Ctrl+R`, `Ctrl+P`) go to the story instead, and so do all other keys from the start, without a click on the story first. App mode neither reads nor saves the storybook's layout.
+- The story's viewport is the window's size at `--scale`: the window's pixels divided by the scale, in GUI pixels. The story target is the whole viewport (there is no canvas around it, whatever `--margin` says), and its pixels are drawn one to one from the window's top-left corner.
+- The window opens with room for `--viewport` at `--scale` (for example `--viewport 800x600 --scale 2` gives a window 1600 × 1200 pixels in size), or maximized with `--maximized`, and the story opens once the window has its size.
+- Resizing the window opens the story again at the new size with its controls as they are, as a viewport change in the storybook does. It waits until the window has kept its new size for a quarter of a second, so a drag of the window's edge opens it once.
+- A story that fails, or whose mount keeps waiting, shows its problem card with the hint, as in the storybook.
+
+Three flags set up the window, with or without `--app`:
+
+| Flag | What it does |
+|---|---|
+| `--title <text>` | The window's title. Without it the title is the story's name in app mode (`Tool` for `Tool.story.luau`) and "RUR Storybook" otherwise. |
+| `--icon <png>` | The window's icon, in the title bar and the taskbar, from a PNG file. |
+| `--maximized` | Opens the window maximized. |
+
+To set controls, reload the story or read what it prints and which files are dropped on it, add the [host channel](#host-channel) (`--host`).
+
 ## Host channel
 
 `--host` connects the storybook to the program that started it, in JSON lines in the live session's format: the storybook writes on its stdout and reads commands on its stdin. Use it to drive a story from your own tool, for example with [`--app`](#app-mode).

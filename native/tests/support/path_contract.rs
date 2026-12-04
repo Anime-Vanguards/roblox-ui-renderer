@@ -96,10 +96,10 @@ fn module_end(item: &str) -> usize {
                     while at < bytes.len() && bytes[at] != b'\'' {
                         at += 1;
                     }
-                } else if let Some(character) = item[at + 1..].chars().next() {
-                    if bytes.get(at + 1 + character.len_utf8()) == Some(&b'\'') {
-                        at += 1 + character.len_utf8();
-                    }
+                } else if let Some(character) = item[at + 1..].chars().next()
+                    && bytes.get(at + 1 + character.len_utf8()) == Some(&b'\'')
+                {
+                    at += 1 + character.len_utf8();
                 }
             }
             _ => {}
@@ -612,6 +612,7 @@ fn engine_flags(engine: &Path, options: &mut BTreeSet<String>) {
 /// instead.
 const NON_PATH_OPTIONS: &[&str] = &[
     "--all-layers",
+    "--app",
     "--assets",
     "--assets-at",
     "--background",
@@ -655,6 +656,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--max-output-bytes",
     "--max-script-timeouts",
     "--max-wall-seconds",
+    "--maximized",
     "--metric",
     "--mode",
     "--native",
@@ -708,6 +710,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--time",
     "--timeout",
     "--timing-check",
+    "--title",
     "--to",
     "--top",
     "--topbar-inset",
@@ -823,10 +826,11 @@ fn service_endpoints(service: &str) -> BTreeSet<&str> {
     let mut endpoints = BTreeSet::new();
     for (arm, _) in service.lines().filter_map(|line| line.split_once("=>")) {
         let literals: Vec<_> = quoted(arm).collect();
-        if let [method, path] = literals[..] {
-            if method.bytes().all(|byte| byte.is_ascii_uppercase()) && path.starts_with('/') {
-                endpoints.insert(path);
-            }
+        if let [method, path] = literals[..]
+            && method.bytes().all(|byte| byte.is_ascii_uppercase())
+            && path.starts_with('/')
+        {
+            endpoints.insert(path);
         }
     }
     endpoints

@@ -221,6 +221,7 @@ const PATH_OPTIONS: &[&str] = &[
     "--instance",
     "--state-dir",
     "--viewport-from",
+    "--icon",
 ];
 
 /// Whether `value` can follow the path option `option`. Another flag cannot: it would be taken
@@ -377,11 +378,10 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     // build only, and they are checked here too, so that an empty input is refused rather than
     // choosing the profile in the current folder.
     #[cfg(feature = "native")]
-    if argv.get(1).is_some_and(|arg| arg == "profile") {
-        if let Some(command) = argv.get(2) {
-            crate::profile_cli::validate_arguments(command, &argv[3..])
-                .map_err(anyhow::Error::msg)?;
-        }
+    if argv.get(1).is_some_and(|arg| arg == "profile")
+        && let Some(command) = argv.get(2)
+    {
+        crate::profile_cli::validate_arguments(command, &argv[3..]).map_err(anyhow::Error::msg)?;
     }
     // `cost compare` reads its two reports without an option name
     #[cfg(feature = "native")]

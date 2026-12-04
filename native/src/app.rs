@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use egui::{TextureId, Vec2};
 use serde_json::{Value, json};
 
+mod app_mode;
 mod capture;
 mod device;
 mod host;
@@ -97,10 +98,25 @@ fn run_window(
     window: Option<egui::Rect>,
     restart: Arc<std::sync::Mutex<Option<Restart>>>,
 ) -> Result<()> {
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("RUR Storybook")
-        .with_inner_size([1360.0, 840.0])
-        .with_min_inner_size([800.0, 600.0]);
+    let title = options.title.clone().unwrap_or_else(|| match (&options.story, options.app) {
+        (Some(story), true) => story_name(story),
+        _ => "RUR Storybook".into(),
+    });
+    let mut viewport = egui::ViewportBuilder::default().with_title(title);
+    viewport = if options.app {
+        // (app mode asks for the room --viewport needs at --scale once it knows the display's scale: app_mode.rs)
+        viewport.with_inner_size([options.viewport[0] as f32, options.viewport[1] as f32]).with_min_inner_size([64.0, 64.0])
+    } else {
+        viewport.with_inner_size([1360.0, 840.0]).with_min_inner_size([800.0, 600.0])
+    };
+    if let Some(path) = &options.icon {
+        let image = image::open(path).with_context(|| format!("--icon {}", path.display()))?.into_rgba8();
+        let (width, height) = image.dimensions();
+        viewport = viewport.with_icon(egui::IconData { rgba: image.into_raw(), width, height });
+    }
+    if options.maximized {
+        viewport = viewport.with_maximized(true);
+    }
     if let Some(rect) = window {
         viewport = viewport
             .with_position(rect.min)
@@ -218,6 +234,8 @@ pub struct NativeApp {
     output: output::Output,
     /// The host channel with the program that started the storybook (`--host`; host.rs)
     host: Option<host::Host>,
+    /// App mode's window (`--app`; app_mode.rs)
+    app_mode: app_mode::AppMode,
     paused: bool,
     loading: bool,
     dirty: bool,
@@ -370,10 +388,12 @@ impl NativeApp {
         )?;
         // (the GPU's timestamps follow the profiler: update_frame)
         let now = Instant::now();
-        // The layout saved by the last run (a test capture starts from the defaults and saves nothing)
-        let layout_path = (!Capture::active()).then(|| Layout::path(&options.repo));
+        // The layout saved by the last run (a test capture starts from the defaults and saves nothing; app mode has no
+        // panes, so it neither reads one nor writes one over the storybook's)
+        let layout_path = (!Capture::active() && !options.app).then(|| Layout::path(&options.repo));
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
-        let catalog = Catalog::load(options.project.clone(), options.roots.clone());
+        // (app mode lists no stories)
+        let catalog = if options.app { Catalog::none() } else { Catalog::load(options.project.clone(), options.roots.clone()) };
         let assets = AssetStore::new(options.repo.clone(), options.offline);
         let options_host = options.host;
         let mut app = Self {
@@ -421,6 +441,7 @@ impl NativeApp {
             inspector: Default::default(),
             output: Default::default(),
             host: options_host.then(|| host::Host::start(&context.egui_ctx)),
+            app_mode: Default::default(),
             paused: false,
             loading: false,
             dirty: false,
@@ -460,7 +481,10 @@ impl NativeApp {
                 Err(error) => app.error = Some(format!("Actions {}: {error}", path.display())),
             }
         }
-        if let Some(path) = app.options.story.clone() {
+        if let (Some(path), true) = (app.options.story.clone(), app.options.app) {
+            // App mode opens the story once the window has its size (app_mode.rs); its engine and project load meanwhile
+            app.prepare_standby(RuntimeOptions::from_native(&app.options, path));
+        } else if let Some(path) = app.options.story.clone() {
             app.open_story(path);
         } else if app.options.scene.is_none() {
             // The standby starts with the project's default place and follows the last opened story.
@@ -994,15 +1018,18 @@ impl NativeApp {
             )
         });
         host.files(&hovered, &dropped);
+        let unopened = self.options.app && !self.app_mode.opened;
         for command in host.commands() {
             match command {
                 host::Command::Reload => {
-                    if let Some(story) = self.options.story.clone() {
+                    // (app mode opens the story once the window has its size: a reload before then is that opening)
+                    if let (Some(story), false) = (self.options.story.clone(), unopened) {
                         self.open_story(story);
                     }
                 }
-                // (a control waits while the story loads: its list of controls isn't known yet)
-                command @ host::Command::Control { .. } if self.loading => {
+                // (a control waits while the story loads, or until app mode opens it: its list of controls isn't known
+                // yet)
+                command @ host::Command::Control { .. } if self.loading || unopened => {
                     if let Some(host) = self.host.as_mut() {
                         host.wait(command);
                     }
@@ -1231,7 +1258,11 @@ impl NativeApp {
         if self.frames % 60 == 1 {
             self.save_restart(ctx);
         }
-        self.shortcuts(ctx);
+        // (app mode has none of the storybook's panes: the story gets their keys)
+        let app = self.options.app;
+        if !app {
+            self.shortcuts(ctx);
+        }
         self.follow_profiler();
         self.step_host(ctx);
         self.lockstep();
@@ -1243,7 +1274,7 @@ impl NativeApp {
         }
         self.update_hint();
         let panels = Instant::now();
-        {
+        if !app {
             let _scope = crate::microprofile::scope("UI panels");
             self.chrome(ctx);
         }
@@ -1252,7 +1283,12 @@ impl NativeApp {
             let _scope = crate::microprofile::scope("Draw preview");
             self.draw_preview(dt)
         };
-        let resized_viewport = self.preview(ctx);
+        let resized_viewport = if app {
+            self.app_view(ctx);
+            None
+        } else {
+            self.preview(ctx)
+        };
         if let Some(viewport) = resized_viewport {
             self.options.viewport = viewport;
             if let Some(story) = self.options.story.clone() {
@@ -1482,6 +1518,16 @@ fn story_problem(failure: Option<&str>, mount_output: &Value, waiting: impl FnOn
         Some(failure) => Some((true, crate::hints::failure_cause(failure, mount_output).to_string())),
         None => waiting().map(|at| (false, at)),
     }
+}
+
+/// A story's name as the story list shows it: its file's name without `.story.luau` (or its extension)
+fn story_name(story: &Path) -> String {
+    let file = story.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    [".story.luau", ".story.lua", ".luau", ".lua"]
+        .iter()
+        .find_map(|suffix| file.strip_suffix(suffix))
+        .map(str::to_string)
+        .unwrap_or(file)
 }
 
 fn display_value(value: &Value) -> String {

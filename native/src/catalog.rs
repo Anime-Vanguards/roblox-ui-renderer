@@ -77,6 +77,12 @@ impl Catalog {
         }
     }
 
+    /// No stories and no scan (the storybook in app mode lists none)
+    pub fn none() -> Self {
+        let (_, receiver) = mpsc::channel();
+        Self { entries: Vec::new(), loading: false, error: None, revision: 0, folders: Progress::default(), receiver }
+    }
+
     pub fn poll(&mut self) {
         match self.receiver.try_recv() {
             Ok(Ok(entries)) => {

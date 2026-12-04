@@ -14,7 +14,8 @@
 //!   (the window's frame), `{"t": 2, "png": "<png>"}` (the preview's pixels, as Export PNG saves
 //!   them), `{"t": 3, "settle": true}` (the script waits, frames unrecorded, until the story has loaded and settled again),
 //!   `{"t": 1, "hover": ["<path>", ...]}` (files dragged over the window until the next `hover`; `[]` they leave),
-//!   `{"t": 2, "drop": ["<path>", ...]}` (files dropped on the window, which ends their drag), and the app's own steps
+//!   `{"t": 2, "drop": ["<path>", ...]}` (files dropped on the window, which ends their drag), `{"t": 2, "window": [w, h]}`
+//!   (the window's inner size in UI points, as a drag of its edge leaves it), and the app's own steps
 //!   (`device`, `inspect`, `output`, `pane`, `icons`: app.rs `script_step`). The window closes half a second after the last.
 //!   Time runs on a fixed 60 fps clock: every frame moves the app and the story on by 1/60 s, the story in lockstep with the
 //!   frames, however long a frame takes to draw or save.
@@ -140,9 +141,15 @@ impl Capture {
             .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
     }
 
+    /// The window a test capture asks for (`RUR_TEST_WINDOW`): its inner size in UI points, and its pixels per point
+    /// when it names them
+    pub fn window() -> Option<(Vec2, Option<f32>)> {
+        std::env::var("RUR_TEST_WINDOW").ok().and_then(|text| parse_window(&text))
+    }
+
     /// The window's first inner size, in the display's points (the density is set once it is open)
     pub fn initial_size() -> Option<Vec2> {
-        let (size, density) = std::env::var("RUR_TEST_WINDOW").ok().and_then(|text| parse_window(&text))?;
+        let (size, density) = Self::window()?;
         Some(size * density.unwrap_or(1.0))
     }
 
@@ -325,6 +332,8 @@ impl Capture {
             } else if let Some(paths) = step["drop"].as_array() {
                 self.hovered.clear();
                 self.dropped = paths.iter().filter_map(Value::as_str).map(PathBuf::from).collect();
+            } else if let Some(size) = point("window") {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.to_vec2()));
             } else if step["settle"] == true {
                 script.settling = true;
                 // (the frames while it settles are not recorded, and its clock stands still)

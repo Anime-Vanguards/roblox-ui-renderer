@@ -167,6 +167,19 @@ pub struct NativeOptions {
     /// on stdin. Nothing listens on the network.
     #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
     pub host: bool,
+    /// The story alone fills the window (docs/storybook.md "App mode"): none of the storybook's own panels, the story's
+    /// viewport following the window's size at --scale, with no canvas around it
+    #[arg(long, requires = "story", conflicts_with_all = ["headless", "batch", "benchmark", "scene"])]
+    pub app: bool,
+    /// The window's title (default: the story's name with --app, else RUR Storybook)
+    #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
+    pub title: Option<String>,
+    /// The window's icon, a PNG file (the title bar's and the taskbar's)
+    #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
+    pub icon: Option<PathBuf>,
+    /// The window opens maximized
+    #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
+    pub maximized: bool,
     /// What [`NativeOptions::resolve`] found about the project (the Rojo project it mounts, `$path`s that don't
     /// exist, project files it would not choose between), for the storybook to show
     #[arg(skip)]
@@ -212,9 +225,9 @@ impl StoryDevice {
 
 impl NativeOptions {
     /// The canvas around the story target (`--margin`; 48 in the desktop app, 0 headless). A playing client's screen
-    /// has none: in play the story target is the whole screen, Roblox's top bar at its top
+    /// has none: in play the story target is the whole screen, Roblox's top bar at its top; nor has app mode's window
     pub fn story_margin(&self) -> u32 {
-        if self.device.play {
+        if self.device.play || self.app {
             0
         } else {
             self.margin.unwrap_or(if self.headless { 0 } else { 48 })
@@ -230,7 +243,7 @@ impl NativeOptions {
         // The positional project: a folder or a *.project.json, from the current directory in either mode
         let named = self.path.take().map(|path| absolute(&cwd, &path));
         if let Some(path) = &named {
-            if !path.is_dir() && !(path.is_file() && rojo::is_project_file(&path.to_string_lossy())) {
+            if !(path.is_dir() || (path.is_file() && rojo::is_project_file(&path.to_string_lossy()))) {
                 bail!("{} is not a project folder or a *.project.json file", path.display());
             }
             self.project = path.clone();
@@ -241,6 +254,7 @@ impl NativeOptions {
         self.batch = self.batch.map(|path| absolute(&cwd, &path));
         self.snapshot_dir = self.snapshot_dir.map(|path| absolute(&cwd, &path));
         self.actions = self.actions.map(|path| absolute(&cwd, &path));
+        self.icon = self.icon.map(|path| absolute(&cwd, &path));
         self.roots = self.roots.map(|roots| {
             roots
                 .split(';')
@@ -410,6 +424,32 @@ mod tests {
         for other in [&["--headless"][..], &["--batch", "batch.json"], &["--benchmark"]] {
             let args = ["rur-native", "--host"].iter().chain(other).copied();
             assert!(NativeOptions::try_parse_from(args).is_err(), "--host with {other:?}");
+        }
+    }
+
+    /// `--app` needs the story it shows, and is the desktop window's, as its window's own flags are
+    #[test]
+    fn app_mode_needs_a_story_and_the_desktop_window() {
+        let app = NativeOptions::try_parse_from(["rur-native", "--app", "--story", "story.luau", "--title", "Tool", "--icon", "icon.png", "--maximized"])
+            .unwrap()
+            .resolve()
+            .unwrap();
+        assert!(app.app && app.maximized);
+        assert_eq!(app.title.as_deref(), Some("Tool"));
+        assert!(app.icon.as_ref().unwrap().is_absolute());
+        assert_eq!(app.story_margin(), 0, "the story target is the whole window");
+        let plain = NativeOptions::try_parse_from(["rur-native", "--story", "story.luau"]).unwrap().resolve().unwrap();
+        assert!(!plain.app && !plain.maximized && plain.title.is_none() && plain.icon.is_none());
+        assert_eq!(plain.story_margin(), 48);
+        let error = NativeOptions::try_parse_from(["rur-native", "--app"]).unwrap_err().to_string();
+        assert!(error.contains("--story"), "{error}");
+        for other in [&["--headless"][..], &["--batch", "batch.json"], &["--benchmark"], &["--scene", "scene.json"]] {
+            let args = ["rur-native", "--app", "--story", "story.luau"].iter().chain(other).copied();
+            assert!(NativeOptions::try_parse_from(args).is_err(), "--app with {other:?}");
+        }
+        for flag in [&["--title", "x"][..], &["--icon", "x.png"], &["--maximized"]] {
+            let args = ["rur-native", "--headless", "--story", "story.luau"].iter().chain(flag).copied();
+            assert!(NativeOptions::try_parse_from(args).is_err(), "--headless with {flag:?}");
         }
     }
 
