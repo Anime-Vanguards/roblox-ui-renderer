@@ -140,6 +140,25 @@ lto = false
 incremental = true
 codegen-units = 256
 
+# Iteration (`cargo test --profile iter <filter>`): release semantics, with rur's crate built cheaply. It inherits
+# release, so debug assertions and overflow checks stay off and the panic strategy is the same: tests take release's
+# code paths. Only rur's crate drops to opt-level 1. Dependencies keep release's opt-level 3, but `lto = "off"` covers
+# the whole profile, so they get no ThinLTO across their codegen units and run slower than under `--release` (the
+# engine's property reads and writes by 5-25 % at 256 units, as measured for lto = "off" above); 16 units here keep more
+# of their inlining. An opt-level once changed what a story drew (`web` below), so goldens, parity evidence,
+# benchmarks, timings and the checks before a push stay on `--release`.
+[profile.iter]
+inherits = "release"
+lto = "off"
+debug-assertions = false
+overflow-checks = false
+
+[profile.iter.package.rur-native]
+opt-level = 1
+
+[profile.iter.package."*"]
+codegen-units = 16
+
 # The browser module: whole-program optimisation at opt-level 3. Not "s" / "z": an opt-level "s" build
 # (a fifth smaller) dropped some rows of a settings story in the spike, a behavioural difference never
 # explained; frame identity with the native build is checked at this profile (tools/web/frame-identity.mjs)

@@ -17,6 +17,7 @@ npm install
 node tools/native-app/build.mjs              # build rur-native (FreeType is downloaded first)
 npm test                                     # selftest: engine goldens, CLI, assets, places, examples
 cd native; cargo test --release; cd ..       # Rust unit and integration tests
+cd native; cargo test --profile iter <filter>; cd ..   # iterating on tests: rur's crate at opt-level 1, release semantics (goldens stay on --release)
 node cli/rur.mjs render --story <file> --viewport 1200x900 --time 1 --out out/x
 node cli/rur.mjs cost --story <file> --viewport 1920x1080 --out out/x-cost    # deterministic Roblox UI cost (docs/cost.md)
 node cli/inspect.mjs tree out/x --depth 6    # the laid-out tree; also node / at / crop / diff
