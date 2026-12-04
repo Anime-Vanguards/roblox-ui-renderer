@@ -1251,3 +1251,86 @@ fn members_a_game_script_cannot_call_raise_robloxs_error() {
         "#,
     );
 }
+
+/// A storybook session (`keep_output`) sends the output panel the engine's lines written since the last reply that carried
+/// them, only to a frame command that asks (`"output": true`): the newest OUTPUT_LINES of them and how many before those it
+/// skipped. However long a story prints every frame, asked or not, the engine's list stays under twice that.
+#[test]
+fn a_storybook_session_sends_new_output_lines_and_keeps_the_engines_list_short() {
+    use super::{session::OUTPUT_LINES, story};
+    let per = 200u64;
+    let fixture = std::env::temp_dir().join(format!("rur-output-session-{}.luau", std::process::id()));
+    std::fs::write(
+        &fixture,
+        format!(
+            r#"
+            return function(Target)
+                local Frame = Instance.new("Frame")
+                Frame.Parent = Target
+                task.spawn(function()
+                    local Count = 0
+                    while true do
+                        Count += 1
+                        for Line = 1, {per} do
+                            print(`step {{Count}} line {{Line}}`)
+                        end
+                        task.wait()
+                    end
+                end)
+            end
+            "#
+        ),
+    )
+    .unwrap();
+    let engine = crate::engine::new_engine(crate::engine::options()).expect("engine");
+    let lua = Lua::new();
+    let project = story::mount_project(&lua, &engine, &story::ProjectSpec::default(), std::time::Instant::now()).unwrap();
+    let source = story::Source { kind: story::SourceKind::Fixture, path: fixture.to_string_lossy().into_owned() };
+    let mounted = story::mount(&lua, &engine, &project, Some(&source), 0.0, (800.0, 600.0), None).unwrap();
+    let mut session = super::session::Session::new(&engine, project, mounted, [0.2, 0.2, 0.2], true);
+    session.keep_output = true;
+    let ready = session.ready(&lua).unwrap();
+    // (`step <n> line <m>`: the n-th time round the story's loop, its m-th line, counted from the first)
+    let place = |message: &str| -> u64 {
+        let words: Vec<&str> = message.split(' ').collect();
+        (words[1].parse::<u64>().unwrap() - 1) * per + words[3].parse::<u64>().unwrap() - 1
+    };
+    let places = |lines: &serde_json::Value| -> Vec<u64> {
+        lines.as_array().into_iter().flatten().map(|line| place(line["message"].as_str().unwrap())).collect()
+    };
+    let mount = places(&ready["diagnostics"]["output"]);
+    assert!(!mount.is_empty() && mount == (0..mount.len() as u64).collect::<Vec<_>>(), "the mount's lines are the ready reply's");
+    let mut frame = |ask: bool| session.handle(&lua, &json!({ "cmd": "frame", "dt": 1.0 / 60.0, "events": [], "output": ask })).unwrap();
+    assert!(frame(false).get("output").is_none(), "a frame that doesn't ask gets no lines");
+    let asked = frame(true);
+    let first = places(&asked["output"]["lines"]);
+    assert_eq!(asked["output"]["skipped"].as_u64(), Some(0));
+    assert_eq!(asked["output"]["lines"][0]["kind"], "print");
+    assert!(first.len() < OUTPUT_LINES, "{}", first.len());
+    assert_eq!(first, (mount.len() as u64..mount.len() as u64 + first.len() as u64).collect::<Vec<_>>(), "every line since the mount, once");
+    // Frames that don't ask while the story prints: the engine's list is cut back each time it reaches twice the cap
+    let mut cuts = 0;
+    let mut held = engine.state.borrow().output.entries.len();
+    for _ in 0..1000 {
+        frame(false);
+        let now = engine.state.borrow().output.entries.len();
+        assert!(now < 2 * OUTPUT_LINES, "the engine's list stays short: {now}");
+        cuts += usize::from(now < held);
+        held = now;
+        if cuts >= 2 {
+            break;
+        }
+    }
+    assert_eq!(cuts, 2);
+    let asked = frame(true);
+    let newest = places(&asked["output"]["lines"]);
+    let last = *newest.last().unwrap();
+    assert_eq!(newest.len(), OUTPUT_LINES, "the newest lines only");
+    assert_eq!(newest, (last + 1 - OUTPUT_LINES as u64..=last).collect::<Vec<_>>());
+    let since = last - first.last().unwrap();
+    assert_eq!(asked["output"]["skipped"].as_u64(), Some(since - OUTPUT_LINES as u64), "and how many before them it never sent");
+    drop(frame);
+    drop(session);
+    drop(lua);
+    let _ = std::fs::remove_file(fixture);
+}

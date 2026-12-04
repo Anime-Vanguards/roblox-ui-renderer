@@ -1052,6 +1052,7 @@ impl Host {
         let (mounted, exec_start) = mount_and_run(&self.lua, &self.engine, &project, args, source.as_ref(), self.target)?;
         let mut session = super::session::Session::new(&self.engine, project, mounted, self.background, true);
         session.transparent = self.transparent;
+        session.keep_output = true;
         session.run_time = exec_start.elapsed().as_secs_f64();
         let ready = session.ready(&self.lua).map_err(|e| e.to_string())?;
         self.session = Some(session);

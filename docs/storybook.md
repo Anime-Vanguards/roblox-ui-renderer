@@ -1,6 +1,6 @@
 # Desktop storybook (`rur native`)
 
-The desktop storybook runs stories interactively in-process on a live GPU window. It has searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, and a built-in frame-time profiler.
+The desktop storybook runs stories interactively in-process on a live GPU window. It has searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, an output panel for what the story's scripts write, and a built-in frame-time profiler.
 
 ## Launching
 
@@ -14,13 +14,13 @@ npm run native -- --story path/to/Button.story.luau
 rur-native path/to/project
 ```
 
-The **Stories** panel lists stories across every place in the project, notes which project file was mounted, warns about missing Rojo `$path`s, and reports if discovery hits safety limits (e.g., an accidentally huge folder). If a story errors or hangs in `WaitForChild`, the preview banner displays the error alongside any project-file [hint](projects.md#rojo-projects-and-explicit-mounts).
+The **Stories** panel lists stories across every place in the project, notes which project file was mounted, warns about missing Rojo `$path`s, and reports if discovery hits safety limits (e.g., an accidentally huge folder). If a story errors or hangs in `WaitForChild`, the preview banner displays the error alongside any project-file [hint](projects.md#rojo-projects-and-explicit-mounts). Everything else its scripts write is in the [Output panel](#script-output).
 
 The status bar names the open story and what it is drawn without: a `StyleLink` that styles nothing (no `StyleSheet`, or one that is not in the DataModel, as when the project file does not mount the sheet), and how many images failed to load. Hover it to see each one and why.
 
 Drag the preview borders to resize the viewport. Control changes update live without remounting the story. Between engine ticks, the storybook predicts mouse wheel scrolling at display refresh rate using Studio's measured scroll spring.
 
-The top bar holds the **Device** control, **Fit** (the preview fitted to the window, else at its own size with scroll bars) and **Inspect**; then **Reload**, **Pause**, **Export** (the preview as a PNG, the profiler's trace) and **View** (the profiler panel, and the MicroProfiler, `Ctrl+F6`). `Ctrl+P` pauses the profiler. The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
+The top bar holds the **Device** control, **Fit** (the preview fitted to the window, else at its own size with scroll bars) and **Inspect**; then **Reload**, **Pause**, **Export** (the preview as a PNG, the profiler's trace) and **View** (the [Output panel](#script-output), `F9`; the profiler panel; and the MicroProfiler, `Ctrl+F6`). `Ctrl+P` pauses the profiler. The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
 
 ## Devices and screen sizes
 
@@ -46,6 +46,17 @@ Turn on **Inspect** to check sizes and alignment:
 - **Click** an element to pin it, and click it again (or **Unpin**) to let it go. With one pinned, hovering another draws **rulers** between their edges with the distances in pixels: across the gap where they are apart, else between their left and right (top and bottom) edges, as a browser's dev tools do.
 
 While Inspect is on, the pointer's moves, clicks and wheel don't reach the story; the keyboard still does. The inspector reads what the last frame laid out without running the story's getters, so it changes nothing the story can see; turned off, it costs nothing.
+
+## Script output
+
+**View > Output** (or `F9`, the key that opens a Roblox client's developer console) opens the **Output** panel under the preview. It lists what the open story's scripts write, in order, as the engine reports it:
+
+- `print` and `warn` lines, LogService's lines (`LogService:Info` and the others), and errors with their stack (`Stack Begin`, a `Script '<path>', Line <n>` line for each frame of the script's own code, `Stack End`). That covers an error that stops the story, one raised later in a connection or a spawned thread, and one the engine logs, such as a bad argument. A member the engine doesn't emulate is listed at its first use.
+- Each kind has Studio's colour: prints white, info and stacks blue, warnings orange, errors red. Beside each line is the story's clock when it was written: minutes and seconds since its engine started (`00:01.250`). The chips at the top count each kind; click one to hide or show its lines.
+- The panel empties each time the story opens again (Reload, a Device setting, a resize, another story), and **Clear** empties it by hand. It keeps the newest 5,000 lines; when a story writes more, it says how many older lines it dropped.
+- Click a line to select it, Shift+click to select a range, or press `Ctrl+A` for every line shown. `Ctrl+C`, **Copy** or the right-click menu copies them as text (with nothing selected, **Copy** takes every line shown). A copied line reads `00:01.250  [warn] message`, an error's stack below it.
+
+It works the same in Edit and Play. The panel is closed by default, and closed it costs nothing: the storybook asks the engine for no lines and draws no panel. Lines written before you open it are still there when you do, up to the newest 5,000.
 
 ## Replaying input (`--actions`)
 

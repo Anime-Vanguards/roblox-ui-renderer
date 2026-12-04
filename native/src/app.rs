@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 mod capture;
 mod device;
 mod inspector;
+mod output;
 mod panels;
 pub(crate) mod theme;
 mod viewport_resize;
@@ -139,6 +140,7 @@ fn run_window(
             if let Some(restore) = restore {
                 app.fit = restore.fit;
                 app.show_profiler = restore.show_profiler;
+                app.output.open = restore.show_output;
             }
             Ok(Box::new(app))
         }),
@@ -189,6 +191,8 @@ pub struct NativeApp {
     inset_edited: bool,
     /// The element inspector (Inspect, off by default)
     inspector: inspector::Inspector,
+    /// The output panel (View > Output or F9, closed by default)
+    output: output::Output,
     fit: bool,
     paused: bool,
     loading: bool,
@@ -287,6 +291,7 @@ pub struct Restart {
     options: NativeOptions,
     fit: bool,
     show_profiler: bool,
+    show_output: bool,
     window: Option<egui::Rect>,
 }
 
@@ -357,6 +362,7 @@ impl NativeApp {
             reveal_story: 0,
             inset_edited: false,
             inspector: Default::default(),
+            output: Default::default(),
             fit: true,
             paused: false,
             loading: false,
@@ -464,6 +470,7 @@ impl NativeApp {
         self.style_links.clear();
         self.reveal_story = 30;
         self.inspector.reset();
+        self.output.reset();
         self.loading = true;
         self.dirty = false;
         self.paused = false;
@@ -519,6 +526,7 @@ impl NativeApp {
             match event {
                 RuntimeEvent::Reply(mut reply) => {
                     self.inspector.receive(&reply);
+                    self.output.receive(&reply);
                     if reply["type"] == "inspect" {
                         continue;
                     }
@@ -533,6 +541,7 @@ impl NativeApp {
                     }
                     if reply["type"] == "ready" {
                         self.mount_output = reply.pointer("/diagnostics/output").cloned().unwrap_or(Value::Null);
+                        self.output.begin(&self.mount_output);
                         self.style_links = reply
                             .pointer("/diagnostics/styleLinks")
                             .and_then(Value::as_array)
@@ -734,6 +743,10 @@ impl NativeApp {
         if let Some(ask) = self.inspector.ask() {
             command["inspect"] = ask;
         }
+        // (the output panel's lines written since the last frame: nothing while it is closed)
+        if let Some(ask) = self.output.ask() {
+            command["output"] = ask;
+        }
         match runtime.try_command(command) {
             Ok(()) => {
                 self.pending_events.clear();
@@ -803,6 +816,7 @@ impl NativeApp {
                 options: self.options.clone(),
                 fit: self.fit,
                 show_profiler: self.show_profiler,
+                show_output: self.output.open,
                 // The window's outer position and inner size (what the viewport builder takes)
                 window: ctx.input(|input| {
                     let viewport = input.viewport();
@@ -880,6 +894,8 @@ impl NativeApp {
             self.device_step(&step["device"]);
         } else if let Some(on) = step["inspect"].as_bool() {
             self.inspector.set_on(on);
+        } else if let Some(open) = step["output"].as_bool() {
+            self.output.open = open;
         } else {
             eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
         }
@@ -1043,6 +1059,10 @@ impl NativeApp {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F6)) {
             self.show_micro = !self.show_micro;
         }
+        // F9 shows / hides the output panel (a Roblox client's developer console)
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F9)) {
+            self.output.open = !self.output.open;
+        }
         self.lockstep();
         {
             let _scope = crate::microprofile::scope("Receive replies");
@@ -1058,6 +1078,7 @@ impl NativeApp {
             self.catalog_panel(ctx);
             self.side_panel(ctx);
             self.top_bar(ctx);
+            self.output_panel(ctx);
         }
         let panels_ms = panels.elapsed().as_secs_f64() * 1000.0;
         let draw_ms = {

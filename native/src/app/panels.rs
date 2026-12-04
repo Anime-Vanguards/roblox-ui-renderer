@@ -74,6 +74,7 @@ impl NativeApp {
                 self.export_trace();
             }
             ui.menu_button("View", |ui| {
+                ui.checkbox(&mut self.output.open, "Output").on_hover_text("F9");
                 ui.checkbox(&mut self.show_profiler, "Profiler");
                 ui.checkbox(&mut self.show_micro, "MicroProfiler").on_hover_text("Ctrl+F6");
             });
@@ -292,6 +293,22 @@ impl NativeApp {
                     });
                 theme::fade_overflow(ui, &panel);
                 self.add_events(events);
+            });
+    }
+
+    /// The output panel across the bottom, under the preview (output.rs); nothing at all while it is closed
+    pub(super) fn output_panel(&mut self, ctx: &egui::Context) {
+        if !self.output.open {
+            return;
+        }
+        egui::TopBottomPanel::bottom("output")
+            .resizable(true)
+            .default_height(240.0)
+            .height_range(120.0..=ctx.content_rect().height() * 0.6)
+            .frame(super::output::frame())
+            .show(ctx, |ui| {
+                let _scope = crate::microprofile::scope("Output UI");
+                self.output.show(ui);
             });
     }
 

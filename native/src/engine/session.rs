@@ -16,7 +16,9 @@
 //!        `hovered` (the GuiObject drawn at the point `depth` below the topmost, 0 by default), `count` (how many are
 //!        there), `top` (the topmost one's instance serial) and `pinned` (the object of that instance serial)
 //!   {"cmd":"quit"}
-//! The first reply ("ready") also carries the controls and the mount diagnostics.
+//! The first reply ("ready") also carries the controls and the mount diagnostics. A frame command with `"output": true` (the
+//! storybook's output panel, while it is open) gets the engine's output lines written since the last reply that carried them
+//! ([`Session::with_output`]).
 //!
 //! Input events go to [`Session::input`] (runtime/input's Dispatch: engine::input, installed by
 //! Engine.Start); without one they are ignored, as the Luau session ignores them without
@@ -158,7 +160,18 @@ pub struct Session {
     /// The StyleLinks that style nothing as the client last heard them (the ready reply's `diagnostics.styleLinks`, then a
     /// frame reply's `styleLinks` when they change: a React root commits its tree after the mount)
     style_links: Vec<String>,
+    /// How many of the engine's output lines (its list as it stands) the client has had, in the ready reply's
+    /// `diagnostics.output` and the replies' `output` ([`Session::with_output`])
+    output_sent: usize,
+    /// Lines taken out of the engine's list (`keep_output`) before the client had them
+    output_missed: u64,
+    /// A session hosted in process (the storybook: cli.rs Host): the engine's output list keeps the newest
+    /// [`OUTPUT_LINES`] lines and up to as many again, so a story that prints every frame doesn't grow it for good
+    pub keep_output: bool,
 }
+
+/// The most output lines one reply's `output` carries, the newest (the storybook's output panel keeps as many: app/output.rs)
+pub const OUTPUT_LINES: usize = 5_000;
 
 impl Session {
     /// Node entries the retained export holds (diagnostics and tests)
@@ -195,6 +208,9 @@ impl Session {
             layout_time: 0.0,
             run_time: 0.0,
             style_links: Vec::new(),
+            output_sent: 0,
+            output_missed: 0,
+            keep_output: false,
         }
     }
 
@@ -418,6 +434,8 @@ impl Session {
         let controls: LuaValue = describe.call(specs)?;
         let controls: Json = lua.from_value(controls)?;
         let diagnostics = story::diagnostics(&self.engine, &self.project, &self.story, self.run_time);
+        // (the lines in `diagnostics.output`; one the reply's own frame writes comes in a later `output`)
+        self.output_sent = self.engine.state.borrow().output.entries.len();
         self.style_links = diagnostics["styleLinks"].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_string).collect();
         let mut extra = Map::new();
         extra.insert("controls".into(), match controls {
@@ -609,6 +627,38 @@ impl Session {
         reply
     }
 
+    /// A frame command's `output` (the storybook's output panel, while it is open): the engine's output lines written since the
+    /// last reply that carried them, the newest [`OUTPUT_LINES`] of them, each as `ree run` writes it (`kind`, `message`,
+    /// `time`, `trace`, `side`), and `skipped`: how many before those the client never had. Left out when nothing is new, and
+    /// when the command doesn't ask, so a closed panel costs nothing. A session in process (`keep_output`) takes the oldest
+    /// lines out of the engine's list once it holds twice as many as a reply can carry.
+    fn with_output(&mut self, mut reply: Json, command: &Json) -> Json {
+        let mut state = self.engine.state.borrow_mut();
+        let entries = &mut state.output.entries;
+        if self.keep_output && entries.len() >= 2 * OUTPUT_LINES {
+            let taken = entries.len() - OUTPUT_LINES;
+            entries.drain(..taken);
+            self.output_missed += taken.saturating_sub(self.output_sent) as u64;
+            self.output_sent = self.output_sent.saturating_sub(taken);
+        }
+        if command.get("output") != Some(&Json::Bool(true)) {
+            return reply;
+        }
+        let new = entries.len() - self.output_sent.min(entries.len());
+        let skipped = self.output_missed + new.saturating_sub(OUTPUT_LINES) as u64;
+        let from = entries.len() - new.min(OUTPUT_LINES);
+        self.output_sent = entries.len();
+        self.output_missed = 0;
+        if from == entries.len() && skipped == 0 {
+            return reply;
+        }
+        let lines: Vec<Json> = entries[from..].iter().map(super::output::Entry::json).collect();
+        if let Json::Object(map) = &mut reply {
+            map.insert("output".into(), json!({ "lines": lines, "skipped": skipped }));
+        }
+        reply
+    }
+
     /// One decoded command; None for "quit".
     pub fn handle(&mut self, lua: &Lua, command: &Json) -> Option<Json> {
         let reply = match command.get("cmd").and_then(Json::as_str) {
@@ -618,7 +668,8 @@ impl Session {
                 let cadence = command.get("cadence").and_then(Json::as_str);
                 let events = command.get("events").and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[]);
                 let reply = self.frame_with(lua, dt, cadence, events, command.get("presentation"));
-                self.inspected(reply, command)
+                let reply = self.inspected(reply, command);
+                self.with_output(reply, command)
             }
             Some("inspect") => self.inspected(json!({ "type": "inspect" }), command),
             Some("control") => {

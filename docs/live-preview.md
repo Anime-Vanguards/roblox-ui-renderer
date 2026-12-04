@@ -37,6 +37,8 @@ Mounts the story and keeps the Luau VM alive. Send one JSON command per line on 
 
 Wheel `dy` is in logical pixels at `100` per notch (`notches` is also accepted). A `stick` event moves a gamepad thumbstick to `x`, `y` (each `-1` to `1`, `y` up; `stick` `2` for the right one) until the next one. With `--device touch`, `move` / `down` / `up` take a `finger` (0 to 9, default 0), so several fingers can be down at once; an event without one is finger 0. Events follow Studio's per-frame order ([interaction.md](interaction.md)). If a `frame` command includes a `presentation` packet, the reply returns `ScrollingFrame` spring state so a UI host can predict scrolling at display refresh rate.
 
+A `frame` command with `"output": true` also gets `output`: `{"lines": [...], "skipped": n}`, the engine's output lines written since the last reply that carried them, each as `ree run` writes it (`kind`: `print`, `info`, `warn`, `error` or `missing`; `message`; `time`, the engine's clock; `trace` and `side` when it has them). A reply carries at most the newest 5,000, and `skipped` counts the lines before those it never sent. The key is left out when nothing is new or the command doesn't ask. The `ready` reply's `diagnostics.output` holds the mount's lines.
+
 See `tools/engine/golden.mjs` (`live` entries) for a complete reference client. The desktop storybook drives the same session API in-process.
 
 ## How a render runs

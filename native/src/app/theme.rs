@@ -5,8 +5,9 @@
 //!   Regular and Bold only; without Studio the system's UI font (Segoe UI, Arial, DejaVu Sans), then egui's own. Three
 //!   sizes: 12 (secondary lines), 14 (everything else), 16 (headings).
 //! - **Colour:** three greys for surfaces (the preview's backdrop, the panels, fields and buttons), two for text, one
-//!   accent (selection, toggles that are on, the inspector) and one red for what failed. No borders or rules: panels
-//!   and groups stand apart by their fill and the space around them.
+//!   accent (selection, toggles that are on, the inspector) and one red for what failed. The output panel's lines add
+//!   Studio's output colours for info (blue) and warnings (orange). No borders or rules: panels and groups stand apart by
+//!   their fill and the space around them.
 //! - **Motion:** none (egui's animations are off).
 
 use std::sync::Arc;
@@ -20,7 +21,7 @@ pub const PANEL: Color32 = Color32::from_rgb(0x19, 0x1A, 0x1E);
 /// Fields, buttons and rows under the pointer
 pub const RAISED: Color32 = Color32::from_rgb(0x26, 0x28, 0x2D);
 /// A raised surface under the pointer or held
-const RAISED_HOVER: Color32 = Color32::from_rgb(0x30, 0x32, 0x38);
+pub const RAISED_HOVER: Color32 = Color32::from_rgb(0x30, 0x32, 0x38);
 pub const TEXT: Color32 = Color32::from_rgb(0xE8, 0xE9, 0xEC);
 pub const TEXT_WEAK: Color32 = Color32::from_rgb(0x96, 0x99, 0xA3);
 pub const ACCENT: Color32 = Color32::from_rgb(0x5B, 0x9B, 0xFF);
@@ -31,6 +32,10 @@ pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xD6, 0xE6, 0xFF);
 pub const ERROR: Color32 = Color32::from_rgb(0xF2, 0x63, 0x66);
 /// The red's fill behind a failure
 pub const ERROR_FILL: Color32 = Color32::from_rgb(0x33, 0x1C, 0x1F);
+/// The output panel's info lines and stacks (Studio's blue)
+pub const INFO: Color32 = Color32::from_rgb(0x6C, 0xB6, 0xFF);
+/// The output panel's warnings (Studio's orange)
+pub const WARNING: Color32 = Color32::from_rgb(0xFF, 0x9A, 0x45);
 
 pub const SMALL: f32 = 12.0;
 pub const BODY: f32 = 14.0;
