@@ -11,7 +11,9 @@
 //!   "wheel": notches}` (the mouse wheel where the pointer is; negative turns it towards the user),
 //!   `{"t": 2, "shot": "<png>"}` (the window's frame), `{"t": 2, "png": "<png>"}` (the preview's pixels, as Export PNG saves
 //!   them), `{"t": 3, "settle": true}` (the script waits, frames unrecorded, until the story has loaded and settled again),
-//!   and the app's own steps (`device`, `inspect`: app.rs `script_step`). The window closes half a second after the last.
+//!   `{"t": 1, "hover": ["<path>", ...]}` (files dragged over the window until the next `hover`; `[]` they leave),
+//!   `{"t": 2, "drop": ["<path>", ...]}` (files dropped on the window, which ends their drag), and the app's own steps
+//!   (`device`, `inspect`: app.rs `script_step`). The window closes half a second after the last.
 //!   Time runs on a fixed 60 fps clock: every frame moves the app and the story on by 1/60 s, the story in lockstep with the
 //!   frames, however long a frame takes to draw or save.
 //! - `RUR_TEST_RECORD=<file>`: every frame of the `RUR_TEST_UI` script, the pointer drawn, as a lossless 60 fps video
@@ -76,6 +78,10 @@ pub(super) struct Capture {
     app_steps: VecDeque<AppStep>,
     /// Input to put in the next frame's raw input
     events: Vec<egui::Event>,
+    /// The files dragged over the window (`hover`; kept in every frame's raw input until the next) and dropped (`drop`; in
+    /// the next frame's), as egui-winit reports a drag from the system
+    hovered: Vec<PathBuf>,
+    dropped: Vec<PathBuf>,
     closing: bool,
     /// A recorded frame's screenshot not back yet: the clock holds until it is (egui's readback can answer two requests
     /// with one frame, which would record a frame twice and lose the next)
@@ -110,6 +116,8 @@ impl Capture {
             pointer: None,
             app_steps: VecDeque::new(),
             events: Vec::new(),
+            hovered: Vec::new(),
+            dropped: Vec::new(),
             closing: false,
             outstanding: false,
         })
@@ -150,6 +158,10 @@ impl Capture {
     /// The raw input of the next frame: the script's pointer and keys, the fixed clock's time
     pub fn hook(&mut self, raw: &mut egui::RawInput) {
         raw.events.append(&mut self.events);
+        if self.script.is_some() {
+            raw.hovered_files = self.hovered.iter().map(|path| egui::HoveredFile { path: Some(path.clone()), ..Default::default() }).collect();
+            raw.dropped_files.extend(self.dropped.drain(..).map(|path| egui::DroppedFile { path: Some(path), ..Default::default() }));
+        }
         if let Some(time) = self.time() {
             raw.time = Some(time);
             raw.predicted_dt = FRAME as f32;
@@ -265,6 +277,11 @@ impl Capture {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(Shot::Still(path.into()))));
             } else if let Some(path) = step["png"].as_str() {
                 self.app_steps.push_back(AppStep::Png(path.into()));
+            } else if let Some(paths) = step["hover"].as_array() {
+                self.hovered = paths.iter().filter_map(Value::as_str).map(PathBuf::from).collect();
+            } else if let Some(paths) = step["drop"].as_array() {
+                self.hovered.clear();
+                self.dropped = paths.iter().filter_map(Value::as_str).map(PathBuf::from).collect();
             } else if step["settle"] == true {
                 script.settling = true;
                 // (the frames while it settles are not recorded, and its clock stands still)

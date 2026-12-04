@@ -705,7 +705,7 @@ fn error_reply(error: &LuaError) -> Json {
     json!({ "type": "error", "message": scheduler::error_message(error) })
 }
 
-pub(super) const PREFIX: &str = "@@RUR ";
+pub(crate) const PREFIX: &str = "@@RUR ";
 
 /// Luau's serializer writes an empty table as `{}`.
 fn empty_arrays_as_objects(value: &mut Json) {

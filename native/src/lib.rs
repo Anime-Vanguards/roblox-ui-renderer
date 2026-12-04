@@ -162,6 +162,11 @@ pub struct NativeOptions {
     /// (mailbox where the driver has it, else immediate).
     #[arg(long)]
     pub vsync: bool,
+    /// The desktop storybook talks with the program that started it in JSON lines (docs/storybook.md "Host channel"): the
+    /// story's output and the files dragged over or dropped on the window out on stdout, `reload` and `control` commands in
+    /// on stdin. Nothing listens on the network.
+    #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
+    pub host: bool,
     /// What [`NativeOptions::resolve`] found about the project (the Rojo project it mounts, `$path`s that don't
     /// exist, project files it would not choose between), for the storybook to show
     #[arg(skip)]
@@ -394,6 +399,18 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    /// `--host` is the desktop window's: a headless capture, batch or benchmark has no window and no channel
+    #[test]
+    fn the_host_channel_is_the_desktop_window_s() {
+        let host = NativeOptions::try_parse_from(["rur-native", "--host", "--story", "story.luau"]).unwrap();
+        assert!(host.host);
+        assert!(!NativeOptions::try_parse_from(["rur-native", "--story", "story.luau"]).unwrap().host);
+        for other in [&["--headless"][..], &["--batch", "batch.json"], &["--benchmark"]] {
+            let args = ["rur-native", "--host"].iter().chain(other).copied();
+            assert!(NativeOptions::try_parse_from(args).is_err(), "--host with {other:?}");
+        }
     }
 
     #[test]

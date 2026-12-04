@@ -58,6 +58,37 @@ While Inspect is on, the pointer's moves, clicks and wheel don't reach the story
 
 It works the same in Edit and Play. The panel is closed by default, and closed it costs nothing: the storybook asks the engine for no lines and draws no panel. Lines written before you open it are still there when you do, up to the newest 5,000.
 
+## Host channel
+
+`--host` connects the storybook to the program that started it, in JSON lines in the live session's format: the storybook writes on its stdout and reads commands on its stdin. Use it to drive a story from your own tool, for example with [`--app`](#app-mode).
+
+```powershell
+rur-native --story path/to/Tool.story.luau --host
+```
+
+The storybook listens on no network port: commands come only from its stdin. It passes the paths of files dropped on its window out and never opens the files.
+
+Each line it writes for the channel is `@@RUR ` and then one JSON object, its `type` first. Ignore other stdout lines.
+
+| Line | When |
+|---|---|
+| `{"type":"output","kind":"print","message":"saved 3 files","time":2.5}` | The open story wrote a line. Every line the [Output panel](#script-output) lists is sent, in order, from the story's mount on, whether the panel is open or not. `kind` is `print`, `info`, `warn`, `error` or `missing` (a member the engine doesn't emulate), `message` is the text, and `time` is the story's clock in seconds. A line with a stack also has `trace` (the Luau traceback), and a loopback run's line has `side`. Apart from `type`, these are the objects a live session's [`output.lines`](live-preview.md#live-sessions-rur-native-engine----session-1) hold. |
+| `{"type":"skipped","lines":12}` | The story wrote more than 5,000 lines in one frame: this many older ones were never sent. |
+| `{"type":"hover","paths":["C:\\files\\a.png","C:\\files\\b.txt"]}` | Files are dragged over the window, and again each time the list changes. |
+| `{"type":"hover","paths":[]}` | The dragged files left the window or were dropped. |
+| `{"type":"drop","paths":["C:\\files\\a.png"]}` | Files were dropped on the window (after the `hover` line with an empty list). |
+| `{"type":"failed","message":"Tool.story.luau:12: attempt to index nil"}` | The story failed to open or run, and the window shows the problem card with this message. A reload that fails again sends it again. |
+| `{"type":"error","message":"unknown command quit"}` | A line on stdin couldn't be carried out: not JSON, an unknown command, or a control the story doesn't have. |
+
+Send one command per line on stdin:
+
+| Command | What it does |
+|---|---|
+| `{"cmd":"reload"}` | Opens the story again with its controls as they are, as **Reload** does. |
+| `{"cmd":"control","path":["Label"],"value":"Saved"}` | Sets a control without opening the story again, as the Controls panel and a live session's `control` command do. `path` lists the control's names, a group's name first (`["Style","Wide"]`). The value is a boolean, number or string, a colour as `[r, g, b]` with each part from 0 to 1, or a choice's option by its 1-based index or its name. |
+
+A `control` must name one of the open story's controls with a value of its kind; anything else gets an `error` line and changes nothing. A control sent while the story loads is set once it has loaded. The commands act on the story that is open, so without `--story` they follow whichever story you open from the list. When stdin closes the storybook keeps running.
+
 ## Replaying input (`--actions`)
 
 Pass `--actions <file>` to feed timed input into the desktop preview starting from frame 0. The storybook exports a profiler trace to `--out` 1 second after the final event (set `RUR_REPLAY_EXIT=1` to exit automatically afterward).

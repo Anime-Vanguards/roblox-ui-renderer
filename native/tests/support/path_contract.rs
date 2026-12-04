@@ -639,6 +639,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--glyph-scale",
     "--headless",
     "--help",
+    "--host",
     "--identity",
     "--idle",
     "--isolated",

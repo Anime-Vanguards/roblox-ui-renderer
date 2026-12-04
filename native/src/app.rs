@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 mod capture;
 mod device;
+mod host;
 mod inspector;
 mod output;
 mod panels;
@@ -193,6 +194,8 @@ pub struct NativeApp {
     inspector: inspector::Inspector,
     /// The output panel (View > Output or F9, closed by default)
     output: output::Output,
+    /// The host channel with the program that started the storybook (`--host`; host.rs)
+    host: Option<host::Host>,
     fit: bool,
     paused: bool,
     loading: bool,
@@ -327,6 +330,7 @@ impl NativeApp {
         let now = Instant::now();
         let catalog = Catalog::load(options.project.clone(), options.roots.clone());
         let assets = AssetStore::new(options.repo.clone(), options.offline);
+        let options_host = options.host;
         let mut app = Self {
             options,
             catalog,
@@ -363,6 +367,7 @@ impl NativeApp {
             inset_edited: false,
             inspector: Default::default(),
             output: Default::default(),
+            host: options_host.then(|| host::Host::start(&context.egui_ctx)),
             fit: true,
             paused: false,
             loading: false,
@@ -527,6 +532,9 @@ impl NativeApp {
                 RuntimeEvent::Reply(mut reply) => {
                     self.inspector.receive(&reply);
                     self.output.receive(&reply);
+                    if let Some(host) = &self.host {
+                        host.receive(&reply);
+                    }
                     if reply["type"] == "inspect" {
                         continue;
                     }
@@ -743,8 +751,9 @@ impl NativeApp {
         if let Some(ask) = self.inspector.ask() {
             command["inspect"] = ask;
         }
-        // (the output panel's lines written since the last frame: nothing while it is closed)
-        if let Some(ask) = self.output.ask() {
+        // (the lines written since the last frame, for the output panel and the host channel: nothing while the panel is
+        // closed and there is no channel)
+        if let Some(ask) = self.output.ask().or_else(|| self.host.as_ref().map(host::Host::ask)) {
             command["output"] = ask;
         }
         match runtime.try_command(command) {
@@ -843,6 +852,10 @@ impl NativeApp {
             return;
         }
         self.explained = subject;
+        // (the host channel hears of each failure the problem card shows)
+        if let (Some(host), Some((true, message))) = (&self.host, &self.explained) {
+            host.failed(message);
+        }
         self.hint = match (&self.explained, &self.options.story) {
             (Some((failed, message)), Some(story)) => {
                 let sources = RuntimeOptions::from_native(&self.options, story.clone()).sources();
@@ -898,6 +911,41 @@ impl NativeApp {
             self.output.open = open;
         } else {
             eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
+        }
+    }
+
+    /// The host channel's commands and this frame's files dragged over or dropped on the window (`--host`; host.rs)
+    fn step_host(&mut self, ctx: &egui::Context) {
+        let Some(host) = self.host.as_mut() else { return };
+        let (hovered, dropped): (Vec<PathBuf>, Vec<PathBuf>) = ctx.input(|input| {
+            (
+                input.raw.hovered_files.iter().filter_map(|file| file.path.clone()).collect(),
+                input.raw.dropped_files.iter().filter_map(|file| file.path.clone()).collect(),
+            )
+        });
+        host.files(&hovered, &dropped);
+        for command in host.commands() {
+            match command {
+                host::Command::Reload => {
+                    if let Some(story) = self.options.story.clone() {
+                        self.open_story(story);
+                    }
+                }
+                // (a control waits while the story loads: its list of controls isn't known yet)
+                command @ host::Command::Control { .. } if self.loading => {
+                    if let Some(host) = self.host.as_mut() {
+                        host.wait(command);
+                    }
+                }
+                host::Command::Control { path, value } => match host::check_control(&self.controls, &path, &value) {
+                    Ok(()) => self.add_events(vec![json!({ "type": "control", "path": path, "value": value })]),
+                    Err(message) => {
+                        if let Some(host) = &self.host {
+                            host.error(message);
+                        }
+                    }
+                },
+            }
         }
     }
 
@@ -1063,6 +1111,7 @@ impl NativeApp {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F9)) {
             self.output.open = !self.output.open;
         }
+        self.step_host(ctx);
         self.lockstep();
         {
             let _scope = crate::microprofile::scope("Receive replies");
