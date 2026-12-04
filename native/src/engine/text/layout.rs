@@ -967,6 +967,19 @@ fn truncate_rich(line: &Line, box_width: f64) -> Line {
     concat(&line.glyphs[..count], None, false)
 }
 
+/// Measured (TX8b: fixtures/text-probe-richtrunc-band.luau and -edge.luau in 0.747 clients at 1.5x and 3x, 262 of 264
+/// cells; SplitWord: -scaled.luau's "End " under a UIScale of 1.3 at 1.5x): when a cut keeps only a rich line's first
+/// grapheme, the client checks the ellipsis after it in logical px: the grapheme's and the ellipsis' widths each divided
+/// by the DPI scale in float32, added, and turned back into device px against the box counted to its next whole pixel.
+/// Where that fails it draws the grapheme alone. Exact at 1x and 2x; at 1.5x "E" (18 px) and its ellipsis (32 px) add
+/// up to 50.000004 and miss a 50 px box, while "A" (19 px) and the same ellipsis fill 51 px. Longer cuts keep the
+/// whole-pixel check.
+fn first_grapheme_fits(width: f64, ellipsis: f64, box_width: f64, pixel_scale: f64) -> bool {
+    let scale = pixel_scale as f32;
+    let logical = width as f32 / scale + ellipsis as f32 / scale;
+    logical * scale <= box_width as f32
+}
+
 /// Ellipsis lookup after a rich glyph (width during scanning, glyphs once the cut point is known).
 trait RichEllipsisLookup {
     fn width(&mut self, glyph: Option<&Glyph>) -> f64;
@@ -1028,7 +1041,7 @@ impl RichEllipsisLookup for RichEllipses<'_> {
 /// Studio draws "goi…". `ellipses` resolves the ellipsis after each glyph on demand. A bold or italic run's
 /// ellipsis is the label face's glyph emboldened or slanted, and with no glyph kept it has the label's
 /// colour (export.rs `export_runs`).
-fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, ellipses: &mut impl RichEllipsisLookup) -> Line {
+fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, pixel_scale: f64, ellipses: &mut impl RichEllipsisLookup) -> Line {
     let glyphs = &line.glyphs;
     let box_width = (box_width - 1e-6).ceil();
     if box_width - ellipses.width(glyphs.first()) < -1e-6 {
@@ -1048,6 +1061,12 @@ fn truncate_rich_drawn(line: &Line, box_width: f64, mode: Truncate, ellipses: &m
     } else {
         at_end_keep(glyphs, box_width, &mut |count| ellipses.width(glyphs.get(count.max(1) - 1)))
     };
+    if keep > 0 && glyphs[..keep].iter().all(|glyph| glyph.cluster == glyphs[0].cluster) {
+        let width = glyphs[..keep].iter().map(|glyph| glyph.advance).sum();
+        if !first_grapheme_fits(width, ellipses.width(glyphs.get(keep - 1)), box_width, pixel_scale) {
+            return concat(&glyphs[..keep], None, false);
+        }
+    }
     let last = glyphs.get(keep.max(1) - 1);
     let (size, run) = match last {
         Some(glyph) => (glyph.size, glyph.run),
@@ -1145,8 +1164,10 @@ fn at_end_keep(glyphs: &[Glyph], box_width: f64, ellipsis_width: &mut dyn FnMut(
 /// is appended when it fits after the line; otherwise AtEnd drops characters of a line that ends
 /// inside a word until it fits, and leaves a line ending at a word boundary as it is. SplitWord
 /// counts the line's trailing whitespace and never drops characters. None: the line stays as it is.
-/// `plain_first`: the last visible line is the text's first. Plain text only (rich text: `truncate_wrapped_rich`).
-fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate, plain_first: bool) -> Option<Line> {
+/// `plain_first`: the last visible line is the text's first; `above`: the lines of its paragraph above it. Plain text
+/// only (rich text: `truncate_wrapped_rich`).
+#[allow(clippy::too_many_arguments)]
+fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate, plain_first: bool, above: &[Line]) -> Option<Line> {
     let rest = match source {
         Some(source) if line.last < source.len() => &source[line.last..],
         _ => &[],
@@ -1196,11 +1217,213 @@ fn truncate_wrapped(line: &Line, source: Option<&[Glyph]>, max_width: f64, ellip
     if plain_first && line.split && max_width < ellipsis_width - 1e-6 {
         return Some(concat(&[], None, false));
     }
-    if !line.split || max_width < ellipsis_width - 1e-6 {
+    if !line.split {
+        return None;
+    }
+    // A later line broken inside a word: one that starts the word or goes on with it
+    if let Some(source) = source.filter(|source| !plain_first && line.first <= source.len() + 1) {
+        if starts_word(line, source) {
+            return Some(cut_word_start(line, source, above, max_width, ellipsis, ellipsis_width, mode));
+        }
+        return Some(cut_inside_word(line, count, max_width, ellipsis, ellipsis_width, mode));
+    }
+    if max_width < ellipsis_width - 1e-6 {
         return None;
     }
     let keep = character_prefix(&line.glyphs, count, max_width, &mut |_| ellipsis_width);
     Some(concat(&line.glyphs[..keep], Some(ellipsis), true))
+}
+
+/// Whether a line of `source` starts its first word (after whitespace, or at the paragraph's start) rather than going on
+/// with a word from the line before.
+fn starts_word(line: &Line, source: &[Glyph]) -> bool {
+    let start = line.first.saturating_sub(1);
+    start == 0 || source.get(start - 1).is_some_and(|glyph| is_space(glyph.code))
+}
+
+/// Lines of wrapped text (laid out, `owners` their paragraphs, `empty` whether a paragraph has no glyphs) that a box
+/// `max_height` tall holds: the first, then lines while their bottoms are within the box. A box a few float32 roundings
+/// short of a line still holds it. An automatic height comes back from its text's bounds through float32 local units and
+/// the UIScale, and can end up to about 3 float32 ulps under the line it was measured to hold (87 px of text against an
+/// 86.9999974 px box at DPI 1.3333 under UIScale 810 / 806); a 1e-6 px slack alone cut that line.
+///
+/// Measured (R100-TEXT-CUT EMPTY-LINE-FIT: AtEnd and SplitWord text of two and three paragraphs in boxes one and two
+/// lines tall, 256 of 256 plain and 256 of 256 rich labels at 1x and 1.5x, where bottoms alone gave 194 and 242): with
+/// `by_top` (truncated wrapped text) a line that is not the text's last fits when its top is within the box, if it starts
+/// a paragraph and has glyphs (plain text) or is an empty paragraph (`rich` text). "Hi there\nfriend of mine" in 52 px one
+/// line tall shows "friend of" below the box as its last line; rich "A somewhat\n\nlonger label" shows the empty line.
+fn fitting_lines(lines: &[Line], owners: &[usize], empty: impl Fn(usize) -> bool, max_height: f64, by_top: bool, rich: bool) -> usize {
+    if lines.len() <= 1 {
+        return lines.len();
+    }
+    let slack = lmax(1e-6, max_height * 4.0 * f64::from(f32::EPSILON));
+    let mut fit = 1;
+    for index in 1..lines.len() {
+        let empty = empty(owners[index]);
+        let top_fits = by_top && index + 1 < lines.len() && if rich { empty } else { !empty && owners[index] != owners[index - 1] };
+        let reach = if top_fits { lines[index].top } else { lines[index].top + lines[index].height };
+        // (a NaN height holds the first line only)
+        if reach <= max_height + slack {
+            fit = index + 1;
+        } else {
+            break;
+        }
+    }
+    fit
+}
+
+/// Measured (TM5: fixtures/text-probe-wrapcut.luau and -line.luau, SourceSans 16 in boxes 10 .. 160 px two and one lines
+/// tall, read glyph by glyph in 0.747 clients at 1x, 1.5x and 3x: with `cut_inside_word` and the SplitWord first line,
+/// 562 of 564, 564 of 564 and 545 of 546 labels, was 521, 486 and 463): the last visible line of plain wrapped text,
+/// broken inside a word it starts (after whitespace, or a later paragraph's first word: "A\nsomewhat" in 22 px shows
+/// "A" / "s…" with SplitWord), without room for the ellipsis after it. The client takes the longest prefix of the
+/// paragraph that with an ellipsis after it wraps into the paragraph's visible lines when a line ended at whitespace
+/// leaves the whitespace to the next line and counts it there (`candidate_lines`). It then keeps as many glyphs as that
+/// prefix has characters, whitespace counted, so one more per space before the cut: "Hi there friend" two lines tall
+/// shows "Hi" / "the" in 28 px, where " th…" fits, and "th…" in 25 px, where it does not. The ellipsis follows when it
+/// fits the box, and AtEnd drops a lone glyph no wider with the next than the ellipsis ("…" in 19 px, not "t…").
+///
+/// Measured (probes/tm5-why: the long word "Thisisaverylongword…" after "A ", "Relax " and "Relax. ", "A somewhat",
+/// "Hi. there", "Relax. somewhat" at 16 and 20, two lines tall, 1x and 1.5x, read glyph by glyph: 738 of 741 labels with
+/// tm5-slack, was 502): where those glyphs leave no room for the ellipsis, they stand only while the line above
+/// (`above`, its last) is narrower than the ellipsis. From one as wide or wider the client keeps the glyphs that fit
+/// beside the ellipsis instead: "Hi. there friend" in 28 px is "Hi." / "th…" where "Hi there friend" is "Hi" / "the"
+/// ("Hi." 15 px, "Hi" 12, the ellipsis 13); "Relax. Thisisaverylongword…" in 130 px at 20 is "Thisisaverylong…".
+fn cut_word_start(line: &Line, source: &[Glyph], above: &[Line], max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate) -> Line {
+    let lines = above.len() + 1;
+    // A prefix whose glyphs (whitespace aside) are wider than its lines can hold never fits: skip it unmeasured
+    let widest = source.iter().fold(ellipsis_width, |widest, glyph| widest.max(glyph.advance));
+    let room = lines as f64 * (max_width.max(0.0) + widest);
+    let mut solid = Vec::with_capacity(source.len() + 1);
+    solid.push(0.0);
+    for glyph in source {
+        let last = solid[solid.len() - 1];
+        solid.push(if is_space(glyph.code) { last } else { last + glyph.advance });
+    }
+    let longest = (0..=source.len()).rev().find(|&count| solid[count] + ellipsis_width <= room && candidate_lines(&source[..count], ellipsis_width, max_width) <= lines).unwrap_or(0);
+    // That many characters taken as glyphs: one more per whitespace passed
+    let mut end = 0;
+    let mut seen = 0;
+    while end < source.len() && seen < longest {
+        seen += usize::from(!is_space(source[end].code));
+        end += 1;
+    }
+    let glyphs = &line.glyphs;
+    let mut keep = end.saturating_sub(line.first - 1).min(glyphs.len());
+    let mut width: f64 = glyphs[..keep].iter().map(|glyph| glyph.advance).sum();
+    if width + ellipsis_width > max_width + 1e-6 && above.last().is_some_and(|above| above.width >= ellipsis_width - 1e-6) {
+        (keep, width) = (0, 0.0);
+        while keep < glyphs.len() && width + glyphs[keep].advance + ellipsis_width <= max_width + 1e-6 {
+            width += glyphs[keep].advance;
+            keep += 1;
+        }
+    }
+    if mode == Truncate::AtEnd && keep == 1 && glyphs.len() > 1 && glyphs[0].advance + glyphs[1].advance <= ellipsis_width + 1e-6 {
+        (keep, width) = (0, 0.0);
+    }
+    if width + ellipsis_width <= max_width + 1e-6 {
+        concat(&glyphs[..keep], Some(ellipsis), true)
+    } else {
+        concat(&glyphs[..keep], None, false)
+    }
+}
+
+/// Lines a cut's candidate takes (`cut_word_start`): `glyphs`, then an ellipsis `ellipsis_width` wide, wrapped as
+/// `wrap_paragraph` wraps a TextLabel, except that a line ended at whitespace leaves the whitespace to the next line,
+/// which starts with it and counts it (also when choosing between breaking there and inside the word).
+fn candidate_lines(glyphs: &[Glyph], ellipsis_width: f64, max_width: f64) -> usize {
+    let count = glyphs.len() + 1;
+    let advance = |index: usize| glyphs.get(index).map_or(ellipsis_width, |glyph| glyph.advance);
+    let space = |index: usize| glyphs.get(index).is_some_and(|glyph| is_space(glyph.code));
+    // whether a line from `start` breaks at the whitespace at `at`: more of the next word fits on a fresh line (starting
+    // with the whitespace) than after the break
+    let breaks_at = |start: usize, at: usize| {
+        let mut current: f64 = (start..at).map(advance).sum();
+        let mut fresh = 0.0;
+        let (mut fit_current, mut fit_fresh) = (0, 0);
+        let mut next = at;
+        while next < count && space(next) {
+            current += advance(next);
+            fresh += advance(next);
+            next += 1;
+        }
+        while next < count && !space(next) {
+            current += advance(next);
+            fresh += advance(next);
+            if fresh > max_width + 1e-6 {
+                break;
+            }
+            fit_fresh += 1;
+            if current <= max_width + 1e-6 {
+                fit_current += 1;
+            }
+            next += 1;
+        }
+        fit_fresh > fit_current
+    };
+    let mut lines = usize::from(!space(0) && advance(0) > max_width + 1e-6);
+    let mut start = 0;
+    while start < count {
+        let mut width = 0.0;
+        let mut last_break = None;
+        let mut last_fit = start;
+        let mut index = start;
+        while index < count {
+            if space(index) {
+                if index > start && !space(index - 1) {
+                    last_break = Some(index);
+                }
+            } else if width + advance(index) > max_width + 1e-6 && index > start {
+                break;
+            }
+            width += advance(index);
+            last_fit = index;
+            index += 1;
+        }
+        lines += 1;
+        if index >= count {
+            break;
+        }
+        start = match last_break {
+            Some(at) if at > start && breaks_at(start, at) => at,
+            _ => last_fit + 1,
+        };
+    }
+    lines
+}
+
+/// Measured (TM5, as `cut_word_start`): a later line broken inside a word that goes on from the line before, without
+/// room for the ellipsis after it. AtEnd keeps the longest character prefix that fits beside the ellipsis
+/// (`character_prefix`), SplitWord any prefix that fits ("e…" of "Sup" / "erc" in 22 px, where AtEnd shows "…"). When
+/// not even the first character fits beside the ellipsis it is drawn alone ("u" of "S" / "u" / "p" in 13 px), unless
+/// AtEnd would drop it beside the next ("…" of "G" / "uil"); SplitWord draws it alone with the lone ellipsis'
+/// TextBounds (fixtures/layout-truncate.luau SplitWord_w_16), and in a box narrower than the ellipsis either mode draws
+/// it alone ("u" of "G" / "ui" in 10 px, where rur kept "ui").
+fn cut_inside_word(line: &Line, count: usize, max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate) -> Line {
+    let glyphs = &line.glyphs[..count];
+    let Some(first) = glyphs.first() else {
+        return concat(&[], None, false);
+    };
+    if first.advance + ellipsis_width > max_width + 1e-6 {
+        let survives = count < 2 || first.advance + glyphs[1].advance > ellipsis_width + 1e-6;
+        if max_width < ellipsis_width - 1e-6 || (mode == Truncate::AtEnd && survives) {
+            return concat(&glyphs[..1], None, false);
+        }
+        // the caller draws SplitWord's first character alone (layout_core)
+        return concat(&[], Some(ellipsis), true);
+    }
+    let keep = if mode == Truncate::SplitWord {
+        let mut width = first.advance;
+        let mut keep = 1;
+        while keep < count && width + glyphs[keep].advance + ellipsis_width <= max_width + 1e-6 {
+            width += glyphs[keep].advance;
+            keep += 1;
+        }
+        keep
+    } else {
+        character_prefix(glyphs, count, max_width, &mut |_| ellipsis_width)
+    };
+    concat(&glyphs[..keep], Some(ellipsis), true)
 }
 
 /// The last visible line of wrapped rich text cut by the box height (None: it stays as it is). Measured in a 0.747 client
@@ -1499,6 +1722,8 @@ impl TextEngine {
         let mut lines: Vec<Line> = Vec::new();
         // Paragraph index of each line from the wrap (the Luau Line.Source), None for synthetic lines.
         let mut sources: Vec<Option<usize>> = Vec::new();
+        // The paragraph of each line (sources leave out a paragraph's leading empty line)
+        let mut owners: Vec<usize> = Vec::new();
         let mut wrapped: Vec<(Line, bool)> = Vec::new();
         for (index, shaped) in paragraphs.iter().enumerate() {
             let default_size = match paragraph_sizes {
@@ -1515,6 +1740,7 @@ impl TextEngine {
                 line.default_size = default_size;
                 lines.push(line);
                 sources.push(if has_source { Some(index) } else { None });
+                owners.push(index);
             }
         }
 
@@ -1540,24 +1766,13 @@ impl TextEngine {
             lines[index].top = top;
             lines[index].height = height;
         }
-        // A box a few float32 roundings short of a line still holds it. An automatic height comes back from its
-        // text's bounds through float32 local units and the UIScale, and can end up to about 3 float32 ulps
-        // under the line it was measured to hold (87 px of text against an 86.9999974 px box at DPI 1.3333 under
-        // UIScale 810 / 806); a 1e-6 px slack alone cut that line.
-        let mut fit = lines.len();
-        if let Some(max_height) = max_height {
-            if lines.len() > 1 {
-                fit = 1;
-                let slack = lmax(1e-6, max_height * 4.0 * f64::from(f32::EPSILON));
-                for index in 1..lines.len() {
-                    if lines[index].top + lines[index].height <= max_height + slack {
-                        fit = index + 1;
-                    } else {
-                        break;
-                    }
-                }
+        let fit = match max_height {
+            Some(max_height) => {
+                let by_top = params.wrapped && matches!(truncate, Truncate::AtEnd | Truncate::SplitWord);
+                fitting_lines(&lines, &owners, |paragraph| paragraphs[paragraph].is_empty(), max_height, by_top, prepared.is_some())
             }
-        }
+            None => lines.len(),
+        };
 
         let wrapped_lines = lines.len();
 
@@ -1627,46 +1842,57 @@ impl TextEngine {
                         drawn_bounds.resize(lines.len(), None);
                         drawn_bounds[index] = Some(bounds.glyphs.iter().map(|glyph| glyph.advance).sum());
                         let mut lookup = RichEllipses::new(self, face, size, ellipsis);
-                        truncate_rich_drawn(&lines[index], box_width, truncate, &mut lookup)
+                        truncate_rich_drawn(&lines[index], box_width, truncate, params.pixel_scale, &mut lookup)
                     } else {
                         truncate_unwrapped(&lines[index], box_width, &ellipsis.0, ellipsis.1, truncate)
                     };
                     lines[index] = keep(replacement, &lines[index]);
                 }
             }
-        } else if let (true, Some(face_id), Some(max_width)) = (wants_truncate, face, max_width) {
-            if lines.len() > fit {
-                lines.truncate(fit);
-                let ellipsis = self.ellipsis(face_id, size);
-                let index = fit - 1;
-                let source = sources[index].map(|paragraph| &paragraphs[paragraph][..]);
-                let replacement = if rich {
-                    // The rest of the line's paragraph; the TextBounds fill takes the next paragraph when that is empty
-                    let rest = match source {
-                        Some(source) if lines[index].last < source.len() => &source[lines[index].last..],
-                        _ => &[],
-                    };
-                    let hidden = if rest.is_empty() { sources[index].and_then(|paragraph| paragraphs.get(paragraph + 1)).map_or(&[][..], |paragraph| &paragraph[..]) } else { rest };
-                    rich_cut = Some(rich_cut_width(&lines, hidden, max_width));
+        } else if let (true, Some(face_id), Some(max_width)) = (wants_truncate, face, max_width) && lines.len() > fit {
+            lines.truncate(fit);
+            let ellipsis = self.ellipsis(face_id, size);
+            let index = fit - 1;
+            let source = sources[index].map(|paragraph| &paragraphs[paragraph][..]);
+            let replacement = if rich {
+                // The rest of the line's paragraph; the TextBounds fill takes the next paragraph when that is empty
+                let rest = match source {
+                    Some(source) if lines[index].last < source.len() => &source[lines[index].last..],
+                    _ => &[],
+                };
+                // (an empty paragraph's line has no source; EMPTY-LINE-FIT: "A somewhat\n\nlonger label" over 64 px
+                // three lines tall measures "longer label", 63 px)
+                let empty = paragraphs[owners[index]].is_empty();
+                let paragraph = sources[index].or(empty.then_some(owners[index]));
+                let hidden = if rest.is_empty() { paragraph.and_then(|paragraph| paragraphs.get(paragraph + 1)).map_or(&[][..], |paragraph| &paragraph[..]) } else { rest };
+                rich_cut = Some(rich_cut_width(&lines, hidden, max_width));
+                if empty {
+                    // EMPTY-LINE-FIT: an empty paragraph that is the last visible line stays empty (no ellipsis)
+                    None
+                } else {
                     let mut lookup = RichEllipses::new(self, face, size, &ellipsis);
                     truncate_wrapped_rich(&lines[index], rest, max_width, truncate, &mut lookup)
-                } else {
-                    truncate_wrapped(&lines[index], source, max_width, &ellipsis.0, ellipsis.1, truncate, index == 0)
-                };
-                match replacement {
-                    // Measured (fixtures/layout-truncate.luau SplitWord_w_16, "G" / "ui" in 24 px): of a
-                    // SplitWord line broken inside a word of which no character fits beside the ellipsis,
-                    // the first character is drawn alone ("u"), while TextBounds are the lone ellipsis'
-                    // (23 px; "u" is 14 px wide)
-                    Some(replacement) if truncate == Truncate::SplitWord && lines[index].split && replacement.glyphs.iter().all(Glyph::is_ellipsis) => {
-                        drawn_bounds.resize(lines.len(), None);
-                        drawn_bounds[index] = Some(replacement.glyphs.iter().map(|glyph| glyph.advance).sum());
-                        let first = concat(&lines[index].glyphs[..lines[index].glyphs.len().min(1)], None, false);
-                        lines[index] = keep(first, &lines[index]);
-                    }
-                    Some(replacement) => lines[index] = keep(replacement, &lines[index]),
-                    None => lines[index].truncated = true,
                 }
+            } else {
+                // the lines of its paragraph above it (a paragraph's lines are consecutive)
+                let start = owners[..index].iter().rposition(|&owner| owner != owners[index]).map_or(0, |at| at + 1);
+                truncate_wrapped(&lines[index], source, max_width, &ellipsis.0, ellipsis.1, truncate, index == 0, &lines[start..index])
+            };
+            match replacement {
+                // Measured (fixtures/layout-truncate.luau SplitWord_w_16, "G" / "ui" in 24 px): of a
+                // SplitWord line broken inside a word of which no character fits beside the ellipsis,
+                // the first character is drawn alone ("u"), while TextBounds are the lone ellipsis'
+                // (23 px; "u" is 14 px wide)
+                // (in plain text only on a line going on with a word: on the first line SplitWord draws as AtEnd, the
+                // lone ellipsis or nothing, and a line starting a word keeps the lone ellipsis; TM5)
+                Some(replacement) if truncate == Truncate::SplitWord && lines[index].split && (rich || (index > 0 && !source.is_some_and(|source| starts_word(&lines[index], source)))) && replacement.glyphs.iter().all(Glyph::is_ellipsis) => {
+                    drawn_bounds.resize(lines.len(), None);
+                    drawn_bounds[index] = Some(replacement.glyphs.iter().map(|glyph| glyph.advance).sum());
+                    let first = concat(&lines[index].glyphs[..lines[index].glyphs.len().min(1)], None, false);
+                    lines[index] = keep(first, &lines[index]);
+                }
+                Some(replacement) => lines[index] = keep(replacement, &lines[index]),
+                None => lines[index].truncated = true,
             }
         }
 
@@ -1769,21 +1995,139 @@ mod truncation_tests {
         let dots = ellipsis(20.0, faces[0]);
         // The part of "somewhat" that fits beside the ellipsis ("som", 30 px) is wider than "A " (20 px): the cut
         // goes into it, as on an unwrapped line, where it used to be "A…"
-        let cut = truncate_wrapped(&line, Some(&source), 71.0, &dots.0, dots.1, Truncate::AtEnd, true).unwrap();
+        let cut = truncate_wrapped(&line, Some(&source), 71.0, &dots.0, dots.1, Truncate::AtEnd, true, &[]).unwrap();
         assert_eq!(shown(&cut), "A som\u{2026}");
         // "s" (10 px) is not: the line keeps its word and the ellipsis
-        let cut = truncate_wrapped(&line, Some(&source), 51.0, &dots.0, dots.1, Truncate::AtEnd, true).unwrap();
+        let cut = truncate_wrapped(&line, Some(&source), 51.0, &dots.0, dots.1, Truncate::AtEnd, true, &[]).unwrap();
         assert_eq!(shown(&cut), "A\u{2026}");
         // SplitWord keeps filling characters, as before
-        let cut = truncate_wrapped(&line, Some(&source), 71.0, &dots.0, dots.1, Truncate::SplitWord, true).unwrap();
+        let cut = truncate_wrapped(&line, Some(&source), 71.0, &dots.0, dots.1, Truncate::SplitWord, true, &[]).unwrap();
         assert_eq!(shown(&cut), "A som\u{2026}");
-        // A box narrower than the ellipsis shows nothing of a first line broken inside a word, and leaves a later
-        // line or a whole first word as it is
+        // A box narrower than the ellipsis shows nothing of a first line broken inside a word, nor of a later
+        // paragraph's (a 0.747 client draws "A" over nothing for "A\nsomewhat" in 10 px, where rur drew "s"), and
+        // leaves a whole first word as it is
         let word = glyphs("Super", 10.0, 0..0, faces);
         let split = Line { split: true, ..make_line(&word, 0, 1, true, false) };
-        assert!(truncate_wrapped(&split, Some(&word), 15.0, &dots.0, dots.1, Truncate::AtEnd, true).unwrap().glyphs.is_empty());
-        assert!(truncate_wrapped(&split, Some(&word), 15.0, &dots.0, dots.1, Truncate::AtEnd, false).is_none());
-        assert!(truncate_wrapped(&line, Some(&source), 15.0, &dots.0, dots.1, Truncate::AtEnd, true).is_none());
+        assert!(truncate_wrapped(&split, Some(&word), 15.0, &dots.0, dots.1, Truncate::AtEnd, true, &[]).unwrap().glyphs.is_empty());
+        assert!(truncate_wrapped(&split, Some(&word), 15.0, &dots.0, dots.1, Truncate::AtEnd, false, &[]).unwrap().glyphs.is_empty());
+        assert!(truncate_wrapped(&line, Some(&source), 15.0, &dots.0, dots.1, Truncate::AtEnd, true, &[]).is_none());
+    }
+
+    /// Glyphs of `text` with whole-px advances `widths`.
+    fn pens(text: &str, widths: &[f64], faces: [FaceId; 2]) -> Vec<Glyph> {
+        let mut source = glyphs(text, 1.0, 0..0, faces);
+        let mut pen = 0.0;
+        for (glyph, width) in source.iter_mut().zip(widths) {
+            glyph.advance = *width;
+            glyph.x = pen;
+            pen += width;
+        }
+        source
+    }
+
+    /// Line `row` of `source` wrapped in `box_width` and cut there (the rows above it of the same paragraph).
+    fn cut_row(source: &[Glyph], row: usize, box_width: f64, dots: &Ellipsis, mode: Truncate) -> String {
+        let mut lines = Vec::new();
+        wrap_paragraph(source, Some(box_width), false, false, &mut lines);
+        let above: Vec<Line> = lines[..row].iter().map(|line| line.0.clone()).collect();
+        shown(&truncate_wrapped(&lines[row].0, Some(source), box_width, &dots.0, dots.1, mode, row == 0, &above).unwrap())
+    }
+
+    #[test]
+    fn a_cut_word_a_line_starts_keeps_one_glyph_more_per_space_before_it() {
+        let faces: [FaceId; 2] = [1, 2];
+        // "Hi there friend" two lines tall at SourceSans 16, 1x (a 0.747 client, TM5): line two is "the" or "ther",
+        // and " th…" (the space it wrapped after counted) fits 28 px, not 25
+        let source = pens("Hi there friend", &[9.0, 3.0, 3.0, 5.0, 7.0, 7.0, 5.0, 7.0, 3.0, 4.0, 5.0, 3.0, 7.0, 7.0, 7.0], faces);
+        let dots = ellipsis(13.0, faces[0]);
+        for mode in [Truncate::AtEnd, Truncate::SplitWord] {
+            assert_eq!(cut_row(&source, 1, 22.0, &dots, mode), "th");
+            assert_eq!(cut_row(&source, 1, 25.0, &dots, mode), "th\u{2026}");
+            assert_eq!(cut_row(&source, 1, 28.0, &dots, mode), "the");
+        }
+        // AtEnd drops a lone "t" no wider with the next glyph than the ellipsis
+        assert_eq!(cut_row(&source, 1, 19.0, &dots, Truncate::SplitWord), "t\u{2026}");
+        assert_eq!(cut_row(&source, 1, 19.0, &dots, Truncate::AtEnd), "\u{2026}");
+    }
+
+    #[test]
+    fn below_a_line_as_wide_as_the_ellipsis_a_cut_word_keeps_the_glyphs_that_fit_beside_it() {
+        let faces: [FaceId; 2] = [1, 2];
+        // "Hi. there friend" two lines tall at SourceSans 16, 1x (a 0.747 client, probes/tm5-why): "Hi." (15 px) is at
+        // least as wide as the ellipsis (13 px), so where "the" leaves it no room line two shows "th…", where
+        // "Hi there friend" ("Hi", 12 px) shows "the"
+        let source = pens("Hi. there friend", &[9.0, 3.0, 3.0, 3.0, 5.0, 7.0, 7.0, 5.0, 7.0, 3.0, 4.0, 5.0, 3.0, 7.0, 7.0, 7.0], faces);
+        let dots = ellipsis(13.0, faces[0]);
+        for mode in [Truncate::AtEnd, Truncate::SplitWord] {
+            assert_eq!(cut_row(&source, 1, 28.0, &dots, mode), "th\u{2026}");
+            assert_eq!(cut_row(&source, 1, 25.0, &dots, mode), "th\u{2026}");
+        }
+        // In 22 px "th" leaves it no room either: "t…", which AtEnd drops ("t" and "h" are no wider than the ellipsis)
+        assert_eq!(cut_row(&source, 1, 22.0, &dots, Truncate::SplitWord), "t\u{2026}");
+        assert_eq!(cut_row(&source, 1, 22.0, &dots, Truncate::AtEnd), "\u{2026}");
+    }
+
+    #[test]
+    fn a_line_going_on_with_a_cut_word_draws_its_first_glyph_alone_where_no_glyph_fits_beside_the_ellipsis() {
+        let faces: [FaceId; 2] = [1, 2];
+        let dots = ellipsis(13.0, faces[0]);
+        // "Guild": "G" / "uil" in 13 px, "G" / "ui" in 10 px
+        let guild = pens("Guild", &[8.0, 7.0, 3.0, 3.0, 7.0], faces);
+        assert_eq!(cut_row(&guild, 1, 13.0, &dots, Truncate::AtEnd), "\u{2026}");
+        assert_eq!(cut_row(&guild, 1, 10.0, &dots, Truncate::AtEnd), "u");
+        assert_eq!(cut_row(&guild, 1, 10.0, &dots, Truncate::SplitWord), "u");
+        // "Super": "S" / "u" in 13 px; SplitWord leaves the first glyph to layout_core
+        let word = pens("Super", &[7.0, 7.0, 8.0, 7.0, 5.0], faces);
+        assert_eq!(cut_row(&word, 1, 13.0, &dots, Truncate::AtEnd), "u");
+        assert_eq!(cut_row(&word, 1, 13.0, &dots, Truncate::SplitWord), "\u{2026}");
+        // "Supercal": "Sup" / "erc" in 22 px: SplitWord keeps "e" beside the ellipsis, AtEnd drops it
+        let longer = pens("Supercal", &[7.0, 7.0, 8.0, 7.0, 5.0, 6.0, 7.0, 3.0], faces);
+        assert_eq!(cut_row(&longer, 1, 22.0, &dots, Truncate::SplitWord), "e\u{2026}");
+        assert_eq!(cut_row(&longer, 1, 22.0, &dots, Truncate::AtEnd), "\u{2026}");
+    }
+
+    #[test]
+    fn a_later_paragraph_s_first_line_cuts_as_a_line_starting_a_word() {
+        let faces: [FaceId; 2] = [1, 2];
+        let dots = ellipsis(13.0, faces[0]);
+        // "A\nsomewhat" (EMPTY-LINE-FIT, 1x): the second paragraph's "so" / "me…" in 22 px is "s…" (SplitWord) and "…"
+        // (AtEnd: "s" goes beside "o", no wider than the ellipsis), where rur drew "s" alone and "…"
+        let source = pens("somewhat", &[6.0, 7.0, 11.0, 7.0, 10.0, 7.0, 7.0, 5.0], faces);
+        let mut lines = Vec::new();
+        wrap_paragraph(&source, Some(22.0), false, false, &mut lines);
+        let cut = |box_width: f64, mode| shown(&truncate_wrapped(&lines[0].0, Some(&source), box_width, &dots.0, dots.1, mode, false, &[]).unwrap());
+        assert_eq!(cut(22.0, Truncate::SplitWord), "s\u{2026}");
+        assert_eq!(cut(22.0, Truncate::AtEnd), "\u{2026}");
+        assert!(starts_word(&lines[0].0, &source));
+        assert!(!starts_word(&lines[1].0, &source));
+    }
+
+    #[test]
+    fn truncated_wrapped_text_keeps_a_later_paragraph_s_first_line_whose_top_is_in_the_box() {
+        let row = |top: f64| {
+            let mut line = Line::new(Vec::new(), 0.0, 1, 0);
+            line.top = top;
+            line.height = 16.0;
+            line
+        };
+        let lines = [row(0.0), row(16.0), row(32.0)];
+        let full = |_: usize| false;
+        // "Hi there\nfriend of\nmine" one line tall: "friend of" starts a paragraph and is not the last line
+        assert_eq!(fitting_lines(&lines, &[0, 1, 1], full, 16.0, true, false), 2);
+        // not without truncation, nor for the text's last line or a line going on with its paragraph
+        assert_eq!(fitting_lines(&lines, &[0, 1, 1], full, 16.0, false, false), 1);
+        assert_eq!(fitting_lines(&lines[..2], &[0, 1], full, 16.0, true, false), 1);
+        assert_eq!(fitting_lines(&lines, &[0, 0, 1], full, 16.0, true, false), 1);
+        assert_eq!(fitting_lines(&lines, &[0, 1, 2], full, 40.0, true, false), 2);
+        // rich text: an empty paragraph's line instead ("A somewhat\n\nlonger label"); plain text's needs its bottom in
+        let empty = |paragraph: usize| paragraph == 1;
+        assert_eq!(fitting_lines(&lines, &[0, 1, 2], empty, 16.0, true, true), 2);
+        assert_eq!(fitting_lines(&lines, &[0, 1, 2], full, 16.0, true, true), 1);
+        assert_eq!(fitting_lines(&lines, &[0, 1, 2], empty, 16.0, true, false), 1);
+        // a NaN height holds the first line only, with or without truncation
+        assert_eq!(fitting_lines(&lines, &[0, 1, 1], full, f64::NAN, true, false), 1);
+        assert_eq!(fitting_lines(&lines, &[0, 1, 2], empty, f64::NAN, true, true), 1);
+        assert_eq!(fitting_lines(&lines, &[0, 0, 0], full, f64::NAN, false, false), 1);
     }
 
     struct TestEllipses<'a> {
@@ -1793,10 +2137,8 @@ mod truncation_tests {
 
     impl TestEllipses<'_> {
         fn pick(&self, glyph: Option<&Glyph>) -> &(Vec<Glyph>, f64) {
-            if let (Some((bold_face, bold)), Some(glyph)) = (self.bold, glyph) {
-                if glyph.face == bold_face {
-                    return bold;
-                }
+            if let (Some((bold_face, bold)), Some(glyph)) = (self.bold, glyph) && glyph.face == bold_face {
+                return bold;
             }
             self.regular
         }
@@ -1847,22 +2189,47 @@ mod truncation_tests {
         let dots = ellipsis(20.0, faces[0]);
         let mut at = TestEllipses { regular: &dots, bold: None };
         // "Rel" and the ellipsis are 50 px: drawn from 49.2 px on (plain text needs 50)
-        assert_eq!(shown(&truncate_rich_drawn(&line, 49.2, Truncate::AtEnd, &mut at)), "Rel\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 49.0, Truncate::AtEnd, &mut at)), "Re\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 49.2, Truncate::AtEnd, 1.0, &mut at)), "Rel\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 49.0, Truncate::AtEnd, 1.0, &mut at)), "Re\u{2026}");
         assert_eq!(shown(&truncate_unwrapped(&line, 49.2, &dots.0, dots.1, Truncate::AtEnd)), "Re\u{2026}");
         // AtEnd keeps whole words once one fits; SplitWord cuts anywhere and keeps a space like a character
-        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::AtEnd, &mut at)), "Relax.\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::SplitWord, &mut at)), "Relax. T\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 90.0, Truncate::SplitWord, &mut at)), "Relax. \u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::AtEnd, 1.0, &mut at)), "Relax.\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 100.0, Truncate::SplitWord, 1.0, &mut at)), "Relax. T\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 90.0, Truncate::SplitWord, 1.0, &mut at)), "Relax. \u{2026}");
         // Not even the ellipsis fits: nothing is drawn
-        assert!(truncate_rich_drawn(&line, 19.0, Truncate::AtEnd, &mut at).glyphs.is_empty());
-        assert!(truncate_rich_drawn(&line, 19.0, Truncate::SplitWord, &mut at).glyphs.is_empty());
+        assert!(truncate_rich_drawn(&line, 19.0, Truncate::AtEnd, 1.0, &mut at).glyphs.is_empty());
+        assert!(truncate_rich_drawn(&line, 19.0, Truncate::SplitWord, 1.0, &mut at).glyphs.is_empty());
         // The ellipsis is in the run and at the size of the last kept glyph, and stays an ellipsis
-        let cut = truncate_rich_drawn(&line, 60.0, Truncate::SplitWord, &mut at);
+        let cut = truncate_rich_drawn(&line, 60.0, Truncate::SplitWord, 1.0, &mut at);
         let last = cut.glyphs.last().unwrap();
         assert!(last.is_ellipsis() && last.run == 1 && last.size == 20.0);
         // TextBounds stay the longest prefix that fits, without an ellipsis
         assert_eq!(shown(&truncate_rich(&line, 49.2)), "Rela");
+    }
+
+    #[test]
+    fn a_first_letter_keeps_its_ellipsis_by_a_float32_check_in_logical_px() {
+        let faces: [FaceId; 2] = [1, 2];
+        let dots = ellipsis(32.0, faces[0]);
+        let mut at = TestEllipses { regular: &dots, bold: None };
+        let line_with = |first: f64| {
+            let mut letters = glyphs("Eow", 22.0, 0..0, faces);
+            letters[0].advance = first;
+            make_line(&letters, 0, 3, false, false)
+        };
+        // 1.5x (TX8b, SourceSans at 42 px): "E" (18 px) and the ellipsis (32 px) count 50.000004 px in a box that
+        // counts 50, so the letter is drawn alone; "A" (19 px) fills 51 px exactly and keeps its ellipsis
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 49.5, Truncate::AtEnd, 1.5, &mut at)), "E");
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(19.0), 50.5, Truncate::AtEnd, 1.5, &mut at)), "E\u{2026}");
+        // SplitWord checks the same way
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 49.5, Truncate::SplitWord, 1.5, &mut at)), "E");
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(19.0), 50.5, Truncate::SplitWord, 1.5, &mut at)), "E\u{2026}");
+        // A box one pixel wider has room either way, and 1x or 2x count whole pixels
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 50.5, Truncate::AtEnd, 1.5, &mut at)), "E\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 49.5, Truncate::AtEnd, 1.0, &mut at)), "E\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 49.5, Truncate::AtEnd, 2.0, &mut at)), "E\u{2026}");
+        // Longer cuts keep the whole-pixel check: "Eo" (40 px) and the ellipsis fill 72 px
+        assert_eq!(shown(&truncate_rich_drawn(&line_with(18.0), 71.5, Truncate::AtEnd, 1.5, &mut at)), "Eo\u{2026}");
     }
 
     #[test]
@@ -1874,9 +2241,9 @@ mod truncation_tests {
         let (regular, bold) = (ellipsis(20.0, faces[0]), ellipsis(24.0, faces[0]));
         let mut at = TestEllipses { regular: &regular, bold: Some((faces[1], &bold)) };
         // 20 + 3 x 12 + 24 = 80 fits 80 px; with a 20 px ellipsis a fourth bold glyph would fit 88
-        assert_eq!(shown(&truncate_rich_drawn(&line, 80.0, Truncate::SplitWord, &mut at)), "abcde\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 88.0, Truncate::SplitWord, &mut at)), "abcde\u{2026}");
-        assert_eq!(shown(&truncate_rich_drawn(&line, 92.0, Truncate::SplitWord, &mut at)), "abcdef\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 80.0, Truncate::SplitWord, 1.0, &mut at)), "abcde\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 88.0, Truncate::SplitWord, 1.0, &mut at)), "abcde\u{2026}");
+        assert_eq!(shown(&truncate_rich_drawn(&line, 92.0, Truncate::SplitWord, 1.0, &mut at)), "abcdef\u{2026}");
     }
 
     /// Whole-pixel text rounds a tab as four rounded spaces (a 0.747 client, fixtures/text-probe-tabs.luau: FredokaOne at
