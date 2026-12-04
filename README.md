@@ -7,6 +7,13 @@ All layout and compositing rules are calibrated against lossless Roblox Studio c
 > [!NOTE]
 > Nearly all of the code in this repository was written by Anthropic's Claude under maintainer direction. Layout and pixel accuracy are measured against Roblox Studio and verified by automated tests and golden images, but Claude wrote almost all of the implementation.
 
+<a href="https://anime-vanguards.github.io/roblox-ui-renderer/">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://anime-vanguards.github.io/roblox-ui-renderer/summary-dark.svg">
+<img src="https://anime-vanguards.github.io/roblox-ui-renderer/summary.svg" width="640" alt="rur's share of CI checks that match Roblox, per category">
+</picture>
+</a>
+
 <img src="docs/media/studio-vs-rur-settings.jpg" width="100%" alt="A game's settings window captured in Roblox Studio on the left and rendered by rur on the right; the two look the same">
 
 A live game's settings window rendered from its unmodified Luau and assets: Roblox Studio on the left, `rur` on the right. `rur compare` measured **100% exact pixels** (every channel within 2/255) and **206 / 206** identical layout rects (1200x900 at 1.5x device scale, 2026-09-30).
