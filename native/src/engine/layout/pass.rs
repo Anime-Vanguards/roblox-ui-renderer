@@ -61,6 +61,17 @@ fn local_content(record: &Record) -> (f64, f64) {
     (width, height)
 }
 
+/// What a scroll did to a laid-out ScrollingFrame's canvas (`Pass::apply_scroll`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scrolled {
+    /// Nothing moved.
+    No,
+    /// The canvas moved: its children only move with it.
+    Moved,
+    /// The canvas moved and its basis changed: its children are laid out again.
+    Basis,
+}
+
 /// What Locate reads from the parent record.
 #[derive(Clone, Copy)]
 struct ParentPlace {
@@ -118,7 +129,8 @@ fn locate(record: &mut Record, origin_x: f64, origin_y: f64, parent: ParentPlace
 /// returns the canvas content origin its children are placed from (LocateCanvas). Measured (fixtures/layout-canvas-basis,
 /// -basis2, -window.luau, layout-f32-lists2.luau; a 0.747 client at 1x, 1.5x and 2x, UIScale 0.6 to 1.45): the canvas
 /// starts at f32(x - m) for the frame's x and the distance its scroll moves it, m (`canvas_offset`), and a child is placed
-/// from there in float32; in double a frame scrolled by a fractional logical offset put some children an ulp off.
+/// from there in float32; in double a frame scrolled by a fractional logical offset put some children an ulp off. Its children
+/// are placed from the content origin, the local offset less the canvas's padding taken through the scale (`content_offset`).
 fn locate_canvas(record: &mut Record) -> (f64, f64) {
     let place = record.canvas_place.expect("canvas place");
     let (x, y) = (record.x, record.y);
@@ -129,7 +141,20 @@ fn locate_canvas(record: &mut Record) -> (f64, f64) {
     let canvas = cold.canvas.get_or_insert_with(Rect::default);
     canvas.x = f32r(f32r(x + place[1]) - place[2]);
     canvas.y = f32r(y - place[3]);
-    (f32r(canvas.x + place[4]), f32r(canvas.y + place[5]))
+    (f32r(f32r(x + place[1]) - place[4]), f32r(y - place[5]))
+}
+
+/// How far before the frame's corner a ScrollingFrame's canvas children are placed from on an axis: its scroll offset `offset`
+/// in local units less the canvas's padding there, `pad` (local units), back through the scale, f32(f32(o' - pad) x s).
+/// Measured (fixtures/layout-canvas-padding.luau, a 0.747 client at 1x, 1.5x and 2x: UIPadding offsets, scales and both
+/// under UIScale 0.6 to 1.45, five scrolls): 1,245 of 1,260 child positions (the padding taken through the scale apart,
+/// as before, 1,160; one frame's 15 children are an ulp off, rur.md CANVAS-PADDING-ORIGIN). Without padding it is
+/// `canvas_offset`.
+fn content_offset(offset: f64, pad: f64, scale: f64) -> f64 {
+    if pad == 0.0 {
+        return canvas_offset(offset, scale);
+    }
+    f32r(f32r(local_units(offset, scale) - pad) * scale)
 }
 
 /// A ScrollingFrame's scroll offset on an axis: its float32 CanvasPosition rounded to whole device px (half up), in
@@ -160,22 +185,30 @@ fn canvas_offset(offset: f64, scale: f64) -> f64 {
 /// layout-f32-lists2.luau, 1x and 1.5x, a (1, 0, 1, 0) child reading it): an ulp off the canvas in about a fifth of the
 /// frames, whatever the frame's position; without a UIScale the old basis (the canvas) fitted 216 of 256 cells, this one
 /// all 256; with fixtures/layout-canvas-window.luau (UIScale 0.6 to 1.45, 1x, 1.5x and 2x) all 3,868 child sizes measured
-/// (W / s, o / s and C / s fitted 156 of the 192 UIScale'd (1, 0, 1, 0) children of -basis2). A canvas's UIPadding is not
-/// measured: it pads C first.
-fn canvas_basis(frame: f64, offset: f64, canvas: f64, scale: f64) -> f64 {
+/// (W / s, o / s and C / s fitted 156 of the 192 UIScale'd (1, 0, 1, 0) children of -basis2). `canvas` is in local units
+/// already (`local_units`, or an inset axis's window cut from the frame's local size). A canvas's UIPadding (`start`, `end`,
+/// local units, its scale against the canvas there) moves the insets: f32(f32(W + f32(o - start)) - f32(W - f32(f32(C - o) -
+/// end))). Measured (fixtures/layout-canvas-padding.luau, a 0.747 client at 1x, 1.5x and 2x): 1,260 of 1,260 child sizes
+/// (the canvas padded first, as before, 938).
+fn canvas_basis(frame: f64, offset: f64, canvas: f64, start: f64, end: f64, scale: f64) -> f64 {
+    let (frame, offset, canvas) = (f32r(frame), local_units(offset, scale), f32r(canvas));
+    f32r(f32r(frame + f32r(offset - start)) - f32r(frame - f32r(f32r(canvas - offset) - end)))
+}
+
+/// `value` logical px in a frame's local units under a UIScale `scale`, f32(value x f32(1 / scale)) (`canvas_basis`).
+fn local_units(value: f64, scale: f64) -> f64 {
     let inverse = f32r(1.0 / scale);
     // (a UIScale of 0 has no local units: divided, as before)
-    let (offset, canvas) = if inverse.is_finite() { (offset * inverse, canvas * inverse) } else { (offset / scale, canvas / scale) };
-    let (frame, offset, canvas) = (f32r(frame), f32r(offset), f32r(canvas));
-    f32r(f32r(frame + offset) - f32r(frame - f32r(canvas - offset)))
+    f32r(if inverse.is_finite() { value * inverse } else { value / scale })
 }
 
 /// Whether a text object's first TextBounds read after this new layout of its text still gets the value it reported before.
 /// Measured in a 0.747 client (fixtures/text-probe-first-read.luau, data/studio/text-first-read.json: every pair of 18 texts
 /// in four faces, unwrapped / wrapped / rich labels, TextButtons and TextBoxes, UIScale 0.885 and 1.3, tabs, newlines and
 /// TextSize / FontFace / Size writes, at device scales 1, 1.5 and 2): the read is stale when the float32 change of the
-/// unrounded TextBounds.X (logical px) is exactly the advance in device px of the last run of spaces or tabs in the new
-/// text's last paragraph, so at 1x "Hello" -> "Hello " and "a  " -> "a ", at other scales a rare coincidence. The next read,
+/// unrounded TextBounds.X (logical px) is exactly the advance in device px of the last run of spaces or tabs on the new
+/// text's last line, so at 1x "Hello" -> "Hello " and "a  " -> "a ", at other scales a rare coincidence (two runs on one
+/// line and wrapped 30 px labels: the parity backlog's probe/rur-R100-LAYOUT-2 tb_runs, 1x and 1.5x). The next read,
 /// or the frame's layout, gives the new value. Never for rich text, nor (`Pass::text_bounds_may_hold`) a TextBox, TextScaled
 /// text or an AutomaticSize label the write resizes. A label never laid out compares with 0 (it reports (0, 0) until then).
 fn holds_text_bounds(old: Option<&crate::engine::text::measure::TextMeasure>, info: &crate::engine::text::measure::TextMeasure, dpi: f64) -> bool {
@@ -191,19 +224,17 @@ fn holds_text_bounds(old: Option<&crate::engine::text::measure::TextMeasure>, in
     if !(change > 0.0) || change.fract() != 0.0 {
         return false;
     }
-    // (only the last paragraph's last run counts: in a narrow wrapped label "aa bb" -> "aa bb " is stale, "aa" -> "aa \nbb" not)
+    // (only the last line's last run counts: in a narrow wrapped label "aa bb" -> "aa bb " is stale, "aa" -> "aa \nbb" not, and
+    // a run a wrap ends a line with is not the last line's (the parity backlog's probe/rur-R100-LAYOUT-2 tb_runs: a 30 px
+    // wrapped label's "a  b" -> " a b", "a  b  " -> "a  b" read fresh; of two runs on one line the last counts, "ab " -> "a b\t"
+    // is stale by the tab's 20 px)
     let mut run = 0.0;
-    'outer: for (offset, line) in info.layout.lines.iter().rev().enumerate() {
-        if offset > 0 && line.paragraph_end {
-            break;
-        }
+    if let Some(line) = info.layout.lines.last() {
         for glyph in line.glyphs.iter().rev() {
             if glyph.code == 32 || glyph.code == 9 {
                 run += glyph.advance;
             } else if run > 0.0 {
-                break 'outer;
-            } else {
-                run = 0.0;
+                break;
             }
         }
     }
@@ -2981,6 +3012,7 @@ impl<'a> Pass<'a> {
                 old.generation = record.generation;
                 old.copy_place(&record);
                 old.set_cold(record.canvas_place, |cold| &mut cold.canvas_place);
+                old.set_cold(record.canvas_basis, |cold| &mut cold.canvas_basis);
                 old.count = record.count;
                 self.l.records.set(id, old);
                 return;
@@ -3048,8 +3080,8 @@ impl<'a> Pass<'a> {
     }
 
     /// Applies a ScrollingFrame's current CanvasPosition to its laid-out record (clamped to the
-    /// limits of its last layout); returns whether the canvas moved.
-    fn apply_scroll(&mut self, id: InstanceId) -> bool {
+    /// limits of its last layout); returns whether the canvas moved, and whether its children must be laid out again.
+    fn apply_scroll(&mut self, id: InstanceId) -> Scrolled {
         self.l.unmark_scrolled(id);
         let n = self.l.ids.n;
         let n_canvas_position = n.CanvasPosition;
@@ -3067,18 +3099,52 @@ impl<'a> Pass<'a> {
         // (from the float32 CanvasPosition, as `layout_scrolling`)
         let dpi = self.l.pixel_scale;
         let (offset_x, offset_y) = (scroll_offset(scroll_x, dpi), scroll_offset(scroll_y, dpi));
-        let Some(record) = self.l.records.get_mut(id) else { return false };
+        let Some(record) = self.l.records.get_mut(id) else { return Scrolled::No };
         let place = record.canvas_place.unwrap();
         let (moved_x, moved_y) = (canvas_offset(offset_x, record.scale), canvas_offset(offset_y, record.scale));
         if place[2] == moved_x && place[3] == moved_y {
-            return false;
+            return Scrolled::No;
         }
-        record.cold_mut().canvas_place = Some([place[0], place[1], moved_x, moved_y, place[4], place[5]]);
+        // Measured (fixtures/layout-canvas-rescroll.luau; a 0.747 client at 1x, 1.5x and 2x): a scroll written after the
+        // layout gives every canvas child the rect it has when the scroll was there from the start, so a new offset that moves
+        // the canvas basis (an ulp, in about a fifth of fractional offsets) re-sizes and re-places them; else they only move.
+        let (old_x, old_y) = record.scroll_bars.as_ref().map_or((0.0, 0.0), |bars| (bars.scroll_x, bars.scroll_y));
+        let scale = record.scale;
+        let inputs = record.canvas_basis.unwrap_or([[f64::NAN, f64::NAN, 0.0, 0.0]; 2]);
+        let moves = |[frame, canvas, start, end]: [f64; 4], old: f64, new: f64| {
+            !canvas.is_nan() && old != new && canvas_basis(frame, old, canvas, start, end, scale) != canvas_basis(frame, new, canvas, start, end, scale)
+        };
+        let moves_basis = moves(inputs[0], old_x, offset_x) || moves(inputs[1], old_y, offset_y);
+        let (content_x, content_y) = (content_offset(offset_x, inputs[0][2], scale), content_offset(offset_y, inputs[1][2], scale));
+        record.cold_mut().canvas_place = Some([place[0], place[1], moved_x, moved_y, content_x, content_y]);
         if let Some(bars) = record.cold_mut().scroll_bars.as_mut() {
             bars.scroll_x = offset_x;
             bars.scroll_y = offset_y;
         }
-        true
+        if moves_basis { Scrolled::Basis } else { Scrolled::Moved }
+    }
+
+    /// Lays a scrolled ScrollingFrame's canvas out again in place, its own record unchanged (a scroll that moved its canvas
+    /// basis: `apply_scroll`), and counts what it laid out as the scroll's moved records, as a client prices a scroll
+    /// (install.rs LAZY_SCROLL_*, cost.rs CLIENT_LAYOUT_SCROLL_MOVED_MS) whichever way the children change.
+    fn relay_canvas(&mut self, id: InstanceId) {
+        let Some(record) = self.l.records.get(id).cloned() else { return };
+        let before = self.l.stats;
+        let churn = if self.l.track_churn { Some(std::mem::take(&mut self.l.pass_churn)) } else { None };
+        let text_box = record.text_box.get();
+        // (not stored at its stamp: `store` lays it and its children out instead of keeping them)
+        self.l.stored_stamps.take(id);
+        self.store(id, record, text_box);
+        // (its scroll bars moved: a new version, as a shifted frame gets)
+        self.bump(id);
+        let after = self.l.stats;
+        // (the frame itself is not moved by its scroll)
+        let laid = (after.stored - before.stored) + (after.moved - before.moved) + (after.skipped - before.skipped);
+        self.l.stats = before;
+        self.l.stats.scroll_moved += laid.saturating_sub(1);
+        if let Some(churn) = churn {
+            self.l.pass_churn = churn;
+        }
     }
 
     /// Scrolls ScrollingFrames whose CanvasPosition changed and whose layout is otherwise current:
@@ -3116,9 +3182,14 @@ impl<'a> Pass<'a> {
                 self.l.unmark_scrolled(id);
                 continue;
             }
-            if self.apply_scroll(id) {
-                self.bump(id);
-                self.shift_children(id, true);
+            let scrolled = self.apply_scroll(id);
+            if scrolled != Scrolled::No {
+                if scrolled == Scrolled::Basis {
+                    self.relay_canvas(id);
+                } else {
+                    self.bump(id);
+                    self.shift_children(id, true);
+                }
                 let delta = self.l.stats.scroll_moved - before;
                 if delta > 0 {
                     self.l.stats.scroll_passes += 1;
@@ -3201,10 +3272,20 @@ impl<'a> Pass<'a> {
         let (n_rotation, n_bounds, n_fits, n_auto) = (n.AbsoluteRotation, n.TextBounds, n.TextFits, n.AutomaticSize);
         let (absolute_x, absolute_y) = absolute_position(&record);
         self.set_absolute_position(id, absolute_x, absolute_y);
-        self.set_absolute_size(id, record.w, record.h);
+        // Measured (the parity backlog's probe/rur-R100-LAYOUT-2 coregui_layout, a 0.747 client, a label made and its Text
+        // written, in CoreGui and in the PlayerGui): an AutomaticSize text object's TextBounds changes before its
+        // AbsoluteSize, its text laid out first; a fixed one's after
+        let text_object = self.is_text_object(id);
+        let text_first = text_object && {
+            let automatic = self.code(id, n_auto);
+            automatic != E::NONE && automatic != E::EMPTY
+        };
+        if !text_first {
+            self.set_absolute_size(id, record.w, record.h);
+        }
         self.set_number(id, n_rotation, record.rotation);
 
-        if self.is_text_object(id) {
+        if text_object {
             let mut info = None;
             if clean {
                 // Same text inputs as last time: keep its layout.
@@ -3264,6 +3345,9 @@ impl<'a> Pass<'a> {
                 && info.fit_y <= box_h + slack_h;
             self.set_bool(id, n_fits, fits);
             record.text = Some(info);
+        }
+        if text_first {
+            self.set_absolute_size(id, record.w, record.h);
         }
 
         if self.class(id) == self.l.ids.c.ScrollingFrame {
@@ -3470,38 +3554,38 @@ impl<'a> Pass<'a> {
             self.set_vector(id, n_canvas_position, scroll_x, scroll_y);
         }
 
-        // Measured (fixtures/layout-f32-lists2.luau, layout-f32-lists.luau; a 0.747 client, 51 of 51 values): AbsoluteCanvasSize
-        // reads back through the canvas's far corner from the frame's AbsolutePosition, f32(f32(x + canvas) - x) (1643 at
-        // x = 543.20007 reads 1643.00012).
-        self.set_vector(id, n_canvas, f32r(f32r(record.x + canvas_w) - record.x), f32r(f32r(record.y + canvas_h) - record.y));
         // (the frame's own size in its local units, unless an automatic size grew it past the base it keeps there: what its
-        // canvas children size against, canvas_basis, and what its window is cut from)
+        // canvas children size against, canvas_basis)
         let grown = record.local_sizing_w.is_some();
         let local_frame_w = if grown { None } else { record.local_outer_w.get() }.unwrap_or(frame_w / scale);
         let local_frame_h = if grown { None } else { record.local_outer_h.get() }.unwrap_or(frame_h / scale);
-        // (measured, layout-canvas-unparented.luau U_*: a window the bars leave negative reads as its size, 3 - 7 - 1 as 5;
-        // the clamp above keeps the sign, 11 + 5 = 16)
-        // Measured (fixtures/layout-canvas-basis, -basis2, -window.luau, layout-f32-lists2.luau; a 0.747 client at 1x, 1.5x
-        // and 2x, UIScale 0.6 to 1.45, bars 5, 7 and 12 px): AbsoluteWindowSize reads where the bar starts, less the frame's
-        // position x, and never follows the scroll: the bar g = f32(gutter x s) wide at the frame's far corner, placed through
-        // its centre (`locate`) with half of the frame less the window cut from its local size, b = f32(W - f32(f32(L - gutter)
-        // x s)): f32(f32(f32(f32(f32(x + W) - g) + b / 2) - b / 2) - x). 396 of 404 values (W - g fitted 68); the other 8
-        // an ulp off, no rule found (rur.md LA5b-WINDOW). Without a bar the window is the frame.
-        let window_read = |x: f64, frame: f64, local_frame: f64, window: f64| {
-            if window == frame {
-                return window.abs();
-            }
-            let bar = f32r(gutter_local * scale);
-            let width = f32r(frame - f32r(f32r(local_frame - gutter_local) * scale));
-            let half = f32r(width * 0.5);
-            let start = f32r(f32r(f32r(f32r(x + frame) - bar) + half) - half);
-            f32r(start - x).abs()
+        // Measured (the parity backlog's probe/rur-R100-LAYOUT-2 window sweep: 1,120 frames under UIScale 0.5 to 2 at fine steps
+        // and random places, bars 1 to 24 px with borders, each plain, scrolled to its end and inset on either axis, a 0.747
+        // client at 1x and 1.5x: 8,960 of 8,960 values; and fixtures/layout-canvas-basis, -basis2, -window.luau,
+        // layout-f32-lists2.luau: 404 of 404): AbsoluteWindowSize reads back through the frame's far corner twice and never
+        // follows the scroll: the frame's width as its far corner gives it back, Wr = f32(f32(x + W) - x), less the bar g =
+        // f32(gutter x s) where it shows, then that window through its far corner again: f32(f32(x + f32(Wr - g)) - x).
+        // Without a bar it is Wr; a window the bars leave negative reads as its size (layout-canvas-unparented.luau U_*:
+        // 3 - 7 - 1 as 5; the clamp above keeps the sign, 11 + 5 = 16).
+        let window_read = |x: f64, frame: f64, window: f64| {
+            let read_frame = f32r(f32r(x + frame) - x);
+            let bar = if window == frame { 0.0 } else { f32r(gutter_local * scale) };
+            f32r(f32r(x + f32r(read_frame - bar)) - x).abs()
+        };
+        let (window_read_x, window_read_y) = (window_read(record.x, frame_w, window_w), window_read(record.y, frame_h, window_h));
+        self.set_vector(id, n_window, window_read_x, window_read_y);
+        // Measured (fixtures/layout-f32-lists2.luau, layout-f32-lists.luau; a 0.747 client, 51 of 51 values): AbsoluteCanvasSize
+        // reads back through the canvas's far corner from the frame's AbsolutePosition, f32(f32(x + canvas) - x) (1643 at
+        // x = 543.20007 reads 1643.00012); on an inset axis whose canvas is the window it reads as the window (the window
+        // sweep's inset frames: 2,240 of 2,240 equal).
+        let canvas_read = |x: f64, canvas: f64, inset: bool, window: f64, window_read: f64| {
+            if inset && canvas == window { window_read } else { f32r(f32r(x + canvas) - x) }
         };
         self.set_vector(
             id,
-            n_window,
-            window_read(record.x, frame_w, local_frame_w, window_w),
-            window_read(record.y, frame_h, local_frame_h, window_h),
+            n_canvas,
+            canvas_read(record.x, canvas_w, inset_x, window_w, window_read_x),
+            canvas_read(record.y, canvas_h, inset_y, window_h, window_read_y),
         );
 
         // Measured: the canvas offset is rounded to whole physical pixels (half up), from the float32 CanvasPosition (a
@@ -3513,9 +3597,11 @@ impl<'a> Pass<'a> {
         let left_width = if left_bar && show_vertical { gutter } else { 0.0 };
         let canvas_shift = if inset_x { left_width } else { 0.0 };
 
-        // Measured (layout-probe-autocanvas*): UIPadding scale resolves against the canvas.
-        let (pad_left, pad_right, pad_top, pad_bottom) = self.padding(id, canvas_w / scale, canvas_h / scale);
-        record.cold_mut().canvas_place = Some([left_width, canvas_shift, canvas_offset(offset_x, scale), canvas_offset(offset_y, scale), pad_left * scale, pad_top * scale]);
+        // Measured (layout-probe-autocanvas*): UIPadding scale resolves against the canvas, in local units (fixtures/
+        // layout-canvas-padding.luau: f32(C x f32(1 / s)) fits 1,260 of 1,260 child sizes, C / s 1,258).
+        let (pad_left, pad_right, pad_top, pad_bottom) = self.padding(id, local_units(canvas_w, scale), local_units(canvas_h, scale));
+        let (content_x, content_y) = (content_offset(offset_x, pad_left, scale), content_offset(offset_y, pad_top, scale));
+        record.cold_mut().canvas_place = Some([left_width, canvas_shift, canvas_offset(offset_x, scale), canvas_offset(offset_y, scale), content_x, content_y]);
         record.cold_mut().window = Some(Rect { x: 0.0, y: 0.0, w: window_w, h: window_h });
         record.cold_mut().canvas = Some(Rect { x: 0.0, y: 0.0, w: canvas_w, h: canvas_h });
         record.cold_mut().scroll_bars = Some(ScrollBars {
@@ -3550,12 +3636,27 @@ impl<'a> Pass<'a> {
             h: if auto_y { min_h } else { lmax(canvas_h - (pad_top + pad_bottom) * scale, 0.0) },
         };
         // (children of a canvas size against it in float32 local units, as the frame's size and scroll make it: canvas_basis)
+        // Measured (the window sweep's inset frames, a 0.747 client at 1x and 1.5x: every (1, 0, 1, 0) child, 2,240 of 2,240): an
+        // inset axis whose canvas is the window takes it in local units, the frame's local size less the gutter, f32(L - gutter)
+        // (with a padding, not measured: the padding moves its insets as anywhere).
+        let local_canvas = |inset: bool, canvas: f64, window: f64, frame: f64, local_frame: f64| {
+            if inset && canvas == window && window != frame { f32r(local_frame - gutter_local) } else { local_units(canvas, scale) }
+        };
+        let canvas_local_w = local_canvas(inset_x, canvas_w, window_w, frame_w, local_frame_w);
+        let canvas_local_h = local_canvas(inset_y, canvas_h, window_h, frame_h, local_frame_h);
         if !auto_x {
-            canvas_record.local_w = Opt::some(canvas_basis(local_frame_w, offset_x, canvas_record.content.w, scale));
+            canvas_record.local_w = Opt::some(canvas_basis(local_frame_w, offset_x, canvas_local_w, pad_left, pad_right, scale));
         }
         if !auto_y {
-            canvas_record.local_h = Opt::some(canvas_basis(local_frame_h, offset_y, canvas_record.content.h, scale));
+            canvas_record.local_h = Opt::some(canvas_basis(local_frame_h, offset_y, canvas_local_h, pad_top, pad_bottom, scale));
         }
+        // (kept for a scroll made after this layout, which places the children from the new offset and lays them out again where it
+        // moves the basis: apply_scroll)
+        let basis_input = |auto: bool, frame: f64, canvas: f64, start: f64, end: f64| if auto { [frame, f64::NAN, start, end] } else { [frame, canvas, start, end] };
+        record.cold_mut().canvas_basis = Some([
+            basis_input(auto_x, local_frame_w, canvas_local_w, pad_left, pad_right),
+            basis_input(auto_y, local_frame_h, canvas_local_h, pad_top, pad_bottom),
+        ]);
         if (auto_x || auto_y) && !has_flow {
             canvas_record.cold_mut().size_w = Some(min_w);
             canvas_record.cold_mut().size_h = Some(min_h);
@@ -4032,8 +4133,9 @@ mod holds_text_bounds_tests {
         if change == 0.0 {
             return false;
         }
+        // (the last line's runs only)
         let lines = &info.layout.lines;
-        let start = lines.iter().take(lines.len().saturating_sub(1)).rposition(|line| line.paragraph_end).map_or(0, |index| index + 1);
+        let start = lines.len().saturating_sub(1);
         let (mut last, mut run) = (0.0, 0.0);
         for glyph in lines[start.min(lines.len())..].iter().flat_map(|line| &line.glyphs) {
             if glyph.code == 32 || glyph.code == 9 {

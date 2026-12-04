@@ -160,10 +160,13 @@ pub fn ensure_with_state(engine: &Engine, state: &mut crate::engine::State, id: 
 /// The sizes StyleQueries compare, laid out before the engine's style pass. A client's queries take the AbsoluteSize a change
 /// made before the pass gives (measured in a 0.747 client, ree tools/parity/probes/style_queries.luau: IsActive follows a Size
 /// write, a UIScale and a condition change at the first pass after them), where this layout's per-frame pass runs after the
-/// style pass (which starts the render step). So at the end of Heartbeat, after the scripts' resumptions, while a StyleQuery
-/// exists, the trees holding one are laid out: their stored sizes reach the queries through `styles::size_changed`, and what
-/// this lays out of a change since the frame's layout point stays owed to the tree's next read (as in [`update_all`]). One
-/// count a frame while no StyleQuery exists; a change made later (Heartbeat's handlers, deferred work) shows a pass later.
+/// style pass. A playing client's style pass comes after the render step's bindings, the tween step and the frame's layout
+/// point (ree's `Phase::Tween`), so there, after `Layout::mark_frame_layout`, while a StyleQuery exists, the trees holding one
+/// are laid out: their stored sizes reach the queries through `styles::size_changed`, a size written in a binding, by the
+/// tween step, in Heartbeat or in deferred work before it included (measured in a 0.747 client, the parity backlog's
+/// probe/rur-U03 style_late job: IsActive reads true at the same frame's RenderStepped for each of those writes,
+/// data/studio/style-query-late/). What this lays out of a change since the frame's layout point (none, at that point) stays
+/// owed to the tree's next read (as in [`update_all`]). One count a frame while no StyleQuery exists.
 fn query_layout(engine: &Engine, query: ClassId) {
     let version = {
         let state = engine.state.borrow();
@@ -731,16 +734,21 @@ pub fn install(engine: &Rc<Engine>) {
     drop(behaviors);
     engine.clear_member_cache();
 
-    // The frame's layout point: the emulator's Tween phase runs after the render step's bindings and before RenderStepped and
-    // PreRender, where a client lays its changed GUIs out (measured, notes in Layout::mark_frame_layout); TweenService steps
-    // later, after the PreRender handlers
+    // The frame's layout point: the emulator's Tween phase runs after the render step's bindings and the tween step, and before
+    // the style pass, RenderStepped and PreRender, where a client lays its changed GUIs out (measured, notes in
+    // Layout::mark_frame_layout); then a client's StyleQueries take their sizes (query_layout)
+    let query = reflection.class_id("StyleQuery").filter(|_| !engine.options.server());
     engine.state.borrow_mut().sched.add_hook(
         Phase::Tween,
-        Rc::new(|_, engine, _| {
+        Rc::new(move |_, engine, _| {
             if let Ok(mut guard) = engine.layout().try_borrow_mut() {
                 if let Some(layout) = guard.as_mut() {
                     layout.mark_frame_layout();
                 }
+            }
+            // (a server's queries read only the sizes its scripts' reads laid out, as ree's do)
+            if let Some(query) = query {
+                query_layout(engine, query);
             }
             Ok(())
         }),
@@ -752,15 +760,4 @@ pub fn install(engine: &Rc<Engine>) {
             Ok(())
         }),
     );
-    // (a client's StyleQueries read the sizes of the changes before its style pass: query_layout; a server's read only the
-    // sizes its scripts' reads laid out, as ree's do)
-    if let (false, Some(query)) = (engine.options.server(), reflection.class_id("StyleQuery")) {
-        engine.state.borrow_mut().sched.add_hook(
-            Phase::Heartbeat,
-            Rc::new(move |_, engine, _| {
-                query_layout(engine, query);
-                Ok(())
-            }),
-        );
-    }
 }

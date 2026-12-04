@@ -1,0 +1,9 @@
+{
+	"captured": "2026-12-03",
+	"studio": "Roblox 0.747.0.7471481 client (rendered), device scale 1, a 2200 x 1300 screen",
+	"how": "probe.luau run as a job in two sessions (identical): a ScreenGui made in CoreGui, then one in the PlayerGui, each with an AutomaticSize X label, a frame sized by scale and a fixed label, nothing read for three frames, a write to each, three more frames, then the values read; every AbsoluteSize, AbsolutePosition and TextBounds Changed logged with its frame (f<n>, counted by the first Heartbeat handler, which runs last) and phase",
+	"lines": [
+		"f0 SS -- build core | f1 PR core Auto.TextBounds | f1 PR core Auto.AbsoluteSize | f1 PR core Scaled.AbsolutePosition | f1 PR core Scaled.AbsoluteSize | f1 PR core Fixed.AbsolutePosition | f1 PR core Fixed.AbsoluteSize | f1 PR core Fixed.TextBounds | f3 SS -- write core | f4 PR core Auto.TextBounds | f4 PR core Auto.AbsoluteSize | f4 PR core Scaled.AbsoluteSize | f4 PR core Fixed.TextBounds | f6 SS -- read core Auto 80,30/80,20 Scaled 660,162.5 Fixed 85,20",
+		"f7 SS -- build player | f8 PR player Auto.TextBounds | f8 PR player Auto.AbsoluteSize | f8 PR player Scaled.AbsolutePosition | f8 PR player Scaled.AbsoluteSize | f8 PR player Fixed.AbsolutePosition | f8 PR player Fixed.AbsoluteSize | f8 PR player Fixed.TextBounds | f10 SS -- write player | f11 PR player Auto.TextBounds | f11 PR player Auto.AbsoluteSize | f11 PR player Scaled.AbsoluteSize | f11 PR player Fixed.TextBounds | f13 SS -- read player Auto 80,30/80,20 Scaled 660,162.5 Fixed 85,20"
+	]
+}

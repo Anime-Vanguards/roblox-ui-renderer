@@ -1,0 +1,25 @@
+{
+	"captured": "2026-12-01",
+	"studio": "Roblox 0.747.0.7471481 client (rendered), device scale 1",
+	"how": "probe.luau run as a job in two sessions (identical): per case, the frame (f<n>, counted by the first Heartbeat handler) and phase of the write, IsActive polled at every phase, IsActive's Changed and the frame's StyledPropertiesChanged",
+	"lines": [
+		"f6 PS -- case taskwait size | f7 PS write taskwait | f8 RS poll IsActive=true bt=0.00 | f8 PR signal IsActive=true | f9 PR styled bt=0.50",
+		"f18 PS -- case hbwait size | f18 PS write hbwait | f19 RS poll IsActive=true bt=0.00 | f19 PR signal IsActive=true | f20 PR styled bt=0.50",
+		"f30 PS -- case stepped size | f31 SS write stepped | f32 RS poll IsActive=true bt=0.00 | f32 PR signal IsActive=true | f33 PR styled bt=0.50",
+		"f42 PS -- case postsim size | f43 PS write postsim | f44 RS poll IsActive=true bt=0.00 | f44 PR signal IsActive=true | f45 PR styled bt=0.50",
+		"f54 PS -- case hb size | f54 HB write hb | f55 RS poll IsActive=true bt=0.00 | f55 PR signal IsActive=true | f56 PR styled bt=0.50",
+		"f66 PS -- case hbdefer size | f67 HB write hbdefer | f67 RS poll IsActive=true bt=0.00 | f67 PR signal IsActive=true | f68 PR styled bt=0.50",
+		"f78 PS -- case logout size | f79 BL write logout | f80 RS poll IsActive=true bt=0.00 | f80 PR signal IsActive=true | f81 PR styled bt=0.50",
+		"f90 PS -- case bindfirst size | f91 B1 write bindfirst | f91 RS poll IsActive=true bt=0.00 | f91 PR signal IsActive=true | f92 PR styled bt=0.50",
+		"f102 PS -- case bindlast size | f103 BL write bindlast | f103 RS poll IsActive=true bt=0.00 | f103 PR signal IsActive=true | f104 PR styled bt=0.50",
+		"f114 PS -- case rstep size | f115 RS write rstep | f116 RS poll IsActive=true bt=0.00 | f116 PR signal IsActive=true | f117 PR styled bt=0.50",
+		"f126 PS -- case prerender size | f127 PR write prerender | f128 RS poll IsActive=true bt=0.00 | f128 PR signal IsActive=true | f129 PR styled bt=0.50",
+		"f138 PS -- case prerenderdefer size | f139 PR write prerenderdefer | f140 RS poll IsActive=true bt=0.00 | f140 PR signal IsActive=true | f141 PR styled bt=0.50",
+		"f150 PS -- case taskwait uiscale | f151 PS write taskwait | f152 RS poll IsActive=true bt=0.00 | f152 PR signal IsActive=true | f153 PR styled bt=0.50",
+		"f162 PS -- case taskwait tween | f163 PS write taskwait | f164 RS poll IsActive=true bt=0.00 | f164 PR signal IsActive=true | f165 PR styled bt=0.50",
+		"f174 PS -- case hb uiscale | f174 HB write hb | f175 RS poll IsActive=true bt=0.00 | f175 PR signal IsActive=true | f176 PR styled bt=0.50",
+		"f186 PS -- case hb tween | f186 HB write hb | f187 RS poll IsActive=true bt=0.00 | f187 PR signal IsActive=true | f188 PR styled bt=0.50",
+		"f198 PS -- case prerender uiscale | f199 PR write prerender | f200 RS poll IsActive=true bt=0.00 | f200 PR signal IsActive=true | f201 PR styled bt=0.50",
+		"f210 PS -- case prerender tween | f211 PR write prerender | f212 RS poll IsActive=true bt=0.00 | f212 PR signal IsActive=true | f213 PR styled bt=0.50"
+	]
+}

@@ -189,6 +189,10 @@ pub struct RecordCold {
     pub measure_h: Option<f64>,
     pub cells: Option<Cells>,
     pub canvas_place: Option<[f64; 6]>,
+    /// A ScrollingFrame's canvas basis inputs (`canvas_basis`) on X and on Y: its local frame size, local canvas (NaN on an
+    /// automatic canvas axis) and the canvas's padding at its start and end (pass.rs `apply_scroll`: a scroll places the
+    /// children from the new offset less the padding, and lays them out again where it moves the basis)
+    pub canvas_basis: Option<[[f64; 4]; 2]>,
     /// `AlignStart = { X, Y }`
     pub align_start: Option<(bool, bool)>,
     pub local_sizing_w: Option<f64>,
@@ -219,6 +223,7 @@ impl RecordCold {
         measure_h: None,
         cells: None,
         canvas_place: None,
+        canvas_basis: None,
         align_start: None,
         local_sizing_w: None,
         local_sizing_h: None,

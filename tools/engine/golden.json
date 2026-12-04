@@ -429,7 +429,15 @@
 			"status": "ok"
 		},
 		"fast/edit/layout-canvas-basis2": {
-			"digest": "6aba9ae741aa366ba4e5400f4629eb99a53663aae09c624fabca6af4bc13a5d4",
+			"digest": "fb1f4bc04cad28303ba5c7827b67b672d03def6dcd69fd272667e4be57c25354",
+			"status": "ok"
+		},
+		"fast/edit/layout-canvas-padding": {
+			"digest": "e67cc676225e939439baa40efef3785b38dd6d903b2f0824063e33b7279573b1",
+			"status": "ok"
+		},
+		"fast/edit/layout-canvas-rescroll": {
+			"digest": "c042a924802fc24df7125b246b0f0a29de1b0ab4c0b7ebb7df8fd1cd2f99234b",
 			"status": "ok"
 		},
 		"fast/edit/layout-canvas-unparented": {
@@ -437,7 +445,11 @@
 			"status": "ok"
 		},
 		"fast/edit/layout-canvas-window": {
-			"digest": "e9952f34439528c11b309a3adcbeaaa1699975a71594ad33ca9585a6e50aef65",
+			"digest": "95b1c1b3132763c49a972561f4e4354b1a6cce9824cb0a39c6ecb90f84312112",
+			"status": "ok"
+		},
+		"fast/edit/layout-canvas-window2": {
+			"digest": "72863bc50ec937e674c39119c2df18c671b5a9103c01c972d119c1ef41eacc97",
 			"status": "ok"
 		},
 		"fast/edit/layout-dynamic": {
@@ -2141,7 +2153,15 @@
 			"status": "ok"
 		},
 		"fixtures/edit/layout-canvas-basis2": {
-			"digest": "395972989c2ff49b6e834f29ae05bb5dc90f8a6ffcd66bfbad0ac64fed14fb3f",
+			"digest": "a70eed81a494caa6a613f1942a886c992ec8b2aceb9ad85afa72ed7842e63003",
+			"status": "ok"
+		},
+		"fixtures/edit/layout-canvas-padding": {
+			"digest": "994f684419f7d1c5a33fea4b1d770f123061d9180829452f401564eaa49f2fbc",
+			"status": "ok"
+		},
+		"fixtures/edit/layout-canvas-rescroll": {
+			"digest": "5a8d5db48a05f295bcca9b082126acd13f1a1efff22b95764b5d37d265dd5ed0",
 			"status": "ok"
 		},
 		"fixtures/edit/layout-canvas-unparented": {
@@ -2149,7 +2169,11 @@
 			"status": "ok"
 		},
 		"fixtures/edit/layout-canvas-window": {
-			"digest": "25ed00b90b2b964e71a93722d8cad2119f45b9fc378ac327196f5400ba79bff9",
+			"digest": "c0fe9fdcd3ad5c434b7ef4dcbdff9c2d349a709bdef858209841b1e83b52310e",
+			"status": "ok"
+		},
+		"fixtures/edit/layout-canvas-window2": {
+			"digest": "914dd3e9c60d9ea0e640abf6ff9a498921e8291bdcead1d12bb59952b2c3d0d4",
 			"status": "ok"
 		},
 		"fixtures/edit/layout-dynamic": {
@@ -3841,7 +3865,15 @@
 			"status": "ok"
 		},
 		"fixtures/play/layout-canvas-basis2": {
-			"digest": "ea60ba15914b75fee3d566294e3c629f20a62bedd4996a25d2d39b6d2b0fbe91",
+			"digest": "3f0ee191d1a865d772e1412dceb4f325888aa164ef5d96e3b53e3b95ce84e05a",
+			"status": "ok"
+		},
+		"fixtures/play/layout-canvas-padding": {
+			"digest": "89dd4b4163f811f8215659cae72724a5630d53ddc13d8cce41a0c2354945f5bc",
+			"status": "ok"
+		},
+		"fixtures/play/layout-canvas-rescroll": {
+			"digest": "9588d095077583971b77705b745895f339967ffee32135d9f34ea3e6dd27c5e2",
 			"status": "ok"
 		},
 		"fixtures/play/layout-canvas-unparented": {
@@ -3849,7 +3881,11 @@
 			"status": "ok"
 		},
 		"fixtures/play/layout-canvas-window": {
-			"digest": "58c51e206017f1d8215f29af61af5802de02f769760f8ee9c006b66acf34abfe",
+			"digest": "5fbed2ffd44a318eddbfa6e8e55dc9084a53a97ca20095329c08f5fd40154ebf",
+			"status": "ok"
+		},
+		"fixtures/play/layout-canvas-window2": {
+			"digest": "1893c3723075efaa54e731c3e757c04c487bab0aa61995e48630c6a2ef14b08b",
 			"status": "ok"
 		},
 		"fixtures/play/layout-dynamic": {
@@ -4961,7 +4997,7 @@
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-03T16:10:59.832Z",
+	"recorded": "2026-12-03T19:03:07.332Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

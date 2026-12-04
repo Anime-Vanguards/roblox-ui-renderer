@@ -808,7 +808,7 @@ fn float32_rects_at(source: &str, viewport: (f64, f64), pixel_scale: f64) -> (st
 
 /// The list, grid and canvas fixtures a client was measured on in float32 (data/studio/whole/layout-f32.json), with
 /// their viewports.
-const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 8] = [
+const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 11] = [
     ("layout-f32-lists", include_str!("../../../../fixtures/layout-f32-lists.luau"), (1200.0, 900.0)),
     ("layout-f32-grids", include_str!("../../../../fixtures/layout-f32-grids.luau"), (2160.0, 1270.0)),
     ("layout-f32-lists2", include_str!("../../../../fixtures/layout-f32-lists2.luau"), (2160.0, 1270.0)),
@@ -817,20 +817,20 @@ const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 8] = [
     ("layout-canvas-basis", include_str!("../../../../fixtures/layout-canvas-basis.luau"), (2160.0, 1270.0)),
     ("layout-canvas-basis2", include_str!("../../../../fixtures/layout-canvas-basis2.luau"), (2160.0, 1270.0)),
     ("layout-canvas-window", include_str!("../../../../fixtures/layout-canvas-window.luau"), (1600.0, 1000.0)),
+    ("layout-canvas-rescroll", include_str!("../../../../fixtures/layout-canvas-rescroll.luau"), (1600.0, 1000.0)),
+    ("layout-canvas-padding", include_str!("../../../../fixtures/layout-canvas-padding.luau"), (1600.0, 1000.0)),
+    ("layout-canvas-window2", include_str!("../../../../fixtures/layout-canvas-window2.luau"), (2200.0, 1300.0)),
 ];
 
-/// Not reproduced yet (rur.md LA5b-WINDOW): the AbsoluteWindowSize these canvas cells read under a UIScale, an ulp off the
-/// bar rule `layout_scrolling` follows (8 of 404 values, the same at every device scale). Each must still differ: one that
+/// Not reproduced yet (rur.md CANVAS-PADDING-ORIGIN): the children of one padded canvas (UIScale 0.885, a 0.029 scale top
+/// padding, scrolled 22 px), placed an ulp above the client's on Y at every device scale. Each must still differ: one that
 /// matches is taken out.
-const FLOAT32_KNOWN_READS: [(&str, &str); 8] = [
-    ("layout-canvas-basis2", "/u2n_0/T"),
-    ("layout-canvas-basis2", "/u2s_0/T"),
-    ("layout-canvas-basis2", "/u2t_0/T"),
-    ("layout-canvas-basis2", "/u3n_0/T"),
-    ("layout-canvas-basis2", "/u3s_0/T"),
-    ("layout-canvas-basis2", "/u3t_0/T"),
-    ("layout-canvas-window", "/w1/T"),
-    ("layout-canvas-window", "/g9/T"),
+const FLOAT32_KNOWN_RECTS: [(&str, &str); 5] = [
+    ("layout-canvas-padding", "/p15/H/S/C1"),
+    ("layout-canvas-padding", "/p15/H/S/C2"),
+    ("layout-canvas-padding", "/p15/H/S/C3"),
+    ("layout-canvas-padding", "/p15/H/S/C4"),
+    ("layout-canvas-padding", "/p15/H/S/C5"),
 ];
 
 /// Compares the float32 fixtures' rects and reads at device scale `scale` with the client's `studio` measurements; returns
@@ -850,35 +850,27 @@ fn float32_compare(studio: &serde_json::Value, scale: f64, id: &str) -> (usize, 
             let want: Vec<f32> = rect_values(want).iter().map(|v| *v as f32).collect();
             let got = rects.get(path).unwrap_or_else(|| panic!("{name} {path} missing"));
             compared += 1;
-            if (0..4).any(|k| want[k].to_bits() != got[k].to_bits()) {
-                misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
+            let same = (0..4).all(|k| want[k].to_bits() == got[k].to_bits());
+            if !same {
                 differ.push(Miss::new(format!("{name} {path}"), fixture(name)));
+            }
+            if FLOAT32_KNOWN_RECTS.contains(&(name, path.as_str())) {
+                assert!(!same, "{name} {path} at {scale}x now lays out as the client's: take it out of FLOAT32_KNOWN_RECTS");
+            } else if !same {
+                misses.push(format!("{name} {path} at {scale}x: client {want:?}, ours {got:?}"));
             }
         }
         for (path, want) in expected["texts"].as_object().unwrap() {
             let got = texts.get(path).map(String::as_str).unwrap_or("");
-            let same = got == want.as_str().unwrap();
-            if !same {
-                differ.push(Miss::new(format!("{name} {path} (read)"), fixture(name)));
-            }
-            if FLOAT32_KNOWN_READS.contains(&(name, path.as_str())) {
-                assert!(!same, "{name} {path} at {scale}x now reads as the client's: take it out of FLOAT32_KNOWN_READS");
-                continue;
-            }
             texts_compared += 1;
-            if !same {
+            if got != want.as_str().unwrap() {
+                differ.push(Miss::new(format!("{name} {path} (read)"), fixture(name)));
                 misses.push(format!("{name} {path} at {scale}x: client reads {want}, ours {got}"));
             }
         }
     }
-    let read = expected_reads(studio);
-    record(id, compared + read, &differ);
+    record(id, compared + texts_compared, &differ);
     (compared, texts_compared, misses)
-}
-
-/// How many reads the float32 fixtures' `studio` measurements hold, the known ones included
-fn expected_reads(studio: &serde_json::Value) -> usize {
-    FLOAT32_FIXTURES.iter().filter_map(|(name, _, _)| studio["fixtures"].get(name)).map(|expected| expected["texts"].as_object().map_or(0, |texts| texts.len())).sum()
 }
 
 /// UIListLayout, UIGridLayout and a ScrollingFrame's canvas against a Roblox 0.747 client bit for bit (float32;
@@ -1527,6 +1519,205 @@ fn scroll_stats_coalesce_within_frame_and_separate_from_moved() {
     assert_eq!(delta2.scroll_passes, 2, "read between writes must force 2 scroll passes: {delta2:?}");
     assert_eq!(delta2.scroll_moved, 30, "expected 30 scrolled card moves across 2 passes: {delta2:?}");
     assert_eq!(delta2.moved, 0, "scroll must not count under non-scroll moved: {delta2:?}");
+    drop(lua);
+}
+
+/// Runs `job` (a sim job's body: `emit` prints, its result printed as `RESULT`) as a playing client's script at device
+/// scale `pixel_scale` for `seconds` of frames; returns the output lines.
+fn run_play_job(job: &str, pixel_scale: f64, seconds: f64) -> Vec<String> {
+    run_play_job_in(job, pixel_scale, seconds, (1200.0, 900.0))
+}
+
+/// [`run_play_job`] on a screen of `viewport` logical px.
+fn run_play_job_in(job: &str, pixel_scale: f64, seconds: f64, viewport: (f64, f64)) -> Vec<String> {
+    let mut options = Options { mode: "play".into(), pixel_scale, ..crate::engine::options() };
+    options.profile.device.viewport = Some(viewport);
+    let engine = crate::engine::new_engine(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let source = format!(
+        "task.spawn(function()\n local function emit(Value) print('EMIT ' .. tostring(Value)) end\n local Result = (function()\n{job}\n end)()\n print('RESULT ' .. tostring(Result))\nend)"
+    );
+    let function = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("job failed: {message}");
+    }
+    scheduler::run_until(&lua, &engine, seconds).expect("frames");
+    let lines = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
+    drop(lua);
+    lines
+}
+
+/// StyleQueries take the sizes written before the frame's layout point, where a playing client's style pass runs (after the
+/// render step's bindings and the tween step): a Size, UIScale or 0-length tween written in Stepped, PostSimulation,
+/// Heartbeat, deferred work or after a task.wait reads IsActive true at the next RenderStepped, one in a binding at its own
+/// render step's, one in RenderStepped, PreRender or a MessageOut handler (after the style pass) a render step later (a
+/// 0.747 client, data/studio/style-query-late: every line of the 18 cases).
+#[test]
+fn style_queries_take_the_sizes_written_before_the_frames_layout_point() {
+    let client: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/style-query-late/client.json")).expect("measurements");
+    let lines = run_play_job(include_str!("../../../../data/studio/style-query-late/probe.luau"), 1.0, 5.0);
+    let result = lines.iter().find_map(|line| line.strip_prefix("print: RESULT ")).unwrap_or_else(|| panic!("no result: {lines:#?}"));
+    let got: Vec<&str> = result.split('\n').collect();
+    let want: Vec<&str> = client["lines"].as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
+    let misses: Vec<String> = want.iter().zip(&got).filter(|(want, got)| want != got).map(|(want, got)| format!("client {want}\nours   {got}")).collect();
+    assert_eq!(got.len(), want.len(), "{} cases, the client {}: {got:#?}", got.len(), want.len());
+    assert!(misses.is_empty(), "{} of {} cases differ:\n{}", misses.len(), want.len(), misses.join("\n"));
+}
+
+/// A ScreenGui a script makes is laid out at the next frame's layout point, read or not: its objects' AbsolutePosition,
+/// AbsoluteSize and TextBounds Changed fire at that frame's PreRender, an AutomaticSize label's TextBounds before its
+/// AbsoluteSize, and again after a write (a 0.747 client, data/studio/gui-frame-layout: a ScreenGui in CoreGui, made at
+/// script identity 8, and one in the PlayerGui log alike). A game script reaches no CoreGui, in rur as in a client, so the
+/// PlayerGui part is replayed.
+#[test]
+fn new_screen_guis_lay_out_at_the_frames_layout_point() {
+    if crate::engine::text::fonts::discover_content_root().is_none() {
+        eprintln!("skipped: needs Studio's fonts (the labels' sizes)");
+        return;
+    }
+    let client: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/gui-frame-layout/client.json")).expect("measurements");
+    let want: Vec<&str> = client["lines"].as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
+    // (the CoreGui part logs as the PlayerGui part does)
+    assert_eq!(want[0].replace(" core", " player").split(" | ").skip(1).map(|e| e.split_once(' ').unwrap().1.to_string()).collect::<Vec<_>>(),
+        want[1].split(" | ").skip(1).map(|e| e.split_once(' ').unwrap().1.to_string()).collect::<Vec<_>>());
+    let lines = run_play_job_in(include_str!("../../../../data/studio/gui-frame-layout/probe.luau"), 1.0, 3.0, (2200.0, 1300.0));
+    let result = lines.iter().find_map(|line| line.strip_prefix("print: RESULT ")).unwrap_or_else(|| panic!("no result: {lines:#?}"));
+    // (its CoreGui part ran with no CoreGui, unparented: laid out by its reads, its signals after them, in the next part's log)
+    let player = result.split('\n').find(|line| line.contains("-- build player")).unwrap_or_else(|| panic!("no PlayerGui part: {result}"));
+    let player = player.split(" | ").filter(|entry| !entry.contains(" core ")).collect::<Vec<_>>().join(" | ");
+    assert_eq!(player, want[1], "the PlayerGui part");
+}
+
+/// The first TextBounds read after a write counts the whitespace run on the text's last line (`holds_text_bounds`): of two
+/// runs on one line the last ("ab " -> "a b\t" is stale by the tab), and in a label wrapped at 30 px a run a wrap ends an
+/// earlier line with does not count ("a  b" -> " a b" reads fresh). Every stale pair of 18 texts with two runs, in four faces,
+/// unwrapped and wrapped at 300 and 30 px, at 1x and 1.5x, as a 0.747 client (data/studio/text-first-read-runs; its gui
+/// moved from CoreGui to the PlayerGui, which rur's game scripts reach). Needs Studio's fonts.
+#[test]
+fn text_bounds_first_read_counts_the_last_lines_run() {
+    if crate::engine::text::fonts::discover_content_root().is_none() {
+        eprintln!("skipped: needs Studio's fonts");
+        return;
+    }
+    let client: serde_json::Value = serde_json::from_str(include_str!("../../../../data/studio/text-first-read-runs/client.json")).expect("measurements");
+    let job = include_str!("../../../../data/studio/text-first-read-runs/probe.luau")
+        .replace("Gui.Parent = CoreGui", "Gui.Parent = game:GetService(\"Players\").LocalPlayer:WaitForChild(\"PlayerGui\")");
+    let mut misses = Vec::new();
+    for (scale, want) in client["scales"].as_object().unwrap() {
+        let lines = run_play_job(&job, scale.parse().unwrap(), 6.0);
+        let got: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: EMIT ")).flat_map(|chunk| chunk.split('\n')).collect();
+        let want: Vec<&str> = want.as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
+        assert_eq!(got.len(), want.len(), "{scale}x: {} lines, the client {}: {lines:#?}", got.len(), want.len());
+        for (got, want) in got.iter().zip(&want) {
+            if got != want {
+                misses.push(format!("{scale}x\n  client {want}\n  ours   {got}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{} lines differ from the client's:\n{}", misses.len(), misses.join("\n"));
+}
+
+/// A scroll written after the layout that moves the canvas basis (layout-canvas-rescroll's g10 frame at device scale 2,
+/// UIScale 0.77: (13.37, 21.71) moves the basis an ulp) lays the canvas children out again to the rects a frame scrolled
+/// from the start has, and is priced as a scroll: one scroll pass moving its 5 children, nothing stored or laid out.
+#[test]
+fn a_scroll_that_moves_the_canvas_basis_lays_the_children_out_again_at_a_scrolls_price() {
+    let (lua, engine) = start(2.0);
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let exports = lua.create_table().expect("exports");
+    env.set("Exports", exports.clone()).expect("set Exports");
+    let source = r#"
+        local Gui = Instance.new("ScreenGui")
+        Gui.Name = "Story"
+        Gui.Parent = game:GetService("CoreGui")
+        local Scroll = Vector2.new(13.37, 21.71)
+        local function Frame(X, Scrolled)
+            local H = Instance.new("Frame")
+            H.Position = UDim2.fromOffset(X, 286)
+            H.Size = UDim2.fromOffset(200, 100)
+            H.Parent = Gui
+            local UIScale = Instance.new("UIScale")
+            UIScale.Scale = 0.77
+            UIScale.Parent = H
+            local S = Instance.new("ScrollingFrame")
+            S.Position = UDim2.new(0.041, 1, 0.122, 0)
+            S.Size = UDim2.new(0.412, 3, 0.334, 1)
+            S.CanvasSize = UDim2.new(1.762, 13, 2.346, 8)
+            S.ScrollBarThickness = 12
+            S.Parent = H
+            if Scrolled then
+                S.CanvasPosition = Scroll
+            end
+            for _, Spec in { { UDim2.new(0.21, 1, 0.17, 3), UDim2.new(0.19, 1, 0.13, 0), Vector2.new(0.3, 0.2) }, { UDim2.new(), UDim2.fromScale(1, 1), Vector2.zero }, { UDim2.new(), UDim2.new(0.19, 1, 0.13, 0), Vector2.zero }, { UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.25, 0.25), Vector2.zero }, { UDim2.fromOffset(5, 3), UDim2.fromOffset(10, 6), Vector2.zero } } do
+                local Child = Instance.new("Frame")
+                Child.Position, Child.Size, Child.AnchorPoint = Spec[1], Spec[2], Spec[3]
+                Child.Parent = S
+            end
+            return S
+        end
+        local From = Frame(268, true)
+        local Later = Frame(268, false)
+        local function rects(S)
+            local Lines = {}
+            for _, Child in S:GetChildren() do
+                local P, Size = Child.AbsolutePosition - S.AbsolutePosition, Child.AbsoluteSize
+                table.insert(Lines, string.format("%.9g %.9g %.9g %.9g", P.X, P.Y, Size.X, Size.Y))
+            end
+            return table.concat(Lines, " | ")
+        end
+        Exports.scroll = function()
+            Later.CanvasPosition = Scroll
+        end
+        Exports.rects = function()
+            return rects(From), rects(Later)
+        end
+        Exports.sizes = function()
+            local function sizes(S)
+                local Lines = {}
+                for _, Child in S:GetChildren() do
+                    table.insert(Lines, string.format("%.9g %.9g", Child.AbsoluteSize.X, Child.AbsoluteSize.Y))
+                end
+                return table.concat(Lines, " | ")
+            end
+            return sizes(From), sizes(Later)
+        end
+    "#;
+    let setup = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, setup, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("setup failed: {message}");
+    }
+    scheduler::run_until(&lua, &engine, 0.1).expect("initial layout");
+    // (the scroll moves the basis: unscrolled, some children are sized otherwise)
+    let sizes: LuaFunction = exports.get("sizes").expect("sizes fn");
+    let (from, unscrolled): (String, String) = sizes.call(()).expect("sizes");
+    assert_ne!(unscrolled, from, "the scroll should move this frame's canvas basis");
+    let before = super::stats_snapshot(&engine);
+    let scroll: LuaFunction = exports.get("scroll").expect("scroll fn");
+    let call = engine_lua::globals::call(&lua, &engine, scroll, LuaMultiValue::new()).expect("scroll");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("scroll failed: {message}");
+    }
+    super::update_all(&engine);
+    let delta = super::stats_snapshot(&engine).delta_since(&before);
+    assert_eq!((delta.scroll_passes, delta.scroll_moved), (1, 5), "one scroll pass moving the 5 children: {delta:?}");
+    assert_eq!((delta.passes, delta.stored, delta.moved), (0, 0, 0), "a scroll lays nothing out as a pass: {delta:?}");
+    let rects: LuaFunction = exports.get("rects").expect("rects fn");
+    let (from, later): (String, String) = rects.call(()).expect("rects");
+    assert_eq!(later, from, "scrolled after the layout vs from the start");
     drop(lua);
 }
 
