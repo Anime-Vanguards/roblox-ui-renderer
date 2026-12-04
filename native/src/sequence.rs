@@ -161,27 +161,27 @@ pub fn start_fresh_profiled(args: &Args, spec: &SequenceSpec, profile: Option<pr
         .spawn(move || {
             let mut session = profile.map(crate::story_render::begin_profile);
             let mut forward = |message: SequenceMessage| {
-                if let SequenceMessage::End(end) = &message {
-                    if let Some(session) = session.take() {
-                        let status = match end {
-                            Ok(report) => report["status"].as_str().unwrap_or("?").to_string(),
-                            Err(_) => "failed".into(),
-                        };
-                        let run = profiler::Run {
-                            command: "sequence".into(),
-                            status,
-                            harness: crate::story_render::source_file(&args),
-                            frames: u64::from(spec.frames),
-                            seconds: spec.from.max(0.0) + f64::from(spec.frames.saturating_sub(1)) / spec.fps,
-                            fps: spec.fps,
-                            // (rur's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
-                            script_timeouts: 0,
-                            host_backstop_timeouts: 0,
-                        };
-                        match session.finish(run) {
-                            Ok(summary) => eprint!("{summary}"),
-                            Err(error) => eprintln!("rur-native sequence: profile: {error}"),
-                        }
+                if let SequenceMessage::End(end) = &message
+                    && let Some(session) = session.take()
+                {
+                    let status = match end {
+                        Ok(report) => report["status"].as_str().unwrap_or("?").to_string(),
+                        Err(_) => "failed".into(),
+                    };
+                    let run = profiler::Run {
+                        command: "sequence".into(),
+                        status,
+                        harness: crate::story_render::source_file(&args),
+                        frames: u64::from(spec.frames),
+                        seconds: spec.from.max(0.0) + f64::from(spec.frames.saturating_sub(1)) / spec.fps,
+                        fps: spec.fps,
+                        // (rur's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
+                        script_timeouts: 0,
+                        host_backstop_timeouts: 0,
+                    };
+                    match session.finish(run) {
+                        Ok(summary) => eprint!("{summary}"),
+                        Err(error) => eprintln!("rur-native sequence: profile: {error}"),
                     }
                 }
                 send.send(message).is_ok()
@@ -342,11 +342,14 @@ struct Pixels {
     rgba: Arc<Vec<u8>>,
 }
 
+type PngWriters = (mpsc::SyncSender<Pixels>, Vec<JoinHandle<Result<f64>>>);
+type SceneWriter = (mpsc::SyncSender<(u32, SceneStore)>, JoinHandle<Result<()>>);
+
 /// PNG writers (a few threads: a PNG is encoded on one), the scene writer and the video encoder's feed.
 /// Bounded queues: a writer that falls behind holds the drawing up rather than frames piling up.
 struct Writers {
-    png: Option<(mpsc::SyncSender<Pixels>, Vec<JoinHandle<Result<f64>>>)>,
-    scenes: Option<(mpsc::SyncSender<(u32, SceneStore)>, JoinHandle<Result<()>>)>,
+    png: Option<PngWriters>,
+    scenes: Option<SceneWriter>,
     video: Option<Video>,
     video_error: Option<String>,
     size: (u32, u32),
@@ -452,12 +455,12 @@ impl Writers {
         if let Some((send, _)) = &self.png {
             send.send(Pixels { index, rgba: rgba.clone() }).map_err(|_| anyhow!("the PNG writers stopped"))?;
         }
-        if let Some(video) = &self.video {
-            if video.feed.send(rgba.clone()).is_err() {
-                // ffmpeg stopped taking frames: its error is read when the video is finished
-                let video = self.video.take().unwrap();
-                self.video_error = Some(video.finish().err().unwrap_or_else(|| "ffmpeg stopped early".into()));
-            }
+        if let Some(video) = &self.video
+            && video.feed.send(rgba.clone()).is_err()
+        {
+            // ffmpeg stopped taking frames: its error is read when the video is finished
+            let video = self.video.take().unwrap();
+            self.video_error = Some(video.finish().err().unwrap_or_else(|| "ffmpeg stopped early".into()));
         }
         Ok(())
     }
@@ -626,12 +629,12 @@ fn composite_cursor_frame(
     pointer: Option<&crate::engine::input::PointerState>,
     raw_rgba: Arc<Vec<u8>>,
 ) -> Arc<Vec<u8>> {
-    if draw_cursor {
-        if let Some(state) = pointer.filter(|state| state.visible) {
-            let mut composited = (*raw_rgba).clone();
-            cursor_renderer.draw(resolver, &mut composited, region, scale, state);
-            return Arc::new(composited);
-        }
+    if draw_cursor
+        && let Some(state) = pointer.filter(|state| state.visible)
+    {
+        let mut composited = (*raw_rgba).clone();
+        cursor_renderer.draw(resolver, &mut composited, region, scale, state);
+        return Arc::new(composited);
     }
     raw_rgba
 }
@@ -644,7 +647,7 @@ pub fn draw_frames(
     preparer: &mut DrawPreparer,
     assets: &mut AssetStore,
     resolver: &mut Resolver,
-    first: SequenceFrame,
+    first: Box<SequenceFrame>,
     frames: &mpsc::Receiver<SequenceMessage>,
     out: &Path,
     options: &SequenceOutput,
@@ -682,7 +685,7 @@ pub fn draw_frames(
     let (mut unchanged, mut waits, mut draws, mut prepares, mut gpus, mut readbacks) = (0u32, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut ready = Value::Null;
     let actual_device = first.device.clone();
-    let mut next = Some(first);
+    let mut next = Some(*first);
     let mut waited_at = Instant::now();
     // Composites the cursor when `--cursor` is on, delivers the frame's pixels in frame order,
     // and updates `base_previous` / `previous`.
@@ -712,7 +715,7 @@ pub fn draw_frames(
         let frame = match next.take() {
             Some(frame) => frame,
             None => match frames.recv() {
-                Ok(SequenceMessage::Frame(frame)) => frame,
+                Ok(SequenceMessage::Frame(frame)) => *frame,
                 Ok(SequenceMessage::End(Ok(report))) => break report,
                 Ok(SequenceMessage::End(Err(error))) => bail!("the sequence stopped: {error}"),
                 Err(_) => bail!("the sequence's engine stopped without finishing"),
@@ -905,10 +908,10 @@ pub fn draw_frames(
         if merged_end["diagnostics"].is_null() {
             merged_end["diagnostics"] = ready["diagnostics"].clone();
         }
-        if merged_end.get("waiting").is_none() {
-            if let Some(at) = ready.pointer("/delta/header/waiting").and_then(Value::as_str) {
-                merged_end["waiting"] = json!(at);
-            }
+        if merged_end.get("waiting").is_none()
+            && let Some(at) = ready.pointer("/delta/header/waiting").and_then(Value::as_str)
+        {
+            merged_end["waiting"] = json!(at);
         }
         let mut outcome = crate::cost::extract_run_outcome(&merged_end);
         outcome.status = Some(status_str.clone());
@@ -1107,7 +1110,8 @@ mod tests {
             assert_eq!(messages.len(), frames as usize + 1, "every frame, then the end");
             for message in messages {
                 match message {
-                    SequenceMessage::Frame(SequenceFrame { index, time, mut reply, .. }) => {
+                    SequenceMessage::Frame(frame) => {
+                        let SequenceFrame { index, time, mut reply, .. } = *frame;
                         let engine_frame = first_frame + index * step;
                         assert!((time - f64::from(engine_frame) / 60.0).abs() < 1e-9, "frame {index} at {time}");
                         scene.apply_owned(&mut reply).unwrap();
@@ -1294,7 +1298,7 @@ end
         let frames: Vec<SequenceFrame> = capture(&args, &spec)
             .into_iter()
             .filter_map(|message| match message {
-                SequenceMessage::Frame(frame) => Some(frame),
+                SequenceMessage::Frame(frame) => Some(*frame),
                 SequenceMessage::End(end) => {
                     assert_eq!(end.unwrap()["status"], "ok");
                     None

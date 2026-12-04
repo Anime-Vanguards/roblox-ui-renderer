@@ -231,10 +231,10 @@ impl Session {
         let background = if self.transparent { Json::Null } else { Json::Array(self.background.iter().map(|v| super::export::number(*v)).collect()) };
         extra.insert("background".into(), background);
         // Where a mount that still yields waits (the storybook shows it with crate::hints::waiting_hint)
-        if status == "yielded" {
-            if let Some(at) = &self.story.waiting_at {
-                extra.insert("waiting".into(), Json::String(at.clone()));
-            }
+        if status == "yielded"
+            && let Some(at) = &self.story.waiting_at
+        {
+            extra.insert("waiting".into(), Json::String(at.clone()));
         }
         extra.insert("status".into(), Json::String(status));
         if let Some(failure) = failure {
@@ -333,21 +333,20 @@ impl Session {
         if !self.presentation {
             return;
         }
-        if let Some(input) = super::input::get(&self.engine) {
-            if let Some(snapshot) = input.presentation_snapshot(lua, &self.engine) {
-                message.insert("presentation".into(), snapshot);
-            }
+        if let Some(input) = super::input::get(&self.engine)
+            && let Some(snapshot) = input.presentation_snapshot(lua, &self.engine)
+        {
+            message.insert("presentation".into(), snapshot);
         }
     }
 
     /// Reply: every reply carries the clipboard text of a copy / cut since the previous one.
     fn with_clipboard(&self, mut reply: Json) -> Json {
-        if let Some(input) = super::input::get(&self.engine) {
-            if let Some(text) = input.take_clipboard() {
-                if let Json::Object(map) = &mut reply {
-                    map.insert("clipboard".into(), Json::String(String::from_utf8_lossy(&text).into_owned()));
-                }
-            }
+        if let Some(input) = super::input::get(&self.engine)
+            && let Some(text) = input.take_clipboard()
+            && let Json::Object(map) = &mut reply
+        {
+            map.insert("clipboard".into(), Json::String(String::from_utf8_lossy(&text).into_owned()));
         }
         reply
     }

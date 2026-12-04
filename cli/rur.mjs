@@ -23,6 +23,7 @@
 //   rur assets warm [--refresh]                         cache every image an open Studio's place uses: downloads,
 //                                                       and private ones read from Studio (docs/assets.md)
 //   rur selftest                                        run offline assertion checks
+//   rur play [<project.json|folder|place.rbxl>] [--session] [--headless]   play a place live in a window (docs/play.md)
 //   rur native [--story <file>]                         the desktop storybook (native/, wgpu)
 //   rur native --headless --scene <scene.json>           a saved scene to PNG (--batch: many)
 //   rur diff --git-ref <ref> --story <file> [--out dir]  render at <ref> and in the working tree, diff them (rur-native diff)
@@ -847,6 +848,13 @@ async function main() {
 			return sequence(args, { service: !serviceDisabled() });
 		});
 		if (summary.status === "error") process.exitCode = 2;
+	} else if (command === "play") {
+		// `rur-native play` (native/src/play/, docs/play.md): a place played live in a window, or headless over a session;
+		// its stdio, files and exit code are the command's
+		const executable = await ensureEngine();
+		const result = spawnSync(executable, ["play", "--repo", ROOT, ...process.argv.slice(3)], { cwd: process.cwd(), stdio: "inherit", windowsHide: false });
+		if (result.error) throw result.error;
+		process.exitCode = result.status ?? 1;
 	} else if (command === "sweep" || command === "diff" || command === "cost") {
 		// `rur-native sweep` / `rur-native diff` / `rur-native cost` (native/src/sweep.rs, diff.rs, cost.rs): the same arguments, with this checkout as
 		// the renderer; their output, files and exit code are the command's

@@ -32,6 +32,13 @@ The engine core is [roblox-engine-emulator](https://github.com/Anime-Vanguards/r
 | `mlua-sys`, vendored with the Luau release's bytecode version range | MIT | `vendor/mlua-sys/LICENSE` in roblox-engine-emulator (mlua's) |
 | `lune-roblox` and `lune-utils` from [Lune](https://github.com/lune-org/lune), vendored and patched | MPL-2.0 | <https://www.mozilla.org/en-US/MPL/2.0/>; the vendored sources keep their headers |
 
+### The play window's world: roblox-object-renderer
+
+`rur play` (the `desktop` feature) draws the world with [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer)
+(GPL-2.0-or-later), a Cargo git dependency without its default features: its own crates (`ror`, `ror-assets`,
+`ror-image`, `ror-mesh`, `ror-archive`) come from that repository, and the crates.io crates they use are in the list
+below. Its gamepads come from `gilrs` (MIT OR Apache-2.0).
+
 ### egui's default fonts
 
 The desktop storybook embeds the fonts of the `epaint_default_fonts` crate (egui's UI font, the Hack
@@ -41,7 +48,7 @@ OFL-1.1 AND Ubuntu-font-1.0`. The license files are in that crate's source packa
 ### Rust crates
 
 The crates in `native/Cargo.lock` are listed below as each crate's `Cargo.toml` declares them (generated
-from `native/Cargo.lock` on 2026-11-07, the asset downloader's crates added on 2026-11-18; the git packages
+from `native/Cargo.lock` on 2026-11-07, the asset downloader's crates added on 2026-11-18, `rur play`'s on 2026-12-03; the git packages
 are the engine's, above). Which of them a build links depends on the platform. A release's `THIRD_PARTY_LICENSES.txt` is made for its platform: it holds the
 license texts of the crates that platform links, the notices of the embedded fonts and the vendored C and
 C++ code, and FreeType's licenses. Each crate's license text is also in its source package on crates.io.
@@ -176,8 +183,10 @@ font files are included.
 | digest | 0.10.7 | MIT OR Apache-2.0 |
 | dirs | 2.0.2 | MIT OR Apache-2.0 |
 | dirs | 5.0.1 | MIT OR Apache-2.0 |
+| dirs | 6.0.0 | MIT OR Apache-2.0 |
 | dirs-sys | 0.3.7 | MIT OR Apache-2.0 |
 | dirs-sys | 0.4.1 | MIT OR Apache-2.0 |
+| dirs-sys | 0.5.0 | MIT OR Apache-2.0 |
 | dispatch | 0.2.0 | MIT |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
@@ -207,6 +216,7 @@ font files are included.
 | find-msvc-tools | 0.1.14 | MIT OR Apache-2.0 |
 | flate2 | 1.1.10 | MIT OR Apache-2.0 |
 | float-cmp | 0.9.0 | MIT |
+| fnv | 1.0.7 | Apache-2.0 / MIT |
 | foldhash | 0.1.5 | Zlib |
 | foldhash | 0.2.0 | Zlib |
 | fontconfig-parser | 0.5.8 | MIT |
@@ -225,6 +235,8 @@ font files are included.
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | gif | 0.13.3 | MIT OR Apache-2.0 |
+| gilrs | 0.11.2 | Apache-2.0/MIT |
+| gilrs-core | 0.6.8 | Apache-2.0/MIT |
 | gl_generator | 0.14.0 | Apache-2.0 |
 | glam | 0.30.10 | MIT OR Apache-2.0 |
 | glow | 0.16.0 | MIT OR Apache-2.0 OR Zlib |
@@ -264,6 +276,8 @@ font files are included.
 | imagesize | 0.13.0 | MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | indoc | 2.0.8 | MIT OR Apache-2.0 |
+| inotify | 0.11.5 | ISC |
+| inotify-sys | 0.1.8 | ISC |
 | instability | 0.3.14 | MIT |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
 | itertools | 0.14.0 | MIT OR Apache-2.0 |
@@ -285,6 +299,7 @@ font files are included.
 | libm | 0.2.16 | MIT |
 | libmimalloc-sys | 0.1.49 | MIT |
 | libredox | 0.1.25 | MIT |
+| libudev-sys | 0.1.4 | MIT |
 | line-clipping | 0.3.8 | MIT OR Apache-2.0 |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -310,6 +325,7 @@ font files are included.
 | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
+| nix | 0.31.4 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
@@ -332,6 +348,7 @@ font files are included.
 | objc2-encode | 4.1.0 | MIT |
 | objc2-foundation | 0.2.2 | MIT |
 | objc2-foundation | 0.3.2 | MIT |
+| objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-link-presentation | 0.2.2 | MIT |
 | objc2-metal | 0.2.2 | MIT |
@@ -398,15 +415,20 @@ font files are included.
 | rayon | 1.11.0 | MIT OR Apache-2.0 |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 |
 | rbx_binary | 2.0.1 | MIT |
+| rbx_binary | 3.0.1 | MIT |
 | rbx_dom_weak | 4.2.0 | MIT |
 | rbx_reflection | 6.1.0 | MIT |
+| rbx_reflection | 7.0.0 | MIT |
 | rbx_reflection_database | 2.0.2+roblox-700 | MIT |
+| rbx_reflection_database | 3.0.1+roblox-741 | MIT |
 | rbx_types | 3.1.0 | MIT |
 | rbx_xml | 2.0.1 | MIT |
+| rbx_xml | 3.0.1 | MIT |
 | redox_syscall | 0.4.1 | MIT |
 | redox_syscall | 0.5.18 | MIT |
 | redox_syscall | 0.9.4 | MIT |
 | redox_users | 0.4.6 | MIT |
+| redox_users | 0.5.3 | MIT |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
 | resvg | 0.45.1 | Apache-2.0 OR MIT |
 | rgb | 0.8.53 | MIT |
@@ -507,6 +529,8 @@ font files are included.
 | utf8-zero | 0.8.1 | MIT OR Apache-2.0 |
 | utf8_iter | 1.0.4 | Apache-2.0 OR MIT |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
+| uuid | 1.29.3 | Apache-2.0 OR MIT |
+| vec_map | 0.8.2 | MIT/Apache-2.0 |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | walkdir | 2.5.0 | Unlicense/MIT |
 | wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -597,7 +621,9 @@ font files are included.
 | xcursor | 0.3.11 | MIT |
 | xkbcommon-dl | 0.4.2 | MIT |
 | xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib |
+| xml | 1.4.0 | MIT |
 | xml-rs | 0.8.29 | MIT |
+| xml-rs | 1.0.0 | MIT |
 | xmlwriter | 0.1.0 | MIT |
 | yoke | 0.8.3 | Unicode-3.0 |
 | yoke-derive | 0.8.3 | Unicode-3.0 |

@@ -219,7 +219,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/main.rs",
         "fn main()",
-        0x2c6745cde8bc4fbe,
+        0x43218cbf371c47ad,
     ),
     // `rur-native cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
     // startup checks (`cost::validate_arguments`); any other word is collected and never read. Its other
@@ -234,7 +234,16 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/cost.rs",
         "fn run_cli(",
-        0xa4d6c002a4af612f,
+        0xa60f260ab7ddba35,
+    ),
+    // `rur-native play`: its one positional is the place (a Rojo project file, a folder with a
+    // default.project.json, or a place file), read and never written, which startup checks
+    // (`assert_startup_checks_the_play_place`); `--out` is in PATH_OPTIONS and `--quality` a number
+    (
+        Crate::Native,
+        "src/play/mod.rs",
+        "pub fn parse(",
+        0x7def9dff6293f257,
     ),
     // `rur-native assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
@@ -359,12 +368,12 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn parse(",
         0x73d661f9db8ad9ac,
     ),
-    // (`--identity <2|4|5>` a number, `--physics on|off` a switch)
+    // (`--identity <2|4|5>` a number, `--physics on|off` a switch, `--physics-solver legacy|nextgen` a name)
     (
         Crate::Engine,
         "src/launch.rs",
         "pub fn accept(",
-        0x2d6bec3a68ed7cdf,
+        0x14a8bb5919a9bf9d,
     ),
     // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id)
     (
@@ -458,6 +467,12 @@ fn assert_startup_checks_the_cost_compare_inputs() {
     assert!(startup.contains("crate::cost::validate_arguments(&argv[2..])"));
 }
 
+/// `play`'s place is its only positional path, and startup checks it.
+fn assert_startup_checks_the_play_place() {
+    let startup = include_str!("../../src/paths.rs");
+    assert!(startup.contains("crate::play::validate_arguments(&argv[2..])"));
+}
+
 /// The commands `main` dispatches read their own command lines, so the storybook's project check
 /// (`validate_storybook_project`) must leave them alone: for a command missing from its list, a
 /// blank word such as `--tag ""` is refused as an empty project folder.
@@ -491,7 +506,7 @@ fn assert_dispatched_commands_skip_the_project_check() {
 
 #[test]
 fn every_parser_positional_has_a_path_classification() {
-    // The profile and cost compare paths are the only positional paths. Every other reviewed
+    // The profile, cost compare and play place paths are the only positional paths. Every other reviewed
     // parser ignores unknown words, rejects them (Clap), or passes them to one of the inventoried
     // parsers.
     assert_profile_commands_are_the_positional_paths();
@@ -499,6 +514,7 @@ fn every_parser_positional_has_a_path_classification() {
     assert_reviewed_parsers_are_unchanged();
     assert_startup_checks_the_profile_commands();
     assert_startup_checks_the_cost_compare_inputs();
+    assert_startup_checks_the_play_place();
     assert_dispatched_commands_skip_the_project_check();
 }
 
@@ -669,6 +685,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--offline",
     "--pad",
     "--physics",
+    "--physics-solver",
     "--place-id",
     "--place-name",
     "--placeholders",
@@ -680,6 +697,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--profile-counters",
     "--profile-phase",
     "--profile-top",
+    "--quality",
     "--quiet",
     "--retries",
     "--rojo-at",

@@ -39,7 +39,7 @@ Wheel `dy` is in logical pixels at `100` per notch (`notches` is also accepted).
 
 A `frame` command with `"output": true` also gets `output`: `{"lines": [...], "skipped": n}`, the engine's output lines written since the last reply that carried them, each as `ree run` writes it (`kind`: `print`, `info`, `warn`, `error` or `missing`; `message`; `time`, the engine's clock; `trace` and `side` when it has them). A reply carries at most the newest 5,000, and `skipped` counts the lines before those it never sent. The key is left out when nothing is new or the command doesn't ask. The `ready` reply's `diagnostics.output` holds the mount's lines.
 
-See `tools/engine/golden.mjs` (`live` entries) for a complete reference client. The desktop storybook drives the same session API in-process.
+See `tools/engine/golden.mjs` (`live` entries) for a complete reference client. The desktop storybook drives the same session API in-process, and `rur play --session` speaks it for a place played live ([play.md](play.md)).
 
 ## How a render runs
 

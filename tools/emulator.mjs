@@ -93,19 +93,40 @@ function settleLock() {
 	return changed ? `Cargo.lock: ${changed.split("\n").pop().trim()}` : "Cargo.lock unchanged";
 }
 
+// A Cargo.lock's packages: name, version, source and dependencies as the lock writes them ("name", "name version" or
+// "name version (source)", the more where the lock holds more than one package of the name)
+function lockPackages(lock) {
+	return lock.split(/^\[\[package\]\][ \t]*\r?$/m).slice(1).map(block => {
+		const field = name => new RegExp(`^${name} = "([^"]*)"`, "m").exec(block)?.[1];
+		const list = /^dependencies = \[([\s\S]*?)^\]/m.exec(block);
+		return { name: field("name"), version: field("version"), source: field("source"), dependencies: list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [] };
+	});
+}
+
+// The commit of the ror-archive package the engine's package depends on in `lock`; null when it depends on none
+function engineArchiveCommit(lock) {
+	const packages = lockPackages(lock);
+	const engine = packages.find(entry => entry.name === "roblox-engine-emulator");
+	const wanted = engine?.dependencies.map(name => /^ror-archive(?: (\S+))?(?: \((.+)\))?$/.exec(name)).find(Boolean);
+	if (!wanted) return null;
+	const [named, version, source] = wanted;
+	const readers = packages.filter(entry => entry.name === "ror-archive" && (!version || entry.version === version) && (!source || entry.source === source));
+	if (readers.length !== 1) throw new Error(`Cargo.lock: the engine's dependency "${named}" matches ${readers.length} ror-archive packages`);
+	return /[?&]rev=([0-9a-f]+)/.exec(readers[0].source ?? "")?.[1] ?? null;
+}
+
 // The engine reads Roblox archives (.rbx) through ror-archive at a commit of its own, and rur depends on the same
 // crate itself (native/src/resolve.rs). The two stay at one commit, so both read an archive the same way and cargo
 // builds the reader once. When a pin moves the engine to one that reads with another commit, the settled lock names
-// the crate twice: at the manifest's commit and at the engine's. This is the manifest with its entry at the
-// engine's commit, and both commits; null when they agree already or the manifest has no such entry.
+// the engine's commit in the engine package's dependencies (beside the manifest's; the renderer `rur play` draws with
+// brings ror-archive at its own commit too, which is neither). This is the manifest with its entry at the engine's
+// commit, and both commits; null when they agree already, or the manifest or the engine has no such dependency.
 export function archiveReaderWithEngine(manifest, lock) {
 	const own = /^ror-archive\s*=\s*\{\s*git\s*=\s*"[^"]+",\s*rev\s*=\s*"([0-9a-f]+)"/m.exec(manifest);
 	if (!own) return null;
-	const locked = new Set([...lock.matchAll(/name = "ror-archive"\r?\nversion = "[^"]*"\r?\nsource = "git\+[^"]*[?&]rev=([0-9a-f]+)/g)].map(match => match[1]));
-	const others = [...locked].filter(commit => commit !== own[1]);
-	if (!others.length) return null;
-	if (others.length > 1) throw new Error(`Cargo.lock names ror-archive at ${locked.size} commits: set the one in native/Cargo.toml by hand`);
-	return { manifest: manifest.replace(own[0], own[0].replace(own[1], others[0])), from: own[1], to: others[0] };
+	const engine = engineArchiveCommit(lock);
+	if (!engine || engine === own[1]) return null;
+	return { manifest: manifest.replace(own[0], own[0].replace(own[1], engine)), from: own[1], to: engine };
 }
 
 // Whether full hash `rev` is a commit on a branch of the engine's repository: asked of `checkout` (the linked checkout or

@@ -145,7 +145,9 @@ fn lua_error(error: LuaError) -> String {
 /// worker and a batch whose files may change between jobs read the project as it is when they mount it (the
 /// emulator's own listings, which it stamps and watches). A template is the project as its first mount found it,
 /// so it is only right while the files are promised not to change, and it goes when that promise ends.
-static TEMPLATES: std::sync::Mutex<Option<Vec<(String, std::sync::Arc<mount::DomTemplate>)>>> = std::sync::Mutex::new(None);
+/// Mount templates by name
+type Templates = Vec<(String, std::sync::Arc<mount::DomTemplate>)>;
+static TEMPLATES: std::sync::Mutex<Option<Templates>> = std::sync::Mutex::new(None);
 
 /// No more templates than this are kept, the ones mounted last: each holds a copy of its project's listings
 const TEMPLATES_KEPT: usize = 8;
@@ -293,10 +295,10 @@ fn install_plugin(lua: &Lua, engine: &Rc<Engine>, shared: &LuaTable, settings: &
 pub fn add_plugin_widgets(project: &Project, story: &mut Story) {
     let Some(widgets) = &project.plugin_widgets else { return };
     for widget in widgets.sequence_values::<LuaValue>().flatten() {
-        if let Some(id) = engine_lua::instance_id(&widget) {
-            if !story.roots.contains(&id) {
-                story.roots.push(id);
-            }
+        if let Some(id) = engine_lua::instance_id(&widget)
+            && !story.roots.contains(&id)
+        {
+            story.roots.push(id);
         }
     }
 }
@@ -396,11 +398,11 @@ impl Story {
                         self.waiting_at.get_or_insert_with(|| {
                             first_frame.map_or_else(|| "the story's require".to_string(), |frame| crate::hints::story_frame(frame, source.as_deref()))
                         });
-                        if self.wait_cause.is_none() {
-                            if let Some((line, in_loop)) = first_frame.and_then(|frame| lookup_script_yield_context(engine, frame, source.as_deref())) {
-                                self.wait_cause = crate::hints::parse_wait_cause(&[], Some(&line));
-                                self.wait_in_loop = in_loop;
-                            }
+                        if self.wait_cause.is_none()
+                            && let Some((line, in_loop)) = first_frame.and_then(|frame| lookup_script_yield_context(engine, frame, source.as_deref()))
+                        {
+                            self.wait_cause = crate::hints::parse_wait_cause(&[], Some(&line));
+                            self.wait_in_loop = in_loop;
                         }
                         engine.output("warn", "story mount is still yielding (waiting on something that never arrives offline)", trace);
                     }
@@ -455,10 +457,10 @@ fn lookup_script_yield_context(engine: &Engine, frame: &str, story_source: Optio
                 if rest == name {
                     best = Some((child, ""));
                     break;
-                } else if let Some(after) = rest.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix('.')) {
-                    if best.is_none_or(|(_, prev)| after.len() < prev.len()) {
-                        best = Some((child, after));
-                    }
+                } else if let Some(after) = rest.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix('.'))
+                    && best.is_none_or(|(_, prev)| after.len() < prev.len())
+                {
+                    best = Some((child, after));
                 }
             }
             match best {
@@ -895,16 +897,16 @@ fn storybook_finder(lua: &Lua, engine: &Rc<Engine>, project: &Project) -> LuaRes
             let mut stack = vec![e.world().game];
             while let Some(node) = stack.pop() {
                 let instance = state.dom.at(node);
-                if let Some(source) = instance.source_path() {
-                    if source.ends_with(".storybook.luau") || source.ends_with(".storybook.lua") {
-                        let normalized = source.replace('\\', "/");
-                        #[cfg(windows)]
-                        let dedup_key = normalized.to_lowercase();
-                        #[cfg(not(windows))]
-                        let dedup_key = normalized.clone();
-                        if seen.insert(dedup_key) {
-                            found.push((normalized, node));
-                        }
+                if let Some(source) = instance.source_path()
+                    && (source.ends_with(".storybook.luau") || source.ends_with(".storybook.lua"))
+                {
+                    let normalized = source.replace('\\', "/");
+                    #[cfg(windows)]
+                    let dedup_key = normalized.to_lowercase();
+                    #[cfg(not(windows))]
+                    let dedup_key = normalized.clone();
+                    if seen.insert(dedup_key) {
+                        found.push((normalized, node));
                     }
                 }
                 for &child in instance.children.iter().rev() {

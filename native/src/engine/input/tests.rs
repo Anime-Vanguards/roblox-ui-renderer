@@ -8878,7 +8878,7 @@ end
 
 /// Runs U04 case `name` (data/studio/selection/<name>.luau after [`SELECTION_PRELUDE`]) in an 800 x 600 keyboard-and-mouse play
 /// client and compares its lines with the client's (data/studio/selection-input.json, two 0.747 sessions agreeing), the frame
-/// marks RS / HB and the mouse's Delta left out on both sides. `mouse`: where the session's earlier jobs left the mouse. Each
+/// marks RS / HB left out on both sides. `mouse`: where the session's earlier jobs left the mouse. Each
 /// difference the caller names is left out on both sides: `skip` the lines that start so, `drop` (line start, event start) the
 /// events of such lines that start so. SELECTION_DUMP=<dir> writes rur's lines.
 fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&str], drop: &[(&str, &str)]) -> Result<(), String> {
@@ -8899,16 +8899,12 @@ fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&
     if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
         panic!("{name}: script failed: {message}");
     }
-    // (a VirtualInputManager move's Delta reads 0 in a client, a real mouse's does not: the mouse's Delta is left out)
-    let event = |e: &str| match (e.find("IO[MouseMovement "), e.find(" d=(")) {
-        (Some(_), Some(at)) => format!("{}{}", &e[..at], &e[e[at..].find(")]").map_or(e.len(), |end| at + end + 1)..]),
-        _ => e.to_string(),
-    };
+    // (the mouse's moves are compared with their Delta: 0 in the client, the mouse free, as in rur)
     let marks = |line: String| match line.split_once(" | ") {
         Some((head, events)) => {
             let dropped = |e: &&str| drop.iter().any(|(line_start, event_start)| head.starts_with(line_start) && e.starts_with(event_start));
             let kept: Vec<String> =
-                events.split(", ").filter(|e| !e.is_empty() && *e != "RS" && *e != "HB").filter(|e| !dropped(e)).map(event).collect();
+                events.split(", ").filter(|e| !e.is_empty() && *e != "RS" && *e != "HB").filter(|e| !dropped(e)).map(str::to_string).collect();
             format!("{head} | {}", kept.join(", "))
         }
         None => line,

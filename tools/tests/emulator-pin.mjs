@@ -20,41 +20,43 @@ const manifest = (rev) => [
 	'rustc-hash = "=2.1.3"',
 	"",
 ].join("\n");
-const locked = (...revs) => revs.map(rev => [
-	"[[package]]",
-	'name = "ror-archive"',
-	'version = "0.10.0"',
-	`source = "git+${URL}?rev=${rev}#${rev}"`,
-	"dependencies = [",
-	' "blake3",',
-	"]",
-	"",
-].join("\n")).join("\n") + [
-	"",
-	"[[package]]",
-	'name = "ror-mesh"',
-	'version = "0.10.0"',
-	`source = "git+${URL}?rev=${revs.at(-1)}#${revs.at(-1)}"`,
-	"",
-].join("\n");
+const RENDERER = "3".repeat(40);
+const archive = rev => `git+${URL}?rev=${rev}#${rev}`;
+// A settled lock: ror-archive at each commit (the engine's first), and the engine's package depending on its own; the
+// lock names a dependency by its name alone while one package has it, else with its version and source
+const locked = (engine, ...others) => {
+	const revs = [...new Set([engine, ...others])];
+	const reader = revs.length === 1 ? "ror-archive" : `ror-archive 0.10.0 (${archive(engine)})`;
+	return [
+		...revs.map(rev => ["[[package]]", 'name = "ror-archive"', 'version = "0.10.0"', `source = "${archive(rev)}"`, "dependencies = [", ' "blake3",', "]", ""].join("\n")),
+		["[[package]]", 'name = "roblox-engine-emulator"', 'version = "0.19.0"', `source = "git+https://example.test/engine?rev=${ENGINE}#${ENGINE}"`, "dependencies = [", ` "${reader}",`, ' "rustc-hash",', "]", ""].join("\n"),
+		["[[package]]", 'name = "ror-mesh"', 'version = "0.10.0"', `source = "${archive(revs.at(-1))}"`, ""].join("\n"),
+	].join("\n");
+};
 
 // The engine reads with the commit the manifest names: nothing to move
 assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD)), null);
 
 // A pin moved the engine to one that reads with another commit: the lock names both, and the manifest follows
-const moved = archiveReaderWithEngine(manifest(OLD), locked(OLD, NEW));
+const moved = archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD));
 assert.deepEqual({ from: moved.from, to: moved.to }, { from: OLD, to: NEW });
 assert.equal(moved.manifest, manifest(NEW), "only the entry's commit changes");
 assert.equal(archiveReaderWithEngine(moved.manifest, locked(NEW)), null, "and the next settle has one commit");
 
 // (a lock with Windows line endings reads the same)
-assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD, NEW).replaceAll("\n", "\r\n")).to, NEW);
+assert.equal(archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).replaceAll("\n", "\r\n")).to, NEW);
 
 // A manifest that does not depend on the reader itself is left alone
 assert.equal(archiveReaderWithEngine(manifest(OLD).replace(/^ror-archive.*\n/m, ""), locked(NEW)), null);
 
-// Three commits cannot be settled by rule
-assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(OLD, NEW, ENGINE)), /3 commits/);
+// The renderer `rur play` draws with brings the reader at a commit of its own: the engine's is still the one followed
+const third = archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD, RENDERER));
+assert.deepEqual({ from: third.from, to: third.to }, { from: OLD, to: NEW });
+assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD, RENDERER)), null, "and agreeing with the engine is left alone");
+
+// An engine that depends on no reader leaves the manifest alone; one whose reader the lock lacks is an error
+assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD).replace(/^ "ror-archive",\n/m, "")), null);
+assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).replace(`rev=${NEW}#${NEW}"\n`, `rev=${RENDERER}#${RENDERER}"\n`)), /matches 0 ror-archive packages/);
 
 // A pin takes only a commit on a branch of the engine's repository: a mistyped hash is refused, asked of a checkout of it or
 // of its URL alone

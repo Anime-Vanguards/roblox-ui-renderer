@@ -568,6 +568,14 @@ impl Cx<'_> {
         services::get_service(self.engine, self.engine.world().game, name).ok()
     }
 
+    /// Whether the client holds the mouse: UserInputService.MouseBehavior LockCenter or LockCurrentPosition
+    fn mouse_locked(&self) -> bool {
+        let Some(service) = services::find_service(self.engine, self.engine.world().game, "UserInputService") else { return false };
+        let Some(name) = self.engine.reflection.name_id("MouseBehavior") else { return false };
+        let state = self.engine.state.borrow();
+        matches!(state.dom.raw_get(service, name), Some(Value::EnumItem(item)) if matches!(&*self.engine.reflection.enum_item_info(*item).name, "LockCenter" | "LockCurrentPosition"))
+    }
+
     /// Marks an instance's export stale without a script-visible property change (caret blink,
     /// selection): the PropertyChanged hooks see "GuiState" (the session's dirty flag; the
     /// layout and the hit cache ignore it).
@@ -1182,7 +1190,10 @@ fn move_to_with(cx: &Cx, x: f64, y: f64, delta: Option<(f64, f64)>) -> LuaResult
     let first = !mouse.inside;
     let (dx, dy) = match delta {
         Some(delta) => delta,
-        None if first => (0.0, 0.0),
+        // (a move's Delta, and GetMouseDelta's, is the movement only while the client holds the mouse (MouseBehavior LockCenter
+        // or LockCurrentPosition) and 0 while it is free: a 0.747 client's free moves read 0 (data/studio/selection-input.json),
+        // and Roblox's CameraModule turns the camera by every move's Delta, which a client's free pointer never does)
+        None if first || !cx.mouse_locked() => (0.0, 0.0),
         None => (x - mouse.processed_x, y - mouse.processed_y),
     };
     mouse.x = x;

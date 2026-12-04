@@ -209,6 +209,8 @@ fn main() -> anyhow::Result<()> {
             rur_native::process::watch_parent("assets");
             std::process::exit(rur_native::download::cli(&argv[2..]));
         }
+        // `rur-native play [<place>] ...`: a place played live in a window, or headless over a session (play/)
+        Some("play") => std::process::exit(rur_native::play::cli(&argv[2..])),
         // `rur-native doctor [--json]`: what this install uses and is missing, with how to fix it (doctor.rs)
         Some("doctor") => std::process::exit(rur_native::doctor::cli(&argv[2..])),
         // `rur-native debug-report [<story>...]`: every story rendered on its own, written up to share (report.rs)

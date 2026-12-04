@@ -108,6 +108,9 @@ pub struct Args {
     /// texel per canvas px; notes/text.md "Text on a SurfaceGui in a client"). The scene header then carries
     /// `glyphScale` beside `scale` (export.rs viewport_json). None: everything at `--scale`
     pub glyph_scale: Option<f64>,
+    /// A play run's client (`rur play`, play/): the place's own client scripts start too, as a loopback run without a harness
+    /// starts them (the emulator's `begin_session`); not an option of the command line
+    pub play: bool,
     /// The first argument [`parse`] did not know (a misspelt option, or a value with no option); the
     /// commands people type refuse it ([`parse_command`]), the service and batch requests the CLI
     /// builds skip it
@@ -376,7 +379,7 @@ impl Drop for SharedCaches {
 /// sixteenth job, has the allocator return what this thread holds free.
 pub(super) fn after_job(jobs: u64, ceiling: u64) {
     #[cfg(not(target_os = "emscripten"))]
-    if jobs % 16 == 0 && crate::memtrace::process_bytes().is_some_and(|(_, working_set)| working_set > ceiling) {
+    if jobs.is_multiple_of(16) && crate::memtrace::process_bytes().is_some_and(|(_, working_set)| working_set > ceiling) {
         unsafe {
             libmimalloc_sys::mi_collect(true);
         }
@@ -868,6 +871,12 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     if options.profile.device.topbar_inset.is_none() && !options.edit_mode() && !options.server() {
         options.profile.device.topbar_inset = Some(TOPBAR_HEIGHT);
     }
+    // (`rur play` is a player's session: Roblox's default player scripts, the PlayerModule's camera and controls and a
+    // character's Animate, come with it as with ree's own play session, read from the Studio install, unless the client
+    // profile's `playerScripts` says not; a host's loopback otherwise gets them only when asked, so stories keep theirs)
+    if args.play && options.profile.player_scripts.is_none() {
+        options.profile.player_scripts = Some(true);
+    }
     // A session of several clients (a --client-profile roster, roster.rs): the same inset rules on every other client, and the
     // story's target sized for the first client's own viewport (its roster entry may give one), less the margin
     let mut target = (width, height);
@@ -913,7 +922,7 @@ fn source_of(args: &Args) -> Option<story::Source> {
 pub fn capture_time(engine: &Engine, requested: f64) -> f64 {
     let state = engine.state.borrow();
     let frame = state.sched.frame_duration;
-    if state.sched.has_recorded_clock() || !(frame > 0.0) || !requested.is_finite() || requested <= 0.0 {
+    if state.sched.has_recorded_clock() || frame.is_nan() || frame <= 0.0 || !requested.is_finite() || requested <= 0.0 {
         return requested;
     }
     (requested / frame).round() * frame
@@ -1027,6 +1036,10 @@ impl Host {
         let spec = project_spec(args, &prepared)?;
         let server = loopback_server(args, &prepared, &spec)?;
         let engine = story_engine(&prepared, &server)?;
+        // (a play run's client loads what a client loads, as the server above)
+        if args.play && !args.offline {
+            super::animation::enable(&engine, super::animation::Loading { directories: Vec::new(), download: true });
+        }
         let lua = Lua::new();
         interpret(&lua, &engine);
         let project = mount_story_project(&lua, &engine, args, &spec, started, server)?;
@@ -1498,7 +1511,14 @@ fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) 
         model_assets: spec.model_assets.clone(),
         ..Default::default()
     };
-    let server = super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|_| {})?;
+    // (a play run's server loads what a server loads: animations and the other assets the game asks for, downloaded as `ree
+    // record`'s engines download them)
+    let downloads = args.play && !args.offline;
+    let server = super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|engine| {
+        if downloads {
+            super::animation::enable(engine, super::animation::Loading { directories: Vec::new(), download: true });
+        }
+    })?;
     Ok(Some(Loopback { server, options: prepared.options.clone() }))
 }
 
@@ -1558,7 +1578,11 @@ fn mount_story_project(lua: &Lua, engine: &Rc<Engine>, args: &Args, spec: &story
     }
     let frame = engine.state.borrow().sched.frame_duration;
     let frame = if frame > 0.0 { frame } else { 1.0 / 60.0 };
-    super::record::run::begin_server(lua, engine, harness, frame, 600)?;
+    if args.play {
+        super::record::run::begin_session(lua, engine, harness, frame, 600)?;
+    } else {
+        super::record::run::begin_server(lua, engine, harness, frame, 600)?;
+    }
     Ok(project)
 }
 
@@ -2064,7 +2088,8 @@ pub struct SequenceFrame {
 
 /// What a sequence's engine half sends its draw half, in order: every frame, then the end
 pub enum SequenceMessage {
-    Frame(SequenceFrame),
+    /// (boxed: a frame is far larger than an end)
+    Frame(Box<SequenceFrame>),
     /// `{status, failure, diagnostics}` of the story after the last frame (its script output in full),
     /// or why the sequence could not run
     End(Result<Json, String>),
@@ -2093,10 +2118,10 @@ fn run_sequence(
     if !(spec.fps > 0.0 && spec.fps.is_finite()) || spec.frames == 0 {
         return Err(format!("a sequence needs frames (got {}) and a positive fps (got {})", spec.frames, spec.fps));
     }
-    if let Some(hz) = spec.client_hz {
-        if !(hz > 0.0 && hz <= 1000.0 && hz.is_finite()) {
-            return Err(format!("--client-hz must be above 0 and at most 1000 (got {hz})"));
-        }
+    if let Some(hz) = spec.client_hz
+        && !(hz > 0.0 && hz <= 1000.0 && hz.is_finite())
+    {
+        return Err(format!("--client-hz must be above 0 and at most 1000 (got {hz})"));
     }
     let run_started = Instant::now();
     if spec.collect_cost {
@@ -2169,7 +2194,7 @@ fn run_sequence(
     let dom_hidden_0 = spec.collect_cost.then(|| crate::cost::collect_dom_hidden(engine, &session.story.roots));
     let now = |engine: &Rc<Engine>| engine.state.borrow().sched.now;
     let pointer_0 = spec.collect_cursor.then(|| super::input::get(engine).map(|input| input.pointer_state(engine))).flatten();
-    if !sink(SequenceMessage::Frame(SequenceFrame {
+    if !sink(SequenceMessage::Frame(Box::new(SequenceFrame {
         index: 0,
         time: now(engine),
         reply: ready,
@@ -2182,17 +2207,17 @@ fn run_sequence(
         pointer: pointer_0,
         #[cfg(feature = "native")]
         dom_hidden: dom_hidden_0,
-    })) {
+    }))) {
         return Ok(());
     }
     // The frames' own work (stepping and capturing), apart from the time the drawing kept them waiting
     let frames_started = Instant::now();
     let mut blocked = std::time::Duration::ZERO;
     for index in 1..spec.frames {
-        if spec.collect_cursor {
-            if let Some(input) = super::input::get(engine) {
-                input.clear_frame_click();
-            }
+        if spec.collect_cursor
+            && let Some(input) = super::input::get(engine)
+        {
+            input.clear_frame_click();
         }
         let until = moment(index);
         let last = index + 1 == spec.frames;
@@ -2228,7 +2253,7 @@ fn run_sequence(
         let dom_hidden = (spec.collect_cost && !unchanged)
             .then(|| crate::cost::collect_dom_hidden(engine, &session.story.roots));
         let sent = Instant::now();
-        if !sink(SequenceMessage::Frame(SequenceFrame {
+        if !sink(SequenceMessage::Frame(Box::new(SequenceFrame {
             index,
             time: now(engine),
             reply,
@@ -2241,7 +2266,7 @@ fn run_sequence(
             pointer,
             #[cfg(feature = "native")]
             dom_hidden,
-        })) {
+        }))) {
             return Ok(());
         }
         blocked += sent.elapsed();

@@ -1,0 +1,240 @@
+//! `rur play --session`: rur's live-session commands on stdin, one JSON object a line, and their replies on stdout, each a
+//! line starting `@@RUR ` (docs/live-preview.md), plus play's own (docs/play.md "Programs"):
+//!
+//!   {"cmd":"frame","dt":0.0167,"events":[...]}   input, then a frame (headless: whole frames of the fixed step covering
+//!                                                 `dt`; in the window the events go into its next frame)
+//!   {"cmd":"step","frames":n,"dt":0.0167?,"events":[...]?}   n whole frames at a fixed dt (the run's `1 / --fps`), the
+//!                                                 events in the first
+//!   {"cmd":"screenshot","file":"x.png"?}         the composited frame as a PNG (default `<out>/screenshot-<frame>.png`);
+//!                                                 `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone
+//!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
+//!   {"cmd":"record","action":"start"|"stop","out":"<dir>"?}   a recording `ror video` draws
+//!   {"cmd":"stats","reset":true?}   the frame times so far (p50, p95, p99 of each part); `reset`: then from none
+//!   {"cmd":"scene"}   the full GUI scene, as a story session's
+//!   {"cmd":"quit"}
+//!
+//! `--headless` plays with no window: nothing steps but the session's commands, so the same commands give the same frames.
+
+use std::{
+    io::{BufRead, Write},
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
+
+use anyhow::{Context, Result};
+use serde_json::{Value, json};
+
+use super::{FrameTimes, Options, Play};
+
+/// One reply line on stdout.
+pub fn reply(value: &Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "@@RUR {value}");
+    let _ = out.flush();
+}
+
+/// A reply's `output`, as a live session's: `{"lines": [...], "skipped": 0}`, the run's output lines since the last reply
+/// that carried them (play keeps every line, so none is skipped); left out when nothing is new.
+fn with_output(reply: &mut Value, play: &mut Play) {
+    let lines = play.output();
+    if !lines.is_empty() {
+        reply["output"] = json!({"lines": lines, "skipped": 0});
+    }
+}
+
+/// stdin's commands, read on a thread of their own (a line that is no JSON object answered with an error).
+pub fn reader() -> mpsc::Receiver<Value> {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(&line) {
+                Ok(command) if command.is_object() => {
+                    if send.send(command).is_err() {
+                        break;
+                    }
+                }
+                _ => reply(&json!({"type": "error", "message": format!("not a JSON command: {line}")})),
+            }
+        }
+        let _ = send.send(json!({"cmd": "quit"}));
+    });
+    receive
+}
+
+/// The frame times of a run: each part's, and the whole frame's (the interval between frames in a window).
+#[derive(Default)]
+pub struct Stats {
+    frames: std::sync::Mutex<Vec<(FrameTimes, f64)>>,
+}
+
+impl Stats {
+    pub fn push(&self, times: FrameTimes, frame: f64) {
+        if let Ok(mut frames) = self.frames.lock() {
+            frames.push((times, frame));
+        }
+    }
+
+    /// Forgets the frames so far: a measurement from now on (after a run's start, say).
+    pub fn reset(&self) {
+        if let Ok(mut frames) = self.frames.lock() {
+            frames.clear();
+        }
+    }
+
+    /// p50, p95 and p99 of each part and of the whole frame, in milliseconds; none before a frame.
+    pub fn summary(&self) -> Option<Value> {
+        let frames = self.frames.lock().ok()?;
+        if frames.is_empty() {
+            return None;
+        }
+        type PartOf = fn(&(FrameTimes, f64)) -> f64;
+        let parts: [(&str, PartOf); 6] = [
+            ("frame", |(_, frame)| *frame),
+            ("ree", |(times, _)| times.ree),
+            ("bridge", |(times, _)| times.bridge),
+            ("ror", |(times, _)| times.ror),
+            ("rur", |(times, _)| times.rur),
+            ("present", |(times, _)| times.present),
+        ];
+        let mut summary = serde_json::Map::new();
+        summary.insert("frames".into(), json!(frames.len()));
+        for (name, part) in parts {
+            let mut values: Vec<f64> = frames.iter().map(part).filter(|value| value.is_finite()).collect();
+            values.sort_by(f64::total_cmp);
+            let at = |share: f64| values.get(((values.len() as f64 - 1.0) * share).round() as usize).copied().unwrap_or(0.0);
+            let round = |value: f64| (value * 1000.0).round() / 1000.0;
+            let mean = values.iter().sum::<f64>() / values.len().max(1) as f64;
+            summary.insert(name.into(), json!({"p50": round(at(0.5)), "p95": round(at(0.95)), "p99": round(at(0.99)), "mean": round(mean)}));
+        }
+        Some(Value::Object(summary))
+    }
+}
+
+/// A screenshot's file: the command's, else `<out>/screenshot-<frame>.png`.
+fn screenshot_file(command: &Value, out: &Path, play: &Play) -> PathBuf {
+    match command.get("file").and_then(Value::as_str) {
+        Some(file) => PathBuf::from(file),
+        None => out.join(format!("screenshot-{:.3}.png", play.time())),
+    }
+}
+
+/// The commands every session takes, a window's or a headless one's (None for those it does not know).
+fn common(play: &mut Play, command: &Value, out: &Path, stats: &Stats) -> Option<Result<Value>> {
+    let name = command.get("cmd").and_then(Value::as_str).unwrap_or("");
+    Some(match name {
+        "screenshot" => (|| {
+            let file = screenshot_file(command, out, play);
+            let (width, height, rgba) = match command.get("layer").and_then(Value::as_str) {
+                Some("world") => play.world_rgba()?,
+                Some("gui") => play.gui_rgba()?,
+                None => play.screenshot()?,
+                Some(other) => anyhow::bail!("screenshot's layer is world or gui, not {other:?}"),
+            };
+            if let Some(parent) = file.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)?;
+            }
+            crate::story_render::write_png(&file, &rgba, width, height)?;
+            Ok(json!({"type": "screenshot", "file": file.to_string_lossy(), "width": width, "height": height, "time": play.time()}))
+        })(),
+        "eval" => (|| {
+            let side = command.get("side").and_then(Value::as_str).unwrap_or("client");
+            let source = command.get("source").and_then(Value::as_str).context("eval needs its source")?;
+            let mut result = play.eval(side, source)?;
+            result["type"] = json!("eval");
+            Ok(result)
+        })(),
+        "record" => (|| match command.get("action").and_then(Value::as_str) {
+            Some("start") => {
+                play.record_start();
+                Ok(json!({"type": "record", "action": "start", "time": play.time()}))
+            }
+            Some("stop") => {
+                let dir = command.get("out").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| out.join(format!("recording-{:.3}", play.time())));
+                let mut result = play.record_stop(&dir)?;
+                result["type"] = json!("record");
+                result["action"] = json!("stop");
+                Ok(result)
+            }
+            _ => anyhow::bail!("record's action is start or stop"),
+        })(),
+        "stats" => {
+            let times = stats.summary();
+            if command.get("reset").and_then(Value::as_bool) == Some(true) {
+                stats.reset();
+            }
+            Ok(json!({"type": "stats", "times": times}))
+        }
+        _ => return None,
+    })
+}
+
+/// One command between a window's frames ([`super::window`]): a frame's or a step's events go into its next frame.
+pub fn window_command(play: &mut Play, command: &Value, out: &Path, stats: &Stats) -> Value {
+    if let Some(result) = common(play, command, out, stats) {
+        return result.unwrap_or_else(|error| json!({"type": "error", "message": format!("{error:#}")}));
+    }
+    match command.get("cmd").and_then(Value::as_str).unwrap_or("") {
+        "frame" | "step" => {
+            for event in command.get("events").and_then(Value::as_array).into_iter().flatten() {
+                play.input(event.clone());
+            }
+            json!({"type": "queued", "time": play.time()})
+        }
+        other => json!({"type": "error", "message": format!("unknown command {other:?}")}),
+    }
+}
+
+/// `rur play --headless`: the session's commands drive the frames, `1 / --fps` of the engine's clock each.
+pub fn run(options: &Options) -> Result<()> {
+    let gpu = std::sync::Arc::new(ror::render::gpu::Gpu::new()?);
+    let mut play = Play::open(options, gpu)?;
+    let stats = Stats::default();
+    let step = 1.0 / options.fps;
+    let mut ready = json!({"type": "ready", "viewport": play.viewport(), "scale": play.scale(), "time": play.time()});
+    with_output(&mut ready, &mut play);
+    reply(&ready);
+    let commands = reader();
+    for command in commands {
+        let name = command.get("cmd").and_then(Value::as_str).unwrap_or("").to_string();
+        if name == "quit" {
+            break;
+        }
+        let result = match common(&mut play, &command, &options.out, &stats) {
+            Some(result) => result,
+            None => match name.as_str() {
+                "frame" | "step" => (|| {
+                    for event in command.get("events").and_then(Value::as_array).into_iter().flatten() {
+                        play.input(event.clone());
+                    }
+                    let frames = match name.as_str() {
+                        "step" => command.get("frames").and_then(Value::as_u64).unwrap_or(1).max(1),
+                        _ => (command.get("dt").and_then(Value::as_f64).unwrap_or(step) / step).round().max(1.0) as u64,
+                    };
+                    let dt = command.get("dt").and_then(Value::as_f64).filter(|_| name == "step").unwrap_or(step);
+                    let mut last = Value::Null;
+                    for _ in 0..frames {
+                        let started = std::time::Instant::now();
+                        last = play.step(dt, false)?;
+                        // (a headless frame draws only when asked to: a screenshot)
+                        stats.push(play.times, started.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    let mut result = if name == "frame" { last } else { json!({}) };
+                    if !result.is_object() {
+                        result = json!({});
+                    }
+                    result["type"] = json!(if name == "frame" { result.get("type").and_then(Value::as_str).unwrap_or("frame").to_string() } else { "step".to_string() });
+                    result["time"] = json!(play.time());
+                    with_output(&mut result, &mut play);
+                    Ok(result)
+                })(),
+                _ => Err(anyhow::anyhow!("unknown command {name:?}")),
+            },
+        };
+        reply(&result.unwrap_or_else(|error| json!({"type": "error", "message": format!("{error:#}")})));
+    }
+    Ok(())
+}

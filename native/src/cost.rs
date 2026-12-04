@@ -67,6 +67,7 @@ pub const CLIENT_LAYOUT_RESORTED_MS: f64 = 0.19e-3;
 /// - captureOverheadFactor: the desktop client's captured over uncaptured UI ms, measured 0.97 (0.88..1.12): UpdateUILayouts against
 ///   the frame log's step CPU, and the render call's CPU with and without a capture (notes/cost-calibration.md)
 /// - liveFrameWeight: 0.77, the frame-weighted live / capture-mean factor of the phones' GUI category (recorded in phone telemetry)
+///
 /// Central range: 4.09 * 0.88..1.12 * 0.77 = 2.77x..3.53x; full band: 2.65 * 0.88 * 0.77 = 1.80x .. 8.0 * 1.12 * 0.77 = 6.90x.
 pub const PHONE_UI_CAPTURED_RATIO_CENTRAL: f64 = 4.09;
 pub const PHONE_UI_CAPTURED_RATIO_LOW: f64 = 2.65;
@@ -294,17 +295,16 @@ pub fn collect_dom_hidden(engine: &Engine, roots: &[InstanceId]) -> DomHiddenSum
                 }
                 let clips = matches!(crate::engine::styled::get(&state, child, K::ClipsDescendants as NameId), Some(EngineValue::Bool(true)))
                     || is_class(child, canvas_group);
-                if clips {
-                    if let Some(rec) = layout_ref.and_then(|l| l.record(child)) {
-                        if rec.rotation == 0.0 {
-                            let (ax, ay) = engine::layout::absolute_position(rec);
-                            let rect = match rec.window {
-                                Some(w) => [ax + w.x - rec.x, ay + w.y - rec.y, w.w, w.h],
-                                None => [ax, ay, rec.w, rec.h],
-                            };
-                            summary.clip_rects.insert(child_serial, rect);
-                        }
-                    }
+                if clips
+                    && let Some(rec) = layout_ref.and_then(|l| l.record(child))
+                    && rec.rotation == 0.0
+                {
+                    let (ax, ay) = engine::layout::absolute_position(rec);
+                    let rect = match rec.window {
+                        Some(w) => [ax + w.x - rec.x, ay + w.y - rec.y, w.w, w.h],
+                        None => [ax, ay, rec.w, rec.h],
+                    };
+                    summary.clip_rects.insert(child_serial, rect);
                 }
             }
             for &grand in dom.at(child).children.iter().rev() {
@@ -380,24 +380,24 @@ fn scene_only_hidden(scene: &SceneStore) -> DomHiddenSummary {
     if let Some(layers) = scene.layers().as_array() {
         // (Roblox's own GUI is not the game's: engine/chrome.rs)
         for layer in layers.iter().filter(|layer| layer["roblox"] != true) {
-            if let Some(rid) = layer.get("root").and_then(node_id) {
-                if let Some(node) = scene.node(rid) {
-                    let name = node["name"].as_str().unwrap_or("?").to_string();
-                    root_names.insert(rid, name.clone());
-                    if node["enabled"].as_bool() == Some(false) {
-                        disabled_root_ids.insert(rid);
-                        summary.disabled_screen_guis += 1;
-                        summary.disabled_screen_gui_instances += 1;
-                        summary.disabled_guis.push(DisabledGui {
-                            id: rid,
-                            name,
-                            path: node["path"].as_str().unwrap_or("?").to_string(),
-                            pass: if layer_pass(layer) == 0 { "PlayerGui" } else { "CoreGui" },
-                            display_order: layer["displayOrder"].as_f64().unwrap_or(0.0),
-                            gui_objects: 0,
-                            instances: 1,
-                        });
-                    }
+            if let Some(rid) = layer.get("root").and_then(node_id)
+                && let Some(node) = scene.node(rid)
+            {
+                let name = node["name"].as_str().unwrap_or("?").to_string();
+                root_names.insert(rid, name.clone());
+                if node["enabled"].as_bool() == Some(false) {
+                    disabled_root_ids.insert(rid);
+                    summary.disabled_screen_guis += 1;
+                    summary.disabled_screen_gui_instances += 1;
+                    summary.disabled_guis.push(DisabledGui {
+                        id: rid,
+                        name,
+                        path: node["path"].as_str().unwrap_or("?").to_string(),
+                        pass: if layer_pass(layer) == 0 { "PlayerGui" } else { "CoreGui" },
+                        display_order: layer["displayOrder"].as_f64().unwrap_or(0.0),
+                        gui_objects: 0,
+                        instances: 1,
+                    });
                 }
             }
         }
@@ -1070,11 +1070,13 @@ struct TotalsAccum {
     offscreen_overdraw_px: f64,
 }
 
+type DomClips<'a> = (&'a BTreeMap<u64, [f64; 4]>, &'a BTreeMap<u64, u64>);
+
 struct Analyzer<'a> {
     scene: &'a SceneStore,
     scale: f64,
     /// Live-DOM `(clip_rects, parent_of)` when analyzing a live run (`None` for `--scene`).
-    dom_clips: Option<(&'a BTreeMap<u64, [f64; 4]>, &'a BTreeMap<u64, u64>)>,
+    dom_clips: Option<DomClips<'a>>,
     /// 1-based ordinal of each node among all nodes sharing its `path` in scene order.
     path_indices: BTreeMap<u64, u32>,
     /// Total count of nodes sharing each `path` in the scene.
@@ -1438,121 +1440,120 @@ impl<'a> Analyzer<'a> {
                     self.emit_quads(sg, node, nid, target_id, target_bounds, target_area_scale, kind, look, clip, geometry, Fill::Plain, clipped_area);
                 }
                 drawn_any = true;
-                if !corner {
-                    if let Some(border) = node.get("border").and_then(Value::as_object) {
-                        if border.get("size").and_then(Value::as_f64).unwrap_or(0.0) > 0.0 {
-                            self.emit_quads(sg, node, nid, target_id, target_bounds, target_area_scale, "border", Look::plain("white"), clip, Geometry::of(4, edged), Fill::Plain, 0.0);
-                        }
-                    }
+                if !corner
+                    && let Some(border) = node.get("border").and_then(Value::as_object)
+                    && border.get("size").and_then(Value::as_f64).unwrap_or(0.0) > 0.0
+                {
+                    self.emit_quads(sg, node, nid, target_id, target_bounds, target_area_scale, "border", Look::plain("white"), clip, Geometry::of(4, edged), Fill::Plain, 0.0);
                 }
             }
         }
 
         // Image (a sliced image is 9 quads; a Pixelated one uses its own sampler)
-        if let Some(img) = node.get("image").and_then(Value::as_object) {
-            if let Some(uri) = img.get("uri").and_then(Value::as_str).filter(|u| !u.is_empty()) {
-                let a = alpha8(1.0 - img.get("transparency").and_then(Value::as_f64).unwrap_or(0.0));
-                if a > 0 && phys.w > 0.0 && phys.h > 0.0 && clipped_area > 0.0 {
-                    let kind = if corner || gradient { "styled_image" } else { "image" };
-                    let pixelated = img.get("resample").and_then(Value::as_str) == Some("Pixelated");
-                    let look = Look::styled(uri, gradient, rounded, pixelated);
-                    let quads = if img.get("scaleType").and_then(Value::as_str) == Some("Slice") {
-                        slice_cells(&node["image"], uri, physical_rect(node, self.scale).raw, self.scale, node["scale"].as_f64().filter(|s| *s != 0.0).unwrap_or(1.0))
-                    } else {
-                        1
-                    };
-                    let geometry = Geometry::of(quads, edged && look.shader == "plain");
-                    let fill = if quads == 9 { Fill::Slice } else { Fill::Image };
-                    self.emit_quads(sg, node, nid, target_id, target_bounds, target_area_scale, kind, look, clip, geometry, fill, clipped_area);
-                    drawn_any = true;
-                }
+        if let Some(img) = node.get("image").and_then(Value::as_object)
+            && let Some(uri) = img.get("uri").and_then(Value::as_str).filter(|u| !u.is_empty())
+        {
+            let a = alpha8(1.0 - img.get("transparency").and_then(Value::as_f64).unwrap_or(0.0));
+            if a > 0 && phys.w > 0.0 && phys.h > 0.0 && clipped_area > 0.0 {
+                let kind = if corner || gradient { "styled_image" } else { "image" };
+                let pixelated = img.get("resample").and_then(Value::as_str) == Some("Pixelated");
+                let look = Look::styled(uri, gradient, rounded, pixelated);
+                let quads = if img.get("scaleType").and_then(Value::as_str) == Some("Slice") {
+                    slice_cells(&node["image"], uri, physical_rect(node, self.scale).raw, self.scale, node["scale"].as_f64().filter(|s| *s != 0.0).unwrap_or(1.0))
+                } else {
+                    1
+                };
+                let geometry = Geometry::of(quads, edged && look.shader == "plain");
+                let fill = if quads == 9 { Fill::Slice } else { Fill::Image };
+                self.emit_quads(sg, node, nid, target_id, target_bounds, target_area_scale, kind, look, clip, geometry, fill, clipped_area);
+                drawn_any = true;
             }
         }
 
         // Text: one quad per visible glyph in the font atlas, plus the copies its strokes and text shadows draw
-        if let Some(text) = node.get("text").and_then(Value::as_object) {
-            if let Some(lines) = text.get("lines").and_then(Value::as_array).filter(|l| !l.is_empty()) {
-                let a = alpha8(1.0 - text.get("transparency").and_then(Value::as_f64).unwrap_or(0.0));
-                let tclip = effective_text_clip(node, self.scale, false, target_id, clip);
-                let mut glyphs = 0u64;
-                let mut line_area = 0.0f64;
-                for line in lines {
-                    let Some(line_obj) = line.as_object() else { continue };
-                    let Some(g) = line_obj.get("glyphs").and_then(Value::as_array).filter(|g| !g.is_empty()) else {
-                        continue;
-                    };
-                    // (a colour emoji is a quad per COLR layer, an empty glyph of a colour font none: glyph_quads)
-                    let drawn_g = match line_obj.get("shown").and_then(Value::as_u64) {
-                        Some(shown) => self.glyph_quads(&g[..(shown as usize).min(g.len())]) + line_obj.get("ellipsis").and_then(Value::as_u64).unwrap_or(0),
-                        None => self.glyph_quads(g),
-                    };
-                    if drawn_g == 0 {
-                        continue;
-                    }
-                    let lx = line_obj.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                    let lt = line_obj.get("top").and_then(Value::as_f64).unwrap_or(0.0);
-                    let lw = line_obj.get("width").and_then(Value::as_f64).unwrap_or(0.0);
-                    let lh = line_obj.get("height").and_then(Value::as_f64).unwrap_or(0.0);
-                    let la = clipped_quad_area(Rect::new(lx, lt, lw, lh), xform, tclip, target_bounds);
-                    if la > 0.0 {
-                        glyphs += drawn_g;
-                        line_area += la;
+        if let Some(text) = node.get("text").and_then(Value::as_object)
+            && let Some(lines) = text.get("lines").and_then(Value::as_array).filter(|l| !l.is_empty())
+        {
+            let a = alpha8(1.0 - text.get("transparency").and_then(Value::as_f64).unwrap_or(0.0));
+            let tclip = effective_text_clip(node, self.scale, false, target_id, clip);
+            let mut glyphs = 0u64;
+            let mut line_area = 0.0f64;
+            for line in lines {
+                let Some(line_obj) = line.as_object() else { continue };
+                let Some(g) = line_obj.get("glyphs").and_then(Value::as_array).filter(|g| !g.is_empty()) else {
+                    continue;
+                };
+                // (a colour emoji is a quad per COLR layer, an empty glyph of a colour font none: glyph_quads)
+                let drawn_g = match line_obj.get("shown").and_then(Value::as_u64) {
+                    Some(shown) => self.glyph_quads(&g[..(shown as usize).min(g.len())]) + line_obj.get("ellipsis").and_then(Value::as_u64).unwrap_or(0),
+                    None => self.glyph_quads(g),
+                };
+                if drawn_g == 0 {
+                    continue;
+                }
+                let lx = line_obj.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                let lt = line_obj.get("top").and_then(Value::as_f64).unwrap_or(0.0);
+                let lw = line_obj.get("width").and_then(Value::as_f64).unwrap_or(0.0);
+                let lh = line_obj.get("height").and_then(Value::as_f64).unwrap_or(0.0);
+                let la = clipped_quad_area(Rect::new(lx, lt, lw, lh), xform, tclip, target_bounds);
+                if la > 0.0 {
+                    glyphs += drawn_g;
+                    line_area += la;
+                }
+            }
+            if glyphs > 0 {
+                // Contextual UIStrokes: glyph copies the client draws before the fill, one piece per stroke (a
+                // UIGradient on the stroke makes it a draw of its own), also when the text itself is transparent
+                let mut stroke_glyphs = 0u64;
+                let mut area_left = line_area;
+                if let Some(strokes) = node.get("strokes").and_then(Value::as_array) {
+                    for st in strokes {
+                        let mode = st.get("mode").or_else(|| st.get("applyMode")).and_then(Value::as_str);
+                        if mode == Some("Contextual")
+                            && st["thickness"].as_f64().unwrap_or(0.0) > 0.0
+                            && alpha8(1.0 - st["transparency"].as_f64().unwrap_or(0.0)) > 0
+                        {
+                            stroke_glyphs += glyphs;
+                            let stroke_gradient = st.get("gradient").is_some_and(Value::is_object);
+                            let state = self.batch_state(Look::styled("font-atlas", stroke_gradient, None, false), tclip, target_bounds);
+                            self.record_batch(sg, node, nid, target_id, target_area_scale, state, Geometry::Quads(glyphs), Fill::Glyph, area_left);
+                            area_left = 0.0;
+                            drawn_any = true;
+                        }
                     }
                 }
-                if glyphs > 0 {
-                    // Contextual UIStrokes: glyph copies the client draws before the fill, one piece per stroke (a
-                    // UIGradient on the stroke makes it a draw of its own), also when the text itself is transparent
-                    let mut stroke_glyphs = 0u64;
-                    let mut area_left = line_area;
-                    if let Some(strokes) = node.get("strokes").and_then(Value::as_array) {
-                        for st in strokes {
-                            let mode = st.get("mode").or_else(|| st.get("applyMode")).and_then(Value::as_str);
-                            if mode == Some("Contextual")
-                                && st["thickness"].as_f64().unwrap_or(0.0) > 0.0
-                                && alpha8(1.0 - st["transparency"].as_f64().unwrap_or(0.0)) > 0
-                            {
-                                stroke_glyphs += glyphs;
-                                let stroke_gradient = st.get("gradient").is_some_and(Value::is_object);
-                                let state = self.batch_state(Look::styled("font-atlas", stroke_gradient, None, false), tclip, target_bounds);
-                                self.record_batch(sg, node, nid, target_id, target_area_scale, state, Geometry::Quads(glyphs), Fill::Glyph, area_left);
-                                area_left = 0.0;
-                                drawn_any = true;
+                // The fill, with the legacy TextStroke's 4 copies and a Mode = Text UIShadow's copy per glyph in
+                // the same draw (all sample the font atlas)
+                let mut shadow_glyphs = 0u64;
+                if a > 0 {
+                    let mut fill_quads = glyphs;
+                    if let Some(tstroke) = text.get("stroke").and_then(Value::as_object) {
+                        let st_a = alpha8(1.0 - tstroke.get("transparency").and_then(Value::as_f64).unwrap_or(1.0));
+                        if st_a > 0 {
+                            stroke_glyphs += 4 * glyphs;
+                            fill_quads += 4 * glyphs;
+                        }
+                    }
+                    if let Some(shadows) = node.get("shadows").and_then(Value::as_array) {
+                        for sh in shadows {
+                            if sh.is_object() && sh["mode"].as_str() == Some("Text") && alpha8(1.0 - sh["transparency"].as_f64().unwrap_or(0.0)) > 0 {
+                                shadow_glyphs += glyphs;
+                                fill_quads += glyphs;
                             }
                         }
                     }
-                    // The fill, with the legacy TextStroke's 4 copies and a Mode = Text UIShadow's copy per glyph in
-                    // the same draw (all sample the font atlas)
-                    let mut shadow_glyphs = 0u64;
-                    if a > 0 {
-                        let mut fill_quads = glyphs;
-                        if let Some(tstroke) = text.get("stroke").and_then(Value::as_object) {
-                            let st_a = alpha8(1.0 - tstroke.get("transparency").and_then(Value::as_f64).unwrap_or(1.0));
-                            if st_a > 0 {
-                                stroke_glyphs += 4 * glyphs;
-                                fill_quads += 4 * glyphs;
-                            }
-                        }
-                        if let Some(shadows) = node.get("shadows").and_then(Value::as_array) {
-                            for sh in shadows {
-                                if sh.is_object() && sh["mode"].as_str() == Some("Text") && alpha8(1.0 - sh["transparency"].as_f64().unwrap_or(0.0)) > 0 {
-                                    shadow_glyphs += glyphs;
-                                    fill_quads += glyphs;
-                                }
-                            }
-                        }
-                        let state = self.batch_state(Look::styled("font-atlas", gradient, None, false), tclip, target_bounds);
-                        self.record_batch(sg, node, nid, target_id, target_area_scale, state, Geometry::Quads(fill_quads), Fill::Glyph, area_left);
-                        drawn_any = true;
-                    }
-                    let fill_glyphs = if a > 0 { glyphs } else { 0 };
-                    let total_g = fill_glyphs + stroke_glyphs + shadow_glyphs;
-                    self.totals.fill_glyph_quads += fill_glyphs;
-                    self.totals.stroke_glyph_quads += stroke_glyphs;
-                    self.totals.shadow_glyph_quads += shadow_glyphs;
-                    self.totals.glyph_quads += total_g;
-                    sg.glyph_quads += total_g;
-                    self.object_entry(node, nid, &sg.name).glyph_quads += total_g;
+                    let state = self.batch_state(Look::styled("font-atlas", gradient, None, false), tclip, target_bounds);
+                    self.record_batch(sg, node, nid, target_id, target_area_scale, state, Geometry::Quads(fill_quads), Fill::Glyph, area_left);
+                    drawn_any = true;
                 }
+                let fill_glyphs = if a > 0 { glyphs } else { 0 };
+                let total_g = fill_glyphs + stroke_glyphs + shadow_glyphs;
+                self.totals.fill_glyph_quads += fill_glyphs;
+                self.totals.stroke_glyph_quads += stroke_glyphs;
+                self.totals.shadow_glyph_quads += shadow_glyphs;
+                self.totals.glyph_quads += total_g;
+                sg.glyph_quads += total_g;
+                self.object_entry(node, nid, &sg.name).glyph_quads += total_g;
             }
         }
 
@@ -1677,71 +1678,71 @@ impl<'a> Analyzer<'a> {
         group_ancestor_clip: Option<[f64; 4]>,
     ) {
         for entry in entries {
-            if let Some(obj) = entry.as_object() {
-                if let Some(gid) = obj.get("group").and_then(node_id) {
-                    let Some(gnode) = self.scene.node(gid) else { continue };
-                    if gnode["culled"].as_bool() == Some(true) || gnode["visible"].as_bool() == Some(false) {
-                        continue;
-                    }
-                    self.totals.canvas_groups += 1;
-                    let grp_transparency = gnode
-                        .get("group")
-                        .and_then(|g| g.get("transparency"))
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.0);
-                    if alpha8(1.0 - grp_transparency) == 0 {
-                        continue;
-                    }
-                    let flat = flat_physical_rect(gnode, self.scale);
-                    if flat.w <= 0.0 || flat.h <= 0.0 {
-                        continue;
-                    }
-                    let (nw, nh) = group_texture_dims(flat.x, flat.y, flat.w, flat.h, self.scale);
-                    let rt_bytes = u64::from(nw) * u64::from(nh) * 4;
-                    let group_area_scale = (f64::from(nw) / flat.w) * (f64::from(nh) / flat.h);
-                    let new_depth = depth + 1;
-                    self.totals.canvas_group_targets += 1;
-                    self.totals.canvas_rt_bytes += rt_bytes;
-                    self.totals.canvas_rt_switches += 2;
-                    self.totals.max_canvas_group_depth = self.totals.max_canvas_group_depth.max(new_depth);
-                    sg.canvas_group_targets += 1;
-                    sg.canvas_rt_bytes += rt_bytes;
-                    sg.canvas_rt_switches += 2;
-                    self.object_entry(gnode, gid, &sg.name).canvas_rt_bytes += rt_bytes;
-
-                    // Recurse into offscreen CanvasGroup render target: descendants draw into the group's
-                    // flat texture clipped only by the group's bounds and interior clipping ancestors,
-                    // measured in actual offscreen RT texels (the client's composite quad carries the
-                    // group's background, so the texture holds only the descendants).
-                    let rt_bounds = flat.bounds();
-                    let raw_group_clip = clip_rect(gnode, [0.0, 0.0], self.scale);
-                    let child_unturn = if gnode.get("matrix").and_then(Value::as_array).is_some_and(|m| m.len() >= 6) {
-                        let turn: Transform = std::array::from_fn(|i| component(&gnode["matrix"], i, IDENTITY[i]));
-                        let det = turn[0] * turn[3] - turn[1] * turn[2];
-                        if det.abs() > 1e-12 { Some(invert(turn)) } else { None }
-                    } else {
-                        None
-                    };
-                    self.last_state_by_target.remove(&gid);
-                    if let Some(sub_draw) = obj.get("draw").and_then(Value::as_array) {
-                        self.walk_entries(sg, sub_draw, gid, rt_bounds, group_area_scale, child_unturn, new_depth, Some(gid), raw_group_clip);
-                    }
-
-                    // Composite offscreen RT onto parent target (parent's interior clip and unturn apply here)
-                    let phys = physical_rect(gnode, self.scale).rect;
-                    let xform = effective_node_transform(gnode, self.scale, target_unturn);
-                    let clip = self.effective_node_clip(gnode, gid, target_id, target_bounds, false, group_ancestor_clip);
-                    let area = clipped_quad_area(phys, xform, clip, target_bounds);
-                    if area > 0.0 {
-                        let edged = off_axis(xform);
-                        let look = Look { shader: "plain", texture: Some(format!("group:{gid}")), pixelated: false, constants: None, own: false };
-                        self.emit_quads(sg, gnode, gid, target_id, target_bounds, target_area_scale, "group_composite", look, clip, Geometry::of(1, edged), Fill::Image, area);
-                        self.draw_group_frame(sg, gnode, gid, target_id, target_bounds, target_area_scale, clip, edged);
-                        self.totals.drawn_nodes += 1;
-                        sg.drawn_nodes += 1;
-                    }
+            if let Some(obj) = entry.as_object()
+                && let Some(gid) = obj.get("group").and_then(node_id)
+            {
+                let Some(gnode) = self.scene.node(gid) else { continue };
+                if gnode["culled"].as_bool() == Some(true) || gnode["visible"].as_bool() == Some(false) {
                     continue;
                 }
+                self.totals.canvas_groups += 1;
+                let grp_transparency = gnode
+                    .get("group")
+                    .and_then(|g| g.get("transparency"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                if alpha8(1.0 - grp_transparency) == 0 {
+                    continue;
+                }
+                let flat = flat_physical_rect(gnode, self.scale);
+                if flat.w <= 0.0 || flat.h <= 0.0 {
+                    continue;
+                }
+                let (nw, nh) = group_texture_dims(flat.x, flat.y, flat.w, flat.h, self.scale);
+                let rt_bytes = u64::from(nw) * u64::from(nh) * 4;
+                let group_area_scale = (f64::from(nw) / flat.w) * (f64::from(nh) / flat.h);
+                let new_depth = depth + 1;
+                self.totals.canvas_group_targets += 1;
+                self.totals.canvas_rt_bytes += rt_bytes;
+                self.totals.canvas_rt_switches += 2;
+                self.totals.max_canvas_group_depth = self.totals.max_canvas_group_depth.max(new_depth);
+                sg.canvas_group_targets += 1;
+                sg.canvas_rt_bytes += rt_bytes;
+                sg.canvas_rt_switches += 2;
+                self.object_entry(gnode, gid, &sg.name).canvas_rt_bytes += rt_bytes;
+
+                // Recurse into offscreen CanvasGroup render target: descendants draw into the group's
+                // flat texture clipped only by the group's bounds and interior clipping ancestors,
+                // measured in actual offscreen RT texels (the client's composite quad carries the
+                // group's background, so the texture holds only the descendants).
+                let rt_bounds = flat.bounds();
+                let raw_group_clip = clip_rect(gnode, [0.0, 0.0], self.scale);
+                let child_unturn = if gnode.get("matrix").and_then(Value::as_array).is_some_and(|m| m.len() >= 6) {
+                    let turn: Transform = std::array::from_fn(|i| component(&gnode["matrix"], i, IDENTITY[i]));
+                    let det = turn[0] * turn[3] - turn[1] * turn[2];
+                    if det.abs() > 1e-12 { Some(invert(turn)) } else { None }
+                } else {
+                    None
+                };
+                self.last_state_by_target.remove(&gid);
+                if let Some(sub_draw) = obj.get("draw").and_then(Value::as_array) {
+                    self.walk_entries(sg, sub_draw, gid, rt_bounds, group_area_scale, child_unturn, new_depth, Some(gid), raw_group_clip);
+                }
+
+                // Composite offscreen RT onto parent target (parent's interior clip and unturn apply here)
+                let phys = physical_rect(gnode, self.scale).rect;
+                let xform = effective_node_transform(gnode, self.scale, target_unturn);
+                let clip = self.effective_node_clip(gnode, gid, target_id, target_bounds, false, group_ancestor_clip);
+                let area = clipped_quad_area(phys, xform, clip, target_bounds);
+                if area > 0.0 {
+                    let edged = off_axis(xform);
+                    let look = Look { shader: "plain", texture: Some(format!("group:{gid}")), pixelated: false, constants: None, own: false };
+                    self.emit_quads(sg, gnode, gid, target_id, target_bounds, target_area_scale, "group_composite", look, clip, Geometry::of(1, edged), Fill::Image, area);
+                    self.draw_group_frame(sg, gnode, gid, target_id, target_bounds, target_area_scale, clip, edged);
+                    self.totals.drawn_nodes += 1;
+                    sg.drawn_nodes += 1;
+                }
+                continue;
             }
 
             let raw = entry
@@ -2274,11 +2275,11 @@ pub fn extract_run_outcome(value: &Value) -> RunOutcome {
                 let mut combined = cause.to_string();
                 let (_, raw_ctx) = summarize_failure_lines(raw);
                 let cause_has_ctx = summarize_failure_lines(cause).1.is_some();
-                if !cause_has_ctx {
-                    if let Some(ctx) = raw_ctx.filter(|c| !cause.contains(c)) {
-                        combined.push('\n');
-                        combined.push_str(&ctx);
-                    }
+                if !cause_has_ctx
+                    && let Some(ctx) = raw_ctx.filter(|c| !cause.contains(c))
+                {
+                    combined.push('\n');
+                    combined.push_str(&ctx);
                 }
                 combined
             } else {
@@ -3168,58 +3169,58 @@ fn check_compare_equivalence(before: &Value, after: &Value) -> EquivalenceResult
         if let (Some(bfrom), Some(afrom)) = (
             before.pointer("/sequence/summary/from").and_then(Value::as_f64),
             after.pointer("/sequence/summary/from").and_then(Value::as_f64),
-        ) {
-            if (bfrom - afrom).abs() > 1e-6 {
-                mismatches.push(EquivalenceMismatch {
-                    field: "sequence.from",
-                    before: json!(bfrom),
-                    after: json!(afrom),
-                    reason: format!("sequence start time differs (before --from={bfrom}, after --from={afrom})"),
-                    remedy: "Re-run both sequence arms with the same --from start time.".into(),
-                });
-            }
+        )
+            && (bfrom - afrom).abs() > 1e-6
+        {
+            mismatches.push(EquivalenceMismatch {
+                field: "sequence.from",
+                before: json!(bfrom),
+                after: json!(afrom),
+                reason: format!("sequence start time differs (before --from={bfrom}, after --from={afrom})"),
+                remedy: "Re-run both sequence arms with the same --from start time.".into(),
+            });
         }
         if let (Some(bf), Some(af)) = (
             before.pointer("/sequence/summary/frameCount").and_then(Value::as_u64),
             after.pointer("/sequence/summary/frameCount").and_then(Value::as_u64),
-        ) {
-            if bf != af {
-                mismatches.push(EquivalenceMismatch {
-                    field: "sequence.frameCount",
-                    before: json!(bf),
-                    after: json!(af),
-                    reason: format!("sequence frameCount differs (before={bf}, after={af})"),
-                    remedy: "Re-run both sequence arms with the same --from, --frames, and --fps.".into(),
-                });
-            }
+        )
+            && bf != af
+        {
+            mismatches.push(EquivalenceMismatch {
+                field: "sequence.frameCount",
+                before: json!(bf),
+                after: json!(af),
+                reason: format!("sequence frameCount differs (before={bf}, after={af})"),
+                remedy: "Re-run both sequence arms with the same --from, --frames, and --fps.".into(),
+            });
         }
         if let (Some(bfps), Some(afps)) = (
             before.pointer("/sequence/summary/fps").and_then(Value::as_f64),
             after.pointer("/sequence/summary/fps").and_then(Value::as_f64),
-        ) {
-            if (bfps - afps).abs() > 1e-6 {
-                mismatches.push(EquivalenceMismatch {
-                    field: "sequence.fps",
-                    before: json!(bfps),
-                    after: json!(afps),
-                    reason: format!("sequence fps differs (before={bfps}, after={afps})"),
-                    remedy: "Re-run both sequence arms with the same --fps.".into(),
-                });
-            }
+        )
+            && (bfps - afps).abs() > 1e-6
+        {
+            mismatches.push(EquivalenceMismatch {
+                field: "sequence.fps",
+                before: json!(bfps),
+                after: json!(afps),
+                reason: format!("sequence fps differs (before={bfps}, after={afps})"),
+                remedy: "Re-run both sequence arms with the same --fps.".into(),
+            });
         }
         if let (Some(bhz), Some(ahz)) = (
             before.pointer("/sequence/summary/clientHz").and_then(Value::as_f64),
             after.pointer("/sequence/summary/clientHz").and_then(Value::as_f64),
-        ) {
-            if (bhz - ahz).abs() > 1e-6 {
-                mismatches.push(EquivalenceMismatch {
-                    field: "sequence.clientHz",
-                    before: json!(bhz),
-                    after: json!(ahz),
-                    reason: format!("sequence clientHz differs (before={bhz}, after={ahz})"),
-                    remedy: "Re-run both sequence arms with the same --client-hz.".into(),
-                });
-            }
+        )
+            && (bhz - ahz).abs() > 1e-6
+        {
+            mismatches.push(EquivalenceMismatch {
+                field: "sequence.clientHz",
+                before: json!(bhz),
+                after: json!(ahz),
+                reason: format!("sequence clientHz differs (before={bhz}, after={ahz})"),
+                remedy: "Re-run both sequence arms with the same --client-hz.".into(),
+            });
         }
     }
 
@@ -3849,7 +3850,8 @@ impl SequenceAccumulator {
             (round6(mean), round6(peak), round6(p95))
         };
 
-        let fields: [(&str, fn(&FrameMetrics) -> f64); 16] = [
+        type MetricOf = fn(&FrameMetrics) -> f64;
+        let fields: [(&str, MetricOf); 16] = [
             ("drawCalls", |m| m.draw_calls),
             ("batchBreaks", |m| m.batch_breaks),
             ("quads", |m| m.quads),
@@ -4024,7 +4026,8 @@ impl SequenceAccumulator {
             obj.insert("status".into(), json!(final_status));
             obj.remove("fullTreeLayout");
             obj.insert("layout".into(), steady_layout_json.clone());
-            let mut raw_drivers: Vec<(f64, f64, engine::layout::LayoutChurnEntry, f64, f64, f64, f64, f64, f64, f64)> = if has_steady_client_frames {
+            type RawDriver = (f64, f64, engine::layout::LayoutChurnEntry, f64, f64, f64, f64, f64, f64, f64);
+            let mut raw_drivers: Vec<RawDriver> = if has_steady_client_frames {
                 self.steady_churn
                     .values()
                     .filter(|c| c.stored > 1e-9 || c.moved > 1e-9 || c.scroll_passes > 0 || c.scroll_moved > 0 || c.relaid > 1e-9 || c.relaid_under > 1e-9)
@@ -4197,14 +4200,14 @@ pub fn run_sequence_cost(
     let mut resolver = crate::resolve::Resolver::new(repo.to_path_buf(), engine_args.offline);
     let mut frames_rx = crate::sequence::start_fresh(&engine_args, &spec)?;
     let recv_first = |rx: &std::sync::mpsc::Receiver<engine::cli::SequenceMessage>| match rx.recv() {
-        Ok(engine::cli::SequenceMessage::Frame(frame)) => Ok(frame),
+        Ok(engine::cli::SequenceMessage::Frame(frame)) => Ok(*frame),
         Ok(engine::cli::SequenceMessage::End(Err(error))) => Err(error),
         Ok(engine::cli::SequenceMessage::End(Ok(_))) | Err(_) => Err("the sequence ended before its first frame".into()),
     };
     let mut first = recv_first(&frames_rx)?;
     for _ in 0..3 {
         let diagnostics = &first.reply["diagnostics"];
-        if engine_args.offline || !diagnostics["missingFontAssets"].as_array().is_some_and(|fonts| !fonts.is_empty()) {
+        if engine_args.offline || diagnostics["missingFontAssets"].as_array().is_none_or(|fonts| fonts.is_empty()) {
             break;
         }
         if !resolver.fetch_fonts(diagnostics).unwrap_or(false) {
@@ -4226,7 +4229,7 @@ pub fn run_sequence_cost(
         let frame = match next.take() {
             Some(frame) => frame,
             None => match frames_rx.recv() {
-                Ok(engine::cli::SequenceMessage::Frame(frame)) => frame,
+                Ok(engine::cli::SequenceMessage::Frame(frame)) => *frame,
                 Ok(engine::cli::SequenceMessage::End(Ok(report))) => break report,
                 Ok(engine::cli::SequenceMessage::End(Err(error))) => return Err(error),
                 Err(_) => return Err("the sequence engine stopped without finishing".into()),
@@ -4259,15 +4262,15 @@ pub fn run_sequence_cost(
         );
     };
     let mut merged_end = end;
-    if merged_end["diagnostics"].is_null() {
-        if let Some(diag) = ready_diagnostics {
-            merged_end["diagnostics"] = diag;
-        }
+    if merged_end["diagnostics"].is_null()
+        && let Some(diag) = ready_diagnostics
+    {
+        merged_end["diagnostics"] = diag;
     }
-    if merged_end.get("waiting").is_none() {
-        if let Some(at) = ready_waiting {
-            merged_end["waiting"] = json!(at);
-        }
+    if merged_end.get("waiting").is_none()
+        && let Some(at) = ready_waiting
+    {
+        merged_end["waiting"] = json!(at);
     }
     let mut run_outcome = extract_run_outcome(&merged_end);
     let status = run_outcome
@@ -5379,10 +5382,10 @@ fn normalize_source_path(path: &Path, bases: &[&Path]) -> String {
 fn canonicalize_json_numbers(value: Value) -> Value {
     match value {
         Value::Number(n) => {
-            if let Some(f) = n.as_f64() {
-                if f.is_finite() && (f - f.round()).abs() < 1e-12 && f.abs() <= 9_007_199_254_740_992.0 {
-                    return json!(f.round() as i64);
-                }
+            if let Some(f) = n.as_f64()
+                && f.is_finite() && (f - f.round()).abs() < 1e-12 && f.abs() <= 9_007_199_254_740_992.0
+            {
+                return json!(f.round() as i64);
             }
             Value::Number(n)
         }
@@ -5412,10 +5415,10 @@ fn parse_controls_json(raw: Option<&str>, resolve_base: Option<&Context>) -> Val
         Some(ctx) => ctx.resolve(raw),
         None => PathBuf::from(raw),
     };
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-            return sort_json(v);
-        }
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && let Ok(v) = serde_json::from_str::<Value>(&text)
+    {
+        return sort_json(v);
     }
     json!(raw.replace('\\', "/"))
 }
@@ -5622,7 +5625,7 @@ fn run_cli(argv: &[String]) -> Result<CliOutput, Failure> {
                 break;
             }
             let diagnostics = &run.scene.scene["diagnostics"];
-            if !diagnostics["missingFontAssets"].as_array().is_some_and(|fonts| !fonts.is_empty()) {
+            if diagnostics["missingFontAssets"].as_array().is_none_or(|fonts| fonts.is_empty()) {
                 break;
             }
             if !resolver.fetch_fonts(diagnostics).unwrap_or(false) {
@@ -6147,8 +6150,8 @@ mod tests {
         assert!(edit_text.contains("mode=edit 240 Hz") && edit_text.contains("refused in edit mode"), "{edit_text}");
 
         // Compare summary (comparable + refused)
-        let before = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 400_000, 10);
-        let after = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 8, 200_000, 0);
+        let before = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 400_000, 10));
+        let after = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (8, 200_000, 0));
         let diff = compare_reports(&before, &after).unwrap();
         let cmp_text = format_one_screen_compare(&diff, Some(Path::new("out/compare.json")));
         assert!(cmp_text.lines().filter(|l| !l.trim().is_empty()).count() <= 20 && cmp_text.len() <= 2048, "{cmp_text}");
@@ -6321,8 +6324,8 @@ mod tests {
 
     #[test]
     fn compare_reports_ignores_unmeasured_draw_and_batch_counts() {
-        let mut before = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 0, 0);
-        let mut after = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 0, 0);
+        let mut before = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 0, 0));
+        let mut after = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 0, 0));
         before["totals"]["drawCalls"] = json!(2);
         before["totals"]["batchBreaks"] = json!(1);
         after["totals"]["drawCalls"] = json!(8);
@@ -6690,18 +6693,10 @@ end
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    fn sample_cost_report(
-        mode: &str,
-        input: &str,
-        status: &str,
-        width: f64,
-        height: f64,
-        scale: f64,
-        complete: bool,
-        quads: u64,
-        canvas_rt_bytes: u64,
-        hidden_gui: u64,
-    ) -> Value {
+    /// `viewport`: width, height and scale; `counts`: quads, canvas render-target bytes and hidden GUI objects
+    fn sample_cost_report(mode: &str, input: &str, status: &str, viewport: (f64, f64, f64), complete: bool, counts: (u64, u64, u64)) -> Value {
+        let (width, height, scale) = viewport;
+        let (quads, canvas_rt_bytes, hidden_gui) = counts;
         json!({
             "schema": "rur-cost/1",
             "status": status,
@@ -6734,8 +6729,8 @@ end
 
     #[test]
     fn compare_reports_classifies_improvements_and_regressions() {
-        let before = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 400_000, 10);
-        let after = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 8, 200_000, 0);
+        let before = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 400_000, 10));
+        let after = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (8, 200_000, 0));
         let diff = compare_reports(&before, &after).unwrap();
         assert_eq!(diff["schema"], "rrr-ab/1");
         assert_eq!(diff["verdict"], "improved");
@@ -6753,12 +6748,12 @@ end
 
     #[test]
     fn compare_reports_rejects_non_cost_files_and_refuses_incomparable_arms() {
-        let live_single = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 0, 6);
-        let scene_single = sample_cost_report("single", "scene", "ok", 1920.0, 1080.0, 1.5, false, 10, 0, 2);
-        let live_seq = sample_cost_report("sequence", "live", "ok", 1920.0, 1080.0, 1.5, true, 10, 0, 6);
-        let diff_vp = sample_cost_report("single", "live", "ok", 1280.0, 720.0, 1.5, true, 10, 0, 6);
-        let diff_scale = sample_cost_report("single", "live", "ok", 1920.0, 1080.0, 1.0, true, 10, 0, 6);
-        let err_rep = sample_cost_report("single", "live", "error", 1920.0, 1080.0, 1.5, true, 0, 0, 0);
+        let live_single = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 0, 6));
+        let scene_single = sample_cost_report("single", "scene", "ok", (1920.0, 1080.0, 1.5), false, (10, 0, 2));
+        let live_seq = sample_cost_report("sequence", "live", "ok", (1920.0, 1080.0, 1.5), true, (10, 0, 6));
+        let diff_vp = sample_cost_report("single", "live", "ok", (1280.0, 720.0, 1.5), true, (10, 0, 6));
+        let diff_scale = sample_cost_report("single", "live", "ok", (1920.0, 1080.0, 1.0), true, (10, 0, 6));
+        let err_rep = sample_cost_report("single", "live", "error", (1920.0, 1080.0, 1.5), true, (0, 0, 0));
 
         // 1. scene.json passed as a cost report -> error naming scene.json
         let scene_json = json!({"viewport": {"width": 800, "height": 600, "scale": 1}, "nodes": [], "layers": []});
@@ -7939,7 +7934,7 @@ end
 
     #[test]
     fn compare_equivalence_source_controls_from_device_and_cli_option_validation() {
-        let mut base = sample_cost_report("sequence", "live", "ok", 1200.0, 900.0, 1.0, true, 10, 0, 0);
+        let mut base = sample_cost_report("sequence", "live", "ok", (1200.0, 900.0, 1.0), true, (10, 0, 0));
         base["runMode"] = json!("play");
         base["source"] = json!({"kind": "story", "target": "Stories/A.story.luau"});
         base["device"] = json!("desktop");

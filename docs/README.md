@@ -17,6 +17,7 @@ Reference guides for running `rur`, understanding its Studio parity rules, and e
 | [text.md](text.md) | Text modes (whole-pixel vs. quarter-pixel), fonts, FreeType metrics, shaping, strokes, and rich text |
 | [images.md](images.md) | Compositing rules: alpha/blending, edge snapping, images, `CanvasGroup`, gradients, strokes, shadows, `Path2D`, scrollbars |
 | [interaction.md](interaction.md) | Input rules: hover, clicks, keyboard, InputActions, wheel scroll spring, `TextBox`, and drag |
+| [play.md](play.md) | `rur play`: a place played live in a window (ror's world, rur's GUI, real input), `--session` and `--headless` for programs, the `rur_native::play` library |
 | [live-preview.md](live-preview.md) | Background render service, kept runs, live stdio session protocol, and service HTTP API |
 | [studio.md](studio.md) | `rur compare`, hidden-desktop Studio launcher, and Studio MCP bridge |
 | [viewports.md](viewports.md) | Rendering 3D `ViewportFrame`s via `ror` and the viewport worker JSON protocol |

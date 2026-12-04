@@ -46,6 +46,9 @@ pub mod microprofiler_ui;
 // (written by story_render, which the browser module does not have)
 #[cfg(feature = "native")]
 pub mod placeholder;
+// `rur play`: a place played live in a window, ror drawing the world (src/play/)
+#[cfg(feature = "desktop")]
+pub mod play;
 pub mod places;
 pub mod hints;
 pub mod rojo;
