@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the gamepad connects: last MouseMovement, keys none, 1 gamepads, touch off, keyboard on",
+		"ButtonX reaches UserInputService and the action: UIS GamepadConnected Gamepad1; CAS PlayAct Begin ButtonX; UIS LastInputType Gamepad1; UIS InputBegan Gamepad1 ButtonX Begin at 0.00 0.00 1.00 delta 0.00 0.00 sunk true; CAS PlayAct End ButtonX; UIS InputEnded Gamepad1 ButtonX End at 0.00 0.00 0.00 delta 0.00 0.00 sunk true",
+		"the left stick walks: Running, moving 0.00 0.00 -1.00, on Plastic"
+	]
+}

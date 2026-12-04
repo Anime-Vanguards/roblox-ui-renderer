@@ -1,0 +1,13 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"it starts on the spawn: root at 0.00 4.00 0.00",
+		"W walks forward: Running, moving 0.00 0.00 -1.00, on Plastic",
+		"it has walked half a second: root at 0.00 3.00 -7.90",
+		"it stops when W is let go: root at 0.00 3.00 -8.00",
+		"and stands: Running, moving 0.00 0.00 0.00, on Plastic"
+	]
+}

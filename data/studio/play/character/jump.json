@@ -1,0 +1,12 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"Space jumps: Freefall, moving 0.00 0.00 0.00, on Air",
+		"it rises: root at 0.00 10.18 0.00",
+		"it lands: Running, moving 0.00 0.00 0.00, on Plastic",
+		"through the jump's states: HUM Running -> Jumping; HUM Jumping -> Freefall; HUM Freefall -> Landed; HUM Landed -> Running"
+	]
+}

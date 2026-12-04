@@ -1,0 +1,380 @@
+{
+	"groups": ["Boot", "Input", "Character", "Camera", "GUI", "World input", "Sound", "Several players", "Frame", "Roblox's player scripts"],
+	"scenarios": [
+		{
+			"group": "Boot", "name": "joins", "frames": 40,
+			"events": [],
+			"steps": [
+				{ "f": 0, "probe": "place", "label": "the place loads" },
+				{ "f": 0, "probe": "character", "label": "the character spawns" },
+				{ "f": 0, "probe": "gui", "label": "StarterGui's ScreenGuis are copied" },
+				{ "f": 0, "probe": "backpack", "label": "StarterPack's tool is in the backpack" },
+				{ "f": 0, "probe": "camera", "label": "the camera follows the Humanoid" },
+				{ "f": 0, "probe": "log", "args": ["server", "SRV"], "label": "the server sees the player join" },
+				{ "f": 30, "probe": "root", "tol": 0.05, "label": "the character stands on the SpawnLocation" },
+				{ "f": 30, "probe": "humanoid", "tol": 0.01, "label": "and stands still" }
+			]
+		},
+		{
+			"group": "Input", "name": "keyboard", "frames": 25,
+			"events": [
+				{ "f": 5, "key": "Q", "down": true }, { "f": 10, "key": "Q", "down": false },
+				{ "f": 15, "key": "LeftShift", "down": true }, { "f": 16, "key": "Q", "down": true },
+				{ "f": 17, "key": "Q", "down": false }, { "f": 18, "key": "LeftShift", "down": false }
+			],
+			"steps": [
+				{ "f": 6, "probe": "input", "label": "a held key is down" },
+				{ "f": 12, "probe": "log", "args": ["client", "UIS"], "label": "a key press reaches UserInputService" },
+				{ "f": 22, "probe": "log", "args": ["client", "UIS"], "label": "and one with Shift held" }
+			]
+		},
+		{
+			"group": "Input", "name": "mouse buttons", "frames": 12,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 400, "y": 300 },
+				{ "f": 4, "mouse": "down", "button": 1, "x": 400, "y": 300 }, { "f": 6, "mouse": "up", "button": 1, "x": 400, "y": 300 }
+			],
+			"steps": [
+				{ "f": 3, "probe": "mouse", "label": "the pointer moves" },
+				{ "f": 8, "probe": "log", "args": ["client", "UIS", "MOUSE"], "label": "a left click reaches UserInputService and the Mouse" }
+			]
+		},
+		{
+			"group": "Input", "name": "wheel", "frames": 12,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 360 },
+				{ "f": 4, "wheel": 1, "x": 640, "y": 360 }, { "f": 8, "wheel": -1, "x": 640, "y": 360 }
+			],
+			"steps": [
+				{ "f": 6, "probe": "log", "args": ["client", "UIS"], "label": "a wheel notch forward" },
+				{ "f": 10, "probe": "log", "args": ["client", "UIS"], "label": "and one back" }
+			]
+		},
+		{
+			"group": "Input", "name": "context actions", "frames": 10,
+			"events": [{ "f": 4, "key": "F", "down": true }, { "f": 6, "key": "F", "down": false }],
+			"steps": [
+				{ "f": 8, "probe": "log", "args": ["client", "CAS"], "label": "the higher-priority action takes the key" }
+			]
+		},
+		{
+			"group": "Input", "name": "gui button", "frames": 16,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 140, "y": 130 },
+				{ "f": 6, "mouse": "down", "button": 1, "x": 140, "y": 130 }, { "f": 8, "mouse": "up", "button": 1, "x": 140, "y": 130 },
+				{ "f": 12, "mouse": "move", "x": 640, "y": 600 }
+			],
+			"steps": [
+				{ "f": 4, "probe": "log", "args": ["client", "GUI"], "label": "the pointer enters the button" },
+				{ "f": 10, "probe": "log", "args": ["client", "GUI"], "label": "a click activates it" },
+				{ "f": 14, "probe": "log", "args": ["client", "GUI"], "label": "the pointer leaves it" }
+			]
+		},
+		{
+			"group": "Input", "name": "text box", "frames": 20,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 140, "y": 200 },
+				{ "f": 4, "mouse": "down", "button": 1, "x": 140, "y": 200 }, { "f": 6, "mouse": "up", "button": 1, "x": 140, "y": 200 },
+				{ "f": 10, "text": "hi" },
+				{ "f": 14, "key": "Return", "down": true }, { "f": 15, "key": "Return", "down": false }
+			],
+			"steps": [
+				{ "f": 8, "probe": "log", "args": ["client", "GUI"], "label": "a click focuses the box" },
+				{ "f": 12, "probe": "box", "label": "typed text goes in" },
+				{ "f": 18, "probe": "log", "args": ["client", "GUI"], "label": "Return releases it" },
+				{ "f": 18, "probe": "box", "label": "and the text stays" }
+			]
+		},
+		{
+			"group": "Input", "name": "gamepad", "frames": 40,
+			"events": [
+				{ "f": 2, "pad": "connect" },
+				{ "f": 4, "button": "ButtonX", "down": true }, { "f": 6, "button": "ButtonX", "down": false },
+				{ "f": 10, "stick": 1, "x": 0, "y": 1 }, { "f": 30, "stick": 1, "x": 0, "y": 0 }
+			],
+			"steps": [
+				{ "f": 3, "probe": "input", "label": "the gamepad connects" },
+				{ "f": 8, "probe": "log", "args": ["client", "UIS", "CAS"], "label": "ButtonX reaches UserInputService and the action" },
+				{ "f": 25, "probe": "humanoid", "tol": 0.02, "label": "the left stick walks" }
+			]
+		},
+		{
+			"group": "Input", "name": "touch", "device": "touch", "viewport": [844, 390], "frames": 12,
+			"events": [
+				{ "f": 4, "touch": 0, "state": "begin", "x": 140, "y": 130 }, { "f": 6, "touch": 0, "state": "end", "x": 140, "y": 130 }
+			],
+			"steps": [
+				{ "f": 0, "probe": "input", "label": "the client is a touch device" },
+				{ "f": 10, "probe": "log", "args": ["client", "UIS", "GUI"], "label": "a tap activates the button" }
+			]
+		},
+		{
+			"group": "Character", "name": "walk", "frames": 75,
+			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 9, "probe": "root", "tol": 0.05, "label": "it starts on the spawn" },
+				{ "f": 30, "probe": "humanoid", "tol": 0.02, "label": "W walks forward" },
+				{ "f": 40, "probe": "root", "tol": 0.3, "label": "it has walked half a second" },
+				{ "f": 70, "probe": "root", "tol": 0.3, "label": "it stops when W is let go" },
+				{ "f": 70, "probe": "humanoid", "tol": 0.02, "label": "and stands" }
+			]
+		},
+		{
+			"group": "Character", "name": "turn", "frames": 65,
+			"events": [{ "f": 10, "key": "D", "down": true }, { "f": 40, "key": "D", "down": false }],
+			"steps": [
+				{ "f": 30, "probe": "humanoid", "tol": 0.02, "label": "D walks right" },
+				{ "f": 60, "probe": "facing", "tol": 0.05, "label": "it turns to face where it walked" }
+			]
+		},
+		{
+			"group": "Character", "name": "jump", "frames": 95,
+			"events": [{ "f": 10, "key": "Space", "down": true }, { "f": 12, "key": "Space", "down": false }],
+			"steps": [
+				{ "f": 20, "probe": "humanoid", "tol": 0.02, "label": "Space jumps" },
+				{ "f": 20, "probe": "root", "tol": 0.3, "label": "it rises" },
+				{ "f": 90, "probe": "humanoid", "tol": 0.02, "label": "it lands" },
+				{ "f": 90, "probe": "log", "args": ["client", "HUM"], "label": "through the jump's states" }
+			]
+		},
+		{
+			"group": "Character", "name": "climb", "frames": 115,
+			"events": [{ "f": 1, "act": "climb" }, { "f": 30, "key": "W", "down": true }, { "f": 100, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 29, "probe": "root", "tol": 0.1, "label": "it stands before the ladder" },
+				{ "f": 80, "probe": "humanoid", "tol": 0.02, "label": "W climbs the ladder" },
+				{ "f": 100, "probe": "root", "tol": 1, "label": "it is higher" },
+				{ "f": 110, "probe": "log", "args": ["client", "HUM"], "label": "through the climb's states" }
+			]
+		},
+		{
+			"group": "Camera", "name": "follows", "frames": 55,
+			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 0, "probe": "view", "tol": 0.02, "label": "the camera starts behind the character" },
+				{ "f": 50, "probe": "view", "tol": 0.3, "label": "it follows the character" }
+			]
+		},
+		{
+			"group": "Camera", "name": "right-drag turns", "frames": 32,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 360 },
+				{ "f": 4, "mouse": "down", "button": 2, "x": 640, "y": 360 },
+				{ "f": 6, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 8, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 10, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 12, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 14, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 16, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 18, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 20, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 22, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 24, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 26, "mouse": "up", "button": 2, "x": 640, "y": 360 }
+			],
+			"steps": [
+				{ "f": 5, "probe": "mouse", "label": "a right press locks the pointer" },
+				{ "f": 25, "probe": "view", "tol": 0.02, "label": "dragging turns the camera" },
+				{ "f": 30, "probe": "mouse", "label": "letting go frees it" }
+			]
+		},
+		{
+			"group": "Camera", "name": "wheel zooms", "frames": 18,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 360 },
+				{ "f": 4, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 10, "wheel": -1, "x": 640, "y": 360 }, { "f": 11, "wheel": -1, "x": 640, "y": 360 }
+			],
+			"steps": [
+				{ "f": 8, "probe": "view", "tol": 0.02, "label": "a notch forward zooms in" },
+				{ "f": 16, "probe": "view", "tol": 0.02, "label": "two back zoom out" }
+			]
+		},
+		{
+			"group": "Camera", "name": "mouse lock", "frames": 20,
+			"events": [
+				{ "f": 2, "key": "L", "down": true }, { "f": 3, "key": "L", "down": false },
+				{ "f": 8, "mouse": "delta", "dx": 40, "dy": 0 },
+				{ "f": 14, "key": "L", "down": true }, { "f": 15, "key": "L", "down": false }
+			],
+			"steps": [
+				{ "f": 6, "probe": "mouse", "label": "L locks the pointer to the centre" },
+				{ "f": 12, "probe": "view", "tol": 0.02, "label": "moving the mouse turns the camera" },
+				{ "f": 18, "probe": "mouse", "label": "L frees it" }
+			]
+		},
+		{
+			"group": "GUI", "name": "screen guis", "frames": 85,
+			"events": [{ "f": 1, "act": "respawn" }],
+			"steps": [
+				{ "f": 0, "probe": "gui", "label": "both ScreenGuis are in the PlayerGui, in DisplayOrder" },
+				{ "f": 80, "probe": "log", "args": ["client", "CHAR", "GUI"], "label": "a new character copies the one that resets on spawn" },
+				{ "f": 80, "probe": "gui", "label": "both are there again" },
+				{ "f": 80, "probe": "backpack", "label": "the tool is back in the backpack" }
+			]
+		},
+		{
+			"group": "GUI", "name": "core gui", "frames": 8,
+			"events": [{ "f": 1, "act": "client:hide-player-list" }, { "f": 4, "act": "client:hide-all" }],
+			"steps": [
+				{ "f": 0, "probe": "coreGui", "label": "Roblox's core GUI starts on" },
+				{ "f": 3, "probe": "coreGui", "label": "SetCoreGuiEnabled turns the player list off" },
+				{ "f": 6, "probe": "coreGui", "label": "and then all of it" }
+			]
+		},
+		{
+			"group": "GUI", "name": "insets", "frames": 180,
+			"events": [],
+			"steps": [
+				{ "f": 180, "probe": "inset", "label": "the top bar's inset" }
+			]
+		},
+		{
+			"group": "World input", "name": "click detector", "frames": 22,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 200 },
+				{ "f": 6, "mouse": "down", "button": 1, "x": 640, "y": 200 }, { "f": 8, "mouse": "up", "button": 1, "x": 640, "y": 200 }
+			],
+			"steps": [
+				{ "f": 4, "probe": "log", "args": ["client", "CLICK"], "label": "the pointer hovers the wall's ClickDetector" },
+				{ "f": 5, "probe": "hit", "tol": 0.5, "label": "the Mouse points at the wall" },
+				{ "f": 14, "probe": "log", "args": ["client", "MOUSE", "CLICK"], "label": "a click reaches the client's detector" },
+				{ "f": 20, "probe": "log", "args": ["server", "SRV"], "label": "and the server's" }
+			]
+		},
+		{
+			"group": "World input", "name": "proximity prompt", "frames": 62,
+			"events": [{ "f": 1, "act": "prompt" }, { "f": 40, "key": "E", "down": true }, { "f": 42, "key": "E", "down": false }],
+			"steps": [
+				{ "f": 38, "probe": "log", "args": ["client", "PROMPT"], "label": "the prompt shows near its part" },
+				{ "f": 50, "probe": "log", "args": ["client", "PROMPT"], "label": "E triggers it" },
+				{ "f": 60, "probe": "log", "args": ["server", "SRV"], "label": "and the server sees it" }
+			]
+		},
+		{
+			"group": "World input", "name": "tool", "frames": 28,
+			"events": [
+				{ "f": 2, "key": "One", "down": true }, { "f": 3, "key": "One", "down": false },
+				{ "f": 10, "mouse": "move", "x": 640, "y": 200 },
+				{ "f": 12, "mouse": "down", "button": 1, "x": 640, "y": 200 }, { "f": 14, "mouse": "up", "button": 1, "x": 640, "y": 200 }
+			],
+			"steps": [
+				{ "f": 8, "probe": "tool", "label": "1 equips the tool" },
+				{ "f": 20, "probe": "log", "args": ["client", "TOOL"], "label": "a click activates it" },
+				{ "f": 26, "probe": "log", "args": ["server", "SRV"], "label": "on the server too" }
+			]
+		},
+		{
+			"group": "World input", "name": "mouse hit", "frames": 8,
+			"events": [{ "f": 2, "mouse": "move", "x": 640, "y": 200 }, { "f": 5, "mouse": "move", "x": 640, "y": 650 }],
+			"steps": [
+				{ "f": 4, "probe": "hit", "tol": 0.5, "label": "the Mouse hits the wall" },
+				{ "f": 7, "probe": "hit", "tol": 0.5, "label": "and then the floor" }
+			]
+		},
+		{
+			"group": "Sound", "name": "plays", "needs": "sound", "frames": 35,
+			"events": [{ "f": 1, "act": "sound" }],
+			"steps": [
+				{ "f": 32, "probe": "sound", "tol": 0.1, "label": "a Sound plays through the speakers" }
+			]
+		},
+		{
+			"group": "Several players", "name": "two clients", "needs": "players", "clients": 2, "frames": 1,
+			"events": [],
+			"steps": [
+				{ "f": 0, "probe": "players", "label": "both clients join, each with a character" }
+			]
+		},
+		{
+			"group": "Frame", "name": "live equals clip", "needs": "ror", "frames": 60,
+			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 20, "frame": true, "label": "the world at frame 20 is ror video's" },
+				{ "f": 40, "frame": true, "label": "at frame 40" },
+				{ "f": 60, "frame": true, "label": "at frame 60" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "walks on W", "place": "roblox-scripts", "needs": "studio", "frames": 45,
+			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 30, "probe": "humanoid", "tol": 0.02, "label": "ControlModule walks on W" },
+				{ "f": 40, "probe": "root", "tol": 0.3, "label": "the character has moved" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "camera follows", "place": "roblox-scripts", "needs": "studio", "frames": 85,
+			"events": [{ "f": 40, "key": "W", "down": true }, { "f": 70, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 0, "probe": "camera", "label": "CameraModule follows the Humanoid" },
+				{ "f": 35, "probe": "view", "tol": 0.05, "label": "from behind the character" },
+				{ "f": 80, "probe": "view", "tol": 0.3, "label": "and keeps following it" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "right-drag turns", "place": "roblox-scripts", "needs": "studio", "frames": 32,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 360 },
+				{ "f": 4, "mouse": "down", "button": 2, "x": 640, "y": 360 },
+				{ "f": 6, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 8, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 10, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 12, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 14, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 16, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 18, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 20, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 22, "mouse": "delta", "dx": 10, "dy": 0 }, { "f": 24, "mouse": "delta", "dx": 10, "dy": 0 },
+				{ "f": 26, "mouse": "up", "button": 2, "x": 640, "y": 360 }
+			],
+			"steps": [
+				{ "f": 5, "probe": "mouse", "label": "a right press locks the pointer" },
+				{ "f": 25, "probe": "view", "tol": 0.02, "label": "dragging turns the camera" },
+				{ "f": 30, "probe": "mouse", "label": "letting go frees it" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "wheel zooms", "place": "roblox-scripts", "needs": "studio", "frames": 30,
+			"events": [{ "f": 2, "mouse": "move", "x": 640, "y": 360 }, { "f": 4, "wheel": 1, "x": 640, "y": 360 }],
+			"steps": [
+				{ "f": 28, "probe": "view", "tol": 0.02, "label": "a notch forward zooms in" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "first person", "place": "roblox-scripts", "needs": "studio", "frames": 60,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 640, "y": 360 },
+				{ "f": 4, "wheel": 1, "x": 640, "y": 360 }, { "f": 6, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 8, "wheel": 1, "x": 640, "y": 360 }, { "f": 10, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 12, "wheel": 1, "x": 640, "y": 360 }, { "f": 14, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 16, "wheel": 1, "x": 640, "y": 360 }, { "f": 18, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 20, "wheel": 1, "x": 640, "y": 360 }, { "f": 22, "wheel": 1, "x": 640, "y": 360 },
+				{ "f": 24, "wheel": 1, "x": 640, "y": 360 }, { "f": 26, "wheel": 1, "x": 640, "y": 360 }
+			],
+			"steps": [
+				{ "f": 55, "probe": "head", "tol": 0.01, "label": "zooming all the way in hides the head" },
+				{ "f": 55, "probe": "mouse", "label": "and locks the pointer" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "thumbstick", "place": "roblox-scripts", "needs": "studio", "device": "touch", "viewport": [844, 390], "frames": 40,
+			"events": [
+				{ "f": 4, "touch": 0, "state": "begin", "x": 150, "y": 300 },
+				{ "f": 6, "touch": 0, "state": "change", "x": 150, "y": 280 }, { "f": 8, "touch": 0, "state": "change", "x": 150, "y": 260 },
+				{ "f": 10, "touch": 0, "state": "change", "x": 150, "y": 240 },
+				{ "f": 34, "touch": 0, "state": "end", "x": 150, "y": 240 }
+			],
+			"steps": [
+				{ "f": 0, "probe": "touchGui", "label": "the thumbstick and the jump button show" },
+				{ "f": 30, "probe": "humanoid", "tol": 0.05, "label": "dragging the thumbstick walks" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "jump button", "place": "roblox-scripts", "needs": "studio", "device": "touch", "viewport": [844, 390], "frames": 20,
+			"events": [{ "f": 4, "touch": 1, "state": "begin", "x": 784, "y": 335 }, { "f": 8, "touch": 1, "state": "end", "x": 784, "y": 335 }],
+			"steps": [
+				{ "f": 12, "probe": "humanoid", "tol": 0.02, "label": "the jump button jumps" }
+			]
+		},
+		{
+			"group": "Roblox's player scripts", "name": "animations", "place": "roblox-scripts", "needs": "studio", "frames": 70,
+			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
+			"steps": [
+				{ "f": 30, "probe": "tracks", "label": "walking plays the walk animation" },
+				{ "f": 65, "probe": "tracks", "label": "standing plays the idle one" }
+			]
+		}
+	]
+}

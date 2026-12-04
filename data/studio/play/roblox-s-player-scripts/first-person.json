@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"zooming all the way in hides the head: transparency 1.00",
+		"and locks the pointer: at 640 360, LockCenter, icon on"
+	]
+}

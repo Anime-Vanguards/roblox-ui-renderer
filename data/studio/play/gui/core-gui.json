@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"Roblox's core GUI starts on: PlayerList on, Health on, Backpack on, Chat on, EmotesMenu on",
+		"SetCoreGuiEnabled turns the player list off: PlayerList off, Health on, Backpack on, Chat on, EmotesMenu on",
+		"and then all of it: PlayerList off, Health off, Backpack off, Chat off, EmotesMenu off"
+	]
+}

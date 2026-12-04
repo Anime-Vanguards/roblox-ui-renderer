@@ -1,0 +1,16 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the place loads: parts Floor, Ladder, Prompt, SpawnLocation, Target",
+		"the character spawns: R15, a root, health 100 / 100, 16 parts",
+		"StarterGui's ScreenGuis are copied: PlayRespawn, PlayHud",
+		"StarterPack's tool is in the backpack: PlayTool",
+		"the camera follows the Humanoid: Custom, following Humanoid, field of view 70.0",
+		"the server sees the player join: SRV joined",
+		"the character stands on the SpawnLocation: root at 0.00 4.00 0.00",
+		"and stands still: Running, moving 0.00 0.00 0.00, on Plastic"
+	]
+}

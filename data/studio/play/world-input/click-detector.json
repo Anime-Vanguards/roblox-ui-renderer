@@ -1,0 +1,12 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the pointer hovers the wall's ClickDetector: CLICK hover Target",
+		"the Mouse points at the wall: Target at 0.0 7.6 -29.5",
+		"a click reaches the client's detector: MOUSE Button1Down on Target; CLICK click Target",
+		"and the server's: nothing"
+	]
+}

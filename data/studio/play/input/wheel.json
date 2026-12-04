@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"a wheel notch forward: UIS InputChanged MouseMovement None Change at 640.00 302.00 0.00 delta 0.00 0.00 sunk false; UIS LastInputType MouseWheel; UIS InputChanged MouseWheel None Change at 640.00 302.00 1.00 delta 0.00 0.00 sunk false; UIS PointerAction wheel 1.00 pan 0.00 0.00 pinch 0.00 sunk false",
+		"and one back: UIS InputChanged MouseWheel None Change at 640.00 302.00 -1.00 delta 0.00 0.00 sunk false; UIS PointerAction wheel -1.00 pan 0.00 0.00 pinch 0.00 sunk false"
+	]
+}

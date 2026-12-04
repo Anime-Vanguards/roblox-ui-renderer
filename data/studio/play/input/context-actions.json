@@ -1,0 +1,9 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the higher-priority action takes the key: CAS PlayAct Begin F; CAS PlayAct End F"
+	]
+}

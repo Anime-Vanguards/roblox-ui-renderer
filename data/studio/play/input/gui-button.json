@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the pointer enters the button: GUI enter Button",
+		"a click activates it: GUI MouseButton1Click Button; GUI Activated Button by MouseButton1",
+		"the pointer leaves it: GUI leave Button"
+	]
+}

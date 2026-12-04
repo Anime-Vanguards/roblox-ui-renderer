@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the camera starts behind the character: at 0.00 9.61 11.27, looking 0.00 -0.34 -0.94",
+		"it follows the character: at 0.00 8.61 3.27, looking 0.00 -0.34 -0.94"
+	]
+}

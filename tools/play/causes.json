@@ -1,0 +1,39 @@
+{
+	"Boot/joins": {
+		"the character stands on the SpawnLocation": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" },
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "client/standing-onset" }
+		],
+		"and stands still": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" },
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "client/standing-onset" }
+		]
+	},
+	"Character/walk": {
+		"it starts on the spawn": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" },
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "client/standing-onset" }
+		],
+		"and stands": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" },
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "client/standing-onset" }
+		]
+	},
+	"Character/jump": {
+		"it lands": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" }
+		],
+		"through the jump's states": [
+			{ "engine": "ree", "category": "scripts", "group": "Client and server", "case": "character_sounds" }
+		]
+	},
+	"Character/climb": {
+		"it stands before the ladder": [
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "standing-height" },
+			{ "engine": "ree", "category": "physics", "group": "measure-humanoid", "case": "client/standing-onset" }
+		],
+		"through the climb's states": [
+			{ "engine": "ree", "category": "scripts", "group": "Client and server", "case": "character_sounds" }
+		]
+	}
+}

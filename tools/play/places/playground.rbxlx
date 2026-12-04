@@ -1,0 +1,668 @@
+<roblox version="4">
+  <Item class="Workspace" referent="0">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <Ref name="CurrentCamera">1</Ref>
+      <token name="SignalBehavior2">2</token>
+    </Properties>
+    <Item class="Camera" referent="1">
+      <Properties>
+        <string name="Name">Camera</string>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="2">
+      <Properties>
+        <string name="Name">Floor</string>
+        <bool name="Anchored">true</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABQbGF5AwE=</BinaryString>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>-1</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <Vector3 name="size">
+          <X>200</X>
+          <Y>2</Y>
+          <Z>200</Z>
+        </Vector3>
+      </Properties>
+    </Item>
+    <Item class="SpawnLocation" referent="3">
+      <Properties>
+        <string name="Name">SpawnLocation</string>
+        <bool name="Anchored">true</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABQbGF5AwE=</BinaryString>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>0.5</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <int name="Duration">0</int>
+        <Vector3 name="size">
+          <X>4</X>
+          <Y>1</Y>
+          <Z>4</Z>
+        </Vector3>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="4">
+      <Properties>
+        <string name="Name">Target</string>
+        <bool name="Anchored">true</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABQbGF5AwE=</BinaryString>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>6</Y>
+          <Z>-30</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <Vector3 name="size">
+          <X>24</X>
+          <Y>12</Y>
+          <Z>1</Z>
+        </Vector3>
+      </Properties>
+      <Item class="ClickDetector" referent="5">
+        <Properties>
+          <string name="Name">ClickDetector</string>
+          <float name="MaxActivationDistance">100</float>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="TrussPart" referent="6">
+      <Properties>
+        <string name="Name">Ladder</string>
+        <bool name="Anchored">true</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABQbGF5AwE=</BinaryString>
+        <CoordinateFrame name="CFrame">
+          <X>30</X>
+          <Y>10</Y>
+          <Z>-10</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <Vector3 name="size">
+          <X>2</X>
+          <Y>20</Y>
+          <Z>2</Z>
+        </Vector3>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="7">
+      <Properties>
+        <string name="Name">Prompt</string>
+        <bool name="Anchored">true</bool>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABQbGF5AwE=</BinaryString>
+        <CoordinateFrame name="CFrame">
+          <X>-30</X>
+          <Y>1</Y>
+          <Z>-10</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <Vector3 name="size">
+          <X>2</X>
+          <Y>2</Y>
+          <Z>2</Z>
+        </Vector3>
+      </Properties>
+      <Item class="ProximityPrompt" referent="8">
+        <Properties>
+          <string name="Name">ProximityPrompt</string>
+          <string name="ActionText">Use</string>
+          <float name="HoldDuration">0</float>
+          <token name="KeyboardKeyCode">101</token>
+          <float name="MaxActivationDistance">10</float>
+          <bool name="RequiresLineOfSight">false</bool>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Sound" referent="9">
+      <Properties>
+        <string name="Name">PlaySound</string>
+        <bool name="Looped">true</bool>
+        <Content name="AudioContent">
+          <uri>rbxasset://sounds/uuhhh.mp3</uri>
+        </Content>
+        <float name="Volume">0.5</float>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Players" referent="10">
+    <Properties>
+      <string name="Name">Players</string>
+    </Properties>
+  </Item>
+  <Item class="Lighting" referent="11">
+    <Properties>
+      <string name="Name">Lighting</string>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="12">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="RemoteEvent" referent="13">
+      <Properties>
+        <string name="Name">PlaySetup</string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="14">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="15">
+      <Properties>
+        <string name="Name">PlayServer</string>
+        <string name="Source"><![CDATA[-- The Play place's server (tools/play/README.md): logs what reaches the server (a ClickDetector's click, a prompt's
+-- trigger, a tool's activation) into the player's attributes (PlaySrvLog1 ... and PlaySrvLogCount, which replicate to
+-- the client's log probe), and carries out the scenarios' actions asked through the PlaySetup remote. It names no player.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Counts = {}
+local function Log(Player, Line)
+	Counts[Player] = (Counts[Player] or 0) + 1
+	Player:SetAttribute("PlaySrvLog" .. Counts[Player], Line)
+	Player:SetAttribute("PlaySrvLogCount", Counts[Player])
+end
+
+workspace:WaitForChild("Target"):WaitForChild("ClickDetector").MouseClick:Connect(function(Player)
+	Log(Player, "SRV click Target")
+end)
+workspace:WaitForChild("Prompt"):WaitForChild("ProximityPrompt").Triggered:Connect(function(Player)
+	Log(Player, "SRV prompt triggered")
+end)
+
+-- Where an action puts the character: in front of the ladder, or near the prompt, facing -Z as at the spawn
+local Spots = {
+	climb = CFrame.new(30, 4, -6),
+	prompt = CFrame.new(-30, 4, -4),
+}
+
+ReplicatedStorage:WaitForChild("PlaySetup").OnServerEvent:Connect(function(Player, Name)
+	local Model = Player.Character
+	if Spots[Name] and Model then
+		Model:PivotTo(Spots[Name])
+	elseif Name == "respawn" then
+		Player:LoadCharacter()
+	elseif Name == "sound" then
+		workspace:WaitForChild("PlaySound"):Play()
+	end
+	Log(Player, "SRV act " .. tostring(Name))
+end)
+
+local function Joined(Player)
+	Log(Player, "SRV joined")
+	Player.CharacterAdded:Connect(function(Model)
+		Model.ChildAdded:Connect(function(Item)
+			if Item:IsA("Tool") and not Item:GetAttribute("PlaySrvLogged") then
+				Item:SetAttribute("PlaySrvLogged", true)
+				Item.Activated:Connect(function()
+					Log(Player, "SRV tool activated " .. Item.Name)
+				end)
+			end
+		end)
+	end)
+end
+Players.PlayerAdded:Connect(Joined)
+for _, Player in Players:GetPlayers() do
+	Joined(Player)
+end
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterGui" referent="16">
+    <Properties>
+      <string name="Name">StarterGui</string>
+    </Properties>
+    <Item class="ScreenGui" referent="17">
+      <Properties>
+        <string name="Name">PlayHud</string>
+        <int name="DisplayOrder">1</int>
+        <token name="ScreenInsets">1</token>
+        <bool name="ResetOnSpawn">false</bool>
+        <token name="ScreenInsets">0</token>
+      </Properties>
+      <Item class="TextButton" referent="18">
+        <Properties>
+          <string name="Name">Button</string>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>40</XO>
+            <YS>0</YS>
+            <YO>100</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>200</XO>
+            <YS>0</YS>
+            <YO>60</YO>
+          </UDim2>
+          <string name="Text">Button</string>
+        </Properties>
+      </Item>
+      <Item class="TextBox" referent="19">
+        <Properties>
+          <string name="Name">Box</string>
+          <bool name="ClearTextOnFocus">false</bool>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>40</XO>
+            <YS>0</YS>
+            <YO>180</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>200</XO>
+            <YS>0</YS>
+            <YO>40</YO>
+          </UDim2>
+          <string name="Text"></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ScreenGui" referent="20">
+      <Properties>
+        <string name="Name">PlayRespawn</string>
+        <token name="ScreenInsets">1</token>
+        <bool name="ResetOnSpawn">true</bool>
+        <token name="ScreenInsets">0</token>
+      </Properties>
+      <Item class="TextLabel" referent="21">
+        <Properties>
+          <string name="Name">Label</string>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>40</XO>
+            <YS>0</YS>
+            <YO>240</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>200</XO>
+            <YS>0</YS>
+            <YO>30</YO>
+          </UDim2>
+          <string name="Text">Resets on spawn</string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPack" referent="22">
+    <Properties>
+      <string name="Name">StarterPack</string>
+    </Properties>
+    <Item class="Tool" referent="23">
+      <Properties>
+        <string name="Name">PlayTool</string>
+      </Properties>
+      <Item class="Part" referent="24">
+        <Properties>
+          <string name="Name">Handle</string>
+          <bool name="CanCollide">false</bool>
+          <Vector3 name="size">
+            <X>1</X>
+            <Y>1</Y>
+            <Z>3</Z>
+          </Vector3>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="25">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <bool name="LoadCharacterAppearance">false</bool>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="26">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="27">
+        <Properties>
+          <string name="Name">PlayLog</string>
+          <string name="Source"><![CDATA[-- The Play place's client log (tools/play/README.md): what the client's input, GUI, character and world input did, a
+-- line each, kept in the local player's attributes (PlayLog1, PlayLog2 ... and PlayLogCount) for the scenarios' log
+-- probe. It names no player.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local Me = Players.LocalPlayer
+
+local Count = 0
+local function Log(Line)
+	Count += 1
+	Me:SetAttribute("PlayLog" .. Count, Line)
+	Me:SetAttribute("PlayLogCount", Count)
+end
+
+local function N(Value)
+	local Text = string.format("%.2f", Value)
+	return if tonumber(Text) == 0 then "0.00" else Text
+end
+
+for _, Signal in { "InputBegan", "InputChanged", "InputEnded" } do
+	UserInputService[Signal]:Connect(function(Input, Sunk)
+		local At = Input.Position
+		Log(string.format("UIS %s %s %s %s at %s %s %s delta %s %s sunk %s", Signal, Input.UserInputType.Name, Input.KeyCode.Name, Input.UserInputState.Name, N(At.X), N(At.Y), N(At.Z), N(Input.Delta.X), N(Input.Delta.Y), tostring(Sunk)))
+	end)
+end
+UserInputService.PointerAction:Connect(function(Wheel, Pan, Pinch, Sunk)
+	Log(string.format("UIS PointerAction wheel %s pan %s %s pinch %s sunk %s", N(Wheel), N(Pan.X), N(Pan.Y), N(Pinch), tostring(Sunk)))
+end)
+UserInputService.LastInputTypeChanged:Connect(function(Kind)
+	Log("UIS LastInputType " .. Kind.Name)
+end)
+UserInputService.GamepadConnected:Connect(function(Gamepad)
+	Log("UIS GamepadConnected " .. Gamepad.Name)
+end)
+
+-- Two actions on one key: the higher priority sinks it, so the lower one never runs
+ContextActionService:BindActionAtPriority("PlayActLow", function(_, State, Input)
+	Log("CAS PlayActLow " .. State.Name .. " " .. Input.KeyCode.Name)
+	return Enum.ContextActionResult.Pass
+end, false, 1000, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+ContextActionService:BindActionAtPriority("PlayAct", function(_, State, Input)
+	Log("CAS PlayAct " .. State.Name .. " " .. Input.KeyCode.Name)
+	return Enum.ContextActionResult.Sink
+end, false, 3000, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+
+Me:GetMouse().Button1Down:Connect(function()
+	local Target = Me:GetMouse().Target
+	Log("MOUSE Button1Down on " .. (if Target then Target.Name else "nothing"))
+end)
+
+ProximityPromptService.PromptShown:Connect(function(Prompt)
+	Log("PROMPT shown " .. Prompt.Parent.Name)
+end)
+ProximityPromptService.PromptHidden:Connect(function(Prompt)
+	Log("PROMPT hidden " .. Prompt.Parent.Name)
+end)
+ProximityPromptService.PromptTriggered:Connect(function(Prompt)
+	Log("PROMPT triggered " .. Prompt.Parent.Name)
+end)
+
+local Target = workspace:WaitForChild("Target")
+local Detector = Target:WaitForChild("ClickDetector")
+Detector.MouseHoverEnter:Connect(function()
+	Log("CLICK hover " .. Target.Name)
+end)
+Detector.MouseHoverLeave:Connect(function()
+	Log("CLICK leave " .. Target.Name)
+end)
+Detector.MouseClick:Connect(function()
+	Log("CLICK click " .. Target.Name)
+end)
+
+local function Tool(Item)
+	if Item:IsA("Tool") and not Item:GetAttribute("PlayLogged") then
+		Item:SetAttribute("PlayLogged", true)
+		Item.Equipped:Connect(function()
+			Log("TOOL equipped " .. Item.Name)
+		end)
+		Item.Activated:Connect(function()
+			Log("TOOL activated " .. Item.Name)
+		end)
+		Item.Unequipped:Connect(function()
+			Log("TOOL unequipped " .. Item.Name)
+		end)
+	end
+end
+
+local Seen = {}
+local function Spawned(Model)
+	if Seen[Model] then
+		return
+	end
+	Seen[Model] = true
+	Log("CHAR added")
+	local Humanoid = Model:WaitForChild("Humanoid")
+	Humanoid.StateChanged:Connect(function(Old, New)
+		Log("HUM " .. Old.Name .. " -> " .. New.Name)
+	end)
+	local Backpack = Me:WaitForChild("Backpack")
+	for _, Item in Backpack:GetChildren() do
+		Tool(Item)
+	end
+	Backpack.ChildAdded:Connect(Tool)
+end
+Me.CharacterAdded:Connect(Spawned)
+
+local PlayerGui = Me:WaitForChild("PlayerGui")
+PlayerGui.ChildAdded:Connect(function(Gui)
+	if string.sub(Gui.Name, 1, 4) == "Play" then
+		Log("GUI added " .. Gui.Name)
+	end
+end)
+local Hud = PlayerGui:WaitForChild("PlayHud")
+local Button = Hud:WaitForChild("Button")
+Button.MouseEnter:Connect(function()
+	Log("GUI enter Button")
+end)
+Button.MouseLeave:Connect(function()
+	Log("GUI leave Button")
+end)
+Button.MouseButton1Click:Connect(function()
+	Log("GUI MouseButton1Click Button")
+end)
+Button.Activated:Connect(function(Input)
+	Log("GUI Activated Button by " .. Input.UserInputType.Name)
+end)
+local Box = Hud:WaitForChild("Box")
+Box.Focused:Connect(function()
+	Log("GUI Focused Box")
+end)
+Box.FocusLost:Connect(function(Enter)
+	Log("GUI FocusLost Box enter " .. tostring(Enter))
+end)
+
+if Me.Character then
+	task.spawn(Spawned, Me.Character)
+end
+Me:SetAttribute("PlayLogReady", true)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="28">
+        <Properties>
+          <string name="Name">PlayerModule</string>
+          <string name="Source"><![CDATA[-- The Play place's own controls (tools/play/README.md), in place of Roblox's PlayerModule: a client keeps a place's own
+-- PlayerModule, so these run on a Roblox client and in rur play alike, and public CI needs nothing from a Studio install.
+-- They use the engine calls Roblox's ControlModule and CameraModule use: ContextActionService bindings, render-step
+-- bindings, Player:Move relative to the camera, Humanoid.Jump, MouseBehavior and the mouse's deltas, the wheel.
+--   W A S D / arrows / the left thumbstick walk; Space / ButtonA jumps;
+--   the camera follows the character from behind; a right-drag turns it, the wheel zooms, L locks the mouse to the centre.
+local Players = game:GetService("Players")
+local ContextActionService = game:GetService("ContextActionService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Me = Players.LocalPlayer
+
+local Keys = { forward = 0, back = 0, left = 0, right = 0 }
+local Stick = Vector2.zero
+
+local function Humanoid()
+	local Model = Me.Character
+	return Model and Model:FindFirstChildOfClass("Humanoid")
+end
+
+local function Bind(Name, ...)
+	ContextActionService:BindActionAtPriority("PlayMove" .. Name, function(_, State)
+		Keys[Name] = if State == Enum.UserInputState.Begin then 1 else 0
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.ContextActionPriority.Default.Value, ...)
+end
+Bind("forward", Enum.KeyCode.W, Enum.KeyCode.Up)
+Bind("back", Enum.KeyCode.S, Enum.KeyCode.Down)
+Bind("left", Enum.KeyCode.A, Enum.KeyCode.Left)
+Bind("right", Enum.KeyCode.D, Enum.KeyCode.Right)
+ContextActionService:BindActionAtPriority("PlayJump", function(_, State)
+	local Target = Humanoid()
+	if State == Enum.UserInputState.Begin and Target then
+		Target.Jump = true
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.ContextActionPriority.Default.Value, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+
+local Yaw, Pitch, Distance = 0, -0.35, 12
+local Turning = false
+
+UserInputService.InputBegan:Connect(function(Input, Sunk)
+	if Sunk then
+		return
+	end
+	if Input.UserInputType == Enum.UserInputType.MouseButton2 then
+		Turning = true
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	elseif Input.KeyCode == Enum.KeyCode.L then
+		UserInputService.MouseBehavior = if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then Enum.MouseBehavior.Default else Enum.MouseBehavior.LockCenter
+	end
+end)
+UserInputService.InputEnded:Connect(function(Input)
+	if Input.UserInputType == Enum.UserInputType.MouseButton2 and Turning then
+		Turning = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end)
+UserInputService.InputChanged:Connect(function(Input, Sunk)
+	if Input.UserInputType == Enum.UserInputType.MouseMovement then
+		if Turning or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+			Yaw -= Input.Delta.X * 0.008
+			Pitch = math.clamp(Pitch - Input.Delta.Y * 0.008, -1.4, 1.4)
+		end
+	elseif Input.UserInputType == Enum.UserInputType.MouseWheel and not Sunk then
+		Distance = math.clamp(Distance - Input.Position.Z * 2, 2, 40)
+	elseif Input.KeyCode == Enum.KeyCode.Thumbstick1 then
+		local At = Vector2.new(Input.Position.X, Input.Position.Y)
+		Stick = if At.Magnitude > 0.2 then At else Vector2.zero
+	end
+end)
+
+-- Each frame: the move, relative to the camera, as ControlModule hands it to Player:Move
+RunService:BindToRenderStep("PlayControls", Enum.RenderPriority.Input.Value, function()
+	local Move = Vector3.new(Keys.right - Keys.left + Stick.X, 0, Keys.back - Keys.forward - Stick.Y)
+	if Move.Magnitude > 1 then
+		Move = Move.Unit
+	end
+	Me:Move(Move, true)
+end)
+
+-- Then the camera, behind the character's root at Distance, turned by Yaw and Pitch
+RunService:BindToRenderStep("PlayCamera", Enum.RenderPriority.Camera.Value, function()
+	local Model = Me.Character
+	local Root = Model and Model:FindFirstChild("HumanoidRootPart")
+	if not Root then
+		return
+	end
+	local Camera = workspace.CurrentCamera
+	local Focus = CFrame.new(Root.Position + Vector3.new(0, 1.5, 0))
+	Camera.CFrame = Focus * CFrame.Angles(0, Yaw, 0) * CFrame.Angles(Pitch, 0, 0) * CFrame.new(0, 0, Distance)
+	Camera.Focus = Focus
+end)
+
+Me:SetAttribute("PlayControls", true)
+return {}
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="29">
+        <Properties>
+          <string name="Name">PlayerScriptsLoader</string>
+          <string name="Source"><![CDATA[require(script.Parent:WaitForChild("PlayerModule"))
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="30">
+        <Properties>
+          <string name="Name">RbxCharacterSounds</string>
+          <string name="Source"></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StarterCharacterScripts" referent="31">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="32">
+        <Properties>
+          <string name="Name">Animate</string>
+          <string name="Source"></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="SoundService" referent="33">
+    <Properties>
+      <string name="Name">SoundService</string>
+    </Properties>
+  </Item>
+  <Item class="TextChatService" referent="34">
+    <Properties>
+      <string name="Name">TextChatService</string>
+    </Properties>
+    <Item class="ChatWindowConfiguration" referent="35">
+      <Properties>
+        <string name="Name">ChatWindowConfiguration</string>
+      </Properties>
+    </Item>
+    <Item class="ChatInputBarConfiguration" referent="36">
+      <Properties>
+        <string name="Name">ChatInputBarConfiguration</string>
+      </Properties>
+    </Item>
+    <Item class="BubbleChatConfiguration" referent="37">
+      <Properties>
+        <string name="Name">BubbleChatConfiguration</string>
+      </Properties>
+    </Item>
+    <Item class="ChannelTabsConfiguration" referent="38">
+      <Properties>
+        <string name="Name">ChannelTabsConfiguration</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

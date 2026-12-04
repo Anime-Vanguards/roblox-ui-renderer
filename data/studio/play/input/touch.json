@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the client is a touch device: last Touch, keys none, 0 gamepads, touch on, keyboard off",
+		"a tap activates the button: GUI enter Button; UIS InputBegan Touch None Begin at 140.00 72.00 0.00 delta 0.00 0.00 sunk true; GUI Activated Button by Touch; GUI MouseButton1Click Button; GUI leave Button; UIS InputEnded Touch None End at 140.00 72.00 0.00 delta 0.00 0.00 sunk true"
+	]
+}

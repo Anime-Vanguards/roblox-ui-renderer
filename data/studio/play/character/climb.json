@@ -1,0 +1,12 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"it stands before the ladder: root at 30.00 3.00 -6.00",
+		"W climbs the ladder: Climbing, moving 0.00 0.00 -1.00, on Air",
+		"it is higher: root at 30.00 15.11 -7.36",
+		"through the climb's states: HUM Running -> Climbing"
+	]
+}

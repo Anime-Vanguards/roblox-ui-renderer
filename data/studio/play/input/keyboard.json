@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"a held key is down: last Keyboard, keys Q, 0 gamepads, touch off, keyboard on",
+		"a key press reaches UserInputService: UIS LastInputType Keyboard; UIS InputBegan Keyboard Q Begin at 0.00 0.00 0.00 delta 0.00 0.00 sunk false; UIS InputEnded Keyboard Q End at 0.00 0.00 0.00 delta 0.00 0.00 sunk false",
+		"and one with Shift held: UIS InputBegan Keyboard LeftShift Begin at 0.00 0.00 0.00 delta 0.00 0.00 sunk false; UIS InputBegan Keyboard Q Begin at 0.00 0.00 0.00 delta 0.00 0.00 sunk false; UIS InputEnded Keyboard Q End at 0.00 0.00 0.00 delta 0.00 0.00 sunk false; UIS InputEnded Keyboard LeftShift End at 0.00 0.00 0.00 delta 0.00 0.00 sunk false"
+	]
+}

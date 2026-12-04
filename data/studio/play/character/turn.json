@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"D walks right: Running, moving 1.00 0.00 0.00, on Plastic",
+		"it turns to face where it walked: facing 1.00 0.00 -0.02"
+	]
+}

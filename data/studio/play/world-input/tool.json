@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"1 equips the tool: holding PlayTool",
+		"a click activates it: TOOL equipped PlayTool; TOOL activated PlayTool",
+		"on the server too: SRV tool activated PlayTool"
+	]
+}

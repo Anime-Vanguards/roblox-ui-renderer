@@ -1,0 +1,9 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"a notch forward zooms in: at 0.00 7.48 7.41, looking 0.00 -0.26 -0.97"
+	]
+}

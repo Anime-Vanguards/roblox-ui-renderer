@@ -1,0 +1,10 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-04",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"the pointer moves: at 400 300, Default, icon on",
+		"a left click reaches UserInputService and the Mouse: UIS InputChanged MouseMovement None Change at 400.00 242.00 0.00 delta 0.00 0.00 sunk false; UIS LastInputType MouseButton1; MOUSE Button1Down on Floor; UIS InputBegan MouseButton1 None Begin at 400.00 242.00 0.00 delta 400.00 300.00 sunk false; UIS InputEnded MouseButton1 None End at 400.00 242.00 0.00 delta 0.00 0.00 sunk false"
+	]
+}
