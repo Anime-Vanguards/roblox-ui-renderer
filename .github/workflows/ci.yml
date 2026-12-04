@@ -85,7 +85,7 @@ jobs:
         env:
           SITE: ${{ runner.temp }}/parity-page
         run: |
-          node --test tools/parity-page/
+          node --test tools/parity-page/test.mjs tools/parity-page/collect.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/play/run.mjs --engine native/target/release/rur-native.exe --out "${{ runner.temp }}/parity-records/play.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

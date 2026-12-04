@@ -128,7 +128,7 @@ export function playCategory(records, sites, { scenarios = loadScenarios(), caus
 		if (s.needs === 'ror') truth = s.steps.map((step) => stepLine(step, SAME_FRAME));
 		else {
 			const capture = join(root, captureFile(s));
-			if (!existsSync(capture)) throw new Error(`collect: no capture ${captureFile(s)}: run tools/play/capture.mjs`);
+			if (!existsSync(capture)) throw new Error(`collect: no capture ${captureFile(s)}: the scenarios need a capture on a Roblox client (tools/play/README.md)`);
 			const taken = readJson(capture);
 			const client = CLIENT.exec(taken.studio ?? '')?.[1];
 			if (!client) throw new Error(`collect: ${captureFile(s)} does not name the Roblox client it was captured in`);
