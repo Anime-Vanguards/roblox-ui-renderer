@@ -87,7 +87,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/parity-page/collect.mjs --records "${{ runner.temp }}/parity-records" --out "${{ runner.temp }}/parity.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tools/parity-page/build.mjs --data "${{ runner.temp }}/parity.json" --out $env:SITE --site "https://${{ github.repository_owner }}.github.io"
+          node tools/parity-page/build.mjs --data "${{ runner.temp }}/parity.json" --out $env:SITE
           exit $LASTEXITCODE
       - name: Keep the parity page
         if: ${{ !cancelled() }}
