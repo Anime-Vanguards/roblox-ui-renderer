@@ -246,6 +246,7 @@ impl Session {
     /// The current state's one-shot scene (layout + export) with the session header fields.
     fn build(&mut self, lua: &Lua) -> LuaResult<Json> {
         let extra = self.header_fields(lua)?;
+        self.story.find_layers(&self.engine);
         Ok(story::build_scene(&self.engine, &self.story.roots, extra))
     }
 
@@ -287,7 +288,9 @@ impl Session {
             self.finish_timings(lua, &mut message, &profile, started, 0.0);
             return Ok(Json::Object(message));
         }
-        // Frame replies: the session cache's export (runtime/session.luau Scene.Build with Cache)
+        // Frame replies: the session cache's export (runtime/session.luau Scene.Build with Cache), of an `--all-layers`
+        // run's layers as they are now (a ScreenGui parented or enabled since marked the scene dirty)
+        self.story.find_layers(&self.engine);
         let fields = self.header_fields(lua)?;
         let build_layout_before = layout_time(&self.engine);
         {

@@ -995,9 +995,11 @@ fn mount_and_run(
         mounted.status = "error".into();
         mounted.failure.get_or_insert(failure);
     }
-    // (after the order replay, which finds the story target in the first root)
+    // (after the order replay, which finds the story target in the first root; a session finds the layers again each
+    // frame that changed: session.rs)
     if args.all_layers {
-        mounted.roots = super::layers::screen_layers(engine, &mounted.roots);
+        mounted.layers = Some(mounted.roots.clone());
+        mounted.find_layers(engine);
     }
     Ok((mounted, exec_start))
 }
@@ -2981,6 +2983,53 @@ mod layer_tests {
         assert!(story.scene["layers"][0].get("playerGui").is_none());
         let all_args = args(&fixture, &["--all-layers", "1"]);
         assert_eq!(startup_key(&all_args), startup_key(&args(&fixture, &[])));
+    }
+
+    /// A live `--all-layers` session finds the screen's layers again each frame that changed: a ScreenGui parented into the
+    /// PlayerGui after the mount and one enabled after it are exported and drawn, as a client draws them (`rur play` draws a
+    /// client's PlayerGui as it comes: StarterGui's copies at the spawn, a game's HUD built later). Before, the layers were
+    /// the mount's for the whole session.
+    #[test]
+    fn a_session_draws_screen_guis_that_come_after_the_mount() {
+        const FIXTURE: &str = r#"return function(_Target)
+	local PlayerGui = game:GetService("Players").LocalPlayer.PlayerGui
+	local function Layer(Name)
+		local Gui = Instance.new("ScreenGui")
+		Gui.Name = Name
+		local Box = Instance.new("Frame")
+		Box.Name = Name .. "Box"
+		Box.Size = UDim2.fromOffset(40, 40)
+		Box.Parent = Gui
+		return Gui
+	end
+	local Off = Layer("Off")
+	Off.Enabled = false
+	Off.Parent = PlayerGui
+	Layer("Early").Parent = PlayerGui
+	task.delay(0.05, function()
+		Layer("Late").Parent = PlayerGui
+		Off.Enabled = true
+	end)
+end
+"#;
+        let directory = std::env::temp_dir().join(format!("rur-late-layers-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let fixture = directory.join("late.luau");
+        std::fs::write(&fixture, FIXTURE).unwrap();
+        let session = args(&fixture, &["--all-layers", "1", "--session", "1"]);
+        let mut host = Host::start(&session).unwrap();
+        host.mount(&session).unwrap();
+        let mut sent = Vec::new();
+        for _ in 0..6 {
+            let reply = host.handle(&json!({ "cmd": "frame", "dt": 1.0 / 60.0, "events": [] })).unwrap();
+            sent.extend(reply["delta"]["nodes"].as_array().into_iter().flatten().filter_map(|node| node["name"].as_str().map(str::to_string)));
+        }
+        let scene = host.handle(&json!({ "cmd": "scene" })).unwrap();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert!(["LateBox", "OffBox"].iter().all(|name| sent.iter().any(|item| item.as_str() == *name)), "the frames sent {sent:?}");
+        let drawn = drawn(&scene["scene"]);
+        assert!(["Early", "Late", "Off", "RURStory"].iter().all(|name| drawn.iter().any(|layer| layer.as_str() == *name)), "{drawn:?}");
     }
 
     /// A tab is four spaces of its run's face and size, drawn as nothing (a 0.747 client: fixtures/text-probe-tabs.luau):

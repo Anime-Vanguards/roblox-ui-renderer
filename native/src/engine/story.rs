@@ -313,6 +313,9 @@ struct Pending {
 pub struct Story {
     /// Exported roots: the story gui (RURStory), plus a model's own LayerCollectors
     pub roots: Vec<InstanceId>,
+    /// `--all-layers`: the roots the run was given, from which [`Story::find_layers`] finds the screen's layers again (a
+    /// ScreenGui that comes into the PlayerGui later, or is enabled later, draws as a client draws it)
+    pub layers: Option<Vec<InstanceId>>,
     pub status: String,
     pub failure: Option<String>,
     pending: Vec<Pending>,
@@ -338,6 +341,7 @@ impl Story {
     pub fn empty(lua: &Lua) -> LuaResult<Story> {
         Ok(Story {
             roots: Vec::new(),
+            layers: None,
             status: "ok".into(),
             failure: None,
             pending: Vec::new(),
@@ -349,6 +353,14 @@ impl Story {
             wait_cause: None,
             wait_in_loop: false,
         })
+    }
+
+    /// An `--all-layers` run's roots found again from the ones it was given ([`super::layers::screen_layers`]): the
+    /// enabled ScreenGuis under the PlayerGui and CoreGui as they are now. Other runs keep theirs.
+    pub fn find_layers(&mut self, engine: &Rc<Engine>) {
+        if let Some(given) = &self.layers {
+            self.roots = super::layers::screen_layers(engine, given);
+        }
     }
 
     /// The UI Labs control sources (StoryControls) and definitions (StoryControlSpecs).
@@ -693,6 +705,7 @@ pub fn mount(
     let story_start = Instant::now();
     let mut story = Story {
         roots: Vec::new(),
+        layers: None,
         status: "ok".into(),
         failure: None,
         pending: Vec::new(),
