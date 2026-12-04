@@ -1,6 +1,6 @@
 # Testing and golden suites
 
-How to run `rur`'s unit tests, golden engine checks, text corpus verification, and renderer pixel baselines—plus what each suite requires.
+How to run `rur`'s unit tests, golden engine checks, text corpus verification, and renderer pixel baselines, and what each suite requires.
 
 ```powershell
 npm test                                        # Offline selftest (cli/selftest.mjs; needs Studio fonts)
@@ -33,7 +33,7 @@ Runs fixtures and probes and verifies normalized digests (scene JSON, script out
 - `--corpus fixtures,live`: runs against a frozen project snapshot (`RUR_PROJECT`, created with `--freeze`). Public users can record their own baselines here.
 - **Font version sensitivity:** Text digests match the Studio version recorded in `golden.json` (`fonts.studio`); another Studio build may shift a few text entries. Use `--freeze-fonts` to snapshot active font files into `out/golden/fonts`.
 - Unchanged entries are cached across runs (pass `--rerun` to force all). Use `--write` only after Studio verification, and list moved entries in your PR.
-- **One runner process.** Entries run side by side on the threads of one `rur-native engine-batch --threads <jobs>` process. Each entry still gets an engine and a Luau VM of its own; what entries only read (the reflection database, module bytecode, project listings, fonts) is held once. The runner answers a scene entry with the SHA-256 digest of its normalized scene and sends the scene itself only when that is not the recorded digest. A live session's scene after every frame comes as its digest too, and the session's last scene whole; a session that is not the recorded one runs again with every scene sent.
+- **One runner process.** Entries run side by side on the threads of one `rur-native engine-batch --threads <jobs>` process. Each entry still gets an engine and a Luau VM of its own; what entries only read (the reflection database, module bytecode, project listings, fonts) is held once. The runner answers a scene entry with the SHA-256 digest of its normalized scene and sends the scene itself only when that is not the recorded digest. For a live session, the runner sends the scene after every frame as a digest too, and the session's last scene in full; a session that does not match the recorded one runs again with every scene sent.
 - `--no-threads` runs a worker process per job slot instead, and `--no-batch` a process per entry. `--check-digests` has every scene sent as well and fails when the runner's digest of one differs from the script's.
 
 ## Text corpus (`native/tests/text_corpus.rs`)
@@ -58,4 +58,4 @@ Renders saved scenes via `rur-native --batch` and compares output frame hashes. 
 
 ## Continuous integration
 
-GitHub Actions Windows runners have neither a GPU nor Roblox Studio. CI compiles `rur-native`, runs the headless Rust unit tests, and executes the Node-only test scripts; font, GPU, and Studio suites run locally on contributor machines. It then runs the resource budgets (`tools/resources/measure.mjs --suite ci`: the golden check's fast corpus cold and warm and a batch-worker stress, checked for disk writes, disk space, memory and page faults against `tools/resources/baseline.json`; AGENTS.md "Resource budgets").
+GitHub Actions Windows runners have neither a GPU nor Roblox Studio. CI compiles `rur-native`, runs the headless Rust unit tests, and executes the Node-only test scripts; font, GPU, and Studio suites run locally on contributor machines. CI then runs the resource budgets (`tools/resources/measure.mjs --suite ci`: the golden check's fast corpus cold and warm and a batch-worker stress, checked for disk writes, disk space, memory and page faults against `tools/resources/baseline.json`; AGENTS.md "Resource budgets").

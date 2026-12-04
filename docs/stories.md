@@ -12,7 +12,7 @@ This page explains the input formats `rur` can mount, how UI Labs and Flipbook s
 | `--model <file.rbxm[x]>` or `<file.rbx>` | Saved Roblox model file, or a Roblox archive holding one | Top-level instances parented under `StoryTarget` |
 | `--scene <scene.json>` | Saved or hand-edited scene JSON | Rasterized directly without executing Luau |
 
-A Roblox archive (`.rbx`, the save format that holds a place or model with its content beside it) is read wherever a model file is (`--model`, `--load`, `--snapshot-dir`, `--mount`), as the model it holds with the values its writer kept outside the scene (script sources, long text) put back. An archive that cannot be read fails `--model` and `--load` with the reason, and is a warning naming the file elsewhere. Rojo project trees mount only what Rojo reads, so a `.rbx` inside one is left out. The format: roblox-object-renderer's `docs/archives.md`.
+A Roblox archive (`.rbx`, the save format that holds a place or model with its content beside it) is read wherever a model file is (`--model`, `--load`, `--snapshot-dir`, `--mount`), as the model it holds, with the values that its writer kept outside the scene (script sources, long text) put back. An archive that cannot be read makes `--model` and `--load` fail with the reason; elsewhere it is a warning that names the file. Rojo project trees mount only what Rojo reads, so a `.rbx` inside one is left out. roblox-object-renderer's `docs/archives.md` describes the format.
 
 UI mounts into a `Frame` named `StoryTarget` inside a `ScreenGui` named `RURStory`, sized to `--viewport WxH` (logical pixels at `--scale`, default `1.5`) minus `--margin` on each side. Where `RURStory` sits depends on the mode:
 
@@ -70,7 +70,7 @@ See [examples/project](../examples/project) for minimal examples of each story t
 
 ## Virtual time
 
-Every render starts at `t = 0` and steps scripts, tweens, and springs at 60 Hz (`1/60 s` per frame) until `--time` (default `1`), capturing the nearest engine frame. Wall-clock APIs (`tick`, `os.time`, `DateTime`) advance from the start of the run. Use `rur sequence` to capture multiple frames from one run.
+Every render starts at `t = 0` and steps scripts, tweens, and springs at 60 Hz (`1/60 s` per frame) until `--time` (default `1`), then captures the nearest engine frame. Wall-clock APIs (`tick`, `os.time`, `DateTime`) advance from the start of the run. Use `rur sequence` to capture multiple frames from one run.
 
 ## Timed input (`--actions`)
 

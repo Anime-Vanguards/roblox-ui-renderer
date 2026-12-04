@@ -4,13 +4,13 @@ Everything that executes Luau, lays out UI, rasterizes glyphs, and draws pixels 
 
 ## Architecture and source layout
 
-- **Core engine ([roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator)):** Instances, Studio reflection properties/defaults, enums, datatypes, deferred signals, virtual-time scheduler, services, `require` over project layouts, the 3D world, and the 3D recorder—running Luau in an embedded, patched Luau VM.
+- **Core engine ([roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator)):** Instances, Studio reflection properties/defaults, enums, datatypes, deferred signals, virtual-time scheduler, services, `require` over project layouts, the 3D world, and the 3D recorder. It runs Luau in an embedded, patched Luau VM.
 - **GUI layer (`native/src/engine/`):** Installed onto every engine instance via `GuiLayer` (`engine/mod.rs`):
   - `layout/`: UDim2, `AutomaticSize`, list/grid/flex/page/table layouts, constraints, scrolling, and lazy `Absolute*` / `TextBounds` computation.
   - `text/`: OpenType parsing and text shaping calibrated against Studio datasets.
   - `input/`: hit testing, `GuiState`, scroll springs, `TextBox` editing, and dragging.
   - `export.rs` & `export/retained.rs`: full `scene.json` export and incremental per-frame deltas.
-  - `styled.rs`: UI styling as a client draws it. The engine resolves StyleSheets; the layout, export, hit testing and input read each property's styled value, and lay out and draw a rule's pseudo-instances (`::UICorner`, `::UIPadding`, ...) as children of the object, while scripts read the own values.
+  - `styled.rs`: UI styling as a client draws it. The engine resolves StyleSheets; the layout, export, hit testing and input read each property's styled value, and lay out and draw a rule's pseudo-instances (`::UICorner`, `::UIPadding`, ...) as children of the object, while scripts read the object's own values.
   - `story.rs`, `session.rs`, `cli.rs`: story mounting (into `CoreGui` in edit mode, the local player's `PlayerGui` in play mode: [stories.md](stories.md)), live stdio sessions, and one-shot/standby/in-process hosts.
 - **GPU renderer (`native/src/render/`):** wgpu renderer with `shaders/uber.*.glsl`, `scene_draw.rs`, and Studio-measured raster rules (`coverage.rs`, `geometry.rs`, `sampling.rs`, `images.rs`, `groups.rs`, `text.rs`).
 - **Glyphs and assets:** `native/src/glyphs.rs` + `glyphs/rur_glyph.c` (compiled-in FreeType 2.14.2), `assets.rs` (decoded texture/atlas store, see [native/ASSETS.md](../native/ASSETS.md)), `resolve.rs` (URI resolution), and `download.rs` (HTTP downloads, auth, `rur-native assets`).
@@ -32,7 +32,7 @@ node tools/emulator.mjs unlink     # Remove local path override
 
 `link` writes an untracked `.cargo/config.toml` patching the git source to a local path. (The vendored Luau VM stays at the pinned commit even while linked.)
 
-`pin` also moves rur's own `ror-archive` dependency, the reader of Roblox archives (`.rbx`), to the commit the pinned engine reads them with, so both read an archive the same way.
+`pin` also moves rur's own `ror-archive` dependency (the reader of Roblox archives, `.rbx`) to the commit that the pinned engine reads them with, so both read an archive the same way.
 
 
 ### Using rur from another crate
@@ -63,7 +63,7 @@ mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", 
 
 ### How scripts run
 
-Every host—one-shot `rur-native engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook—executes Luau identically (`native/src/engine/cli.rs`, `interpret`):
+Every host executes Luau identically (`native/src/engine/cli.rs`, `interpret`): one-shot `rur-native engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook.
 
 - Every chunk runs in the Luau **interpreter** with client-safe globals, resolved module imports (`game`, `script.Parent.Child`, `math.floor`), and fastcall builtins.
 - Luau execution advances the emulator's virtual work clock (`os.clock`) at Roblox client prices (charging `--!native` modules at native-code prices; see `ree`'s `docs/engine.md`). Because every host uses the same interpreter and clock, frame budgets driven by `os.clock` behave identically across renders, services, and `record`.

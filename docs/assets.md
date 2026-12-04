@@ -5,7 +5,7 @@ This page covers where `rur` loads textures, fonts, and thumbnails from, how aut
 ## Asset sources and caching
 
 - **Built-in assets (`rbxasset://`):** Loaded from your local Roblox Studio installation (override with `RUR_ROBLOX_CONTENT`). Like a Roblox client, `rur` draws a texture's `@2x` file at device scales from 1.5 and its `@3x` file from 2.5 when they exist (the scale rounded, halves up), and the plain file below 1.5.
-- **Uploaded assets (`rbxassetid://`):** Downloaded by `rur-native` (`native/src/download.rs`) from Roblox asset delivery and cached in `<state dir>/assets/<id>.<ext>` alongside a download record. The public route is tried first; for an asset it refuses as private (401 or 403), the [Open Cloud API key](#open-cloud-api-key) comes next, then the [cookie](#roblox-cookie-roblosecurity) (its last source [Roblox Studio's account](#roblox-studios-account), when switched on) or [broker](#an-account-broker-instead-of-the-cookie). Files without a valid record are re-downloaded before use. Pass `--offline` to disable network access. Never drop placeholder files into the cache—use `file://` URIs for local images instead.
+- **Uploaded assets (`rbxassetid://`):** Downloaded by `rur-native` (`native/src/download.rs`) from Roblox asset delivery and cached in `<state dir>/assets/<id>.<ext>` alongside a download record. The public route is tried first; for an asset that it refuses as private (401 or 403), the [Open Cloud API key](#open-cloud-api-key) comes next, then the [cookie](#roblox-cookie-roblosecurity) (its last source [Roblox Studio's account](#roblox-studios-account), when switched on) or [broker](#an-account-broker-instead-of-the-cookie). Files without a valid record are re-downloaded before use. Pass `--offline` to disable network access. Never drop placeholder files into the cache; use `file://` URIs for local images instead.
 - **Thumbnails (`rbxthumb://`):** Fetched as WebP from Roblox's thumbnail service (matching Studio), decoded, and cached as PNG.
 - **CLI helpers:** `rur-native assets fetch <uri>...` (`--offline`, `--json`) resolves and caches URIs using the exact render path; `rur-native assets account` reports which credentials are active (`api key, then cookie`, `broker`, `studio (Windows Credential Manager)`, `none`...; `--json`: `{"access": "broker" | "cookie" | null, "apiKey": true | false, "source": "broker" | "cookie" | "studio (<store>)" | null, "studio": "<Roblox Studio's account: off, not found, found or unreadable>"}`), never their values.
 
@@ -16,16 +16,16 @@ Roblox saves an asset pinned to one of its versions as `rbxassetid://N&version=V
 The text after the `&` is read the way a Roblox client reads it (measured on Studio 0.747's client, with a mesh and an image whose only version is 1, so a version that is read loads at 1 and fails at 2):
 
 - The `version` key matches in any case. Its value is form-decoded (`+` is a space, then `%xx` escapes) and trimmed, then read as an integer: an optional sign, then decimal digits (leading zeros allowed, `08` is 8) or `0x` and hex digits, within a signed 64-bit integer.
-- A version that is empty, no integer (`abc`, `2.0`, `2/`), 0 or negative loads the latest version.
-- Repeated `version` keys are read in order, each integer replacing the one before, until the first value that is no integer: `&version=2&version=abc&version=1` loads version 2, `&version=abc&version=2` the latest.
-- Other keys are ignored, but for a lowercase `id=M`, which loads asset M, and `assetversionid` (any case), which names an asset version by its own id: `rur` does not fetch those, and says so.
+- A version that is empty, not an integer (`abc`, `2.0`, `2/`), 0 or negative loads the latest version.
+- Repeated `version` keys are read in order, each integer replacing the one before, until the first value that is not an integer: `&version=2&version=abc&version=1` loads version 2, `&version=abc&version=2` the latest.
+- Other keys are ignored, except a lowercase `id=M`, which loads asset M, and `assetversionid` (any case), which names an asset version by its own id: `rur` does not fetch those, and says so.
 - `http://www.roblox.com/asset/?id=N&version=V` reads its `version` key the same way.
 
-A client loads nothing for some spellings, and neither does `rur`, which gives the reason in the missing image's diagnostic: `rbxassetid://N?version=V`, a `/` or `%` right after the id (`rbxassetid://N/`, `rbxassetid://N/&version=1`, `rbxassetid://N%26version=1`), a `#` anywhere, an upper-case scheme (`RBXASSETID://N`) and white space before the scheme. `rbxassetid://N` followed by other text keeps loading asset N, as before.
+A client loads nothing for some spellings, and neither does `rur`, which gives the reason in the missing image's diagnostic: `rbxassetid://N?version=V`, a `/` or `%` right after the id (`rbxassetid://N/`, `rbxassetid://N/&version=1`, `rbxassetid://N%26version=1`), a `#` anywhere, an upper-case scheme (`RBXASSETID://N`) and white space before the scheme. `rbxassetid://N` followed by other text still loads asset N.
 
 ### Open Cloud API key
 
-An [Open Cloud API key](https://create.roblox.com/docs/cloud/auth/api-keys) with asset read access is the narrowest way to download private assets: it reads assets, nothing else about the account. Configure it from one of:
+An [Open Cloud API key](https://create.roblox.com/docs/cloud/auth/api-keys) with asset read access is the narrowest way to download private assets: it can read assets and nothing else about the account. Configure it from one of:
 1. The `ROBLOX_ASSET_DELIVERY_API_KEY` environment variable
 2. A `ROBLOX_ASSET_DELIVERY_API_KEY=...` line in the file named by `RUR_COOKIE_ENV` (written like the cookie there: quotes and `#` comments work)
 
@@ -84,7 +84,7 @@ Lookup priority:
 
 ## Images from Studio
 
-When a Studio MCP bridge is configured and asset delivery refuses a private `rbxassetid://` image, `rur` can read the pixels straight out of an open Roblox Studio—no Roblox cookie required.
+When a Studio MCP bridge is configured and asset delivery refuses a private `rbxassetid://` image, `rur` can read the pixels straight out of an open Roblox Studio, without a Roblox cookie.
 
 - `rur-native` invokes `node cli/studio-images.mjs store` from a source checkout (release binaries need `RUR_ASSET_REPO` set to a checkout with `npm install` run).
 - Studio opens images in batches of 12 via `AssetService:CreateEditableImageAsync`, returns zstd-compressed pixels (~2 MB per batch), and `rur` caches them losslessly as `<state dir>/assets/<id>.png` (`"source": "studio"`). Later renders read from cache without touching Studio; `--offline` never queries Studio.

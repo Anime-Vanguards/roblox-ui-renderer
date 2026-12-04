@@ -26,7 +26,7 @@ Lookup order: `RUR_VIEWPORT_WORKER` → `../roblox-object-renderer/target/releas
 
 ## Worker JSON protocol
 
-`rur` (`native/src/viewports.rs`) launches `<executable> viewport-worker [--offline]` and communicates over stdin/stdout using one JSON object per line, one request at a time, shutting down when stdin closes. Any compatible executable can substitute for `ror`:
+`rur` (`native/src/viewports.rs`) launches `<executable> viewport-worker [--offline]` and communicates over stdin/stdout using one JSON object per line, one request at a time. The worker shuts down when its stdin closes. Any compatible executable can substitute for `ror`:
 
 | Request | Reply |
 |---|---|
@@ -40,8 +40,8 @@ Lookup order: `RUR_VIEWPORT_WORKER` → `../roblox-object-renderer/target/releas
 - If the worker renders over `background`, it returns `"background": true`. If it returns a transparent PNG instead, `rur` composites it over the fill (`opacity = c + b * (1 - c)`).
 
 **Caching & timeouts:**
-- Rapid viewport updates coalesce so each slot keeps only its latest render. Requests exceeding 90 seconds terminate the worker and spawn a fresh one on the next job.
-- One-shot renders persist the newest 512 rendered viewport PNGs in `<state dir>/viewports-persisted/` keyed by snapshot hash and worker build, avoiding worker startup on repeated renders.
+- Rapid viewport updates coalesce so each slot keeps only its latest render. If a request takes longer than 90 seconds, `rur` terminates the worker and spawns a fresh one on the next job.
+- One-shot renders persist the newest 512 rendered viewport PNGs in `<state dir>/viewports-persisted/` keyed by snapshot hash and worker build, so repeated renders do not start the worker.
 - `catalog`/`bundle` are optional lazy-model hooks (`RUR_BUNDLE_MANIFEST` keys the catalog cache); `ror`'s stock worker handles `viewport` (and `asset`, see `ror`'s `docs/viewport-worker.md`).
 
 

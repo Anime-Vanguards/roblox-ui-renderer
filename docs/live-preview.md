@@ -10,7 +10,7 @@
 rur-native engine --repo <checkout> --story <file> --roots "<dir>;<dir>" --viewport 1200x900 --scale 1.5 --time 0 --session 1
 ```
 
-Mounts the story and keeps the Luau VM alive. Send one JSON command per line on `stdin`; read replies on `stdout` from lines prefixed with `@@RUR ` (ignore other stdout lines). The initial reply is `ready`, containing the story's control schema and mount diagnostics.
+Mounts the story and keeps the Luau VM alive. Send one JSON command per line on `stdin`; read replies on `stdout` from lines prefixed with `@@RUR ` (ignore other stdout lines). The initial reply is `ready`; it contains the story's control schema and mount diagnostics.
 
 | Command | Action | Reply |
 |---|---|---|
@@ -35,7 +35,7 @@ Mounts the story and keeps the Luau VM alive. Send one JSON command per line on 
 {"type":"stick","x":0.8,"y":0.3}
 ```
 
-Wheel `dy` is in logical pixels at `100` per notch (`notches` is also accepted). A `stick` event moves a gamepad thumbstick to `x`, `y` (each `-1` to `1`, `y` up; `stick` `2` for the right one) until the next one. With `--device touch`, `move` / `down` / `up` take a `finger` (0 to 9, default 0), so several fingers can be down at once; an event without one is finger 0. Events follow Studio's per-frame order ([interaction.md](interaction.md)). Including a `presentation` packet in `frame` returns `ScrollingFrame` spring state so a UI host can predict scrolling at display refresh rate.
+Wheel `dy` is in logical pixels at `100` per notch (`notches` is also accepted). A `stick` event moves a gamepad thumbstick to `x`, `y` (each `-1` to `1`, `y` up; `stick` `2` for the right one) until the next one. With `--device touch`, `move` / `down` / `up` take a `finger` (0 to 9, default 0), so several fingers can be down at once; an event without one is finger 0. Events follow Studio's per-frame order ([interaction.md](interaction.md)). If a `frame` command includes a `presentation` packet, the reply returns `ScrollingFrame` spring state so a UI host can predict scrolling at display refresh rate.
 
 See `tools/engine/golden.mjs` (`live` entries) for a complete reference client. The desktop storybook drives the same session API in-process.
 
@@ -45,17 +45,17 @@ By default, `rur render` talks to `rur-native serve` (`native/src/serve.rs`), au
 
 - **Standby VM:** Keeps a pre-mounted Luau VM ready for the last startup config (roots, viewport, scale, mode, snapshot dir, mounts), plus cached module sources and bytecode. Invalidated automatically when `data/`, project directory layout, mount-time files, snapshots, or the cloud font index change (using filesystem watches on Windows via `native/src/watch.rs`). Script sources are read on `require`, so edits always take effect immediately.
 - **Warm GPU & assets:** Keeps the Vulkan discrete GPU device, compiled shaders, FreeType rasterizer, decoded images, asset resolver, and `ror` viewport worker (started lazily on first `ViewportFrame`) resident in memory.
-- **Kept runs:** Retains the last rendered story's live VM at its final timestamp. A follow-up `rur render --time <t2>` on the exact same story/options with `t2 >= t1` resumes directly from `t1` instead of remounting—making animation frame sweeps fast. Dropped automatically if options, story, files, or past actions differ.
-- **Lifecycle:** One service runs per checkout + state directory, logging to `<state dir>/serve.log`, reclaiming memory between bursts, and exiting 30 s after its last request.
+- **Kept runs:** Retains the last rendered story's live VM at its final timestamp. A follow-up `rur render --time <t2>` on the exact same story/options with `t2 >= t1` resumes directly from `t1` instead of remounting, so animation frame sweeps are fast. Dropped automatically if options, story, files, or past actions differ.
+- **Lifecycle:** One service runs per checkout + state directory. It logs to `<state dir>/serve.log`, reclaims memory between bursts, and exits 30 s after its last request.
 
 Pass `--no-service` or `--isolated` (or `RUR_ISOLATED=1`) to run `rur-native render --dir <out>` in a fresh process instead (`rur sweep` and `rur compare` also run out-of-service). `--isolated` additionally pins the last built binary in `<state dir>` so edits to `native/` do not trigger rebuilds mid-run.
 
 
 ## Render service HTTP API
 
-Binds to `127.0.0.1` only on a deterministic port derived from checkout + state directory (`4180–4579`, override with `RUR_SERVE_PORT`). Every request requires a local `Host` header, `X-RUR: 1` and an `X-RUR-Token`; a request without them is answered `403` from its head, its body unread.
+The service binds to `127.0.0.1` only, on a deterministic port derived from checkout + state directory (`4180–4579`, override with `RUR_SERVE_PORT`). Every request requires a local `Host` header, `X-RUR: 1` and an `X-RUR-Token`; a request without them is answered `403` from its head alone, before its body is read.
 
-The service's first start in a state directory makes `<state dir>/services/service.token` (32 random bytes as hex), readable by this account alone: on Windows its owner is this account and its only access entry is this account's; elsewhere it is `0600` in a `0700` folder. A service uses an existing token file only while that holds, and replaces one that does not. `X-RUR-Token` is the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token file's text. The nonce is the service's own: it keeps no record, so the `403` that refuses a request without a good proof gives it, and a client sends the request once more with the proof. The token itself is never sent, and a proof works only for the one service it was made for, so a program listening on one of the candidate ports learns nothing it can use. `cli/client.mjs` and roblox-object-renderer's client send it; an older client gets a `403` that says to update it.
+The service's first start in a state directory makes `<state dir>/services/service.token` (32 random bytes as hex), readable by this account alone: on Windows its owner is this account and its only access entry is this account's; elsewhere it is `0600` in a `0700` folder. A service uses an existing token file only while it is still readable by this account alone, and replaces one that is not. `X-RUR-Token` is the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token file's text. The nonce is the service's own. The service keeps no record, so the `403` that answers a request without a good proof includes the nonce, and a client sends the request once more with the proof. The token itself is never sent, and a proof works only for the one service it was made for, so a program listening on one of the candidate ports learns nothing it can use. `cli/client.mjs` and roblox-object-renderer's client send it; an older client gets a `403` that says to update it.
 
 | Endpoint | Request body | Response |
 |---|---|---|
