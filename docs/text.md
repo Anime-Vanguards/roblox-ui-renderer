@@ -72,7 +72,7 @@ beside the same labels in a `ScreenGui`:
 - `TextBounds` are the scaled layout's, with the whitespace that ends a paragraph hanging: fractional at device scale 1
   (37.8675 x 16.83), rounded up to whole logical px at others. `TextFits` keeps the `ScreenGui` rule's.
 - Each glyph stands at its 100 px pen times the factor, at quarter pixels, rasterized without hinting at its scaled size.
-  The client's glyphs are softer still (a distance field's edges); see the notes.
+  The client's glyphs are softer still (a distance field's edges), and rur does not match that.
 
 A `SurfaceGui`'s `TextScaled` text keeps the whole sizes of a `ScreenGui`.
 

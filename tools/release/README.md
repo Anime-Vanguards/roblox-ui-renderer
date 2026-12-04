@@ -197,7 +197,7 @@ Positional paths follow the same rule: the input of `profile report`, both input
 the first and optional second input of `profile view` and `profile render`, and both inputs of
 `cost compare`. A required input must be present. An empty profile input is refused because it
 would select the `profile.json` in the current folder, a profile the user never named. Ordinary
-checkout builds keep their earlier handling of these arguments.
+checkout builds skip these checks and pass every value on as given.
 
 The same check runs on every route into the binary that does not come through the command line
 parser:

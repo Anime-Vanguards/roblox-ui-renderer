@@ -41,7 +41,7 @@ The preview is then the picture `rur render` draws: for example, with Play, Touc
 
 Turn on **Inspect** to check sizes and alignment:
 
-- **Hover** the preview: the GuiObject under the pointer is outlined, with its name and size above it. It is the topmost object in the engine's hit order as the last frame drew it (what `GetGuiObjectsAtPosition` answers; Roblox's own top bar and player list are above the story, as for input). **Scroll** to step down to the objects below it, and back up: a transparent frame laid over a whole window is often the topmost. The panel says which of how many it is.
+- **Hover** the preview: the GuiObject under the pointer is outlined, with its name and size above it. It is the topmost object in the engine's hit order as the last frame drew it (what `GetGuiObjectsAtPosition` answers; Roblox's own top bar and player list are above the story, as for input). **Scroll** to step down to the objects below it, and back up: a transparent frame laid over a whole window is often the topmost. With several objects under the pointer, the panel labels the one it shows with its place among them, counting from the top (`Under the pointer, N of M`).
 - The right panel shows its **name, class and path**, its **AbsolutePosition** and its **AbsoluteSize**, in logical (GUI) pixels.
 - **Click** an element to pin it, and click it again (or **Unpin**) to let it go. With one pinned, hovering another draws **rulers** between their edges with the distances in pixels: across the gap where they are apart, else between their left and right (top and bottom) edges, as a browser's dev tools do.
 

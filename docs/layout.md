@@ -36,7 +36,7 @@ has none unless given. With an inset, scripts read `AbsolutePosition` in Roblox 
 - **`UIListLayout`:** Each line is as thick as its thickest item. When flex is active (`Wraps`, non-`None` `HorizontalFlex`/`VerticalFlex`, or non-`Automatic` `ItemLineAlignment`), items grow proportional to `GrowRatio` and shrink weighted by `ShrinkRatio * size` (clamping at `0` like CSS), `Space*` alignments treat `Padding` as a minimum gap, `UIScale`'d items keep unscaled cross-axis size, and invisible items sit at `0x0` at the content origin. Lists never wrap along an automatic axis of their container.
 - **Invisible items:** In non-flex `UIListLayout`, invisible children sit at the content origin keeping their size; in `UIGridLayout`, they sit at the origin with cell size.
 - **`UIGridLayout`:** Items are placed by their cell's centre (see Single-precision arithmetic), so `UIScale`'d cells scale around the cell center; column count allows a `1e-5` relative overshoot tolerance. An automatic container lays its grid out in its stable size, as it does a list.
-- **`UIPageLayout` & `UITableLayout`:** Pages sit side by side spaced by `container_size + Padding` with the active page at the origin (a `::UIPageLayout` style rule's from the first page, then the page the wheel turned it to). Tables size rows and columns by their largest cells.
+- **`UIPageLayout` & `UITableLayout`:** Pages sit side by side spaced by `container_size + Padding` with the active page (its `CurrentPage`) at the origin. The layout a `::UIPageLayout` style rule gives has no `CurrentPage`: its active page is the first one until the mouse wheel turns it, then the page the wheel turned it to. Tables size rows and columns by their largest cells.
 
 ## Borders, padding, and constraints
 

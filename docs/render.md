@@ -129,7 +129,7 @@ A loopback run (`--mode play --run-context loopback`) can hold several players: 
 - **Output:** `diagnostics.output` holds every side's lines in the order they were written, each client's with `"side": "client"` and its `"userId"`, the server's with `"side": "server"`. The summary's lines and `--verbose` start with `[client <userId>]` or `[server]`.
 - **Failures:** a harness entry that fails on any side, after a yield too, fails the render (`status` `error`, exit code `2`), as does a captured client that has left (`Context.Leave`). An action sent to a client that has left fails the run at its end, as an action whose node isn't found does. A `--render-client` or `client` id that no client of the run has is an error before anything runs, and the error names the option or action, the id and the run's clients; both need a loopback run. A client that can't start fails the run with its roster place and id, and a join the server's harness holds for 600 frames fails it too.
 - **Not covered:** `rur compare` refuses a roster of several clients (its Studio or sim capture is one client's); live sessions (`--session`) and `rur sequence` take one client. The render service runs each such render in a VM of its own.
-- **One client:** a run without a roster, or with a roster of one, renders exactly as before: no `side` or `userId` in its output, and its harness's `Client` doesn't run.
+- **One client:** a run with a roster of one renders exactly as a run without a roster: neither has `side` or `userId` in its output, and neither runs its harness's `Client`.
 
 `examples/trade` is a two-player trade: Ana (the story's client) offers an item, Bo's phone shows the offer, Bo taps Accept, and the server checks both by 1 s:
 
@@ -139,7 +139,7 @@ node cli/rur.mjs render --fixture examples/trade/Offer.luau --roots examples/tra
   --actions examples/trade/actions.json --time 1.2 --render-client 93
 ```
 
-Each client costs the run an engine, a VM, its copy of the replicated containers and its GUI caches (in examples/trade, about 4 to 6 MB of reserved memory and 7 MB of working set more a client); only the captured client is drawn, and a run of one client costs what it did before.
+Each client costs the run an engine, a VM, its copy of the replicated containers and its GUI caches (in examples/trade, about 4 to 6 MB of reserved memory and 7 MB of working set more a client); only the captured client is drawn, and support for several clients adds nothing to the cost of a run of one.
 
 ## Roblox's own GUI
 

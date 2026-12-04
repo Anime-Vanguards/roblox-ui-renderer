@@ -68,7 +68,7 @@ rur-native diff --git-ref HEAD --story src/Button.story.luau                   #
 ```
 
 What works out of the box with a release binary:
-- **Rojo & Wally auto-detection:** Run inside a Rojo project folder and `rur-native` automatically mounts `default.project.json` (or the sole `*.project.json`), or pass `--rojo <file>` ([docs/projects.md](docs/projects.md#rojo-projects-and-explicit-mounts)).
+- **Rojo & Wally auto-detection:** Run inside a Rojo project folder and `rur-native` automatically mounts `default.project.json` (or the sole `*.project.json`), or pass `--rojo <file>`. In a Wally package whose `default.project.json` is the package's own tree, it mounts the one DataModel project beside it that mounts the story instead ([docs/projects.md](docs/projects.md#rojo-projects-and-explicit-mounts)).
 - **Story frameworks:** UI Labs and [Flipbook](docs/stories.md#flipbook-stories-and-storybooks) stories (React, Roact, Fusion, Vide) work without extra setup.
 - **Assets & 3D viewports:** Reads built-in fonts and textures from your local Roblox Studio install, downloads uncached assets and cloud fonts automatically, and renders `ViewportFrame` 3D content via [ror](docs/viewports.md) if installed. PNG renders and the storybook require a GPU driver.
 - **Bug reports:** If stories fail, run `rur-native debug-report` to generate a shareable diagnostic summary ([docs/setup.md](docs/setup.md#when-stories-fail-rur-native-debug-report)).
