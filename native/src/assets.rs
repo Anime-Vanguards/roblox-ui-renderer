@@ -162,6 +162,8 @@ pub struct AssetStore {
     request_state: u64,
     /// The request_state of the last full request_missing pass, when that pass found nothing to request
     clean_at: Option<u64>,
+    /// The repo the store was made for (a Sky backdrop's ror caches sit in its state dir, backdrop.rs)
+    repo: PathBuf,
 }
 
 /// A scene node's asset needs (AssetStore::needs), with the node they were computed from
@@ -196,6 +198,7 @@ impl AssetStore {
         let active_generation = Arc::new(AtomicU64::new(0));
         let worker_generation = active_generation.clone();
         let repo = repo.into();
+        let kept_repo = repo.clone();
         // Glyphs are rasterized on a worker of their own (it never downloads): a glyph job queued
         // behind an image download kept the display thread in wait_for_glyphs for 50 ms a frame until the
         // download finished
@@ -286,6 +289,7 @@ impl AssetStore {
             needs_inputs: None,
             request_state: 0,
             clean_at: None,
+            repo: kept_repo,
         }
     }
 
@@ -366,10 +370,10 @@ impl AssetStore {
         self.failed_images.retain(|uri| viewport_slot(uri).is_none() || self.active_images.contains(uri));
         self.image_errors.retain(|uri, _| viewport_slot(uri).is_none() || self.active_images.contains(uri));
         for uri in &self.active_images {
-            if let Some(error) = self.image_errors.get(uri) {
-                if !self.diagnostics.contains(error) && self.diagnostics.len() < 128 {
-                    self.diagnostics.push(error.clone());
-                }
+            if let Some(error) = self.image_errors.get(uri)
+                && !self.diagnostics.contains(error) && self.diagnostics.len() < 128
+            {
+                self.diagnostics.push(error.clone());
             }
         }
         if self.manifest_job.is_some() || (self.glyph_jobs.len() >= 4 && self.image_jobs() >= 4) {
@@ -467,10 +471,10 @@ impl AssetStore {
         for page in &self.active_pages {
             if let Some(texture) = self.textures.get_mut(page) {
                 texture.used = self.clock;
-            } else if !self.pending_reloads.contains(page) && !self.budget_blocked.contains(page) {
-                if let Some(file) = self.files.get(page) {
-                    reload.push((page.clone(), file.clone()));
-                }
+            } else if !self.pending_reloads.contains(page) && !self.budget_blocked.contains(page)
+                && let Some(file) = self.files.get(page)
+            {
+                reload.push((page.clone(), file.clone()));
             }
         }
         reload.sort_by(|a, b| a.0.0.cmp(&b.0.0));
@@ -607,10 +611,10 @@ impl AssetStore {
         self.image_errors.retain(|uri, _| viewport_slot(uri).is_none());
         self.active_images = image_requirements(scene);
         for uri in &self.active_images {
-            if let Some(error) = self.image_errors.get(uri) {
-                if self.diagnostics.len() < 128 {
-                    self.diagnostics.push(error.clone());
-                }
+            if let Some(error) = self.image_errors.get(uri)
+                && self.diagnostics.len() < 128
+            {
+                self.diagnostics.push(error.clone());
             }
         }
     }
@@ -739,10 +743,10 @@ impl AssetStore {
     /// its jobs with nothing else to do
     pub fn poll_within(&mut self, timeout: Duration) -> Vec<AssetEvent> {
         let mut events = Vec::new();
-        if self.jobs > 0 {
-            if let Ok(completion) = self.completed.recv_timeout(timeout) {
-                self.handle(completion, &mut events);
-            }
+        if self.jobs > 0
+            && let Ok(completion) = self.completed.recv_timeout(timeout)
+        {
+            self.handle(completion, &mut events);
         }
         // (the rest that arrived, and a closed queue)
         events.extend(self.poll());
@@ -823,15 +827,14 @@ impl AssetStore {
                     );
                     return;
                 }
-                if let Some(slot) = viewport_slot(&texture.id.0) {
-                    if let Some(previous) = self.viewport_last.insert(slot.to_owned(), texture.id.clone()) {
-                        if previous != texture.id {
-                            self.files.remove(&previous);
-                            if let Some(old) = self.textures.remove(&previous) {
-                                self.bytes -= old.texture.rgba.len();
-                                events.push(AssetEvent::TextureEvicted(previous));
-                            }
-                        }
+                if let Some(slot) = viewport_slot(&texture.id.0)
+                    && let Some(previous) = self.viewport_last.insert(slot.to_owned(), texture.id.clone())
+                    && previous != texture.id
+                {
+                    self.files.remove(&previous);
+                    if let Some(old) = self.textures.remove(&previous) {
+                        self.bytes -= old.texture.rgba.len();
+                        events.push(AssetEvent::TextureEvicted(previous));
                     }
                 }
                 if let Some(previous) = self.textures.remove(&texture.id) {
@@ -1006,10 +1009,10 @@ impl AssetStore {
                 if self.manifest_job == Some(id) {
                     self.manifest_job = None;
                 }
-                if !success {
-                    if let Some(key) = font_request {
-                        self.font_requests.remove(&key);
-                    }
+                if !success
+                    && let Some(key) = font_request
+                {
+                    self.font_requests.remove(&key);
                 }
                 if generation == self.generation {
                     for image in images {
@@ -1094,6 +1097,9 @@ impl AssetStore {
     pub fn render_revision(&self) -> u64 {
         self.asset_revision
     }
+    pub fn repo(&self) -> &Path {
+        &self.repo
+    }
 }
 
 impl Drop for AssetStore {
@@ -1111,10 +1117,12 @@ pub(crate) fn viewport_slot(uri: &str) -> Option<&str> {
 pub(crate) fn viewport_requests<'a>(nodes: impl Iterator<Item = &'a Value>, images: &[String]) -> Value {
     let mut requests = serde_json::Map::new();
     for node in nodes {
-        if let Some(uri) = node["image"]["uri"].as_str() {
-            if uri.starts_with("rur-viewport://") && images.iter().any(|image| image == uri) && node["viewport"].is_object() {
-                requests.insert(uri.into(), node["viewport"].clone());
-            }
+        if let Some(uri) = node["image"]["uri"].as_str()
+            && uri.starts_with("rur-viewport://")
+            && images.iter().any(|image| image == uri)
+            && node["viewport"].is_object()
+        {
+            requests.insert(uri.into(), node["viewport"].clone());
         }
     }
     Value::Object(requests)
@@ -1412,10 +1420,10 @@ impl GlyphPages {
             }
             wanted.clear();
             for entry in &entries {
-                if let Some(id) = self.glyphs.get(&entry.key()) {
-                    if !wanted.contains(id) {
-                        wanted.push(id.clone());
-                    }
+                if let Some(id) = self.glyphs.get(&entry.key())
+                    && !wanted.contains(id)
+                {
+                    wanted.push(id.clone());
                 }
             }
             let mut stale = false;
@@ -1539,7 +1547,7 @@ impl Worker {
                 return Err("Asset job cancelled by scene change".into());
             }
             if let Some(path) = &job.manifest {
-                return load_manifest(path, saved, &job.images, job.generation, byte_limit, &done);
+                return load_manifest(path, saved, &job.images, job.generation, byte_limit, done);
             }
             for (id, file) in &job.reload {
                 let texture = if glyphs.pages.contains_key(id) {
@@ -1855,12 +1863,12 @@ pub fn reuse_decoded_images(budget: usize) {
 
 /// Empties the decoded image cache (the render service after an idle stretch)
 pub fn clear_decoded_images() {
-    if let Some(cache) = DECODED.get() {
-        if let Ok(mut cache) = cache.lock() {
-            cache.entries = HashMap::new();
-            cache.known = HashMap::new();
-            cache.bytes = 0;
-        }
+    if let Some(cache) = DECODED.get()
+        && let Ok(mut cache) = cache.lock()
+    {
+        cache.entries = HashMap::new();
+        cache.known = HashMap::new();
+        cache.bytes = 0;
     }
 }
 
@@ -1893,10 +1901,10 @@ fn decode_reusing(cache: &Mutex<DecodedImages>, id: AssetId, file: &Path, byte_l
     let reused = |id: AssetId, (width, height, rgba): (u32, u32, Arc<[u8]>)| TextureAsset { id, width, height, rgba, coverage: false };
     if let Some(identity) = identity {
         let mut cache = cache.lock().map_err(|_| "Decoded image cache poisoned")?;
-        if let Some(content) = cache.known.get(&identity).copied() {
-            if let Some(pixels) = kept(&mut cache, &content) {
-                return Ok(reused(id, pixels));
-            }
+        if let Some(content) = cache.known.get(&identity).copied()
+            && let Some(pixels) = kept(&mut cache, &content)
+        {
+            return Ok(reused(id, pixels));
         }
     }
     let mut bytes = Vec::with_capacity(identity.map_or(0, |identity| identity.size.min(1 << 30) as usize));

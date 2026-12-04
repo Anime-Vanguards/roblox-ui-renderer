@@ -409,7 +409,8 @@ impl NativeApp {
             presentation: ScrollPresentation::default(),
             drawn_motion: None,
             assets,
-            preparer: DrawPreparer::new(),
+            // (a Sky backdrop is drawn on ror's thread while the preview goes on: the frame is drawn again once it is ready)
+            preparer: DrawPreparer::new().without_backdrop_wait(),
             gpu,
             draw_stats: None,
             prepare_stats: None,
@@ -741,6 +742,10 @@ impl NativeApp {
             self.dirty = true;
             self.assets.request_missing(&self.scene);
         }
+        // (a frame drawn while its Sky backdrop was being drawn: prepare draws it again once the sky is ready)
+        if self.preparer.backdrop_pending {
+            self.dirty = true;
+        }
         // Text whose glyphs are still being rasterized would draw empty for a frame (a flicker the
         // first time a size appears, e.g. a hover tween): wait for them briefly, as Roblox rasterizes
         // glyphs before drawing
@@ -967,6 +972,7 @@ impl NativeApp {
         let settled = !self.catalog.loading
             && !self.loading
             && self.assets.pending_count() == 0
+            && !self.preparer.backdrop_pending
             && (self.options.story.is_none() || self.texture.is_some() || self.runtime_failed);
         let Some(capture) = self.capture.as_mut() else {
             return false;
@@ -1309,15 +1315,17 @@ impl NativeApp {
             self.record_profile(ProfileTimes { frame_interval, draw_ms, panels_ms, callback_cpu_ms, control_latency });
         }
         self.save_layout(ctx);
-        // Frames while something moves or is on its way: a running story, stories or assets loading, or a reply awaited (a
-        // paused story's inspector). Idle, the window draws nothing until input arrives (egui asks for the frames its own
-        // motion needs); a slow check catches anything that finishes in the background unannounced.
+        // Frames while something moves or is on its way: a running story, stories or assets loading, a reply awaited (a
+        // paused story's inspector), or the sky behind it being drawn. Idle, the window draws nothing until input arrives
+        // (egui asks for the frames its own motion needs); a slow check catches anything that finishes in the background
+        // unannounced.
         let waiting = self.runtime.as_ref().is_some_and(RuntimeWorker::is_busy) && !self.runtime_failed;
         if (self.runtime.is_some() && !self.paused && !self.runtime_failed)
             || self.catalog.loading
             || self.assets.pending_count() > 0
             || waiting
             || self.loading
+            || self.preparer.backdrop_pending
         {
             ctx.request_repaint();
         } else {

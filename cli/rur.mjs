@@ -59,7 +59,7 @@
 // Common options: --project <dir> (RUR_PROJECT; default examples/project; its places come from its rur.json,
 // cli/places.mjs), --roots "<dir>;<dir>", --place <name> (default: the place whose roots hold the story, else the
 // first), --offline (no network), --placeholders (render: draw a labelled checkerboard for each missing image;
-// it is still listed in missingImages), --no-png, --background r,g,b (0-255) | transparent, --mode edit|play,
+// it is still listed in missingImages), --no-png, --background r,g,b (0-255) | transparent | sky, --mode edit|play,
 // --device desktop|touch|gamepad (what UserInputService reports: TouchEnabled, MouseEnabled, GetLastInputType; default desktop),
 // --player <name>, --place-id <n> (game.PlaceId; default: the rur.json placeIds entry of the roots), --snapshot-dir <dir>
 // (Studio-only templates exported from Studio, loaded only when given; see snapshotDir) / --no-snapshots.

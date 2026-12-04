@@ -40,7 +40,7 @@ node cli/rur.mjs render --story path/to/Button.story.luau --viewport 1200x900 --
 | `--viewport WxH`, `--scale N` | Logical viewport size (default `1920x1080`) and DPI scale (default `1.5`). Append `@physical` (e.g., `1800x1350@physical`) or use `--viewport-from <ref.png>` to divide physical pixels by `--scale`. |
 | `--glyph-scale R` | Lay the UI out and rasterize its text at `R` device pixels per GUI pixel, and draw the picture at `--scale` with the text magnified from those rasters (bilinear), the way a Roblox client draws a `SurfaceGui` (`R = 1`: one texel per canvas pixel). Frames, images and strokes stay sharp at `--scale`. Use it for an image of a `SurfaceGui` seen magnified, e.g. `--scale 12 --glyph-scale 1` ([text.md](text.md#text-on-a-surfacegui)). `scene.json` then holds `viewport.glyphScale` beside `scale`. Off by default. |
 | `--time S` | Virtual seconds to simulate scripts and tweens before capturing (snaps to nearest 60 Hz frame). |
-| `--background r,g,b\|transparent` | Background fill (`transparent` writes straight alpha in `render.png`). |
+| `--background r,g,b\|transparent\|sky` | Background fill (`transparent` writes straight alpha in `render.png`; `sky` draws the sky a client shows behind its GUI: [the Sky backdrop](#the-sky-backdrop---background-sky)). |
 | `--out <dir>`, `--tag <name>`, `--keep` | Output location (default `out/<name>`, optional `<out>/<name>/` subfolder, or numbered sibling with `--keep`). |
 | `--no-png`, `--offline` | Skip PNG rasterization; disallow HTTP asset downloads. |
 | `--placeholders` | Draw missing images as magenta/black checkerboards labeled with their asset ID (off by default to match Studio). Placeholders stay inside `<out>/assets/` and never enter the shared cache; images remain listed in `missingImages`. |
@@ -194,6 +194,28 @@ images, all read from your Roblox install at run time (as other `rbxasset://` co
 Without an install the dark shapes are drawn and the icons, names and images are not. Not drawn either: a touch
 device's thumbstick and jump button, Roblox's chat window, and the menu a click on the menu button opens.
 
+## The Sky backdrop (`--background sky`)
+
+A client draws its GUI over the game's world, and where the world is empty, over the sky. `--background sky` draws that
+sky under the story instead of a flat fill, so drop shadows, partly transparent frames and blur look as they do in a
+game. Use it with `--mode play`. It is the storybook's **Sky** backdrop ([storybook.md](storybook.md#devices-and-screen-sizes)):
+the preview and a render with the same options are the same picture, pixel for pixel.
+
+- **What sky:** the place's `Lighting` and everything under it (a `Sky`, an `Atmosphere`, `BloomEffect`,
+  `ColorCorrectionEffect` and the other effects there), and `Workspace.Terrain.Clouds`, as the project, `--instance` or
+  `--mount` put them there and as they are when the frame is exported: a script that sets `Lighting.TimeOfDay` moves the
+  sun. A place without a `Sky` shows Roblox's default sky.
+- **From where:** a new camera's view, at (0, 20, 20) looking at the origin with a `FieldOfView` of 70, as a client
+  shows before a camera script moves it. Only the sky is drawn, not the world's parts or terrain.
+- **How:** roblox-object-renderer (`ror`, linked into `rur`) draws it once per Lighting state and frame size, and the
+  same picture is used under every frame with them. `scene.json`'s header holds what it drew from under `sky`: the
+  camera and the instances with every property Studio saves.
+- **Textures:** Roblox's default sky, sun and moon textures are read from your Roblox Studio install at run time, as its
+  fonts are (`RUR_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `rur` ships none
+  of them. A place's own `Sky` textures download unless `--offline`.
+- **When it fails** (no Studio install for the default sky, a texture that did not download): the frame keeps the
+  default fill, and `summary.json` lists the sky under `missingImages` as `rur-sky://<digest>` with the reason.
+
 ## Sweep
 
 ```powershell
@@ -207,7 +229,7 @@ node cli/rur.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 - `--limit N`: stop after `N` stories.
 - `--failed`: re-run only non-clean stories from the previous report and merge results.
 - `--summarize`: regenerate `summary.md` and totals from `report.json` without rendering.
-- **Forwarded render flags:** `--viewport` (default `1200x900`), `--time` (`1`), `--scale` (`1.5`), `--mode`, `--player`, `--background`, `--project`, `--roots`, `--place-id`, `--rotation-clipping`, `--device`, `--topbar-inset`, `--rojo`, `--rojo-at`, `--git-ref`, `--plugin`, `--mount`, `--offline`, `--no-png`.
+- **Forwarded render flags:** `--viewport` (default `1200x900`), `--time` (`1`), `--scale` (`1.5`), `--mode`, `--player`, `--background` (`sky` too), `--project`, `--roots`, `--place-id`, `--rotation-clipping`, `--device`, `--topbar-inset`, `--rojo`, `--rojo-at`, `--git-ref`, `--plugin`, `--mount`, `--offline`, `--no-png`.
 
 **Exit codes:** `rur sweep` and `rur-native sweep` exit with the same code, which agrees with the report. A story is clean when it rendered with status `ok`, no script errors and no render errors (`clean` in each record of `report.json`; the totals count them). A story that ran but could not be drawn has status `error` and is grouped under a `render:` cause.
 

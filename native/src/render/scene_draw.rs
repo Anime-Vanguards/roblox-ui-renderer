@@ -7,6 +7,35 @@ use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 pub type DrawError = anyhow::Error;
+/// What a raster job queued this frame computes, stored once it ran
+type Queued<T> = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<T>>>;
+/// A raster for the image cache: key, layer placement, premultiplied, source, on probation (ImageCache::store_with)
+type CachedImage = (String, i32, i32, bool, std::sync::Arc<[u8]>, bool);
+
+/// A text layer's texture drawn as a quad through a transform ([`DrawPreparer::text_quad`])
+struct TextLayerQuad<'a> {
+    /// Where the texture lands, before `transform`
+    rect: Rect,
+    texture: TextureId,
+    /// The texture's size in texels
+    size: [u32; 2],
+    transform: Transform,
+    clip: Option<[f64; 4]>,
+    opacity: f64,
+    /// The selection highlight's mode and rects (DrawPreparer::selection)
+    selection_mode: u8,
+    selection: &'a [[f64; 4]],
+    hard_edges: bool,
+    /// The texture holds straight colour (TextQuad::straight)
+    straight: bool,
+}
+
+impl TextLayerQuad<'_> {
+    /// Opaque, no selection, soft edges, premultiplied colour
+    fn new(rect: Rect, texture: TextureId, size: [u32; 2], transform: Transform, clip: Option<[f64; 4]>) -> Self {
+        Self { rect, texture, size, transform, clip, opacity: 1., selection_mode: 0, selection: &[], hard_edges: false, straight: false }
+    }
+}
 use std::time::Instant;
 
 /// A transform followed by a text quad's shear (TextQuad::shear: local x moved by skew x (pivot - y))
@@ -707,19 +736,29 @@ pub struct DrawPreparer {
     stroke_coverage: FxHashMap<String, (std::sync::Arc<StrokeCoverage>, u64)>,
     stroke_coverage_bytes: usize,
     /// Coverage computed by this frame's queued stroke rasters, stored once they ran
-    pending_coverage: Vec<(String, std::sync::Arc<std::sync::OnceLock<std::sync::Arc<StrokeCoverage>>>)>,
+    pending_coverage: Vec<(String, Queued<StrokeCoverage>)>,
     /// A shadow's alpha bytes by its geometry, without its colour: a shadow whose colour animates is
     /// tinted from them, not rasterized again (kept like stroke_coverage, within SHADOW_ALPHA_BUDGET)
     shadow_alpha: FxHashMap<String, (std::sync::Arc<Vec<u8>>, u64)>,
     shadow_alpha_bytes: usize,
     /// Alpha computed by this frame's queued shadow rasters, stored once they ran
-    pending_shadow_alpha: Vec<(String, std::sync::Arc<std::sync::OnceLock<std::sync::Arc<Vec<u8>>>>)>,
+    pending_shadow_alpha: Vec<(String, Queued<Vec<u8>>)>,
     /// The node draw_node_uncached is drawing (0: none), whose layer misses layer_misses tracks
     layer_node: u64,
     /// By node: the last frame one of its layers missed the image cache, and whether those misses go on
     /// probation (redrawn_layer)
     layer_misses: FxHashMap<u64, (u64, bool)>,
+    /// How long a frame with a Sky backdrop (the header's `sky`, crate::backdrop) waits for its picture: a
+    /// render waits; the storybook's preview (None) draws on and draws again once the picture comes
+    backdrop_wait: Option<std::time::Duration>,
+    /// The last frame's Sky backdrop: still being drawn, or why it could not be drawn
+    pub backdrop_pending: bool,
+    pub backdrop_error: Option<String>,
+    /// crate::backdrop::revision() when the last frame looked its sky up
+    backdrop_seen: u64,
 }
+/// How long a render's frame waits for its Sky backdrop (ror starting, a place's sky textures downloading)
+pub const BACKDROP_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 /// A stroke's coverage and ring mask (coverage::border_stroke_alpha_modes) for its layer's pixels
 pub(crate) struct StrokeCoverage {
     coverage: Vec<f32>,
@@ -807,9 +846,8 @@ pub(crate) struct PendingRaster {
     format: TextureFormat,
     class: TextureClass,
     job: Box<dyn FnOnce() -> Vec<u8> + Send>,
-    /// Stored in the image cache once rasterized: key, layer placement, premultiplied, source, on
-    /// probation (ImageCache::store_with)
-    image: Option<(String, i32, i32, bool, std::sync::Arc<[u8]>, bool)>,
+    /// Stored in the image cache once rasterized
+    image: Option<CachedImage>,
     /// Stored in the text cache once rasterized
     text: Option<(super::text::TextStore, super::text::TextPixels)>,
 }
@@ -862,7 +900,17 @@ impl DrawPreparer {
             pending_shadow_alpha: Vec::new(),
             layer_node: 0,
             layer_misses: Default::default(),
+            backdrop_wait: Some(BACKDROP_WAIT),
+            backdrop_pending: false,
+            backdrop_error: None,
+            backdrop_seen: 0,
         }
+    }
+    /// A preparer whose frames never wait for their Sky backdrop (the storybook's preview): one drawn before the sky is
+    /// ready shows the clear colour, and the next prepare draws the sky once crate::backdrop has it
+    pub fn without_backdrop_wait(mut self) -> Self {
+        self.backdrop_wait = None;
+        self
     }
     pub fn last_stats(&self) -> &DrawStats {
         &self.stats
@@ -924,24 +972,25 @@ impl DrawPreparer {
         // Nothing to draw anew: the same nodes, layers, header (viewport, background) and fonts as the
         // last packet, with the same assets. The renderer keeps that frame (RenderPacket::unchanged).
         let last = self.last_scene.take();
-        if let Some((last, revision)) = &last {
-            if self.retired.is_empty()
-                && *revision == assets.render_revision()
-                && last.shares_nodes(scene)
-                && std::ptr::eq(last.layers(), scene.layers())
-                && std::ptr::eq(last.header(), scene.header())
-                && std::ptr::eq(last.fonts(), scene.fonts())
-            {
-                self.stats.unchanged = true;
-                self.stats.total_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
-                self.last_scene = Some((scene.clone(), *revision));
-                return Ok(RenderPacket {
-                    width: (view.width * view.scale).round().max(1.) as u32,
-                    height: (view.height * view.scale).round().max(1.) as u32,
-                    unchanged: true,
-                    ..Default::default()
-                });
-            }
+        if let Some((last, revision)) = &last
+            && self.retired.is_empty()
+            && *revision == assets.render_revision()
+            && last.shares_nodes(scene)
+            && std::ptr::eq(last.layers(), scene.layers())
+            && std::ptr::eq(last.header(), scene.header())
+            && std::ptr::eq(last.fonts(), scene.fonts())
+            && (scene.header().get("sky").is_none() || self.backdrop_seen == crate::backdrop::revision())
+        {
+            self.stats.unchanged = true;
+            self.stats.total_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
+            self.last_scene = Some((scene.clone(), *revision));
+            let (width, height) = view.device_size();
+            return Ok(RenderPacket {
+                width,
+                height,
+                unchanged: true,
+                ..Default::default()
+            });
         }
         // What changed since the last prepared scene, by node identity
         self.changed_nodes.clear();
@@ -1003,8 +1052,7 @@ impl DrawPreparer {
         }
         self.drawn_cursor = 0;
         self.retired.extend(self.group_cache.begin_frame());
-        let width = (view.width * view.scale).round().max(1.) as u32;
-        let height = (view.height * view.scale).round().max(1.) as u32;
+        let (width, height) = view.device_size();
         let mut texels = Vec::with_capacity(self.texel_capacity);
         texels.extend_from_slice(&byte_float_texels());
         self.packet = RenderPacket {
@@ -1058,6 +1106,7 @@ impl DrawPreparer {
             let c = color(background, [0.; 3]).map(quantize);
             main.clear = Some([c[0], c[1], c[2], 255]);
         }
+        self.backdrop(&mut main, scene, assets, width, height);
         let mut layers: Vec<_> = array(scene.layers()).iter().collect();
         layers.sort_by(|a, b| {
             layer_pass(a).cmp(&layer_pass(b)).then(number(&a["displayOrder"], 0.).total_cmp(&number(&b["displayOrder"], 0.)))
@@ -1135,7 +1184,7 @@ impl DrawPreparer {
         self.texture_bytes = total;
         // Layers the image cache released, or whose texture is gone (a stale entry only holds memory:
         // swept when textures were retired, else every 64 frames)
-        if !self.retired.is_empty() || self.frame % 64 == 0 {
+        if !self.retired.is_empty() || self.frame.is_multiple_of(64) {
             let texture_keys = &self.texture_keys;
             self.layer_textures.retain(|_, (rgba, id)| {
                 std::sync::Arc::strong_count(rgba) > 1 && texture_keys.contains_key(id)
@@ -1268,16 +1317,16 @@ impl DrawPreparer {
     /// allocation before is reused while it is resident (marked used this frame), else upload().
     pub(crate) fn upload_shared(&mut self, width: u32, height: u32, rgba: &std::sync::Arc<[u8]>, class: TextureClass) -> TextureId {
         let address = rgba.as_ptr() as usize;
-        if let Some((kept, id)) = self.layer_textures.get(&address) {
-            if std::sync::Arc::ptr_eq(kept, rgba) {
-                let id = *id;
-                let frame = self.frame;
-                let resident = self.texture_keys.get(&id).and_then(|key| self.textures.get_mut(key)).and_then(|list| list.iter_mut().find(|v| v.id == id));
-                if let Some(texture) = resident {
-                    texture.last = frame;
-                    self.stats.upload_cache_hits += 1;
-                    return id;
-                }
+        if let Some((kept, id)) = self.layer_textures.get(&address)
+            && std::sync::Arc::ptr_eq(kept, rgba)
+        {
+            let id = *id;
+            let frame = self.frame;
+            let resident = self.texture_keys.get(&id).and_then(|key| self.textures.get_mut(key)).and_then(|list| list.iter_mut().find(|v| v.id == id));
+            if let Some(texture) = resident {
+                texture.last = frame;
+                self.stats.upload_cache_hits += 1;
+                return id;
             }
         }
         let id = self.upload_arc(width, height, rgba.clone(), TextureFormat::Rgba8, class);
@@ -1419,10 +1468,10 @@ impl DrawPreparer {
                 for batch in &pass.batches {
                     let layers = batch.record_offsets.iter().all(|&offset| layer_record(offset));
                     for (slot, id) in batch.image_slots.iter().enumerate() {
-                        if let Some(id) = id {
-                            if slot != 0 || !layers {
-                                whole.insert(*id);
-                            }
+                        if let Some(id) = id
+                            && (slot != 0 || !layers)
+                        {
+                            whole.insert(*id);
                         }
                     }
                     whole.extend([batch.glyphs, batch.layer, batch.lut].into_iter().flatten());
@@ -1596,10 +1645,10 @@ impl DrawPreparer {
         let (hash, key) = TextLayerCache::pending_key(&mut store, &pixels);
         if let Some(indices) = self.pending_text.get(&hash) {
             for &index in indices {
-                if let Some((queued, _)) = &self.pending[index].text {
-                    if TextLayerCache::queued_key(queued).is_some_and(|(_, queued)| queued == key) {
-                        return self.pending[index].id;
-                    }
+                if let Some((queued, _)) = &self.pending[index].text
+                    && TextLayerCache::queued_key(queued).is_some_and(|(_, queued)| queued == key)
+                {
+                    return self.pending[index].id;
                 }
             }
         }
@@ -1754,17 +1803,16 @@ impl DrawPreparer {
             self.stats.culled_records += 1;
             return;
         }
-        if let Some(last) = ctx.batches.last_mut() {
-            if last.image_slots == bindings.image_slots
-                && last.glyphs == bindings.glyphs
-                && last.layer == bindings.layer
-                && last.lut == bindings.lut
-                && last.blend == bindings.blend
-                && last.scissor == bindings.scissor
-            {
-                last.record_offsets.push(start as u32);
-                return;
-            }
+        if let Some(last) = ctx.batches.last_mut()
+            && last.image_slots == bindings.image_slots
+            && last.glyphs == bindings.glyphs
+            && last.layer == bindings.layer
+            && last.lut == bindings.lut
+            && last.blend == bindings.blend
+            && last.scissor == bindings.scissor
+        {
+            last.record_offsets.push(start as u32);
+            return;
         }
         bindings.record_offsets.push(start as u32);
         ctx.batches.push(bindings);
@@ -1834,7 +1882,7 @@ impl DrawPreparer {
                 self.draw_post(ctx, node, assets)?
             } else {
                 let owned_started = Instant::now();
-                self.draw_owned(ctx, id as u64, owner, scene, assets, skip_group == Some(id as u64), "all")?;
+                self.draw_owned(ctx, (id as u64, owner), scene, assets, skip_group == Some(id as u64), "all")?;
                 self.stats.draw_node_ms += owned_started.elapsed().as_secs_f64() * 1000.;
             }
         }
@@ -1864,14 +1912,13 @@ impl DrawPreparer {
         let Some(owner) = owner else {
             return self.draw_node_uncached(ctx, node, scene, assets, in_group, parts);
         };
-        self.draw_owned(ctx, id, owner, scene, assets, in_group, parts)
+        self.draw_owned(ctx, (id, owner), scene, assets, in_group, parts)
     }
-    /// draw_node_parts for a node the scene holds (`owner`), through the node record cache
+    /// draw_node_parts for a node the scene holds (`owner`, by its `id`), through the node record cache
     fn draw_owned(
         &mut self,
         ctx: &mut BuildContext,
-        id: u64,
-        owner: &std::sync::Arc<Value>,
+        (id, owner): (u64, &std::sync::Arc<Value>),
         scene: &SceneStore,
         assets: &AssetStore,
         in_group: bool,
@@ -2073,7 +2120,7 @@ impl DrawPreparer {
             return false;
         }
         let frame = self.frame;
-        if frame % 1024 == 0 {
+        if frame.is_multiple_of(1024) {
             self.layer_misses.retain(|_, (last, _)| *last + 1024 >= frame);
         }
         let entry = self.layer_misses.entry(self.layer_node).or_insert((frame, false));
@@ -2142,58 +2189,58 @@ impl DrawPreparer {
                 None => (node, physical),
             };
             let r = physical.rect;
-            if let Some(uri) = node["image"]["uri"].as_str() {
-                if let Some(asset) = assets.image(uri) {
-                    if !physical.snapped {
-                        self.rotated_image_record(ctx, node, asset, physical, radii);
-                    } else if !node["gradient"].is_object() {
-                        self.snapped_image_records(ctx, node, asset, physical, radii)?;
-                    } else {
-                        let ir = super::images::ImageRect {
-                            x: r.x,
-                            y: r.y,
-                            w: r.w,
-                            h: r.h,
-                            raw: [
-                                physical.raw.x,
-                                physical.raw.y,
-                                physical.raw.w,
-                                physical.raw.h,
-                            ],
-                            snapped: physical.snapped,
+            if let Some(uri) = node["image"]["uri"].as_str()
+                && let Some(asset) = assets.image(uri)
+            {
+                if !physical.snapped {
+                    self.rotated_image_record(ctx, node, asset, physical, radii);
+                } else if !node["gradient"].is_object() {
+                    self.snapped_image_records(ctx, node, asset, physical, radii)?;
+                } else {
+                    let ir = super::images::ImageRect {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                        raw: [
+                            physical.raw.x,
+                            physical.raw.y,
+                            physical.raw.w,
+                            physical.raw.h,
+                        ],
+                        snapped: physical.snapped,
+                    };
+                    if let Some(layer) = super::images::prepare_image(
+                        node,
+                        asset,
+                        ir,
+                        radii,
+                        node_transform(node, ctx.origin, self.scale),
+                        self.scale,
+                        &mut self.image_cache,
+                    ) {
+                        let id = self.upload(
+                            layer.width,
+                            layer.height,
+                            layer.rgba.to_vec(),
+                            TextureFormat::Rgba8,
+                        );
+                        let (tx, ty) = if physical.snapped {
+                            (-ctx.origin[0], -ctx.origin[1])
+                        } else {
+                            (0., 0.)
                         };
-                        if let Some(layer) = super::images::prepare_image(
-                            node,
-                            asset,
-                            ir,
-                            radii,
-                            node_transform(node, ctx.origin, self.scale),
-                            self.scale,
-                            &mut self.image_cache,
-                        ) {
-                            let id = self.upload(
-                                layer.width,
-                                layer.height,
-                                layer.rgba.to_vec(),
-                                TextureFormat::Rgba8,
-                            );
-                            let (tx, ty) = if physical.snapped {
-                                (-ctx.origin[0], -ctx.origin[1])
-                            } else {
-                                (0., 0.)
-                            };
-                            self.image_layer(
-                                ctx,
-                                Rect::new(
-                                    layer.x as f64 + tx,
-                                    layer.y as f64 + ty,
-                                    layer.width as f64,
-                                    layer.height as f64,
-                                ),
-                                id,
-                                clip_rect(node, ctx.origin, self.scale),
-                            );
-                        }
+                        self.image_layer(
+                            ctx,
+                            Rect::new(
+                                layer.x as f64 + tx,
+                                layer.y as f64 + ty,
+                                layer.width as f64,
+                                layer.height as f64,
+                            ),
+                            id,
+                            clip_rect(node, ctx.origin, self.scale),
+                        );
                     }
                 }
             }
@@ -2277,6 +2324,28 @@ impl DrawPreparer {
         let (.., id) = self.cached_layer_with(key, at.x as i32, at.y as i32, width, height, Box::new(raster), probation);
         self.layer(ctx, at, id, clip, 0, &[]);
     }
+    /// The Sky backdrop under everything, texel for pixel: the header's `sky` drawn by ror at the frame's
+    /// size (crate::backdrop). Without its picture the frame keeps its clear colour (the Grey backdrop).
+    fn backdrop(&mut self, ctx: &mut BuildContext, scene: &SceneStore, assets: &AssetStore, width: u32, height: u32) {
+        self.backdrop_pending = false;
+        self.backdrop_error = None;
+        let Some(sky) = scene.header().get("sky").filter(|sky| sky.is_object()) else { return };
+        let before = crate::backdrop::revision();
+        let found = match self.backdrop_wait {
+            Some(timeout) => crate::backdrop::wait(sky, width, height, assets.repo(), timeout),
+            None => crate::backdrop::sky(sky, width, height, assets.repo()),
+        };
+        // (a pending picture's frame is drawn again when the revision moves on)
+        self.backdrop_seen = if matches!(found, crate::backdrop::Sky::Pending) { before } else { crate::backdrop::revision() };
+        match found {
+            crate::backdrop::Sky::Ready(rgba) => {
+                let id = self.upload_shared(width, height, &rgba, TextureClass::Layer);
+                self.layer(ctx, Rect::new(0., 0., f64::from(width), f64::from(height)), id, None, 0, &[]);
+            }
+            crate::backdrop::Sky::Pending => self.backdrop_pending = true,
+            crate::backdrop::Sky::Failed(error) => self.backdrop_error = Some(error),
+        }
+    }
     pub(crate) fn layer(
         &mut self,
         ctx: &mut BuildContext,
@@ -2323,21 +2392,19 @@ impl DrawPreparer {
             self.push(*r)
         }
     }
-    fn text_quad(
-        &mut self,
-        ctx: &mut BuildContext,
-        r: Rect,
-        w: u32,
-        h: u32,
-        id: TextureId,
-        m: Transform,
-        clip: Option<[f64; 4]>,
-        opacity: f64,
-        mode: u8,
-        selection: &[[f64; 4]],
-        hard_edges: bool,
-        straight: bool,
-    ) {
+    fn text_quad(&mut self, ctx: &mut BuildContext, quad: TextLayerQuad) {
+        let TextLayerQuad {
+            rect: r,
+            texture: id,
+            size: [w, h],
+            transform: m,
+            clip,
+            opacity,
+            selection_mode: mode,
+            selection,
+            hard_edges,
+            straight,
+        } = quad;
         let start = self.begin(ctx, transformed_bounds(m, r, 1.), clip, 15);
         self.push([4., 0., 0., 0.]);
         self.push([0., opacity * 255., if hard_edges { 1. } else { 0. }, if straight { 1. } else { 0. }]);
@@ -2493,8 +2560,7 @@ impl DrawPreparer {
     fn rotated_fill(
         &mut self,
         ctx: &mut BuildContext,
-        r: Rect,
-        radii: [f64; 4],
+        (r, radii): (Rect, [f64; 4]),
         m: Transform,
         clip: Option<[f64; 4]>,
         paint: Paint,
@@ -2718,8 +2784,7 @@ impl DrawPreparer {
                 if ring.is_none() {
                     self.rotated_fill(
                         ctx,
-                        fill,
-                        [0.; 4],
+                        (fill, [0.; 4]),
                         m,
                         clip,
                         paint_for(colour, [fb[0], fb[1]], false),
@@ -2735,8 +2800,7 @@ impl DrawPreparer {
                 let ob = transformed_bounds(m, outer, 2.);
                 self.rotated_fill(
                     ctx,
-                    outer,
-                    [0.; 4],
+                    (outer, [0.; 4]),
                     m,
                     clip,
                     paint_for(color(&border["color"], [0.; 3]), [ob[0], ob[1]], false),
@@ -2878,8 +2942,7 @@ impl DrawPreparer {
             }
             self.rotated_fill(
                 ctx,
-                r,
-                radii,
+                (r, radii),
                 m,
                 clip,
                 paint_for(colour, [bounds[0], bounds[1]], false),
@@ -2991,37 +3054,36 @@ impl DrawPreparer {
                         origin,
                         [(crop.x - r.x) as i32, (crop.y - r.y) as i32],
                         [w, h],
-                        colour,
-                        a,
+                        (colour, a),
                     );
                 }
                 let (wu, hu) = (w as usize, h as usize);
                 // A square-cornered fill of a gradient varying along one axis: its pixels are the shaded row
                 // (column) of the field repeated
-                if !radii.iter().any(|v| *v > 0.) {
-                    if let Some(profile) = mesh.as_ref().and_then(|mesh| mesh.profile(crop.bounds())) {
-                        let texel = |value: &[f32]| {
-                            [0, 1, 2, 3].map(|c| gpu8(value[c] as f64 / 255.))
-                        };
-                        let mut bytes = vec![0; wu * hu * 4];
-                        match profile {
-                            super::gradients::Profile::Row(row) => {
-                                let shaded: Vec<u8> = row.chunks_exact(4).flat_map(texel).collect();
-                                for out in bytes.chunks_exact_mut(wu * 4) {
-                                    out.copy_from_slice(&shaded);
-                                }
+                if !radii.iter().any(|v| *v > 0.)
+                    && let Some(profile) = mesh.as_ref().and_then(|mesh| mesh.profile(crop.bounds()))
+                {
+                    let texel = |value: &[f32]| {
+                        [0, 1, 2, 3].map(|c| gpu8(value[c] as f64 / 255.))
+                    };
+                    let mut bytes = vec![0; wu * hu * 4];
+                    match profile {
+                        super::gradients::Profile::Row(row) => {
+                            let shaded: Vec<u8> = row.chunks_exact(4).flat_map(texel).collect();
+                            for out in bytes.chunks_exact_mut(wu * 4) {
+                                out.copy_from_slice(&shaded);
                             }
-                            super::gradients::Profile::Column(column) => {
-                                for (out, value) in bytes.chunks_exact_mut(wu * 4).zip(column.chunks_exact(4)) {
-                                    let pixel = texel(value);
-                                    for target in out.chunks_exact_mut(4) {
-                                        target.copy_from_slice(&pixel);
-                                    }
+                        }
+                        super::gradients::Profile::Column(column) => {
+                            for (out, value) in bytes.chunks_exact_mut(wu * 4).zip(column.chunks_exact(4)) {
+                                let pixel = texel(value);
+                                for target in out.chunks_exact_mut(4) {
+                                    target.copy_from_slice(&pixel);
                                 }
                             }
                         }
-                        return bytes;
                     }
+                    return bytes;
                 }
                 let field = mesh.as_ref().map(|mesh| mesh.field(crop.bounds()));
                 let coverage = if radii.iter().any(|v| *v > 0.) {
@@ -3226,17 +3288,18 @@ impl DrawPreparer {
             } else {
                 self.text_quad(
                     ctx,
-                    qr,
-                    q.width,
-                    q.height,
-                    id,
-                    m,
-                    clip,
-                    q.opacity,
-                    q.selection_mode,
-                    &selection,
-                    true,
-                    q.straight,
+                    TextLayerQuad {
+                        rect: qr,
+                        texture: id,
+                        size: [q.width, q.height],
+                        transform: m,
+                        clip,
+                        opacity: q.opacity,
+                        selection_mode: q.selection_mode,
+                        selection: &selection,
+                        hard_edges: true,
+                        straight: q.straight,
+                    },
                 );
             }
         }
@@ -3283,7 +3346,8 @@ impl DrawPreparer {
                     let blend = if q.straight { BlendMode::Image } else { BlendMode::Premultiplied };
                     self.layer_blend(ctx, qr.translated(m[4], m[5]), id, clip, 0, &[], blend);
                 } else {
-                    self.text_quad(ctx, qr, q.width, q.height, id, m, clip, q.opacity, 0, &[], false, q.straight);
+                    let quad = TextLayerQuad { opacity: q.opacity, straight: q.straight, ..TextLayerQuad::new(qr, id, [q.width, q.height], m, clip) };
+                    self.text_quad(ctx, quad);
                 }
             }
         }
@@ -3502,7 +3566,7 @@ impl DrawPreparer {
             if translation {
                 self.layer(ctx, rect.translated(m[4], m[5]), id, clip, 0, &[]);
             } else {
-                self.text_quad(ctx, rect, width, height, id, m, clip, 1., 0, &[], false, false);
+                self.text_quad(ctx, TextLayerQuad::new(rect, id, [width, height], m, clip));
             }
         }
         Ok(())
@@ -3513,6 +3577,7 @@ impl DrawPreparer {
     ///   frame only. The hole is the frame shrunk by Spread (the total per axis) and moved by Offset; its
     ///   corner radii above 0 shrink by half the smaller spread.
     /// - ShowBehindParent = false: the outer shadow, outside the frame only.
+    ///
     /// The frame cuts with the rounded fill's mask (the distance to the rounded box over its coarse
     /// derivative, sharp frames too, so a pixel beside a corner can hold a little): a pixel is the profile
     /// times the mask's coverage, or times what the mask leaves.
@@ -4360,7 +4425,7 @@ impl DrawPreparer {
                 };
                 if let Some(layer) = super::images::prepare_image(
                     &part,
-                    &source,
+                    source,
                     ir,
                     [0.; 4],
                     node_transform(&part, ctx.origin, self.scale),
@@ -4451,7 +4516,7 @@ pub(crate) fn visible_part(ctx: &BuildContext, r: Rect, t: [f64; 2], clip: Optio
 
 /// A solid (rounded) fill's premultiplied layer: pixels [x0, x0 + w) x [y0, y0 + h) of a `size` rect whose
 /// coverage is corner_coverage_region_limited's (1 without radii), each pixel (colour, gpu8(a / 255 x
-/// coverage)) premultiplied. Coverage is exactly 1 more than the largest radius + 2 px inside every edge
+/// coverage)) premultiplied, `fill` being (colour, a). Coverage is exactly 1 more than the largest radius + 2 px inside every edge
 /// (the signed distance there is below -1.25): those pixels are one repeated value, and the coverage is
 /// computed along the edges only.
 fn solid_fill_pixels(
@@ -4461,8 +4526,7 @@ fn solid_fill_pixels(
     origin: [i32; 2],
     at: [i32; 2],
     extent: [u32; 2],
-    colour: [f64; 3],
-    a: u8,
+    (colour, a): ([f64; 3], u8),
 ) -> Vec<u8> {
     let rgb = colour.map(quantize);
     let pixel = |coverage: f64| {
@@ -4723,10 +4787,10 @@ fn exact_shadow_boxes(scene: &SceneStore, scale: f64) -> HashMap<(u64, usize), [
                 if let Some(node) = crate::scene::node_id(&entry["group"]).and_then(|id| scene.node(id)) {
                     visit(node, true);
                 }
-            } else if let Some(id) = entry.as_i64().filter(|id| *id > 0) {
-                if let Some(node) = scene.node(id as u64) {
-                    visit(node, false);
-                }
+            } else if let Some(id) = entry.as_i64().filter(|id| *id > 0)
+                && let Some(node) = scene.node(id as u64)
+            {
+                visit(node, false);
             }
         }
     }

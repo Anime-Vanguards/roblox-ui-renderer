@@ -14,6 +14,30 @@ pub struct Viewport {
     pub glyph_scale: f64,
 }
 
+impl Viewport {
+    /// A scene header's `viewport` (its defaults where a field is missing or not a positive number)
+    pub fn of(v: Option<&Value>) -> Viewport {
+        let d = Viewport::default();
+        let positive = |key: &str, fallback: f64| {
+            v.and_then(|v| v.get(key))
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite() && *n > 0.0)
+                .unwrap_or(fallback)
+        };
+        let scale = positive("scale", d.scale);
+        Viewport {
+            width: positive("width", d.width),
+            height: positive("height", d.height),
+            scale,
+            glyph_scale: positive("glyphScale", scale),
+        }
+    }
+    /// The frame's size in device pixels, as the renderer draws it
+    pub fn device_size(&self) -> (u32, u32) {
+        ((self.width * self.scale).round().max(1.) as u32, (self.height * self.scale).round().max(1.) as u32)
+    }
+}
+
 impl Default for Viewport {
     fn default() -> Self {
         Self {
@@ -75,10 +99,10 @@ fn retire(values: Vec<Value>) {
             .ok()
             .map(|_| Mutex::new(sender))
     });
-    if let Some(sender) = sender {
-        if let Ok(sender) = sender.lock() {
-            let _ = sender.send(values);
-        }
+    if let Some(sender) = sender
+        && let Ok(sender) = sender.lock()
+    {
+        let _ = sender.send(values);
     }
 }
 
@@ -145,21 +169,7 @@ impl SceneStore {
         &self.fonts
     }
     pub fn viewport(&self) -> Viewport {
-        let d = Viewport::default();
-        let v = self.header.get("viewport");
-        let positive = |key: &str, fallback: f64| {
-            v.and_then(|v| v.get(key))
-                .and_then(Value::as_f64)
-                .filter(|n| n.is_finite() && *n > 0.0)
-                .unwrap_or(fallback)
-        };
-        let scale = positive("scale", d.scale);
-        Viewport {
-            width: positive("width", d.width),
-            height: positive("height", d.height),
-            scale,
-            glyph_scale: positive("glyphScale", scale),
-        }
+        Viewport::of(self.header.get("viewport"))
     }
 
     /// Accepts direct full scenes, `{scene: ...}`, and ready/frame delta replies.
@@ -320,10 +330,10 @@ impl SceneStore {
             if !self.nodes.contains_key(&id) {
                 Arc::make_mut(&mut self.order).push(id);
             }
-            if let Some(old) = Arc::make_mut(&mut self.nodes).insert(id, Arc::new(node.into_owned())) {
-                if let Ok(value) = Arc::try_unwrap(old) {
-                    retired.push(value);
-                }
+            if let Some(old) = Arc::make_mut(&mut self.nodes).insert(id, Arc::new(node.into_owned()))
+                && let Ok(value) = Arc::try_unwrap(old)
+            {
+                retired.push(value);
             }
             outcome.changed_nodes.push(id);
         }
@@ -337,11 +347,11 @@ impl SceneStore {
             Arc::make_mut(&mut self.order).retain(|id| self.nodes.contains_key(id));
         }
         for (key, destination) in [("layers", &mut self.layers), ("fonts", &mut self.fonts)] {
-            if let Some(value) = object.get(key) {
-                if destination.as_ref() != value {
-                    *destination = Arc::new(value.clone());
-                    outcome.metadata_changed = true;
-                }
+            if let Some(value) = object.get(key)
+                && destination.as_ref() != value
+            {
+                *destination = Arc::new(value.clone());
+                outcome.metadata_changed = true;
             }
         }
         if let Some(images) = object.get("images") {

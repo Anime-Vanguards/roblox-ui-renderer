@@ -7,6 +7,8 @@ use serde_json::Value;
 #[cfg(feature = "desktop")]
 pub mod app;
 pub mod assets;
+/// The Sky backdrop: the sky a Roblox client shows behind its GUI, drawn by ror (`--background sky`)
+pub mod backdrop;
 #[cfg(feature = "native")]
 pub mod catalog;
 /// `rur cost` (`rur-native cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
@@ -193,7 +195,8 @@ pub struct NativeOptions {
 }
 
 /// How the desktop storybook runs a story, as `rur render`'s options give it: Studio's edit viewport or a playing client
-/// (Roblox's top bar and player list drawn over the story), the client's input device, and the top bar's inset in play
+/// (Roblox's top bar and player list drawn over the story), the client's input device, and the top bar's inset and the
+/// backdrop in play
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoryDevice {
     pub play: bool,
@@ -201,11 +204,13 @@ pub struct StoryDevice {
     pub input: &'static str,
     /// The top bar's height in play (`--topbar-inset`; a 0.747 client's is 58, 0 shows a client without it)
     pub inset: u32,
+    /// The backdrop in play: the sky a client shows behind its GUI (`--background sky`), else the storybook's grey
+    pub sky: bool,
 }
 
 impl Default for StoryDevice {
     fn default() -> Self {
-        StoryDevice { play: false, input: "desktop", inset: 58 }
+        StoryDevice { play: false, input: "desktop", inset: 58, sky: false }
     }
 }
 
@@ -223,6 +228,12 @@ impl StoryDevice {
             arguments.extend(["--topbar-inset".into(), self.inset.to_string()]);
         }
         arguments
+    }
+
+    /// The story's options of the device (`--background sky`): read where the story is mounted, so one preloaded
+    /// engine serves either backdrop
+    pub fn story_arguments(&self) -> Vec<String> {
+        if self.play && self.sky { vec!["--background".into(), "sky".into()] } else { Vec::new() }
     }
 }
 

@@ -23,6 +23,7 @@ pub mod order;
 pub mod path2d_layout;
 pub mod roster;
 pub mod session;
+pub mod sky;
 pub mod story;
 pub mod styled;
 pub mod text;
@@ -161,8 +162,7 @@ const BUNDLE_SCHEMA_VERSION: u32 = 1;
 #[cfg(feature = "native")]
 fn manifest_path(av: &Path) -> Option<PathBuf> {
     // The manifest module RUR_BUNDLE_MANIFEST names (relative to the project); without it the catalog is asked every time
-    let manifest = std::env::var_os("RUR_BUNDLE_MANIFEST").map(|file| av.join(file));
-    manifest
+    std::env::var_os("RUR_BUNDLE_MANIFEST").map(|file| av.join(file))
 }
 
 #[cfg(feature = "native")]
@@ -221,7 +221,7 @@ impl WorkerBundles {
             if set.insert(target.clone()) {
                 break FlightGuard { state: flight, target: target.clone() };
             }
-            set = flight.1.wait(set).unwrap_or_else(|poisoned| poisoned.into_inner());
+            drop(flight.1.wait(set).unwrap_or_else(|poisoned| poisoned.into_inner()));
         };
 
         if is_valid_rbxm(&target) {
@@ -291,7 +291,7 @@ impl WorkerBundles {
                 guard.in_flight.insert(key.clone());
                 break InFlightGuard { state: cache, key: key.clone() };
             }
-            guard = cache.1.wait(guard).unwrap_or_else(|poisoned| poisoned.into_inner());
+            drop(cache.1.wait(guard).unwrap_or_else(|poisoned| poisoned.into_inner()));
         };
 
         if let Some(keys) = read_catalog_cache(&cache_file, CATALOG_SCHEMA_VERSION, &digest) {

@@ -139,6 +139,8 @@ pub struct Session {
     background: [f64; 3],
     /// `--background transparent`: the scene has no background, so frames keep the UI's own alpha
     pub transparent: bool,
+    /// `--background sky`: the header carries the sky's descriptor (sky.rs), drawn under the scene
+    pub sky: bool,
     stepper: Stepper,
     /// Anything that can change the picture marks the scene dirty; clean frames skip layout + export
     dirty: Rc<Cell<bool>>,
@@ -196,6 +198,7 @@ impl Session {
             story,
             background,
             transparent: false,
+            sky: false,
             dirty,
             cache: super::export::retained::Retained::new(engine),
             sent_header: None,
@@ -230,6 +233,9 @@ impl Session {
         let mut extra = Map::new();
         let background = if self.transparent { Json::Null } else { Json::Array(self.background.iter().map(|v| super::export::number(*v)).collect()) };
         extra.insert("background".into(), background);
+        if self.sky {
+            extra.insert("sky".into(), super::sky::descriptor(&self.engine));
+        }
         // Where a mount that still yields waits (the storybook shows it with crate::hints::waiting_hint)
         if status == "yielded"
             && let Some(at) = &self.story.waiting_at

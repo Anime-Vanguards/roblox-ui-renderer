@@ -15,7 +15,7 @@ mod scene_draw;
 pub mod text;
 mod tiles;
 pub mod trig;
-pub use scene_draw::{DrawError, DrawPreparer, DrawStats, LAYER_CACHE_MISMATCHES, LAYER_CACHE_VERIFIED};
+pub use scene_draw::{BACKDROP_WAIT, DrawError, DrawPreparer, DrawStats, LAYER_CACHE_MISMATCHES, LAYER_CACHE_VERIFIED};
 
 /// Drops `value` on a background thread: releasing a superseded scene (a scroll frame's moved nodes,
 /// thousands of small allocations) costs about as much as building it. Inline when no thread starts.

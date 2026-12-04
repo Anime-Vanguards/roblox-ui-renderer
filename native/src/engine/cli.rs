@@ -6,7 +6,7 @@
 //!       [--module <file>] [--story <file>] [--model <file.rbxm|.rbxmx|.rbx>] [--roots "<dir>;<dir>"]
 //!       [--project <dir>] [--place <name>] (the engine's launch options)
 //!       [--viewport WxH] [--scale S] [--time T] [--mode edit|play] [--player Name] [--place-id N]
-//!       [--camera WxH] [--margin M] [--background R,G,B|transparent] [--rotation-clipping enabled|disabled]
+//!       [--camera WxH] [--margin M] [--background R,G,B|transparent|sky] [--rotation-clipping enabled|disabled]
 //!       [--controls <json|file>] [--actions <json|file>] [--snapshot <file.rbxm>]...
 //!       [--snapshot-dir <dir>] [--no-snapshots] [--session 1] [--verbose] [--repo <dir>]
 //!       [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
@@ -81,6 +81,9 @@ pub struct Args {
     /// `--background transparent`: the scene has no background, so render.png keeps the UI's own
     /// coverage as alpha (ror draws SurfaceGuis and BillboardGuis from such renders)
     pub transparent: bool,
+    /// `--background sky`: the sky a Roblox client shows behind its GUI (the place's Lighting and Sky,
+    /// Roblox's default sky without one), drawn by ror under the scene (engine/sky.rs, backdrop.rs)
+    pub sky: bool,
     pub dump_scene: Option<String>,
     /// Writes the source files the run required ({"files": [...]}; `rur compare` keys Studio captures on them)
     pub dependencies: Option<String>,
@@ -211,10 +214,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 let text = need()?;
                 if text == "transparent" || text == "none" {
                     result.transparent = true;
+                    result.sky = false;
                     result.background = None;
+                } else if text == "sky" {
+                    result.sky = true;
+                    result.transparent = false;
                 } else if let Some(background) = parse_background(&text) {
                     result.background = Some(background);
                     result.transparent = false;
+                    result.sky = false;
                 }
             }
             "--test-hooks" => result.test_hooks = need()? != "0",
@@ -1067,6 +1075,7 @@ impl Host {
         let (mounted, exec_start) = mount_and_run(&self.lua, &self.engine, &project, args, source.as_ref(), self.target)?;
         let mut session = super::session::Session::new(&self.engine, project, mounted, self.background, true);
         session.transparent = self.transparent;
+        session.sky = args.sky;
         session.keep_output = true;
         session.run_time = exec_start.elapsed().as_secs_f64();
         let ready = session.ready(&self.lua).map_err(|e| e.to_string())?;
@@ -1100,6 +1109,7 @@ fn render(
         // Live preview: keep running and answer frame / control / scene commands (session.rs)
         let mut session = super::session::Session::new(engine, project, mounted, background, false);
         session.transparent = args.transparent;
+        session.sky = args.sky;
         session.run_time = exec_start.elapsed().as_secs_f64();
         crate::luau_profile::mark_frames();
         match mode {
@@ -1616,6 +1626,7 @@ pub fn startup_key(args: &Args) -> String {
     startup.controls = None;
     startup.background = None;
     startup.transparent = false;
+    startup.sky = false;
     startup.dump_scene = None;
     startup.dependencies = None;
     startup.session = false;
@@ -2187,6 +2198,7 @@ fn run_sequence(
     let background = args.background.unwrap_or([0.18, 0.18, 0.18]);
     let mut session = super::session::Session::new(engine, project, mounted, background, true);
     session.transparent = args.transparent;
+    session.sky = args.sky;
     session.run_time = run_started.elapsed().as_secs_f64();
     let ready = session.ready(lua).map_err(lua_error)?;
     let layout_0 = super::layout::stats_snapshot(engine).delta_since(&layout_start);
@@ -2429,6 +2441,9 @@ fn scene_output_core(
     // A transparent run's scene has none: the frame is cleared to alpha 0 (render/scene_draw.rs)
     let background = if args.transparent { Json::Null } else { Json::Array(background.iter().map(|v| export::number(*v)).collect()) };
     extra.insert("background".into(), background);
+    if args.sky {
+        extra.insert("sky".into(), super::sky::descriptor(engine));
+    }
     extra.insert("status".into(), json!(status));
     if let Some(failure) = failure {
         extra.insert("failure".into(), json!(failure));
@@ -2937,6 +2952,52 @@ mod background_tests {
         assert!(!colour.transparent && colour.background.is_some());
         assert_eq!(run_once(&colour).unwrap().scene["background"].as_array().map(Vec::len), Some(3));
         assert_eq!(startup_key(&transparent), startup_key(&colour));
+    }
+
+    /// `--background sky` carries the sky's descriptor (sky.rs): the place's Lighting with every property Studio saves
+    /// (ClockTime left out: ror reads it before TimeOfDay, and ree keeps the time in TimeOfDay) and what is under it, seen
+    /// from a new Camera; ror reads its instances as a ViewportFrame snapshot's. A Grey (colour) run's scene has no `sky`:
+    /// it costs nothing new. The backdrop is the run's own option: both runs share a preloaded VM.
+    #[test]
+    fn a_sky_background_carries_the_place_s_lighting() {
+        let repo = crate::engine::default_repo();
+        let args = |extra: &[&str]| {
+            let mut argv: Vec<String> = vec![
+                "--repo".into(), repo.to_string_lossy().into_owned(),
+                "--roots".into(), repo.join("tools/tests/oracle-root").to_string_lossy().into_owned(),
+                "--fixture".into(), repo.join("fixtures/corners.luau").to_string_lossy().into_owned(),
+                "--viewport".into(), "400x300".into(), "--time".into(), "0".into(), "--no-snapshots".into(),
+            ];
+            argv.extend(extra.iter().map(|arg| arg.to_string()));
+            parse(&argv).unwrap()
+        };
+        let sky = args(&["--background", "sky", "--instance", "Lighting/Sky=Sky"]);
+        assert!(sky.sky && !sky.transparent);
+        let scene = run_once(&sky).unwrap().scene;
+        let descriptor = &scene["sky"];
+        assert_eq!(descriptor["version"], super::super::sky::VERSION);
+        assert_eq!(descriptor["camera"], super::super::sky::default_camera());
+        let instances = descriptor["instances"].as_array().unwrap();
+        let lighting = instances.iter().find(|instance| instance["class"] == "Lighting").expect("Lighting");
+        assert_eq!(lighting["parent"], 0);
+        for name in ["TimeOfDay", "Ambient", "OutdoorAmbient", "Brightness", "GeographicLatitude", "EnvironmentSpecularScale"] {
+            assert!(lighting["properties"].get(name).is_some(), "Lighting.{name}: {lighting}");
+        }
+        assert!(lighting["properties"].get("ClockTime").is_none(), "{lighting}");
+        let own = instances.iter().find(|instance| instance["class"] == "Sky").expect("the place's Sky");
+        assert_eq!(own["parent"], lighting["id"]);
+        assert!(own["properties"].get("SkyboxBk").is_some() && own["properties"].get("StarCount").is_some(), "{own}");
+        #[cfg(feature = "desktop")]
+        for instance in instances {
+            serde_json::from_value::<ror::viewport::Instance>(instance.clone()).unwrap_or_else(|error| panic!("{error}: {instance}"));
+        }
+        // the sky alone tells a backdrop from another (the Grey fill stays the frame's clear colour)
+        let grey = args(&["--background", "51,102,153"]);
+        assert!(!grey.sky);
+        assert!(run_once(&grey).unwrap().scene.get("sky").is_none());
+        let plain_sky = args(&["--background", "sky"]);
+        assert_eq!(startup_key(&plain_sky), startup_key(&grey));
+        assert!(args(&["--background", "sky", "--background", "transparent"]).transparent);
     }
 }
 

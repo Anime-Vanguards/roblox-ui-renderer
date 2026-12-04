@@ -224,6 +224,8 @@ impl RuntimeOptions {
         if let Some(controls) = self.controls_json() {
             args.extend(["--controls".into(), controls]);
         }
+        // (the backdrop: `--background sky` in play)
+        args.extend(self.device.story_arguments());
         args
     }
 
@@ -325,7 +327,7 @@ pub enum RuntimeEvent {
 
 enum Request {
     Command(u64, Value),
-    Begin(u64, RuntimeOptions),
+    Begin(u64, Box<RuntimeOptions>),
     Stop,
 }
 
@@ -414,7 +416,7 @@ impl RuntimeWorker {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.busy.store(generation, Ordering::Release);
         self.requests
-            .send(Request::Begin(generation, options))
+            .send(Request::Begin(generation, Box::new(options)))
             .map_err(|_| "runtime is stopped".into())
     }
 
@@ -496,10 +498,9 @@ impl Drop for RuntimeWorker {
             .thread
             .as_ref()
             .is_some_and(|thread| thread.is_finished())
+            && let Some(thread) = self.thread.take()
         {
-            if let Some(thread) = self.thread.take() {
-                let _ = thread.join();
-            }
+            let _ = thread.join();
         }
     }
 }
@@ -604,7 +605,7 @@ fn run_engine_worker(
         let (id, options) = match next.take() {
             Some(pending) => pending,
             None => match receiver.blocking_recv() {
-                Some(Request::Begin(id, options)) => (id, options),
+                Some(Request::Begin(id, options)) => (id, *options),
                 Some(Request::Command(id, _)) => {
                     let _ = replies.send((id, RuntimeEvent::Error("no mounted story; select a story first".into())));
                     continue;
@@ -679,7 +680,7 @@ fn run_engine_worker(
                 }
                 Some(Request::Command(..)) => continue,
                 Some(Request::Begin(next_id, next_options)) => {
-                    next = Some((next_id, next_options));
+                    next = Some((next_id, *next_options));
                     break;
                 }
                 _ => return,

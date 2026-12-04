@@ -523,6 +523,12 @@ impl NativeApp {
                     if pending > 0 {
                         ui.label(theme::weak(format!("{pending} assets loading")));
                     }
+                    if self.preparer.backdrop_pending {
+                        ui.label(theme::weak("Drawing the sky"));
+                    }
+                    if let Some(error) = &self.preparer.backdrop_error {
+                        ui.add(egui::Label::new(RichText::new("The sky could not be drawn").color(theme::ERROR)).truncate()).on_hover_text(error);
+                    }
                     // (what the story draws without: a StyleLink that styles nothing, images that did not load; each with why)
                     if let Some(first) = self.style_links.first() {
                         let more = self.style_links.len() - 1;

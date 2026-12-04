@@ -1,8 +1,9 @@
 //! The Device control: how the story runs (Edit or Play, beside it in the top bar: Studio's edit viewport or a playing
-//! client, whose top bar and player list are drawn over the story; the input device; the top bar's inset) and at what
-//! screen size, each applied at once by opening the story again with the same controls. The preview is then what
-//! `rur render` draws with the same options (`--mode`, `--device`, `--topbar-inset`, `--viewport`, `--scale`; in play there
-//! is no canvas around the screen, as render has none).
+//! client, whose top bar and player list are drawn over the story; the input device; in Play, the top bar's inset and the
+//! backdrop behind the GUI, grey or the sky a client shows) and at what screen size, each applied at once by opening the
+//! story again with the same controls. The preview is then what `rur render` draws with the same options (`--mode`,
+//! `--device`, `--topbar-inset`, `--background sky`, `--viewport`, `--scale`; in play there is no canvas around the
+//! screen, as render has none).
 
 use egui::Vec2;
 use serde_json::Value;
@@ -62,12 +63,13 @@ impl NativeApp {
         }
     }
 
-    /// The Device button and its popover: the input device, Roblox's top bar in Play, the screens, and a size of one's own
+    /// The Device button and its popover: the input device, Roblox's top bar and the backdrop in Play, the screens, and a
+    /// size of one's own
     pub(super) fn device_control(&mut self, ui: &mut egui::Ui) {
         let id = egui::Id::new("device-popover");
         let open = egui::Popup::is_id_open(ui.ctx(), id);
         let (icon, label) = self.device_label();
-        let response = theme::tip(theme::icon_label_button(ui, icon, &label, true, open), "Device", None, "The screen the story runs on, its input, and Roblox's top bar");
+        let response = theme::tip(theme::icon_label_button(ui, icon, &label, true, open), "Device", None, "The screen the story runs on, its input, and in Play Roblox's top bar and the backdrop behind the GUI");
         egui::Popup::from_toggle_button_response(&response)
             .id(id)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -81,7 +83,7 @@ impl NativeApp {
                     let width = ui.available_width();
                     apply |= theme::segmented(ui, &mut device.input, &INPUTS, width);
                 });
-                // (Roblox's top bar is a playing client's: its inset is a setting only in Play)
+                // (Roblox's top bar and the sky behind the GUI are a playing client's: settings only in Play)
                 if device.play {
                     setting(ui, "Top bar inset", |ui| {
                         let response = ui
@@ -93,6 +95,12 @@ impl NativeApp {
                             self.inset_edited = false;
                             apply = true;
                         }
+                    });
+                    setting(ui, "Backdrop", |ui| {
+                        let width = ui.available_width();
+                        let row = ui.scope(|ui| theme::segmented(ui, &mut device.sky, &[(false, "Grey"), (true, "Sky")], width));
+                        apply |= row.inner;
+                        row.response.on_hover_text("Behind the GUI: the storybook's grey, or the sky a client shows (the place's Lighting and Sky, Roblox's default sky without one)");
                     });
                 }
                 if device != self.options.device {
@@ -114,7 +122,7 @@ impl NativeApp {
                     self.options.scale = screen.scale;
                     self.options.device.input = screen.input;
                     apply = true;
-                    // (a screen picked, the popover closes on the story it shows; the input and inset keep it open)
+                    // (a screen picked, the popover closes on the story it shows; the input, inset and backdrop keep it open)
                     ui.close();
                 }
                 // A size of one's own, folded away unless it is the size in use
@@ -161,8 +169,8 @@ impl NativeApp {
     }
 
     /// A test script's `device` step (capture.rs): `{"mode": "edit" | "play", "input": "desktop" | "touch" | "gamepad",
-    /// "inset": px, "screen": "<a preset's name>", "viewport": [w, h], "scale": s}`, each optional, applied as the control
-    /// applies them
+    /// "inset": px, "backdrop": "grey" | "sky", "screen": "<a preset's name>", "viewport": [w, h], "scale": s}`, each
+    /// optional, applied as the control applies them
     pub(super) fn device_step(&mut self, step: &Value) {
         let mut device: StoryDevice = self.options.device.clone();
         if let Some(screen) = step["screen"].as_str() {
@@ -184,6 +192,9 @@ impl NativeApp {
         if let Some(inset) = step["inset"].as_u64() {
             device.inset = inset as u32;
         }
+        if let Some(backdrop) = step["backdrop"].as_str() {
+            device.sky = backdrop == "sky";
+        }
         if let Some([width, height]) = step["viewport"].as_array().map(|size| [size[0].as_u64(), size[1].as_u64()]) {
             self.options.viewport = [width.unwrap_or(1200) as u32, height.unwrap_or(900) as u32];
         }
@@ -203,11 +214,17 @@ mod tests {
     /// and the top bar's inset only in play and only when it is not a client's 58
     #[test]
     fn a_device_runs_the_story_with_render_s_options() {
-        let device = |play, input, inset| StoryDevice { play, input, inset }.arguments();
+        let device = |play, input, inset| StoryDevice { play, input, inset, sky: false }.arguments();
         assert!(device(false, "desktop", 58).is_empty());
         assert_eq!(device(true, "desktop", 58), ["--mode", "play"]);
         assert_eq!(device(true, "touch", 0), ["--mode", "play", "--device", "touch", "--topbar-inset", "0"]);
         assert_eq!(device(false, "gamepad", 30), ["--device", "gamepad"]);
+        // The Sky backdrop is the story's `--background sky`, in play only (a preloaded engine serves both backdrops)
+        let backdrop = |play, sky| StoryDevice { play, sky, ..Default::default() };
+        assert_eq!(backdrop(true, true).story_arguments(), ["--background", "sky"]);
+        assert_eq!(backdrop(true, true).arguments(), backdrop(true, false).arguments());
+        assert!(backdrop(true, false).story_arguments().is_empty());
+        assert!(backdrop(false, true).story_arguments().is_empty());
         // Every preset fits a GPU's smallest texture limit (8192) with the edit canvas around it
         for screen in &SCREENS {
             assert!(screen.viewport.iter().all(|side| ((*side + 96) as f64 * screen.scale) <= 8192.0), "{}", screen.name);

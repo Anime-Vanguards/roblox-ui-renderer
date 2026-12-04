@@ -27,6 +27,12 @@ use crate::{
 
 const ASSET_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// What [`StoryRenderer::write_outputs`] hands back: the result, the scene, its images and the run's (frames, seconds,
+/// frames per second)
+type Outputs = (Value, Value, Map<String, Value>, (u64, f64, f64));
+/// A line [`problem_lines`] finds to print, with the crate::term function that prints it
+type ProblemLine = (fn(&str), String);
+
 /// What a render writes besides the scene.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RenderOptions {
@@ -163,7 +169,7 @@ impl StoryRenderer {
         let mut frame = first(&frames)?;
         for _ in 0..3 {
             let diagnostics = &frame.reply["diagnostics"];
-            if options.offline || !diagnostics["missingFontAssets"].as_array().is_some_and(|fonts| !fonts.is_empty()) {
+            if options.offline || diagnostics["missingFontAssets"].as_array().is_none_or(|fonts| fonts.is_empty()) {
                 break;
             }
             if !self.resolver.fetch_fonts(diagnostics).unwrap_or(false) {
@@ -235,7 +241,7 @@ impl StoryRenderer {
         write_files: bool,
         first: impl FnOnce(&Args) -> Result<SceneOutput, String>,
         mut fonts_changed: impl FnMut(),
-    ) -> Result<(Value, Value, Map<String, Value>, (u64, f64, f64))> {
+    ) -> Result<Outputs> {
         if write_files {
             std::fs::create_dir_all(out).with_context(|| format!("Creating {}", out.display()))?;
         }
@@ -268,7 +274,7 @@ impl StoryRenderer {
                 break;
             }
             let diagnostics = &output.scene["diagnostics"];
-            if !diagnostics["missingFontAssets"].as_array().is_some_and(|fonts| !fonts.is_empty()) {
+            if diagnostics["missingFontAssets"].as_array().is_none_or(|fonts| fonts.is_empty()) {
                 break;
             }
             if !self.resolver.fetch_fonts(diagnostics).unwrap_or(false) {
@@ -300,6 +306,8 @@ impl StoryRenderer {
                 };
                 Ok((atlas, images?))
             })?;
+            let mut images = images;
+            self.sky_failure(&output.scene, &mut images);
             let manifest = json!({"images": images, "atlas": atlas, "reference": null});
             std::fs::write(out.join("manifest.json"), pretty(&manifest))?;
             let Value::Object(mut manifest) = manifest else { unreachable!() };
@@ -309,7 +317,8 @@ impl StoryRenderer {
             };
             (manifest.remove("atlas"), images)
         } else {
-            let images = self.resolve_images(&output.scene);
+            let mut images = self.resolve_images(&output.scene);
+            self.sky_failure(&output.scene, &mut images);
             let atlas = page.as_ref().map(crate::glyphs::Atlas::manifest);
             (atlas, images)
         };
@@ -318,6 +327,16 @@ impl StoryRenderer {
         let atlas = page.and_then(|page| Some((atlas_value?, page)));
         self.written = Some((out.to_path_buf(), crate::assets::SavedManifest { images: images.clone(), atlas }));
         Ok((result, output.scene, images, (output.frames, output.seconds, output.fps)))
+    }
+
+    /// A Sky backdrop (`--background sky`, crate::backdrop) drawn for the frame before it is drawn; one that
+    /// could not be is reported with the images, as missingImages' `rur-sky://<digest>: <why>`
+    fn sky_failure(&self, scene: &Value, images: &mut Map<String, Value>) {
+        let Some(sky) = scene.get("sky").filter(|sky| sky.is_object()) else { return };
+        let (width, height) = crate::scene::Viewport::of(scene.get("viewport")).device_size();
+        if let crate::backdrop::Sky::Failed(error) = crate::backdrop::wait(sky, width, height, &self.repo, crate::render::BACKDROP_WAIT) {
+            images.insert(crate::backdrop::uri(sky), json!({"error": error}));
+        }
     }
 
     /// Resolves the scene's images without writing or linking files into `out`, returning absolute
@@ -763,8 +782,8 @@ fn print_result(result: &Value) {
 
 /// What to print for a scene whose story failed or still waits: the failure (an error), or where the mount waits (a
 /// warning), and the hint (crate::hints) unless one of the `printed` lines already said it
-fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec<(fn(&str), String)> {
-    let mut lines: Vec<(fn(&str), String)> = Vec::new();
+fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec<ProblemLine> {
+    let mut lines: Vec<ProblemLine> = Vec::new();
     let output = scene.pointer("/diagnostics/output").and_then(Value::as_array).cloned().unwrap_or_default();
     let script_errors: Vec<&str> = output.iter().filter(|entry| entry["kind"] == "error").filter_map(|entry| entry["message"].as_str()).collect();
     if let Some(failure) = scene["failure"].as_str() {
@@ -788,10 +807,10 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
             .map_or_else(|| "the story's require".to_string(), |frame| crate::hints::story_frame(frame, story));
         lines.push((crate::term::warning, format!("the story's mount is still waiting, at {at}")));
     }
-    if let Some(hint) = scene.pointer("/diagnostics/hint").and_then(Value::as_str) {
-        if !printed.iter().any(|line| line.strip_prefix("rur: ") == Some(hint)) {
-            lines.push((crate::term::hint, hint.to_string()));
-        }
+    if let Some(hint) = scene.pointer("/diagnostics/hint").and_then(Value::as_str)
+        && !printed.iter().any(|line| line.strip_prefix("rur: ") == Some(hint))
+    {
+        lines.push((crate::term::hint, hint.to_string()));
     }
     lines
 }
