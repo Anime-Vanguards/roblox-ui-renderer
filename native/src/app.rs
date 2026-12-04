@@ -11,12 +11,16 @@ use serde_json::{Value, json};
 mod capture;
 mod device;
 mod host;
+// (pub(crate) as theme is: its widgets take an Icon)
+pub(crate) mod icons;
 mod inspector;
 mod output;
 mod panels;
+mod panes;
 pub(crate) mod theme;
 mod viewport_resize;
 use capture::Capture;
+use panes::{Layout, Pane};
 use viewport_resize::ViewportResize;
 
 use crate::{
@@ -139,9 +143,7 @@ fn run_window(
         Box::new(move |context| {
             let mut app = NativeApp::new(context, options, restart)?;
             if let Some(restore) = restore {
-                app.fit = restore.fit;
-                app.show_profiler = restore.show_profiler;
-                app.output.open = restore.show_output;
+                app.apply_layout(restore.layout);
             }
             Ok(Box::new(app))
         }),
@@ -175,11 +177,31 @@ pub struct NativeApp {
     clipboard_echo: Option<String>,
     pending_events: Vec<Value>,
     controls: Vec<Value>,
-    profiler: Profiler,
-    show_profiler: bool,
+    /// Whether the open story has controls (its ready reply's), kept while it opens again so the controls pane doesn't
+    /// close and open around each reload
+    story_controls: bool,
+    /// The profiler, which exists only while it records (profiling(): its pane is open, or a `--actions` replay runs).
+    /// Closed, there is none to feed or draw, and its history is let go.
+    profiler: Option<Profiler>,
+    /// Whether profiling is paused (Ctrl+P, or the profiler's own Pause): the profiler and the MicroProfiler both stop
+    profile_paused: bool,
     micro: crate::microprofiler_ui::MicroProfilerView,
-    show_micro: bool,
     micro_frames: u64,
+    /// The panes open, their sizes and Fit (panes.rs)
+    layout: Layout,
+    /// Where the layout is kept and what was last written there (None in a test capture: the defaults, nothing saved)
+    saved_layout: Option<(PathBuf, Layout)>,
+    /// The story list's field to open a story file by its path (the folder icon), and whether it is to take the keyboard
+    open_file: bool,
+    open_file_focus: bool,
+    /// The text caret the preview shows, for the scene revision it was found in (the IME is placed at it)
+    caret: Option<(u64, Option<Value>)>,
+    /// A test capture's icon sheet (`icons` step: the media of every icon)
+    icon_sheet: bool,
+    /// The story list's row of the open story, for the story and the list's rows it was found in
+    open_row: Option<(Option<PathBuf>, Option<usize>)>,
+    /// What the right panel showed last (the inspector, the controls, the profiler), kept while it slides shut
+    side_sections: [bool; 3],
     /// The top bar's two parts' widths in the last frame: its settings (left) and actions (right)
     bar_widths: [f32; 2],
     /// What the story list heads each folder with, for the catalog's revision (panels.rs category_labels)
@@ -192,11 +214,10 @@ pub struct NativeApp {
     inset_edited: bool,
     /// The element inspector (Inspect, off by default)
     inspector: inspector::Inspector,
-    /// The output panel (View > Output or F9, closed by default)
+    /// The output panel (the Output pane, Ctrl+4 or F9; closed by default)
     output: output::Output,
     /// The host channel with the program that started the storybook (`--host`; host.rs)
     host: Option<host::Host>,
-    fit: bool,
     paused: bool,
     loading: bool,
     dirty: bool,
@@ -240,6 +261,8 @@ pub struct NativeApp {
     replay: Option<DesktopReplay>,
     /// Test captures of the window's own frames (RUR_TEST_SCREENSHOT, RUR_TEST_UI, RUR_TEST_RECORD: capture.rs)
     capture: Option<Capture>,
+    /// RUR_TEST_FRAMES: the app's own time per frame (capture.rs)
+    frame_log: Option<capture::FrameLog>,
     /// Replies taken while a test script's fixed clock waits for the story's frame (the lockstep), applied first
     held: std::collections::VecDeque<RuntimeEvent>,
 }
@@ -289,12 +312,32 @@ fn trace_path(dir: &std::path::Path) -> PathBuf {
     path
 }
 
+/// Makes the profiler when it is `wanted` (paused as profiling is), or lets it go; true when it was made or let go
+fn sync_profiler(profiler: &mut Option<Profiler>, wanted: bool, paused: bool) -> bool {
+    if profiler.is_some() == wanted {
+        return false;
+    }
+    *profiler = wanted.then(|| {
+        let mut profiler = Profiler::default();
+        profiler.set_paused(paused);
+        profiler
+    });
+    true
+}
+
+/// What an update measured, for the profiler's frame (NativeApp::record_profile)
+struct ProfileTimes {
+    frame_interval: f64,
+    draw_ms: f64,
+    panels_ms: f64,
+    callback_cpu_ms: Option<f64>,
+    control_latency: Option<f64>,
+}
+
 /// What a new app window restores after the GPU device was lost
 pub struct Restart {
     options: NativeOptions,
-    fit: bool,
-    show_profiler: bool,
-    show_output: bool,
+    layout: Layout,
     window: Option<egui::Rect>,
 }
 
@@ -321,13 +364,15 @@ impl NativeApp {
             eprintln!("rur-native: wgpu error: {error}");
         }));
         theme::install(&context.egui_ctx);
-        let mut gpu = GpuRenderer::new(
+        let gpu = GpuRenderer::new(
             Arc::new(render_state.device.clone()),
             Arc::new(render_state.queue.clone()),
         )?;
-        // A timestamp (and a submission-to-completion time) for every drawn frame: the profiler's GPU lane
-        gpu.set_timestamp_interval(1);
+        // (the GPU's timestamps follow the profiler: update_frame)
         let now = Instant::now();
+        // The layout saved by the last run (a test capture starts from the defaults and saves nothing)
+        let layout_path = (!Capture::active()).then(|| Layout::path(&options.repo));
+        let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let catalog = Catalog::load(options.project.clone(), options.roots.clone());
         let assets = AssetStore::new(options.repo.clone(), options.offline);
         let options_host = options.host;
@@ -355,11 +400,19 @@ impl NativeApp {
             clipboard_echo: None,
             pending_events: Vec::new(),
             controls: Vec::new(),
-            profiler: Profiler::default(),
-            show_profiler: true,
+            story_controls: false,
+            profiler: None,
+            profile_paused: false,
             micro: Default::default(),
-            show_micro: false,
             micro_frames: 0,
+            layout: Layout::default(),
+            saved_layout: layout_path.map(|path| (path, layout.clone())),
+            open_file: false,
+            open_file_focus: false,
+            caret: None,
+            icon_sheet: false,
+            open_row: None,
+            side_sections: [false; 3],
             bar_widths: [0.0; 2],
             category_labels: None,
             list_view: (0.0, 0.0),
@@ -368,7 +421,6 @@ impl NativeApp {
             inspector: Default::default(),
             output: Default::default(),
             host: options_host.then(|| host::Host::start(&context.egui_ctx)),
-            fit: true,
             paused: false,
             loading: false,
             dirty: false,
@@ -397,8 +449,11 @@ impl NativeApp {
             frames: 0,
             replay: None,
             capture: Capture::from_env(),
+            frame_log: capture::FrameLog::from_env(),
             held: Default::default(),
         };
+        app.apply_layout(layout);
+        app.gpu.set_timestamp_interval(u32::MAX);
         if let Some(path) = app.options.actions.clone() {
             match DesktopReplay::load(&path) {
                 Ok(replay) => app.replay = Some(replay),
@@ -473,6 +528,7 @@ impl NativeApp {
         self.explained = None;
         self.mount_output = Value::Null;
         self.style_links.clear();
+        self.caret = None;
         self.reveal_story = 30;
         self.inspector.reset();
         self.output.reset();
@@ -568,25 +624,25 @@ impl NativeApp {
                     if let Some(made) = self.control_sent.take() {
                         self.control_applied.get_or_insert(made);
                     }
-                    self.profiler.record_runtime(&reply);
-                    if self.font_reloads < 3 {
-                        if let Some(diagnostics) = reply.get("diagnostics") {
-                            if diagnostics["missingFontAssets"]
-                                .as_array()
-                                .is_some_and(|assets| !assets.is_empty())
-                            {
-                                self.pending_fonts = Some(diagnostics.clone());
-                            }
-                        }
+                    if let Some(profiler) = &mut self.profiler {
+                        profiler.record_runtime(&reply);
+                    }
+                    if self.font_reloads < 3
+                        && let Some(diagnostics) = reply.get("diagnostics")
+                        && diagnostics["missingFontAssets"].as_array().is_some_and(|assets| !assets.is_empty())
+                    {
+                        self.pending_fonts = Some(diagnostics.clone());
                     }
                     if reply["type"] == "error" {
                         self.error = Some(display_value(&reply["message"]));
                         self.loading = false;
                         self.runtime_failed = true;
+                        self.story_controls = false;
                         continue;
                     }
                     if let Some(controls) = reply.get("controls").and_then(Value::as_array) {
                         self.controls = controls.clone();
+                        self.story_controls = !self.controls.is_empty();
                         restore_control_values(&mut self.controls, &self.options.controls);
                     }
                     if let Some(error) = reply.get("error") {
@@ -631,6 +687,7 @@ impl NativeApp {
                     self.error = Some(error);
                     self.loading = false;
                     self.runtime_failed = true;
+                    self.story_controls = false;
                 }
                 RuntimeEvent::Stopped => {
                     self.loading = false;
@@ -647,13 +704,14 @@ impl NativeApp {
             // Fonts are preloaded when a VM starts; a standby from before the download is stale.
             self.standby = None;
         }
-        if fonts_changed && self.font_reloads < 3 {
-            if let Some(path) = self.options.story.clone() {
-                let pass = self.font_reloads + 1;
-                self.open_story(path);
-                self.font_reloads = pass;
-                self.status = "Reloading story with downloaded fonts".into();
-            }
+        if fonts_changed
+            && self.font_reloads < 3
+            && let Some(path) = self.options.story.clone()
+        {
+            let pass = self.font_reloads + 1;
+            self.open_story(path);
+            self.font_reloads = pass;
+            self.status = "Reloading story with downloaded fonts".into();
         }
         if !asset_events.is_empty() {
             self.dirty = true;
@@ -682,10 +740,10 @@ impl NativeApp {
         for mut event in events {
             // The OS clipboard command is applied after this display callback. A paste
             // captured before that write must still see the copy we just acknowledged.
-            if event["type"] == "paste" {
-                if let Some(text) = &self.clipboard_echo {
-                    event["text"] = json!(text);
-                }
+            if event["type"] == "paste"
+                && let Some(text) = &self.clipboard_echo
+            {
+                event["text"] = json!(text);
             }
             if event["type"] == "control" {
                 let path = event["path"]
@@ -729,11 +787,11 @@ impl NativeApp {
         }
         if self.paused && self.control_queued.is_none() {
             // A paused story draws no frames: the inspector asks between them
-            if let Some(command) = self.inspector.command() {
-                if let Err(error) = runtime.try_command(command) {
-                    self.error = Some(error);
-                    self.runtime_failed = true;
-                }
+            if let Some(command) = self.inspector.command()
+                && let Err(error) = runtime.try_command(command)
+            {
+                self.error = Some(error);
+                self.runtime_failed = true;
             }
             return;
         }
@@ -787,8 +845,11 @@ impl NativeApp {
             .and_then(|packet| self.gpu.render(&packet).map_err(|e| e.to_string()));
         match result {
             Ok(frame) => {
-                self.draw_stats = Some(frame.stats.clone());
-                self.prepare_stats = Some(self.preparer.last_stats().clone());
+                // (the frame's statistics are the profiler's: copied only while it records)
+                if self.profiling() {
+                    self.draw_stats = Some(frame.stats.clone());
+                    self.prepare_stats = Some(self.preparer.last_stats().clone());
+                }
                 if self
                     .texture
                     .as_ref()
@@ -823,9 +884,7 @@ impl NativeApp {
         if let Ok(mut slot) = self.restart.lock() {
             *slot = Some(Restart {
                 options: self.options.clone(),
-                fit: self.fit,
-                show_profiler: self.show_profiler,
-                show_output: self.output.open,
+                layout: self.layout.clone(),
                 // The window's outer position and inner size (what the viewport builder takes)
                 window: ctx.input(|input| {
                     let viewport = input.viewport();
@@ -906,9 +965,20 @@ impl NativeApp {
         if step.get("device").is_some() {
             self.device_step(&step["device"]);
         } else if let Some(on) = step["inspect"].as_bool() {
-            self.inspector.set_on(on);
+            self.set_pane(Pane::Inspector, on);
         } else if let Some(open) = step["output"].as_bool() {
-            self.output.open = open;
+            self.set_pane(Pane::Output, open);
+        } else if let Some(name) = step["pane"].as_str() {
+            // `{"pane": "Stories", "open": true}` (without `open`: toggled)
+            match Pane::ALL.into_iter().find(|pane| pane.name().eq_ignore_ascii_case(name)) {
+                Some(pane) => {
+                    let open = step["open"].as_bool().unwrap_or(!self.layout.is_open(pane));
+                    self.set_pane(pane, open);
+                }
+                None => eprintln!("rur-native: RUR_TEST_UI: no pane {name:?}"),
+            }
+        } else if let Some(on) = step["icons"].as_bool() {
+            self.icon_sheet = on;
         } else {
             eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
         }
@@ -949,16 +1019,68 @@ impl NativeApp {
         }
     }
 
+    /// Whether the profiler records: while its pane is open, or a `--actions` replay runs (its trace is the replay's
+    /// result). Otherwise it is neither fed nor drawn, and the GPU takes no timestamps for it.
+    fn profiling(&self) -> bool {
+        self.profiler.is_some()
+    }
+
+    /// Makes the profiler, or lets it go, as its pane opens or closes (a `--actions` replay keeps one throughout: its trace is
+    /// the replay's result), with the GPU's timestamps for it
+    fn follow_profiler(&mut self) {
+        let wanted = self.layout.profiler || self.replay.is_some();
+        if sync_profiler(&mut self.profiler, wanted, self.profile_paused) {
+            // (a timestamp and a submission-to-completion time for every drawn frame, the profiler's GPU lane; none while it
+            // is closed)
+            self.gpu.set_timestamp_interval(if wanted { 1 } else { u32::MAX });
+        }
+    }
+
+    /// Opens or closes a pane (the inspector and the output panel keep their own switch in step)
+    fn set_pane(&mut self, pane: Pane, open: bool) {
+        self.layout.set(pane, open);
+        match pane {
+            Pane::Inspector if self.inspector.on != open => self.inspector.set_on(open),
+            Pane::Output => self.output.open = open,
+            _ => {}
+        }
+    }
+
+    fn toggle_pane(&mut self, pane: Pane) {
+        let open = !self.layout.is_open(pane);
+        self.set_pane(pane, open);
+    }
+
+    /// A whole layout (a saved one, or the one before the GPU device was lost)
+    fn apply_layout(&mut self, layout: Layout) {
+        self.layout = layout.clone();
+        for pane in Pane::ALL {
+            self.set_pane(pane, layout.is_open(pane));
+        }
+    }
+
+    /// Writes the layout when it changed, once no drag is under way (a pane being resized is saved when it is let go)
+    fn save_layout(&mut self, ctx: &egui::Context) {
+        let Some((path, saved)) = &mut self.saved_layout else { return };
+        if !self.layout.differs(saved) || ctx.input(|input| input.pointer.any_down()) {
+            return;
+        }
+        *saved = self.layout.clone();
+        if let Err(error) = self.layout.save(path) {
+            eprintln!("rur-native: could not save the window's layout to {}: {error}", path.display());
+        }
+    }
+
     /// While a test script runs on the fixed clock, waits for the reply to the frame in flight: the story moves on in
     /// lockstep with the frames, however long they take to draw
     fn lockstep(&mut self) {
         if !self.capture.as_ref().is_some_and(Capture::fixed) || self.request_started.is_none() {
             return;
         }
-        if let Some(runtime) = &self.runtime {
-            if let Ok(event) = runtime.recv_timeout(Duration::from_secs(10)) {
-                self.held.push_back(event);
-            }
+        if let Some(runtime) = &self.runtime
+            && let Ok(event) = runtime.recv_timeout(Duration::from_secs(10))
+        {
+            self.held.push_back(event);
         }
     }
 
@@ -985,7 +1107,12 @@ impl NativeApp {
         self.add_events(due);
         if finished {
             let path = trace_path(&self.options.out);
-            match std::fs::create_dir_all(&self.options.out).and_then(|_| self.profiler.export(&path)) {
+            // (a replay always has its profiler: follow_profiler keeps one while `--actions` runs)
+            let exported = match &self.profiler {
+                Some(profiler) => std::fs::create_dir_all(&self.options.out).and_then(|_| profiler.export(&path)),
+                None => Err(std::io::Error::other("the profiler is off")),
+            };
+            match exported {
                 Ok(()) => {
                     self.status = format!("Replay finished; saved {}", path.display());
                     eprintln!("rur-native: replay finished; saved {}", path.display());
@@ -1000,8 +1127,9 @@ impl NativeApp {
 
     /// The profiler's frames to a new trace file in `--out` (trace-<date>-<time>.json: an export never replaces an earlier one)
     fn export_trace(&mut self) {
+        let Some(profiler) = &self.profiler else { return };
         let path = trace_path(&self.options.out);
-        match std::fs::create_dir_all(&self.options.out).and_then(|_| self.profiler.export(&path)) {
+        match std::fs::create_dir_all(&self.options.out).and_then(|_| profiler.export(&path)) {
             Ok(()) => self.status = format!("Saved {}", path.display()),
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -1048,7 +1176,7 @@ impl eframe::App for NativeApp {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // MicroProfiler: record while its view is open and the profiler runs; one marker per frame
-        crate::microprofile::set_enabled(self.show_micro && !self.profiler.is_paused());
+        crate::microprofile::set_enabled(self.layout.micro_profiler && !self.profile_paused);
         crate::microprofile::register_thread("Main");
         let started = crate::microprofile::now();
         {
@@ -1073,12 +1201,16 @@ impl NativeApp {
         // eframe's CPU time for the previous display callback: its update, input and egui painting,
         // without egui-wgpu's surface acquire, queue submission and present
         let callback_cpu_ms = frame.info().cpu_usage.map(|seconds| seconds as f64 * 1000.0);
+        if let Some(log) = &mut self.frame_log {
+            log.frame(frame_interval * 1000.0, self.previous_update_ms, callback_cpu_ms, self.texture.is_some());
+        }
         self.frames += 1;
-        // RUR_TEST_DEVICE_LOSS=<n>: destroy the device after n frames, once per process (tests recovery)
+        // RUR_TEST_DEVICE_LOSS=<n>: destroy the device after n frames, once per process (tests recovery; read once, not
+        // every frame)
         static TESTED_LOSS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if std::env::var("RUR_TEST_DEVICE_LOSS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
+        static LOSS_AFTER: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        if LOSS_AFTER
+            .get_or_init(|| std::env::var("RUR_TEST_DEVICE_LOSS").ok().and_then(|value| value.parse::<u64>().ok()))
             .is_some_and(|after| after == self.frames)
             && !TESTED_LOSS.swap(true, std::sync::atomic::Ordering::SeqCst)
         {
@@ -1099,18 +1231,8 @@ impl NativeApp {
         if self.frames % 60 == 1 {
             self.save_restart(ctx);
         }
-        // Ctrl+P pauses / resumes the profiler from anywhere (consumed: the story never sees it)
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::P)) {
-            self.profiler.set_paused(!self.profiler.is_paused());
-        }
-        // Ctrl+F6 shows / hides the MicroProfiler (Roblox's shortcut)
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F6)) {
-            self.show_micro = !self.show_micro;
-        }
-        // F9 shows / hides the output panel (a Roblox client's developer console)
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F9)) {
-            self.output.open = !self.output.open;
-        }
+        self.shortcuts(ctx);
+        self.follow_profiler();
         self.step_host(ctx);
         self.lockstep();
         {
@@ -1123,27 +1245,13 @@ impl NativeApp {
         let panels = Instant::now();
         {
             let _scope = crate::microprofile::scope("UI panels");
-            self.status_bar(ctx);
-            self.catalog_panel(ctx);
-            self.side_panel(ctx);
-            self.top_bar(ctx);
-            self.output_panel(ctx);
+            self.chrome(ctx);
         }
         let panels_ms = panels.elapsed().as_secs_f64() * 1000.0;
         let draw_ms = {
             let _scope = crate::microprofile::scope("Draw preview");
             self.draw_preview(dt)
         };
-        if self.show_micro {
-            egui::TopBottomPanel::bottom("microprofiler")
-                .resizable(true)
-                .default_height(460.0)
-                .min_height(200.0)
-                .show(ctx, |ui| {
-                    let _scope = crate::microprofile::scope("MicroProfiler UI");
-                    self.micro.show(ui, self.profiler.is_paused());
-                });
-        }
         let resized_viewport = self.preview(ctx);
         if let Some(viewport) = resized_viewport {
             self.options.viewport = viewport;
@@ -1157,6 +1265,45 @@ impl NativeApp {
         if played || !self.capture.as_ref().is_some_and(Capture::fixed) {
             self.request_frame();
         }
+        // A control change whose reply this update applied: its result is in the frame drawn above (or it
+        // changed nothing), so the time since the control was changed is the control-to-frame latency
+        let control_latency = if self.dirty { None } else { self.control_applied.take().map(|made| made.elapsed().as_secs_f64() * 1000.0) };
+        // The profiler's frame: built only while it records (closed, it costs nothing)
+        if self.profiling() {
+            self.record_profile(ProfileTimes { frame_interval, draw_ms, panels_ms, callback_cpu_ms, control_latency });
+        }
+        self.save_layout(ctx);
+        // Frames while something moves or is on its way: a running story, stories or assets loading, or a reply awaited (a
+        // paused story's inspector). Idle, the window draws nothing until input arrives (egui asks for the frames its own
+        // motion needs); a slow check catches anything that finishes in the background unannounced.
+        let waiting = self.runtime.as_ref().is_some_and(RuntimeWorker::is_busy) && !self.runtime_failed;
+        if (self.runtime.is_some() && !self.paused && !self.runtime_failed)
+            || self.catalog.loading
+            || self.assets.pending_count() > 0
+            || waiting
+            || self.loading
+        {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        // A device lost since this update started (the lost callback runs from a poll): egui-wgpu
+        // would panic allocating this pass's vertex / index buffers on it ("Failed to create staging
+        // buffer"). The pass is discarded and the next one (the same frame) draws nothing and closes
+        // the window; run() starts a new one with a new device.
+        if !DEVICE_LOST.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = self.render_state.device.poll(wgpu::PollType::Poll);
+        }
+        if DEVICE_LOST.load(std::sync::atomic::Ordering::SeqCst) {
+            ctx.request_discard("GPU device lost");
+        }
+        self.previous_update_ms = Some(now.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    /// The profiler's frame for this update: the preview's draw phases and counters, where the callback interval went and
+    /// the control-to-frame latency
+    fn record_profile(&mut self, times: ProfileTimes) {
+        let ProfileTimes { frame_interval, draw_ms, panels_ms, callback_cpu_ms, control_latency } = times;
         let scrolling = self
             .drawn_motion
             .as_ref()
@@ -1290,15 +1437,12 @@ impl NativeApp {
             name: name.into(),
             duration_ms,
         }));
-        // A control change whose reply this update applied: its result is in the frame drawn above (or it
-        // changed nothing), so the time since the control was changed is the control-to-frame latency
-        if !self.dirty {
-            if let Some(made) = self.control_applied.take() {
-                counters.insert("controlToFrameMs".into(), made.elapsed().as_secs_f64() * 1000.0);
-            }
+        if let Some(latency) = control_latency {
+            counters.insert("controlToFrameMs".into(), latency);
         }
         let gpu_ms = self.draw_stats.as_ref().and_then(|stats| stats.new_gpu_ms);
-        self.profiler.record(ProfileFrame {
+        let Some(profiler) = &mut self.profiler else { return };
+        profiler.record(ProfileFrame {
             timestamp_ms: self.started.elapsed().as_secs_f64() * 1000.0,
             frame_interval_ms: frame_interval * 1000.0,
             cpu_draw_ms: draw_ms,
@@ -1316,24 +1460,6 @@ impl NativeApp {
                 .into(),
             ..Default::default()
         });
-        if (self.runtime.is_some() && !self.paused && !self.runtime_failed)
-            || self.catalog.loading
-            || self.assets.pending_count() > 0
-        {
-            ctx.request_repaint();
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(250));
-        }
-        // A device lost since this update started (the lost callback runs from a poll): egui-wgpu
-        // would panic allocating this pass's vertex / index buffers on it ("Failed to create staging
-        // buffer"). The pass is discarded and the next one (the same frame) draws nothing and closes
-        // the window; run() starts a new one with a new device.
-        if !DEVICE_LOST.load(std::sync::atomic::Ordering::SeqCst) {
-            let _ = self.render_state.device.poll(wgpu::PollType::Poll);
-        }
-        if DEVICE_LOST.load(std::sync::atomic::Ordering::SeqCst) {
-            ctx.request_discard("GPU device lost");
-        }        self.previous_update_ms = Some(now.elapsed().as_secs_f64() * 1000.0);
     }
 }
 
@@ -1459,6 +1585,21 @@ mod tests {
         assert_eq!(story_problem(Some("boom"), &output, || None).unwrap().1, "boom");
         assert_eq!(story_problem(Some(WRAPPER), &Value::Null, || None).unwrap().1, WRAPPER);
         assert_eq!(story_problem(None, &output, || Some("Button.story.luau:3".into())), Some((false, "Button.story.luau:3".into())));
+    }
+
+    /// The profiler is there only while something wants it: closed, nothing can feed or draw it, and opening it again
+    /// starts afresh, paused as profiling is
+    #[test]
+    fn the_profiler_exists_only_while_it_records() {
+        let mut profiler = None;
+        assert!(!sync_profiler(&mut profiler, false, false) && profiler.is_none());
+        assert!(sync_profiler(&mut profiler, true, true));
+        assert!(profiler.as_ref().is_some_and(|profiler| profiler.is_paused() && profiler.is_empty()));
+        assert!(!sync_profiler(&mut profiler, true, false), "an open profiler is kept as it is");
+        assert!(profiler.as_ref().is_some_and(Profiler::is_paused));
+        assert!(sync_profiler(&mut profiler, false, false) && profiler.is_none());
+        assert!(sync_profiler(&mut profiler, true, false));
+        assert!(profiler.as_ref().is_some_and(|profiler| !profiler.is_paused() && profiler.is_empty()));
     }
 
     #[test]

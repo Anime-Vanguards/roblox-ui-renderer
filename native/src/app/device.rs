@@ -1,13 +1,13 @@
-//! The Device control: how the story runs (Studio's edit viewport or a playing client, whose top bar and player list are
-//! drawn over the story; the input device; the top bar's inset) and at what screen size, each applied at once by opening
-//! the story again with the same controls. The preview is then what `rur render` draws with the same options
-//! (`--mode`, `--device`, `--topbar-inset`, `--viewport`, `--scale`; in play there is no canvas around the screen, as
-//! render has none).
+//! The Device control: how the story runs (Edit or Play, beside it in the top bar: Studio's edit viewport or a playing
+//! client, whose top bar and player list are drawn over the story; the input device; the top bar's inset) and at what
+//! screen size, each applied at once by opening the story again with the same controls. The preview is then what
+//! `rur render` draws with the same options (`--mode`, `--device`, `--topbar-inset`, `--viewport`, `--scale`; in play there
+//! is no canvas around the screen, as render has none).
 
-use egui::{RichText, Vec2};
+use egui::Vec2;
 use serde_json::Value;
 
-use super::{NativeApp, theme};
+use super::{NativeApp, icons::Icon, theme};
 use crate::StoryDevice;
 
 /// A screen to check UI at: its size in GUI px, its device scale, and the input device it comes with
@@ -16,19 +16,26 @@ pub(super) struct Screen {
     pub viewport: [u32; 2],
     pub scale: f64,
     pub input: &'static str,
+    pub icon: Icon,
 }
 
 /// Common screens: phones (a 6.1" phone, 390 x 844 points at 3x) both ways round, a tablet, a desktop and a console
 pub(super) const SCREENS: [Screen; 5] = [
-    Screen { name: "Phone, portrait", viewport: [390, 844], scale: 3.0, input: "touch" },
-    Screen { name: "Phone, landscape", viewport: [844, 390], scale: 3.0, input: "touch" },
-    Screen { name: "Tablet", viewport: [1180, 820], scale: 2.0, input: "touch" },
-    Screen { name: "Desktop", viewport: [1920, 1080], scale: 1.0, input: "desktop" },
-    Screen { name: "Console", viewport: [1920, 1080], scale: 1.0, input: "gamepad" },
+    Screen { name: "Phone, portrait", viewport: [390, 844], scale: 3.0, input: "touch", icon: Icon::Phone },
+    Screen { name: "Phone, landscape", viewport: [844, 390], scale: 3.0, input: "touch", icon: Icon::PhoneLandscape },
+    Screen { name: "Tablet", viewport: [1180, 820], scale: 2.0, input: "touch", icon: Icon::Tablet },
+    Screen { name: "Desktop", viewport: [1920, 1080], scale: 1.0, input: "desktop", icon: Icon::Desktop },
+    Screen { name: "Console", viewport: [1920, 1080], scale: 1.0, input: "gamepad", icon: Icon::Console },
 ];
 
 /// The width of the panel's labels
 const LABEL: f32 = 96.0;
+
+/// A labelled setting of the popover, its label in line with the screens' icons and heading
+fn setting<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let inset = egui::Margin { left: theme::MENU_INSET as i8, ..egui::Margin::ZERO };
+    egui::Frame::NONE.inner_margin(inset).show(ui, |ui| theme::form_row_at(ui, label, LABEL - theme::MENU_INSET, add)).inner
+}
 
 const INPUTS: [(&str, &str); 3] = [("desktop", "Desktop"), ("touch", "Touch"), ("gamepad", "Gamepad")];
 
@@ -40,38 +47,43 @@ impl NativeApp {
         })
     }
 
-    /// The Device control's button and its panel
+    /// What the Device button shows: the screen's icon and name, or a size of one's own and its input when that isn't a
+    /// mouse and keyboard
+    fn device_label(&self) -> (Icon, String) {
+        match self.screen() {
+            Some(screen) => (screen.icon, screen.name.to_string()),
+            None => {
+                let size = format!("{} × {}  ·  {}×", self.options.viewport[0], self.options.viewport[1], self.options.scale);
+                match INPUTS.iter().find(|(id, _)| *id == self.options.device.input && *id != "desktop") {
+                    Some((_, input)) => (Icon::Custom, format!("{size}  ·  {input}")),
+                    None => (Icon::Custom, size),
+                }
+            }
+        }
+    }
+
+    /// The Device button and its popover: the input device, Roblox's top bar in Play, the screens, and a size of one's own
     pub(super) fn device_control(&mut self, ui: &mut egui::Ui) {
-        let size = match self.screen() {
-            Some(screen) => screen.name.to_string(),
-            None => format!("{} × {}  ·  {}×", self.options.viewport[0], self.options.viewport[1], self.options.scale),
-        };
-        let device = &self.options.device;
-        let input = INPUTS.iter().find(|(id, _)| *id == device.input).map_or(device.input, |(_, name)| name);
-        let label = format!("{size}  ·  {}  ·  {input}", if device.play { "Play" } else { "Edit" });
-        let response = ui.button(format!("{label}     ")).on_hover_text("Device: edit or play, the input device, the top bar and the screen");
-        // (a chevron in its right padding: the button opens a panel)
-        let tip = egui::pos2(response.rect.right() - 15.0, response.rect.center().y);
-        let chevron = vec![tip + Vec2::new(-4.5, -2.0), tip + Vec2::new(4.5, -2.0), tip + Vec2::new(0.0, 3.0)];
-        ui.painter().add(egui::Shape::convex_polygon(chevron, theme::TEXT_WEAK, egui::Stroke::NONE));
+        let id = egui::Id::new("device-popover");
+        let open = egui::Popup::is_id_open(ui.ctx(), id);
+        let (icon, label) = self.device_label();
+        let response = theme::tip(theme::icon_label_button(ui, icon, &label, true, open), "Device", None, "The screen the story runs on, its input, and Roblox's top bar");
         egui::Popup::from_toggle_button_response(&response)
+            .id(id)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .gap(6.0)
+            .gap(theme::popover_gap(ui.ctx(), id))
             .width(340.0)
             .show(|ui| {
                 ui.set_min_width(340.0);
                 let mut device = self.options.device.clone();
                 let mut apply = false;
-                theme::form_row_at(ui, "Mode", LABEL, |ui| {
-                    let width = ui.available_width();
-                    apply |= theme::segmented(ui, &mut device.play, &[(false, "Edit"), (true, "Play")], width);
-                });
-                theme::form_row_at(ui, "Input", LABEL, |ui| {
+                setting(ui, "Input", |ui| {
                     let width = ui.available_width();
                     apply |= theme::segmented(ui, &mut device.input, &INPUTS, width);
                 });
-                theme::form_row_at(ui, "Top bar inset", LABEL, |ui| {
-                    ui.add_enabled_ui(device.play, |ui| {
+                // (Roblox's top bar is a playing client's: its inset is a setting only in Play)
+                if device.play {
+                    setting(ui, "Top bar inset", |ui| {
                         let response = ui
                             .add(egui::DragValue::new(&mut device.inset).range(0..=200).suffix(" px"))
                             .on_hover_text("Roblox's top bar: 58 on a client, 0 for none");
@@ -82,23 +94,18 @@ impl NativeApp {
                             apply = true;
                         }
                     });
-                });
+                }
                 if device != self.options.device {
                     self.options.device = device;
                 }
-                ui.add_space(10.0);
-                ui.label(theme::bold("Screen"));
+                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                theme::menu_heading(ui, "Screen");
                 let current = self.screen().map(|screen| screen.name);
                 let mut chosen = None;
                 for screen in &SCREENS {
-                    let selected = current == Some(screen.name);
-                    let text = if selected { theme::bold(screen.name) } else { RichText::new(screen.name) };
-                    let row = theme::list_row(ui, selected, text, 8.0, theme::ROW);
                     let size = format!("{} × {}  ·  {}×", screen.viewport[0], screen.viewport[1], screen.scale);
-                    let galley = egui::WidgetText::from(theme::weak(size)).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body);
-                    let position = egui::pos2(row.rect.right() - galley.size().x - 8.0, row.rect.center().y - galley.size().y / 2.0);
-                    ui.painter().galley(position, galley, theme::TEXT_WEAK);
-                    if row.clicked() {
+                    if theme::menu_row(ui, Some(screen.icon), screen.name, Some(&size), current == Some(screen.name)).clicked() {
                         chosen = Some(screen);
                     }
                 }
@@ -107,25 +114,38 @@ impl NativeApp {
                     self.options.scale = screen.scale;
                     self.options.device.input = screen.input;
                     apply = true;
-                    // (a screen picked, the panel closes on the story it shows; the mode and input keep it open)
+                    // (a screen picked, the popover closes on the story it shows; the input and inset keep it open)
                     ui.close();
                 }
-                ui.add_space(10.0);
-                ui.label(theme::bold("Custom size"));
-                theme::form_row_at(ui, "Width", LABEL, |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.viewport[0]).range(64..=8192).speed(10.0));
-                });
-                theme::form_row_at(ui, "Height", LABEL, |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.viewport[1]).range(64..=8192).speed(10.0));
-                });
-                theme::form_row_at(ui, "Scale", LABEL, |ui| {
-                    ui.add(egui::DragValue::new(&mut self.options.scale).range(0.25..=4.0).speed(0.05));
-                });
-                ui.add_space(4.0);
-                let button = egui::Button::new(theme::bold("Apply").color(theme::ACCENT_TEXT)).fill(theme::ACCENT_FILL).min_size(Vec2::new(ui.available_width(), theme::ROW));
-                if ui.add_enabled(self.options.story.is_some(), button).clicked() {
-                    apply = true;
-                    ui.close();
+                // A size of one's own, folded away unless it is the size in use
+                let custom_id = ui.id().with("custom-size");
+                let mut custom = ui.ctx().data(|data| data.get_temp::<bool>(custom_id)).unwrap_or(current.is_none());
+                let size = format!("{} × {}  ·  {}×", self.options.viewport[0], self.options.viewport[1], self.options.scale);
+                if theme::menu_row(ui, Some(Icon::Custom), "Custom size", (!custom).then_some(size.as_str()), current.is_none()).clicked() {
+                    custom = !custom;
+                }
+                ui.ctx().data_mut(|data| data.insert_temp(custom_id, custom));
+                let unfolded = theme::ease(ui, custom_id.with("shown"), custom, theme::MOVE);
+                if unfolded > 0.0 {
+                    ui.scope(|ui| {
+                        ui.multiply_opacity(unfolded);
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.add_space(4.0);
+                        setting(ui, "Width", |ui| {
+                            ui.add(egui::DragValue::new(&mut self.options.viewport[0]).range(64..=8192).speed(10.0));
+                        });
+                        setting(ui, "Height", |ui| {
+                            ui.add(egui::DragValue::new(&mut self.options.viewport[1]).range(64..=8192).speed(10.0));
+                        });
+                        setting(ui, "Scale", |ui| {
+                            ui.add(egui::DragValue::new(&mut self.options.scale).range(0.25..=4.0).speed(0.05));
+                        });
+                        let button = egui::Button::new(theme::bold("Apply").color(theme::ACCENT_TEXT)).fill(theme::ACCENT_FILL).min_size(Vec2::new(ui.available_width(), theme::ROW));
+                        if ui.add_enabled(self.options.story.is_some(), button).clicked() {
+                            apply = true;
+                            ui.close();
+                        }
+                    });
                 }
                 if apply {
                     self.reopen();
@@ -134,7 +154,7 @@ impl NativeApp {
     }
 
     /// The story again with the device and size as they are now (its controls keep their values)
-    fn reopen(&mut self) {
+    pub(super) fn reopen(&mut self) {
         if let Some(story) = self.options.story.clone() {
             self.open_story(story);
         }

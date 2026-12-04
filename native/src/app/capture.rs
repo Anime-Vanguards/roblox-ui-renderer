@@ -9,15 +9,20 @@
 //! - `RUR_TEST_UI=<file.json>`: UI input played once everything has settled, in UI points, each step at `t` seconds:
 //!   `{"t": 0.5, "move": [x, y]}`, `{"t": 1, "click": [x, y]}` (pressed, then released a frame later), `{"t": 1.5,
 //!   "wheel": notches}` (the mouse wheel where the pointer is; negative turns it towards the user),
-//!   `{"t": 2, "shot": "<png>"}` (the window's frame), `{"t": 2, "png": "<png>"}` (the preview's pixels, as Export PNG saves
+//!   `{"t": 1, "down": [x, y]}` and `{"t": 1.2, "up": [x, y]}` (a press held from one to the other),
+//!   `{"t": 1.5, "key": "Ctrl+4"}` (a key pressed and released, with any of Ctrl, Shift and Alt), `{"t": 2, "shot": "<png>"}`
+//!   (the window's frame), `{"t": 2, "png": "<png>"}` (the preview's pixels, as Export PNG saves
 //!   them), `{"t": 3, "settle": true}` (the script waits, frames unrecorded, until the story has loaded and settled again),
 //!   `{"t": 1, "hover": ["<path>", ...]}` (files dragged over the window until the next `hover`; `[]` they leave),
 //!   `{"t": 2, "drop": ["<path>", ...]}` (files dropped on the window, which ends their drag), and the app's own steps
-//!   (`device`, `inspect`: app.rs `script_step`). The window closes half a second after the last.
+//!   (`device`, `inspect`, `output`, `pane`, `icons`: app.rs `script_step`). The window closes half a second after the last.
 //!   Time runs on a fixed 60 fps clock: every frame moves the app and the story on by 1/60 s, the story in lockstep with the
 //!   frames, however long a frame takes to draw or save.
 //! - `RUR_TEST_RECORD=<file>`: every frame of the `RUR_TEST_UI` script, the pointer drawn, as a lossless 60 fps video
 //!   (ffmpeg: `RUR_FFMPEG`, else the one on the PATH).
+//! - `RUR_TEST_FRAMES=<file>`: the app's own time per frame, for timing replays: a line per frame with the interval since
+//!   the last, the previous update's time and eframe's CPU time for the previous display callback (ms, tab-separated),
+//!   written when the window closes. Stderr says when the first frame and the first frame with the story were painted.
 
 use std::{
     collections::VecDeque,
@@ -61,6 +66,8 @@ struct Script {
     settling: bool,
     /// A press to release on the next frame (a click)
     release: Option<Pos2>,
+    /// A key to release on the next frame
+    release_key: Option<(egui::Key, egui::Modifiers)>,
     end: Option<f64>,
 }
 
@@ -86,6 +93,8 @@ pub(super) struct Capture {
     /// A recorded frame's screenshot not back yet: the clock holds until it is (egui's readback can answer two requests
     /// with one frame, which would record a frame twice and lose the next)
     outstanding: bool,
+    /// The real time the fixed clock's zero stands for, from the frame it took over (or took over again after a settle)
+    clock_base: Option<f64>,
 }
 
 impl Capture {
@@ -94,7 +103,7 @@ impl Capture {
         let screenshot = given("RUR_TEST_SCREENSHOT");
         let record = given("RUR_TEST_RECORD");
         let script = given("RUR_TEST_UI").map(|path| match load_script(&path) {
-            Ok(steps) => Script { steps, next: 0, frame: 0, settling: false, release: None, end: None },
+            Ok(steps) => Script { steps, next: 0, frame: 0, settling: false, release: None, release_key: None, end: None },
             Err(error) => {
                 eprintln!("rur-native: RUR_TEST_UI {}: {error}", path.display());
                 std::process::exit(2);
@@ -120,6 +129,7 @@ impl Capture {
             dropped: Vec::new(),
             closing: false,
             outstanding: false,
+            clock_base: None,
         })
     }
 
@@ -162,10 +172,23 @@ impl Capture {
             raw.hovered_files = self.hovered.iter().map(|path| egui::HoveredFile { path: Some(path.clone()), ..Default::default() }).collect();
             raw.dropped_files.extend(self.dropped.drain(..).map(|path| egui::DroppedFile { path: Some(path), ..Default::default() }));
         }
-        if let Some(time) = self.time() {
-            raw.time = Some(time);
+        raw.time = self.clock(raw.time);
+        if self.time().is_some() {
             raw.predicted_dt = FRAME as f32;
         }
+    }
+
+    /// egui's time for a frame whose real time is `real`: the fixed clock's, counted on from the real time it took over
+    /// at. It never runs back: egui steps its animations by the time since their last frame, and a clock that jumped back
+    /// to the script's zero (from the real time the window had run before the script began, or before a settle) flipped
+    /// every animation to its other end, a flash of open panes at the start of each recording.
+    fn clock(&mut self, real: Option<f64>) -> Option<f64> {
+        let Some(time) = self.time() else {
+            self.clock_base = None;
+            return real;
+        };
+        let base = *self.clock_base.get_or_insert(real.unwrap_or(0.0) - time);
+        Some(base + time)
     }
 
     pub fn take_app_steps(&mut self) -> Vec<AppStep> {
@@ -256,6 +279,9 @@ impl Capture {
         if let Some(position) = script.release.take() {
             self.events.push(button(position, false));
         }
+        if let Some((key, modifiers)) = script.release_key.take() {
+            self.events.push(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+        }
         while script.next < script.steps.len() && script.steps[script.next].0 <= now + 1e-9 {
             let step = script.steps[script.next].1.clone();
             script.next += 1;
@@ -270,6 +296,23 @@ impl Capture {
                 self.events.push(egui::Event::PointerMoved(position));
                 self.events.push(button(position, true));
                 script.release = Some(position);
+            } else if let Some(position) = point("down") {
+                // (a press held until an `up` step)
+                self.pointer = Some(position);
+                self.events.push(egui::Event::PointerMoved(position));
+                self.events.push(button(position, true));
+            } else if let Some(position) = point("up") {
+                self.pointer = Some(position);
+                self.events.push(egui::Event::PointerMoved(position));
+                self.events.push(button(position, false));
+            } else if let Some(text) = step["key"].as_str() {
+                match parse_key(text) {
+                    Some((key, modifiers)) => {
+                        self.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+                        script.release_key = Some((key, modifiers));
+                    }
+                    None => eprintln!("rur-native: RUR_TEST_UI: no key {text:?}"),
+                }
             } else if let Some(notches) = step["wheel"].as_f64() {
                 let delta = Vec2::new(0.0, notches as f32);
                 self.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, modifiers: Default::default() });
@@ -361,6 +404,22 @@ fn save(path: &std::path::Path, image: &egui::ColorImage) {
     }
 }
 
+/// A key as a script names it: `F9`, `Ctrl+4`, `Ctrl+Shift+P` (egui's key names, after any of Ctrl, Shift and Alt)
+fn parse_key(text: &str) -> Option<(egui::Key, egui::Modifiers)> {
+    let mut modifiers = egui::Modifiers::NONE;
+    let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+    let key = egui::Key::from_name(parts.pop()?)?;
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "cmd" | "command" => modifiers |= egui::Modifiers::COMMAND,
+            "shift" => modifiers.shift = true,
+            "alt" => modifiers.alt = true,
+            _ => return None,
+        }
+    }
+    Some((key, modifiers))
+}
+
 /// `<W>x<H>[@<density>]`
 fn parse_window(text: &str) -> Option<(Vec2, Option<f32>)> {
     let (size, density) = match text.split_once('@') {
@@ -381,6 +440,42 @@ fn load_script(path: &std::path::Path) -> Result<Vec<(f64, Value)>, String> {
         .collect();
     steps.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(steps)
+}
+
+/// `RUR_TEST_FRAMES`: the app's time per frame, saved when the app closes
+pub(super) struct FrameLog {
+    path: PathBuf,
+    rows: Vec<[f64; 3]>,
+    story_shown: bool,
+}
+
+impl FrameLog {
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var_os("RUR_TEST_FRAMES").filter(|value| !value.is_empty())?;
+        Some(FrameLog { path: path.into(), rows: Vec::new(), story_shown: false })
+    }
+
+    /// At the start of an update: the interval since the last, the previous update's time and eframe's CPU time for the
+    /// previous callback, and whether the story's pixels were in the frame painted last
+    pub fn frame(&mut self, interval_ms: f64, update_ms: Option<f64>, callback_ms: Option<f64>, story: bool) {
+        if self.rows.len() == 1 {
+            eprintln!("rur-native: first frame painted");
+        }
+        if story && !self.story_shown {
+            self.story_shown = true;
+            eprintln!("rur-native: story shown");
+        }
+        self.rows.push([interval_ms, update_ms.unwrap_or(f64::NAN), callback_ms.unwrap_or(f64::NAN)]);
+    }
+}
+
+impl Drop for FrameLog {
+    fn drop(&mut self) {
+        let text: String = self.rows.iter().map(|[a, b, c]| format!("{a:.4}\t{b:.4}\t{c:.4}\n")).collect();
+        if let Err(error) = std::fs::write(&self.path, text) {
+            eprintln!("rur-native: RUR_TEST_FRAMES {}: {error}", self.path.display());
+        }
+    }
 }
 
 /// Frames to ffmpeg's stdin on a thread of their own, as a lossless 60 fps video
@@ -432,5 +527,64 @@ impl Recorder {
     fn finish(self) {
         drop(self.frames);
         let _ = self.thread.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `key` step names a key as egui does, after any of Ctrl, Shift and Alt
+    #[test]
+    fn a_key_step_reads_its_modifiers_and_key() {
+        assert_eq!(parse_key("Ctrl+1"), Some((egui::Key::Num1, egui::Modifiers::COMMAND)));
+        assert_eq!(parse_key("ctrl + F6"), Some((egui::Key::F6, egui::Modifiers::COMMAND)));
+        assert_eq!(parse_key("F9"), Some((egui::Key::F9, egui::Modifiers::NONE)));
+        let shift_alt = egui::Modifiers { shift: true, alt: true, ..egui::Modifiers::NONE };
+        assert_eq!(parse_key("Shift+Alt+P"), Some((egui::Key::P, shift_alt)));
+        assert_eq!(parse_key("Hyper+P"), None);
+        assert_eq!(parse_key("Ctrl+NoSuchKey"), None);
+    }
+
+    /// egui's time runs on from the real time when the script begins and after a settle, a frame at a time while it
+    /// plays (never back: a jump back flips egui's animations)
+    #[test]
+    fn the_fixed_clock_never_runs_back() {
+        let script = Script { steps: Vec::new(), next: 0, frame: 0, settling: false, release: None, release_key: None, end: None };
+        let mut capture = Capture {
+            screenshot: None,
+            window: None,
+            sized: 3,
+            script: Some(script),
+            record: None,
+            recorder: None,
+            settled: None,
+            requested: false,
+            pointer: None,
+            app_steps: VecDeque::new(),
+            events: Vec::new(),
+            hovered: Vec::new(),
+            dropped: Vec::new(),
+            closing: false,
+            outstanding: false,
+            clock_base: None,
+        };
+        let frame = |capture: &mut Capture, frame: u64, settling: bool, real: f64| {
+            let script = capture.script.as_mut().unwrap();
+            (script.frame, script.settling) = (frame, settling);
+            capture.clock(Some(real)).unwrap()
+        };
+        let near = |got: f64, want: f64| assert!((got - want).abs() < 1e-9, "{got} against {want}");
+        // Not begun: the real time
+        near(frame(&mut capture, 0, false, 5.0), 5.0);
+        capture.requested = true;
+        // Begun at real time 5.5: on from there, a frame at a time, whatever the real time does
+        near(frame(&mut capture, 0, false, 5.5), 5.5);
+        near(frame(&mut capture, 1, false, 5.51), 5.5 + FRAME);
+        near(frame(&mut capture, 30, false, 9.0), 5.5 + 30.0 * FRAME);
+        // Settling: the real time, which is past the fixed clock's; resumed: on from the real time again
+        near(frame(&mut capture, 30, true, 9.2), 9.2);
+        near(frame(&mut capture, 30, false, 9.3), 9.3);
+        near(frame(&mut capture, 31, false, 9.31), 9.3 + FRAME);
     }
 }

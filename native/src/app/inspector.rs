@@ -245,7 +245,7 @@ pub(super) fn rulers(pinned: Rect, hovered: Rect) -> Vec<(Pos2, Pos2, f32)> {
 
 /// The right panel's section while inspecting: the pinned object and the one under the pointer
 pub(super) fn section(ui: &mut egui::Ui, inspector: &mut Inspector) {
-    theme::section(ui, "Inspect");
+    theme::section(ui, "Inspector");
     let hovered = inspector.hovered.clone().filter(|hovered| Some(hovered.id) != inspector.pin);
     if inspector.pinned.is_none() && hovered.is_none() {
         ui.label(theme::weak("Point at the preview to see an element, and scroll to reach the ones below it. Click one to pin it and measure the others against it."));

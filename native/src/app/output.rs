@@ -1,6 +1,7 @@
-//! The output panel (View > Output, or F9 as in a Roblox client; closed by default): the open story's output as the engine
-//! reports it, in the order written: prints, LogService's info lines, warnings, errors with their stack (one that stops the
-//! story, one raised in a connection or a spawned thread, one the engine logs) and the members the engine doesn't emulate.
+//! The output panel (the Output pane: Ctrl+4, or F9 as in a Roblox client; closed by default): the open story's output
+//! as the engine reports it, in the order written: prints, LogService's info lines, warnings, errors with their stack (one
+//! that stops the story, one raised in a connection or a spawned thread, one the engine logs) and the members the engine
+//! doesn't emulate.
 //! Each kind has its own colour (Studio's: prints white, info blue, warnings orange, errors red) and the story's clock
 //! (seconds since its engine started) beside each line, and the chips at the top show or hide each kind.
 //!
@@ -13,7 +14,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{Color32, Key, Margin, Modifiers, Rect, RichText, Sense, TextStyle, Ui, Vec2, pos2};
+use egui::{Color32, Key, Modifiers, Rect, RichText, Sense, TextStyle, Ui, Vec2, pos2};
 use serde_json::{Value, json};
 
 use super::theme;
@@ -221,7 +222,7 @@ pub(super) struct Output {
 impl Output {
     /// What a frame command asks for its `output`: nothing while the panel is closed
     pub fn ask(&self) -> Option<Value> {
-        self.open.then(|| json!(true))
+        self.open.then_some(json!(true))
     }
 
     /// The story opens again: no lines, nothing dropped or selected (the panel stays open or closed, its chips as they were)
@@ -284,6 +285,7 @@ impl Output {
         self.dropped += 1;
     }
 
+    #[cfg(test)]
     pub fn lines(&self) -> impl Iterator<Item = &Line> {
         self.lines.iter()
     }
@@ -465,12 +467,12 @@ fn paint_row(ui: &Ui, rect: Rect, line: &Line, row: usize) {
     }
     x += CLOCK;
     let (text, stack) = line.row(row);
-    if row == 0 {
-        if let Some(side) = &line.side {
-            let label = if side == "server" { "Server" } else { "Client" };
-            let galley = egui::WidgetText::from(theme::weak(label).size(theme::SMALL)).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, TextStyle::Small);
-            painter.galley(pos2(x, center - galley.size().y / 2.0), galley, theme::TEXT_WEAK);
-        }
+    if row == 0
+        && let Some(side) = &line.side
+    {
+        let label = if side == "server" { "Server" } else { "Client" };
+        let galley = egui::WidgetText::from(theme::weak(label).size(theme::SMALL)).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, TextStyle::Small);
+        painter.galley(pos2(x, center - galley.size().y / 2.0), galley, theme::TEXT_WEAK);
     }
     if line.side.is_some() {
         x += 52.0;
@@ -509,17 +511,12 @@ fn thousands(count: u64) -> String {
     let digits = count.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             text.push(',');
         }
         text.push(digit);
     }
     text
-}
-
-/// The panel's frame (as the side panels', across the bottom under the preview)
-pub(super) fn frame() -> egui::Frame {
-    theme::panel_frame(theme::PANEL, Margin::symmetric(12, 10))
 }
 
 #[cfg(test)]

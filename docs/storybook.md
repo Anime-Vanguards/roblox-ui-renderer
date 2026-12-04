@@ -1,6 +1,6 @@
 # Desktop storybook (`rur native`)
 
-The desktop storybook runs stories interactively in-process on a live GPU window. It has searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, an output panel for what the story's scripts write, and a built-in frame-time profiler.
+The desktop storybook runs stories interactively in-process on a live GPU window. It has searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, an output panel for what the story's scripts write, and a frame-time profiler.
 
 ## Launching
 
@@ -20,7 +20,35 @@ The status bar names the open story and what it is drawn without: a `StyleLink` 
 
 Drag the preview borders to resize the viewport. Control changes update live without remounting the story. Between engine ticks, the storybook predicts mouse wheel scrolling at display refresh rate using Studio's measured scroll spring.
 
-The top bar holds the **Device** control, **Fit** (the preview fitted to the window, else at its own size with scroll bars) and **Inspect**; then **Reload**, **Pause**, **Export** (the preview as a PNG, the profiler's trace) and **View** (the [Output panel](#script-output), `F9`; the profiler panel; and the MicroProfiler, `Ctrl+F6`). `Ctrl+P` pauses the profiler. The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
+The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
+
+## The window
+
+The window opens with the story list, the preview and, when the story has controls, its **Controls** on the right. The top bar holds what you use on every story:
+
+- **Edit** / **Play** on the left: how the story runs ([Devices and screen sizes](#devices-and-screen-sizes)), and the **Device** button beside it, which names the screen.
+- **Reload** (`Ctrl+R`) on the right, then the pane strip, then **More** (the three dots).
+
+Every pane opens and closes from the strip, one icon each; hover an icon for its name and shortcut. The shortcuts work from anywhere, the preview included, and the story never sees them.
+
+| Pane | Shortcut | What it shows | When the window opens |
+|---|---|---|---|
+| Stories | `Ctrl+1` | The project's stories, by folder | open |
+| Controls | `Ctrl+2` | The story's UI Labs or Flipbook controls | open, shown while the story has controls |
+| Inspector | `Ctrl+3` | The [element inspector](#inspecting-elements) | closed |
+| Output | `Ctrl+4` or `F9` | [What the story's scripts write](#script-output) | closed |
+| Profiler | `Ctrl+5` | Frame times of the preview and the story's engine; `Ctrl+P` pauses it | closed |
+| MicroProfiler | `Ctrl+F6` | Roblox's MicroProfiler (its icon joins the strip while the profiler is open) | closed |
+
+The storybook remembers which panes are open, their sizes and Fit when you close it, and opens the same way next time (`storybook/layout.json` in rur's state folder).
+
+**More** holds the rarer options:
+
+- **Fit to the window**: the preview fitted to the window (on by default), else at its own size with scroll bars.
+- **Pause the story**: its clock stops until you resume it; a control you change still draws. While it is paused, a **Paused** button in the top bar resumes it.
+- **Save**: the preview as a PNG (`render.png` in `--out`), and the profiler's trace (with the Profiler open; each save is a new `trace-<date>-<time>.json`).
+
+Panes slide open and shut, popovers drop in, and buttons light up under the pointer, each in under a fifth of a second. A click acts at once and never waits for the motion. The profiler records only while its pane is open: closed, it costs nothing, and it starts afresh when opened again. With no story running (none open, or the story paused), the window draws a frame when there is input, and otherwise once a second.
 
 ## Devices and screen sizes
 
@@ -28,28 +56,28 @@ The **Device** control runs the story as `rur render` does with the same options
 
 | Setting | Choices | `rur render` option |
 |---|---|---|
-| Mode | **Edit** (Studio's edit viewport, as UI Labs mounts a story) or **Play** (a playing client: the story in the local player's `PlayerGui`, Roblox's top bar and player list drawn over it, [Roblox's own GUI](render.md#robloxs-own-gui)) | `--mode edit\|play` |
+| Mode (**Edit** / **Play** in the top bar) | **Edit** (Studio's edit viewport, as UI Labs mounts a story) or **Play** (a playing client: the story in the local player's `PlayerGui`, Roblox's top bar and player list drawn over it, [Roblox's own GUI](render.md#robloxs-own-gui)) | `--mode edit\|play` |
 | Input | Desktop, Touch or Gamepad (`UserInputService`'s device; touch hides the player list, gamepad the menu button) | `--device` |
-| Top bar inset | The top bar's inset in Play, 58 px as on a client; `0` shows a client without it | `--topbar-inset` |
-| Screen | Phone, portrait (390 × 844 at 3×) and landscape (844 × 390 at 3×), Tablet (1180 × 820 at 2×), Desktop (1920 × 1080 at 1×), Console (1920 × 1080 at 1×, a gamepad), or a custom size and scale | `--viewport`, `--scale` |
+| Top bar inset | The top bar's inset in Play (the setting shows only then), 58 px as on a client; `0` shows a client without it | `--topbar-inset` |
+| Screen | Phone, portrait (390 × 844 at 3×) and landscape (844 × 390 at 3×), Tablet (1180 × 820 at 2×), Desktop (1920 × 1080 at 1×), Console (1920 × 1080 at 1×, a gamepad), or a **Custom size** and scale (it unfolds under the screens) | `--viewport`, `--scale` |
 
-A choice applies at once: the story opens again with its controls as they were. Picking a screen (or Apply for a custom size) also closes the panel; Mode, Input and Top bar inset keep it open. A screen also picks its input (a phone or tablet is touch, the console a gamepad), which you can change after. In Play the story fills the screen with no canvas around it, as in `rur render`; in Edit the canvas keeps its margin (`--margin`, 48 px). The settings last until you close the app; there is no command-line flag for them.
+The Device button opens the other settings. A choice applies at once: the story opens again with its controls as they were. Picking a screen (or Apply for a custom size) also closes the popover; Input and Top bar inset keep it open. A screen also picks its input (a phone or tablet is touch, the console a gamepad), which you can change after. In Play the story fills the screen with no canvas around it, as in `rur render`; in Edit the canvas keeps its margin (`--margin`, 48 px). The settings last until you close the app; there is no command-line flag for them.
 
 The preview is then the picture `rur render` draws: for example, with Play, Touch and Phone, landscape the preview is what `rur render --story <file> --mode play --device touch --viewport 844x390 --scale 3` writes to `render.png`, pixel for pixel (and Edit what it writes with `--margin 48`).
 
 ## Inspecting elements
 
-Turn on **Inspect** to check sizes and alignment:
+Open the **Inspector** (`Ctrl+3`) to check sizes and alignment:
 
 - **Hover** the preview: the GuiObject under the pointer is outlined, with its name and size above it. It is the topmost object in the engine's hit order as the last frame drew it (what `GetGuiObjectsAtPosition` answers; Roblox's own top bar and player list are above the story, as for input). **Scroll** to step down to the objects below it, and back up: a transparent frame laid over a whole window is often the topmost. With several objects under the pointer, the panel labels the one it shows with its place among them, counting from the top (`Under the pointer, N of M`).
 - The right panel shows its **name, class and path**, its **AbsolutePosition** and its **AbsoluteSize**, in logical (GUI) pixels.
 - **Click** an element to pin it, and click it again (or **Unpin**) to let it go. With one pinned, hovering another draws **rulers** between their edges with the distances in pixels: across the gap where they are apart, else between their left and right (top and bottom) edges, as a browser's dev tools do.
 
-While Inspect is on, the pointer's moves, clicks and wheel don't reach the story; the keyboard still does. The inspector reads what the last frame laid out without running the story's getters, so it changes nothing the story can see; turned off, it costs nothing.
+While the Inspector is open, the pointer's moves, clicks and wheel don't reach the story; the keyboard still does. The inspector reads what the last frame laid out without running the story's getters, so it changes nothing the story can see; turned off, it costs nothing.
 
 ## Script output
 
-**View > Output** (or `F9`, the key that opens a Roblox client's developer console) opens the **Output** panel under the preview. It lists what the open story's scripts write, in order, as the engine reports it:
+The **Output** pane (`Ctrl+4`, or `F9`, the key that opens a Roblox client's developer console) opens under the preview. It lists what the open story's scripts write, in order, as the engine reports it:
 
 - `print` and `warn` lines, LogService's lines (`LogService:Info` and the others), and errors with their stack (`Stack Begin`, a `Script '<path>', Line <n>` line for each frame of the script's own code, `Stack End`). That covers an error that stops the story, one raised later in a connection or a spawned thread, and one the engine logs, such as a bad argument. A member the engine doesn't emulate is listed at its first use.
 - Each kind has Studio's colour: prints white, info and stacks blue, warnings orange, errors red. Beside each line is the story's clock when it was written: minutes and seconds since its engine started (`00:01.250`). The chips at the top count each kind; click one to hide or show its lines.
@@ -106,7 +134,7 @@ npm run native -- --headless --batch captures.json --out out/batch
 
 - `--batch <file>`: reads `[{"scene": "path/scene.json", "out": "path/out"}]` and rasterizes each saved scene with its sibling manifest.
 - `--save-frames`: saves unique frames by content hash; `--frame-hashes`: writes per-frame FNV-1a hashes.
-- **Profiler panel:** Click **Export trace** to dump CPU, GPU, and engine frame timings as JSON. Set `RUR_LUAU_PROFILE=<file>` to sample the Luau VM (summarize with `node tools/analysis/luau_profile.mjs`).
+- **Profiler:** with the Profiler pane open, **More > Save > Profiler trace** writes CPU, GPU and engine frame timings as JSON. Set `RUR_LUAU_PROFILE=<file>` to sample the Luau VM (summarize with `node tools/analysis/luau_profile.mjs`).
 
 
 ## Memory and leak detection
