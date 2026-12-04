@@ -69,8 +69,7 @@ Never copy code, shaders, lookup tables, or assets out of Roblox binaries or ins
 
 ## AI-assisted contributions
 
-AI tools are welcome—the maintainers use them too—with five rules:
-- **You own every line.** Read, understand, and verify all code before submitting.
+AI tools are welcome—the maintainers use them too—with four rules:
 - **Disclose AI use** in the PR template.
 - **No unattended bulk PRs.** Drive-by batch PRs without a backing issue will be closed without review.
 - **Point agents at [AGENTS.md](AGENTS.md).**
