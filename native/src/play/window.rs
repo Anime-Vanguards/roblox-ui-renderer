@@ -90,6 +90,9 @@ struct PlayApp {
     /// A line shown for a few seconds (a flag saved, or why it failed)
     notice: Option<(String, Instant)>,
     fullscreen: bool,
+    /// The frame stepped last drawn while the engine steps the next ([`Play::step_drawing`]); `RUR_PLAY_PIPELINE=0`:
+    /// each frame stepped, then drawn
+    pipelined: bool,
 }
 
 impl PlayApp {
@@ -129,6 +132,7 @@ impl PlayApp {
             noting: None,
             notice: None,
             fullscreen: false,
+            pipelined: std::env::var("RUR_PLAY_PIPELINE").as_deref() != Ok("0"),
         })
     }
 
@@ -438,21 +442,25 @@ impl eframe::App for PlayApp {
             }
         }
         // (an engine that was stopped still draws its last frame: Play::halted)
-        let stepped = if self.play.halted().is_some() {
+        let (stepped, drawn) = if self.play.halted().is_some() {
             // (no engine frame: none of its parts took time)
             let times = &mut self.play.times;
             (times.ree, times.input, times.step, times.gui, times.bridge) = (0.0, 0.0, 0.0, 0.0, 0.0);
-            Ok(Value::Null)
+            (Ok(Value::Null), self.play.draw())
+        } else if self.pipelined && self.play.frame() > 0 {
+            // (the first frame steps, then draws: the place's opening moment is never a drawn frame of its log)
+            self.play.step_drawing(dt)
         } else {
-            self.play.step(dt, true)
+            let stepped = self.play.step(dt, true);
+            (stepped, self.play.draw())
         };
+        let drawn = drawn.map(|drawn| (drawn.world.create_view(&Default::default()), drawn.gui, drawn.gui_generation));
         let step_error = stepped.err().map(|error| format!("{error:#}"));
         if let Some(error) = &step_error
             && self.error.as_ref() != Some(error)
         {
             eprintln!("rur play: {error}");
         }
-        let drawn = self.play.draw().map(|drawn| (drawn.world.create_view(&Default::default()), drawn.gui, drawn.gui_generation));
         match drawn {
             Ok((world, gui, generation)) => {
                 self.world = Some(self.show(self.world, &world));

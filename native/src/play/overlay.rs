@@ -28,9 +28,11 @@ pub const PARTS: [(&str, Color32); 6] = [
     ("present", Color32::from_rgb(0x0a, 0xac, 0x23)),
 ];
 
-/// The parts of a frame's times in [`PARTS`]' order.
+/// The parts of a frame's times in [`PARTS`]' order: of the world's draw, the part the frame waited for (`ror`), the
+/// draw's end first (beside the engine's step in a window's pipelined frame the rest of it took no time of the frame's).
 pub fn parts(times: &FrameTimes) -> [f64; 6] {
-    [times.ree, times.bridge, times.live, times.draw, times.rur, times.present]
+    let draw = times.draw.min(times.ror);
+    [times.ree, times.bridge, times.ror - draw, draw, times.rur, times.present]
 }
 
 const SURFACE: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 225);

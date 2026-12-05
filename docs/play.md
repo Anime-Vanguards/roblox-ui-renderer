@@ -30,6 +30,10 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this
   process.
 - **The GUI:** the client's PlayerGui, Roblox's top bar and player list, as `rur render --mode play` draws them.
+- **A frame behind:** the world and the GUI of the frame the engine stepped last are drawn, each on a thread of its own,
+  while the engine steps the next one. The window shows the engine's frame before the one it just stepped, and a frame
+  takes about as long as the slowest of the three instead of their sum. `RUR_PLAY_PIPELINE=0` steps each frame, then
+  draws it.
 - **Input** goes through rur's input layer, the rules measured against Studio and a 0.747 client
   ([interaction.md](interaction.md)):
   - keys and text (the modifier keys as the left ones: a window can't tell the sides apart);
@@ -88,16 +92,18 @@ one bar each, split into the frame's parts bottom to top:
 | `bridge` | the frame's change handed from the engine's recorder to ror's live scene |
 | `live scene` | ror resolving the world at the frame's moment |
 | `ror draw` | ror drawing the world |
-| `rur GUI` | rur drawing the GUI |
+| `rur GUI` | rur making the GUI's scene ready, then drawing it |
 | `present` | the rest of the frame: the window's own work and the wait for the display |
 
 Lines mark 60 and 30 FPS. A frame that took at least twice the median and 8 ms more is a spike: a red ▲ over its
 bar, the largest written beside it. Hover a bar for its breakdown. The render pane splits `ree` further: input, step,
 and GUI layout and export; the physics pane lists the step's buckets (heartbeat, deferred, timers, tweens and the rest).
 
-The numbers are each frame's own; nothing is smoothed or averaged away. Closed, the overlay costs nothing: it reads
-no counts and draws nothing, and the MicroProfiler records only while it is open. The engine steps the server and the
-client together, so the step is one number for both.
+The world and the GUI are drawn on threads of their own, beside the engine's step: their parts in the graph are what the
+frame waited for them past the step (the world's draw counted from its end); the render pane's `live scene` and `ror
+draw` rows are the world's whole times. The numbers are each frame's own; nothing is smoothed or averaged away. Closed,
+the overlay costs nothing: it reads no counts and draws nothing, and the MicroProfiler records only while it is open.
+The engine steps the server and the client together, so the step is one number for both.
 
 ## Flags and replays
 

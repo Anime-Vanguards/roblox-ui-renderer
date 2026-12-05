@@ -15,6 +15,10 @@
 //! ror draws the world GUIs (SurfaceGuis, BillboardGuis, name tags) as it draws them for a clip, through rur in this
 //! process ([`guis`]). One GPU device draws everything: ror's ([`ror::render::gpu::Gpu`]), which the window takes too.
 //!
+//! The world and the GUI are drawn on threads of their own, beside each other. A window's frame draws the frame stepped
+//! last while the engine steps the next one ([`Play::step_drawing`]), so it shows the engine's frame before the one just
+//! stepped, and takes the longest of the three rather than their sum (`RUR_PLAY_PIPELINE=0`: steps, then draws).
+//!
 //! [`Play`] is the library's way in: open a place, give it input, step it, draw it.
 
 pub mod flag;
@@ -147,8 +151,10 @@ fn takes_value(option: &str) -> bool {
     !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session") && option.starts_with("--") && !option.contains('=')
 }
 
-/// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts add up
-/// to the frame; `input`, `step` and `gui` are `ree`'s parts, `live` and `draw` are `ror`'s.
+/// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts (`ree`,
+/// `bridge`, `ror`, `rur`, `present`) add up to the frame; `input`, `step` and `gui` are `ree`'s parts. `live`, `draw`
+/// and `gui_drawn` are the world's and the GUI's threads' own times, beside the engine's step in a window's pipelined
+/// frame ([`Play::step_drawing`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FrameTimes {
@@ -156,10 +162,11 @@ pub struct FrameTimes {
     pub ree: f64,
     /// The recorder's sample and take, and ror's live scene taking it
     pub bridge: f64,
-    /// ror: the frame's scene, then the world drawn
+    /// ror: the world's draw on its thread (`live`, `draw`), the part of it the frame waited for: past the engine's step
+    /// in a window's pipelined frame
     pub ror: f64,
-    /// rur: the GUI prepared and drawn, beside the world's draw ([`Play::draw`]): the part of it the frame waited for
-    /// past the world's (the GUI's own time in `gui_drawn`)
+    /// rur: the GUI's scene made ready for its draw, then the part of the draw on its thread (`gui_drawn`) the frame
+    /// waited for past the world's
     pub rur: f64,
     /// The window's composite and present (the window's own; 0 headless): with vsync on, the wait for the display too
     pub present: f64,
@@ -169,11 +176,11 @@ pub struct FrameTimes {
     pub step: f64,
     /// ree: the client's GUI laid out and exported to rur
     pub gui: f64,
-    /// ror: the live scene of the frame (the recording resolved at its moment, the world extracted)
+    /// ror: the live scene of the frame (the recording resolved at its moment, the world extracted), on the world's thread
     pub live: f64,
-    /// ror: the world drawn from it
+    /// ror: the world drawn from it, on the world's thread
     pub draw: f64,
-    /// rur: the GUI prepared and drawn, on its thread beside the world's draw
+    /// rur: the GUI prepared and drawn, on its thread
     pub gui_drawn: f64,
 }
 
@@ -250,24 +257,22 @@ pub struct Play {
     recorder: engine::record::Recorder,
     /// The frames sampled so far (the next one's number)
     frames: u32,
-    live: ror::scene::live::Live,
-    renderer: ror::render::Renderer,
-    /// What ror keeps of the world's last frame for the next ([`ror::render::Renderer::render_kept`])
-    kept: ror::render::ClipKept,
+    /// What draws the world, and the GUI: each here between frames, on its thread while a frame draws
+    /// ([`Play::draw_beside`])
+    world: Option<WorldDraw>,
+    gui: Option<GuiDraw>,
+    /// The threads the world and the GUI are drawn on, kept for the run (their thread-locals stay warm)
+    world_thread: Worker,
+    gui_thread: Worker,
     gpu: Arc<ror::render::gpu::Gpu>,
     scene: SceneStore,
     presentation: ScrollPresentation,
-    assets: AssetStore,
-    preparer: DrawPreparer,
-    gui: GpuRenderer,
     /// Input waiting for the next frame
     pending: Vec<Value>,
     /// The GUI's size in logical pixels and the device pixels per GUI pixel
     viewport: [f64; 2],
     scale: f64,
     quality: Option<u32>,
-    /// The world texture last drawn, given back to ror once the next one is drawn
-    world: Option<wgpu::Texture>,
     /// The frame's times so far
     pub times: FrameTimes,
     /// What the engine's reply said of the frame last stepped
@@ -297,6 +302,111 @@ pub struct Play {
 /// the queue takes the machine's memory.
 const RUNAWAY: &str = "deferred queue exceeded its per-flush budget";
 const RUNAWAY_FRAMES: u32 = 3;
+
+/// [`Play::world`] and [`Play::gui`] are taken only while a frame draws.
+const BACK: &str = "the world's and the GUI's draws are back between frames";
+
+/// ror: what draws the world.
+struct WorldDraw {
+    live: ror::scene::live::Live,
+    renderer: ror::render::Renderer,
+    /// What ror keeps of the world's last frame for the next ([`ror::render::Renderer::render_kept`])
+    kept: ror::render::ClipKept,
+    /// The world texture last drawn, given back to ror once the next one is drawn
+    texture: Option<wgpu::Texture>,
+}
+
+impl WorldDraw {
+    /// The live scene's frame (the one last sampled) drawn into a texture kept on the GPU, the ms of its live scene and
+    /// of its draw.
+    fn draw(&mut self, view: ror::render::ViewRequest) -> (Result<()>, f64, f64) {
+        let Self { live, renderer, kept, texture } = self;
+        let started = Instant::now();
+        // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
+        let live_scene = {
+            let _scope = crate::microprofile::scope("live scene");
+            live.frame()
+        };
+        let live_ms = ms(started);
+        let drawing = Instant::now();
+        let drawn = live_scene.and_then(|live_scene| {
+            let _scope = crate::microprofile::scope("ror draw");
+            let (mut images, _) = renderer.render_kept(live_scene, &[view], kept)?;
+            let drawn = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
+            if let Some(old) = texture.replace(drawn) {
+                renderer.give_back(old);
+            }
+            Ok(())
+        });
+        (drawn, live_ms, ms(drawing))
+    }
+}
+
+/// rur: what draws the GUI over the world.
+struct GuiDraw {
+    assets: AssetStore,
+    preparer: DrawPreparer,
+    renderer: GpuRenderer,
+}
+
+impl GuiDraw {
+    /// The GUI's scene as the frame shows it ([`present_gui`]) drawn into rur's frame texture.
+    fn draw(&mut self, presented: &SceneStore) -> Result<crate::render::gpu::RenderedFrame> {
+        let packet = self.preparer.prepare(presented, &self.assets)?;
+        self.renderer.render(&packet)
+    }
+}
+
+/// A thread kept for the run that runs the jobs given to it in order.
+struct Worker {
+    jobs: Option<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Worker {
+    /// `name`'s thread (the microprofiler's too).
+    fn new(name: &'static str) -> Result<Worker> {
+        let (jobs, given) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        let thread = std::thread::Builder::new().name(name.into()).spawn(move || {
+            crate::microprofile::register_thread(name);
+            for job in given {
+                job();
+            }
+        })?;
+        Ok(Worker { jobs: Some(jobs), thread: Some(thread) })
+    }
+
+    /// Runs `job` on the thread (here if the thread is gone); its result comes on the channel returned, a panic as the
+    /// panic's payload.
+    fn run<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<std::thread::Result<T>> {
+        let (done, result) = std::sync::mpsc::sync_channel(1);
+        let job: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = done.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)));
+        });
+        if let Err(std::sync::mpsc::SendError(job)) = self.jobs.as_ref().expect("a worker's jobs go until it drops").send(job) {
+            job();
+        }
+        result
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        drop(self.jobs.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A job's result ([`Worker::run`]), its panic carried on here.
+fn joined<T>(result: &std::sync::mpsc::Receiver<std::thread::Result<T>>) -> T {
+    match result.recv() {
+        Ok(Ok(value)) => value,
+        Ok(Err(panic)) => std::panic::resume_unwind(panic),
+        Err(_) => panic!("a worker's job ended without a result"),
+    }
+}
 
 impl Play {
     /// Opens `options`' place on `gpu` (the device the window draws on too): the engine starts, the server's scripts start,
@@ -337,20 +447,17 @@ impl Play {
             host,
             recorder,
             frames: 0,
-            live,
-            renderer,
-            kept: ror::render::ClipKept::live(),
+            world: Some(WorldDraw { live, renderer, kept: ror::render::ClipKept::live(), texture: None }),
+            gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui }),
+            world_thread: Worker::new("ror world")?,
+            gui_thread: Worker::new("rur GUI")?,
             gpu,
             scene,
             presentation: ScrollPresentation::default(),
-            assets,
-            preparer: DrawPreparer::new(),
-            gui,
             pending: Vec::new(),
             viewport: [width, height],
             scale,
             quality: options.quality,
-            world: None,
             times: FrameTimes::default(),
             detail: FrameDetail::default(),
             log: Vec::new(),
@@ -396,7 +503,7 @@ impl Play {
 
     /// The moment of the frame last stepped, seconds after the first.
     pub fn time(&self) -> f64 {
-        f64::from(self.live.time())
+        f64::from(self.world.as_ref().expect(BACK).live.time())
     }
 
     /// Input for the next frame: a live session's event (docs/live-preview.md "Input event shapes").
@@ -411,31 +518,9 @@ impl Play {
             bail!("{reason}");
         }
         let started = Instant::now();
-        let _scope = crate::microprofile::scope("ree");
-        let events = std::mem::take(&mut self.pending);
-        self.log.push(LoggedFrame { dt, display, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
-        let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": self.presentation.snapshot()});
-        if display {
-            command["cadence"] = json!("display");
-        }
-        let mut reply = self.host.handle(&command).context("the session ended")?;
-        if reply.get("type").and_then(Value::as_str) == Some("error") {
-            bail!("{}", reply["message"].as_str().unwrap_or("the frame failed"));
-        }
-        self.scene.apply_owned(&mut reply).map_err(anyhow::Error::msg)?;
-        self.presentation.update(&self.scene, reply.get("presentation"));
-        self.times.ree = ms(started);
-        self.times.input = reply["timings"]["input"].as_f64().unwrap_or(0.0) * 1000.0;
-        self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
-        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
-        self.detail = FrameDetail::from_reply(&reply);
-        if std::env::var_os("ROR_PROFILE").is_some() {
-            let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
-            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
-            eprintln!("{line}");
-        }
-        self.watch_runaway();
-        drop(_scope);
+        let presentation = self.presentation.snapshot();
+        let mut reply = self.step_engine(dt, display, presentation)?;
+        self.take_reply(&mut reply, dt, ms(started))?;
         let started = Instant::now();
         {
             let _scope = crate::microprofile::scope("bridge");
@@ -443,6 +528,44 @@ impl Play {
         }
         self.times.bridge = ms(started);
         Ok(reply)
+    }
+
+    /// The engine's frame ([`Play::step`]), the GUI's scrolling as the frame before left it given in (`presentation`):
+    /// its reply, not taken in yet ([`Play::take_reply`]).
+    fn step_engine(&mut self, dt: f64, display: bool, presentation: Value) -> Result<Value> {
+        let _scope = crate::microprofile::scope("ree");
+        let events = std::mem::take(&mut self.pending);
+        self.log.push(LoggedFrame { dt, display, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
+        let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": presentation});
+        if display {
+            command["cadence"] = json!("display");
+        }
+        let reply = self.host.handle(&command).context("the session ended")?;
+        if reply.get("type").and_then(Value::as_str) == Some("error") {
+            bail!("{}", reply["message"].as_str().unwrap_or("the frame failed"));
+        }
+        Ok(reply)
+    }
+
+    /// Takes in the engine's reply to a frame of `dt` stepped in `spent` ms: the GUI's scene and its scrolling, the
+    /// frame's times and what the reply says of it.
+    fn take_reply(&mut self, reply: &mut Value, dt: f64, spent: f64) -> Result<()> {
+        let started = Instant::now();
+        let _scope = crate::microprofile::scope("ree");
+        self.scene.apply_owned(reply).map_err(anyhow::Error::msg)?;
+        self.presentation.update(&self.scene, reply.get("presentation"));
+        self.times.ree = spent + ms(started);
+        self.times.input = reply["timings"]["input"].as_f64().unwrap_or(0.0) * 1000.0;
+        self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
+        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
+        self.detail = FrameDetail::from_reply(reply);
+        if std::env::var_os("ROR_PROFILE").is_some() {
+            let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
+            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
+            eprintln!("{line}");
+        }
+        self.watch_runaway();
+        Ok(())
     }
 
     /// Closes the frame last stepped and drawn: `interval` is the whole frame in ms (a window's from this frame's start to
@@ -506,18 +629,31 @@ impl Play {
 
     /// The recorder's sample of the frame just stepped, handed to the live scene.
     fn sample(&mut self) -> Result<()> {
+        match self.take_sample() {
+            (Some(taken), spent) => self.push_sample(&taken, spent),
+            (None, _) => Ok(()),
+        }
+    }
+
+    /// The recorder's sample of the frame just stepped, taken ([`Play::push_sample`] hands it to the live scene), with
+    /// the ms of its sample and of its take.
+    fn take_sample(&mut self) -> (Option<engine::record::Streamed>, [f64; 2]) {
         let started = Instant::now();
         self.recorder.sample(&self.host.engine, self.frames);
         self.frames += 1;
-        let sampled = started.elapsed();
-        if let Some(taken) = self.recorder.take() {
-            let taken_at = started.elapsed();
-            let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
-            self.live.push(frame)?;
-            if std::env::var_os("ROR_PROFILE").is_some() {
-                let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
-                eprintln!("profile: bridge {:.3} ms: sample {:.3}, take {:.3}, push {:.3}", ms(started.elapsed()), ms(sampled), ms(taken_at - sampled), ms(started.elapsed() - taken_at));
-            }
+        let sampled = ms(started);
+        let taken = self.recorder.take();
+        (taken, [sampled, ms(started) - sampled])
+    }
+
+    /// A sample taken ([`Play::take_sample`]) handed to the live scene.
+    fn push_sample(&mut self, taken: &engine::record::Streamed, [sampled, took]: [f64; 2]) -> Result<()> {
+        let started = Instant::now();
+        let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
+        self.world.as_mut().expect(BACK).live.push(frame)?;
+        if std::env::var_os("ROR_PROFILE").is_some() {
+            let pushed = ms(started);
+            eprintln!("profile: bridge {:.3} ms: sample {sampled:.3}, take {took:.3}, push {pushed:.3}", sampled + took + pushed);
         }
         Ok(())
     }
@@ -525,7 +661,7 @@ impl Play {
     /// The world's view of this frame: the client's CurrentCamera, at the frame's device pixels; `texture`: kept on the GPU.
     fn view(&self, texture: bool) -> ror::render::ViewRequest {
         let [width, height] = self.pixels();
-        ror::render::ViewRequest { width, height, camera: self.live.camera(), texture, quality: self.quality, ..Default::default() }
+        ror::render::ViewRequest { width, height, camera: self.world.as_ref().expect(BACK).live.camera(), texture, quality: self.quality, ..Default::default() }
     }
 
     /// The frame last stepped is drawn (its log's).
@@ -535,57 +671,81 @@ impl Play {
         }
     }
 
-    /// Draws the frame on the GPU: the world (ror) and the GUI (rur), each a texture of the frame's device pixels holding
-    /// sRGB values with straight alpha, the GUI's transparent where it draws nothing.
+    /// Draws the frame last stepped on the GPU: the world (ror) and the GUI (rur), each a texture of the frame's device
+    /// pixels holding sRGB values with straight alpha, the GUI's transparent where it draws nothing.
     pub fn draw(&mut self) -> Result<Drawn<'_>> {
+        let ((), gui) = self.draw_beside(|_| ());
+        self.drawn(gui)
+    }
+
+    /// A window's frame, pipelined: the frame stepped last drawn ([`Play::draw`]) while the engine steps the next of `dt`
+    /// as a window presents ([`Play::step`]'s reply), which the next frame draws.
+    pub fn step_drawing(&mut self, dt: f64) -> (Result<Value>, Result<Drawn<'_>>) {
+        if let Some(reason) = &self.halted {
+            let halted = anyhow!("{reason}");
+            return (Err(halted), self.draw());
+        }
+        // (the GUI's scrolling given in is as the drawn frame's projection left it, as in a frame stepped after its draw)
+        let (stepped, gui) = self.draw_beside(|play| {
+            let started = Instant::now();
+            let presentation = play.presentation.snapshot();
+            let reply = play.step_engine(dt, true, presentation)?;
+            let spent = ms(started);
+            let (taken, sampling) = play.take_sample();
+            anyhow::Ok((reply, spent, taken, sampling))
+        });
+        // the frame stepped taken in once its draw is done, as Play::step takes it in
+        let stepped = stepped.and_then(|(mut reply, spent, taken, sampling)| {
+            let started = Instant::now();
+            let pushed = taken.as_ref().map_or(Ok(()), |taken| self.push_sample(taken, sampling));
+            self.times.bridge = sampling[0] + sampling[1] + ms(started);
+            self.take_reply(&mut reply, dt, spent)?;
+            pushed?;
+            Ok(reply)
+        });
+        (stepped, self.drawn(gui))
+    }
+
+    /// Draws the frame last stepped ([`Play::draw`]): the world on its thread and the GUI on its, while `beside` runs here
+    /// (what it gives back, with rur's frame).
+    fn draw_beside<T>(&mut self, beside: impl FnOnce(&mut Play) -> T) -> (T, Result<crate::render::gpu::RenderedFrame>) {
         let started = Instant::now();
         self.mark_drawn();
         let view = self.view(true);
-        // rur draws the GUI on a thread of its own while ror draws the world on this one: neither reads what the other
-        // writes (ror its world texture, rur its frame), and the window composites both once both are drawn
-        let Self { live, renderer, kept, world, assets, scene, presentation, preparer, gui, times, .. } = self;
-        let (drawn, beside) = std::thread::scope(|scope| {
-            let beside = std::thread::Builder::new().name("rur-play-gui".into()).spawn_scoped(scope, || {
-                let started = Instant::now();
-                let _scope = crate::microprofile::scope("rur GUI");
-                (draw_gui(assets, scene, presentation, preparer, gui, false), ms(started))
-            });
-            // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
-            let drawn = (|| -> Result<()> {
-                let live_scene = {
-                    let _scope = crate::microprofile::scope("live scene");
-                    live.frame()?
-                };
-                times.live = ms(started);
-                let drawing = Instant::now();
-                let _scope = crate::microprofile::scope("ror draw");
-                let (mut images, _) = renderer.render_kept(live_scene, &[view], kept)?;
-                let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
-                if let Some(old) = world.replace(texture) {
-                    renderer.give_back(old);
-                }
-                times.draw = ms(drawing);
-                Ok(())
-            })();
-            times.ror = ms(started);
-            let waiting = Instant::now();
-            let beside = beside.ok().map(|beside| {
-                let (gui, drawn) = beside.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                (gui, drawn, ms(waiting))
-            });
-            (drawn, beside)
+        // neither draw reads what the other writes (ror its world texture, rur its frame), and the window composites both
+        // once both are drawn
+        let mut world = self.world.take().expect(BACK);
+        let world_drawn = self.world_thread.run(move || {
+            let drawn = world.draw(view);
+            (world, drawn)
         });
-        let (gui, gui_drawn, waited) = beside.unwrap_or_else(|| {
-            // (no thread: drawn here, after the world)
+        let mut gui = self.gui.take().expect(BACK);
+        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, false);
+        let gui_drawn = self.gui_thread.run(move || {
             let started = Instant::now();
-            let gui = draw_gui(assets, scene, presentation, preparer, gui, false);
-            let drawn = ms(started);
-            (gui, drawn, drawn)
+            let _scope = crate::microprofile::scope("rur GUI");
+            let frame = gui.draw(&presented);
+            (gui, frame, ms(started))
         });
-        (self.times.gui_drawn, self.times.rur) = (gui_drawn, waited);
-        drawn?;
+        let preparing = ms(started);
+        let value = beside(self);
+        let waiting = Instant::now();
+        let (world, (drawn, live, draw)) = joined(&world_drawn);
+        self.world = Some(world);
+        self.times.ror = ms(waiting);
+        let waiting = Instant::now();
+        let (gui, frame, gui_drawn) = joined(&gui_drawn);
+        self.gui = Some(gui);
+        self.times.rur = preparing + ms(waiting);
+        (self.times.live, self.times.draw, self.times.gui_drawn) = (live, draw, gui_drawn);
+        (value, drawn.and(frame))
+    }
+
+    /// The frame just drawn ([`Play::draw_beside`]) as the window shows it.
+    fn drawn(&self, gui: Result<crate::render::gpu::RenderedFrame>) -> Result<Drawn<'_>> {
         let gui = gui?;
-        Ok(Drawn { world: self.world.as_ref().expect("drawn above"), gui: gui.view, gui_generation: gui.generation })
+        let world = self.world.as_ref().expect(BACK).texture.as_ref().context("ror drew no world")?;
+        Ok(Drawn { world, gui: gui.view, gui_generation: gui.generation })
     }
 
     /// The frame as the window shows it, read back: straight-alpha RGBA rows of its device pixels, the GUI over the world
@@ -594,13 +754,15 @@ impl Play {
         let started = Instant::now();
         self.mark_drawn();
         let view = self.view(false);
-        let (mut images, _) = self.renderer.render_kept(self.live.frame()?, &[view], &self.kept)?;
+        let world = self.world.as_mut().expect(BACK);
+        let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
         let world = images.pop().context("ror drew no image")?;
         self.times.ror = ms(started);
         let started = Instant::now();
         self.draw_gui(true)?;
-        self.gui.wait_idle()?;
-        let gui = self.gui.readback_png_rgba()?;
+        let renderer = &mut self.gui.as_mut().expect(BACK).renderer;
+        renderer.wait_idle()?;
+        let gui = renderer.readback_png_rgba()?;
         self.times.rur = ms(started);
         let mut rgba = world.rgba;
         if gui.len() != rgba.len() {
@@ -620,8 +782,9 @@ impl Play {
     /// transparent where it draws nothing (its images and glyphs waited for).
     pub fn gui_rgba(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         let frame = self.draw_gui(true)?;
-        self.gui.wait_idle()?;
-        Ok((frame.width, frame.height, self.gui.readback_png_rgba()?))
+        let renderer = &mut self.gui.as_mut().expect(BACK).renderer;
+        renderer.wait_idle()?;
+        Ok((frame.width, frame.height, renderer.readback_png_rgba()?))
     }
 
     /// The GUI's scene as rur's session exports it whole (`{"cmd":"scene"}`), for drawing it elsewhere.
@@ -633,7 +796,8 @@ impl Play {
     pub fn world_rgba(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         self.mark_drawn();
         let view = self.view(false);
-        let (mut images, _) = self.renderer.render_kept(self.live.frame()?, &[view], &self.kept)?;
+        let world = self.world.as_mut().expect(BACK);
+        let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
         let world = images.pop().context("ror drew no image")?;
         Ok((world.width, world.height, world.rgba))
     }
@@ -683,12 +847,15 @@ impl Play {
 
     /// The GUI drawn into rur's frame texture (waiting for its images and glyphs when `settle`).
     fn draw_gui(&mut self, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
-        draw_gui(&mut self.assets, &self.scene, &mut self.presentation, &mut self.preparer, &mut self.gui, settle)
+        let gui = self.gui.as_mut().expect(BACK);
+        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle);
+        gui.draw(&presented)
     }
 }
 
-/// [`Play::draw_gui`] of its parts (a frame's on a thread of its own: [`Play::draw`]).
-fn draw_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut ScrollPresentation, preparer: &mut DrawPreparer, gui: &mut GpuRenderer, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
+/// The GUI's scene as a frame shows it: its images and glyphs asked for (waited for when `settle`), its scrollers where
+/// they are drawn.
+fn present_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut ScrollPresentation, settle: bool) -> SceneStore {
     assets.request_missing(scene);
     if settle {
         let deadline = Instant::now() + Duration::from_secs(120);
@@ -702,9 +869,7 @@ fn draw_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut Scro
     } else {
         assets.poll();
     }
-    let presented = presentation.project(scene);
-    let packet = preparer.prepare(&presented, assets)?;
-    gui.render(&packet)
+    presentation.project(scene)
 }
 
 /// A frame drawn on the GPU ([`Play::draw`]).
