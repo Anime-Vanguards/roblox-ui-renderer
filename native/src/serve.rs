@@ -756,6 +756,7 @@ impl Service {
                 Some(other) => return Err(format!("pixels: unknown format {other:?} (rgba)")),
             },
             no_files: input["files"].as_bool() == Some(false),
+            texture: false,
         };
         let write_files = !(options.pixels && options.no_files && !options.placeholders);
         args.offline |= options.offline;

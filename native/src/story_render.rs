@@ -49,13 +49,17 @@ pub struct RenderOptions {
     /// Skip writing output directory files (scene.json, dependencies.json, glyphs.png/json, assets/,
     /// manifest.json) when returning RGBA pixels directly without placeholders
     pub no_files: bool,
+    /// With `pixels`: leave them on the GPU instead (Pixels::texture), for a caller drawing on the same device
+    pub texture: bool,
 }
 
-/// A frame as straight-alpha RGBA8 rows (render.png's pixels)
+/// A frame as straight-alpha RGBA8 rows (render.png's pixels); or left on the GPU (RenderOptions::texture): the
+/// premultiplied RGBA8 its target held, in a texture of its own, `rgba` empty
 pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub texture: Option<wgpu::Texture>,
 }
 
 pub struct StoryRenderer {
@@ -217,9 +221,9 @@ impl StoryRenderer {
         let mut pixels = None;
         if options.pixels {
             result["summary"] = pixels_summary(&scene, &images);
-            pixels = self.png_into(&mut result, &scene, out, false);
+            pixels = self.png_into(&mut result, &scene, out, false, options.texture);
         } else if options.png {
-            self.png_into(&mut result, &scene, out, true);
+            self.png_into(&mut result, &scene, out, true, false);
         }
         // (a render that drew nothing keeps no atlas for a draw that will not come)
         self.written = None;
@@ -390,10 +394,11 @@ impl StoryRenderer {
         Ok(images)
     }
 
-    /// render.png of a written directory (`encode`), else its pixels; its time and any error in `result`
-    fn png_into(&mut self, result: &mut Value, scene: &Value, out: &Path, encode: bool) -> Option<Pixels> {
+    /// render.png of a written directory (`encode`), else its pixels (on the GPU: `texture`); its time and any error in
+    /// `result`
+    fn png_into(&mut self, result: &mut Value, scene: &Value, out: &Path, encode: bool, texture: bool) -> Option<Pixels> {
         let clock = Instant::now();
-        let pixels = match self.draw_png(scene, out, encode) {
+        let pixels = match self.draw_png(scene, out, encode, texture) {
             Ok((steps, pixels)) => {
                 result["pngSteps"] = steps;
                 pixels
@@ -417,8 +422,9 @@ impl StoryRenderer {
     }
 
     /// Draws the written directory's scene with its manifest (as `rur-native --headless --scene`)
-    /// into render.png (`encode`), else returns the pixels render.png would hold.
-    fn draw_png(&mut self, scene_value: &Value, out: &Path, encode: bool) -> Result<(Value, Option<Pixels>)> {
+    /// into render.png (`encode`), else returns the pixels render.png would hold: left on the GPU with `texture`, a copy
+    /// of the frame target queued after the draw (no wait for it).
+    fn draw_png(&mut self, scene_value: &Value, out: &Path, encode: bool, texture: bool) -> Result<(Value, Option<Pixels>)> {
         let mut steps = Map::new();
         let mut clock = Instant::now();
         let mut step = |name: &str| {
@@ -451,13 +457,19 @@ impl StoryRenderer {
         step("prepare");
         let stats = serde_json::to_value(draw.preparer.last_stats()).unwrap_or_default();
         let frame = draw.gpu.render(&packet)?;
+        if texture && !encode {
+            let texture = draw.gpu.copy_frame_target()?;
+            step("copy");
+            steps.insert("draw".into(), stats);
+            return Ok((Value::Object(steps), Some(Pixels { width: frame.width, height: frame.height, rgba: Vec::new(), texture: Some(texture) })));
+        }
         draw.gpu.wait_idle()?;
         step("gpu");
         let rgba = draw.gpu.readback_png_rgba()?;
         step("readback");
         steps.insert("draw".into(), stats);
         if !encode {
-            return Ok((Value::Object(steps), Some(Pixels { width: frame.width, height: frame.height, rgba })));
+            return Ok((Value::Object(steps), Some(Pixels { width: frame.width, height: frame.height, rgba, texture: None })));
         }
         write_png(&out.join("render.png"), &rgba, frame.width, frame.height)?;
         steps.insert("encode".into(), json!((clock.elapsed().as_secs_f64() * 10000.0).round() / 10.0));
@@ -929,7 +941,7 @@ fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32,
             print(&text);
         }
         if options.png {
-            renderer.png_into(&mut result, &scene, &out, true);
+            renderer.png_into(&mut result, &scene, &out, true, false);
         }
         result
     });
@@ -1034,7 +1046,7 @@ pub fn cli(argv: &[String]) -> i32 {
         if let Some(gpu) = gpu {
             let gpu = gpu.join().map_err(|_| anyhow!("GPU start panicked"))??;
             renderer.draw = Some(Draw { gpu, preparer: DrawPreparer::new(), assets: AssetStore::new(renderer.repo.clone(), true) });
-            renderer.png_into(&mut result, &scene, &out, true);
+            renderer.png_into(&mut result, &scene, &out, true, false);
         }
         Ok(result)
     });

@@ -11,10 +11,10 @@ use std::{
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
-use crate::story_render::{RenderOptions, StoryRenderer};
+use crate::story_render::{Pixels, RenderOptions, StoryRenderer};
 
-/// One atlas to draw: the engine arguments, the output directory, offline; and where the answer goes.
-type Job = (Vec<String>, PathBuf, bool, mpsc::Sender<Result<(Value, Vec<u8>)>>);
+/// One atlas to draw: the engine arguments, the output directory, offline, left on the GPU; and where the answer goes.
+type Job = (Vec<String>, PathBuf, bool, bool, mpsc::Sender<Result<(Value, Pixels)>>);
 
 /// The drawer ror calls ([`install`]).
 struct Drawer {
@@ -44,6 +44,17 @@ impl ror::render::rur::InProcess for Drawer {
     }
 
     fn render(&self, argv: &[String], out: &Path, offline: bool) -> Result<(Value, Vec<u8>)> {
+        self.draw(argv, out, offline, false).map(|(result, pixels)| (result, pixels.rgba))
+    }
+
+    fn render_texture(&self, argv: &[String], out: &Path, offline: bool) -> Option<Result<(Value, wgpu::Texture)>> {
+        Some(self.draw(argv, out, offline, true).and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("rur drew no texture"))?))))
+    }
+}
+
+impl Drawer {
+    /// One atlas drawn on the drawer's thread ([`render`]).
+    fn draw(&self, argv: &[String], out: &Path, offline: bool, texture: bool) -> Result<(Value, Pixels)> {
         // (ror names its checkout of rur as the repo: here it is this build's)
         let mut args = Vec::with_capacity(argv.len() + 2);
         let mut words = argv.iter();
@@ -56,7 +67,7 @@ impl ror::render::rur::InProcess for Drawer {
         }
         args.extend(["--repo".to_string(), self.repo.to_string_lossy().into_owned()]);
         let (answer, answered) = mpsc::channel();
-        self.jobs.lock().map_err(|_| anyhow!("the GUI drawer stopped"))?.send((args, out.to_path_buf(), offline, answer)).map_err(|_| anyhow!("the GUI drawer stopped"))?;
+        self.jobs.lock().map_err(|_| anyhow!("the GUI drawer stopped"))?.send((args, out.to_path_buf(), offline, texture, answer)).map_err(|_| anyhow!("the GUI drawer stopped"))?;
         answered.recv().map_err(|_| anyhow!("the GUI drawer stopped"))?
     }
 }
@@ -73,8 +84,8 @@ pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
         let mut renderer = StoryRenderer::new(repo);
         let (device, queue) = (Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()));
         renderer.start_gpu(move || crate::render::gpu::GpuRenderer::new(device, queue), |_| {});
-        for (argv, out, offline, answer) in taken {
-            let _ = answer.send(render(&mut renderer, &argv, &out, offline));
+        for (argv, out, offline, texture, answer) in taken {
+            let _ = answer.send(render(&mut renderer, &argv, &out, offline, texture));
         }
     });
     if let Err(error) = spawned {
@@ -82,11 +93,12 @@ pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
     }
 }
 
-/// One atlas, as the render service draws a `/render` with `"pixels": "rgba"` and `"files": false` (serve.rs).
-fn render(renderer: &mut StoryRenderer, argv: &[String], out: &Path, offline: bool) -> Result<(Value, Vec<u8>)> {
+/// One atlas, as the render service draws a `/render` with `"pixels": "rgba"` and `"files": false` (serve.rs); left on the
+/// GPU with `texture`.
+fn render(renderer: &mut StoryRenderer, argv: &[String], out: &Path, offline: bool, texture: bool) -> Result<(Value, Pixels)> {
     let mut args = crate::engine::cli::parse(argv).map_err(anyhow::Error::msg)?;
     args.offline |= offline;
-    let options = RenderOptions { png: true, offline, pixels: true, no_files: true, ..Default::default() };
+    let options = RenderOptions { png: true, offline, pixels: true, no_files: true, texture, ..Default::default() };
     let output = match crate::engine::cli::try_run_static_model(&args, false) {
         Ok(Some(output)) => Ok(output),
         Ok(None) => crate::engine::cli::run_once(&args),
@@ -96,5 +108,5 @@ fn render(renderer: &mut StoryRenderer, argv: &[String], out: &Path, offline: bo
     let pixels = pixels.ok_or_else(|| anyhow!("rur drew no pixels"))?;
     result["width"] = json!(pixels.width);
     result["height"] = json!(pixels.height);
-    Ok((result, pixels.rgba))
+    Ok((result, pixels))
 }

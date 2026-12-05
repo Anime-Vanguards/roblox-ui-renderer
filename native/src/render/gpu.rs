@@ -1835,6 +1835,39 @@ impl GpuRenderer {
         })
     }
 
+    /// A copy of the frame target in a texture of its own (TEXTURE_BINDING, COPY_SRC and COPY_DST), queued after
+    /// the work submitted so far: read on this device after it without waiting, while later frames draw over the target
+    pub fn copy_frame_target(&self) -> Result<wgpu::Texture> {
+        let target = self
+            .textures
+            .get(&FRAME_TARGET)
+            .context("No frame has been rendered")?;
+        let copy = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("RUR frame copy"),
+            size: extent(target.width, target.height),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: target.format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("RUR frame copy"),
+            });
+        encoder.copy_texture_to_texture(
+            target.texture.as_image_copy(),
+            copy.as_image_copy(),
+            extent(target.width, target.height),
+        );
+        self.queue.submit([encoder.finish()]);
+        Ok(copy)
+    }
+
     /// The frame target's pixels (all of them, or `region`), each row passed through `convert` as it is
     /// copied out of the mapped readback buffer (reused while it is large enough)
     fn readback_with(&self, region: Option<[u32; 4]>, mut convert: impl FnMut(&mut [u8])) -> Result<Vec<u8>> {

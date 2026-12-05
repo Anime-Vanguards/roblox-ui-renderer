@@ -299,7 +299,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/story_render.rs",
         "pub fn cli(",
-        0x448031f23299a947,
+        0x17bcc611f72596f6,
     ),
     (
         Crate::Native,
