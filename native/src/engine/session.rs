@@ -69,6 +69,17 @@ impl Stepper {
         if display && !engine.state.borrow().sched.has_recorded_clock() {
             let duration = self.pending;
             self.pending = 0.0;
+            // A loopback client's frame steps its server first (the engine's `scheduler::step`); its display step is one
+            // engine's alone, and a window playing a place at the display's cadence left the server standing once the
+            // place opened (no character spawned, no RemoteFunction answered). So a pair's display frame is one frame of
+            // the time that passed, the pair's.
+            if engine.loopback().is_some() {
+                if duration <= 0.0 {
+                    return Ok((0, 0.0));
+                }
+                scheduler::step(lua, engine, Some(duration))?;
+                return Ok((1, duration / self.frame));
+            }
             return Ok((scheduler::step_display_duration(lua, engine, duration)?, duration / self.frame));
         }
         let frames = (self.pending / self.frame + 1e-6).floor().max(0.0);

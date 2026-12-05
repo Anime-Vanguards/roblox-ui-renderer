@@ -1252,6 +1252,37 @@ fn members_a_game_script_cannot_call_raise_robloxs_error() {
     );
 }
 
+/// A loopback client's display frames step its server too: the engine's display step steps one engine, and `rur play`'s
+/// window, which plays a place at the display's cadence, left its server standing once the place opened (a game's lobby
+/// spawned no character and its RemoteFunctions never answered).
+#[test]
+fn a_loopback_clients_display_frames_step_its_server() {
+    let fixture = std::env::temp_dir().join(format!("rur-display-loopback-{}.luau", std::process::id()));
+    std::fs::write(&fixture, "return function(Target) end\n").unwrap();
+    let repo = crate::engine::default_repo();
+    let argv: Vec<String> = [
+        "--repo", &repo.to_string_lossy(), "--fixture", &fixture.to_string_lossy(), "--viewport", "400x200", "--no-snapshots", "--mode", "play",
+        "--run-context", "loopback", "--session", "1",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    let args = crate::engine::cli::parse(&argv).unwrap();
+    let mut host = crate::engine::cli::Host::start(&args).unwrap();
+    host.mount(&args).unwrap();
+    let (_, server) = host.engine.peer_server().expect("a loopback run's server");
+    let (client_before, server_before) = (now(&host.engine), now(&server));
+    for _ in 0..10 {
+        let reply = host.handle(&json!({"cmd": "frame", "dt": 0.1, "cadence": "display", "events": []})).unwrap();
+        assert_ne!(reply["type"], "error", "{reply}");
+    }
+    let (client, server) = (now(&host.engine) - client_before, now(&server) - server_before);
+    assert!((client - 1.0).abs() < 1e-6, "the client's clock moved {client} s in 1 s of display frames");
+    assert!((server - 1.0).abs() < 1e-6, "the server's clock moved {server} s in 1 s of its client's display frames");
+    drop(host);
+    let _ = std::fs::remove_file(fixture);
+}
+
 /// A storybook session (`keep_output`) sends the output panel the engine's lines written since the last reply that carried
 /// them, only to a frame command that asks (`"output": true`): the newest OUTPUT_LINES of them and how many before those it
 /// skipped. However long a story prints every frame, asked or not, the engine's list stays under twice that.

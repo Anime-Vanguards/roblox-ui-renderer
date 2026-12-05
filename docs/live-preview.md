@@ -15,7 +15,7 @@ Mounts the story and keeps the Luau VM alive. Send one JSON command per line on 
 | Command | Action | Reply |
 |---|---|---|
 | `{"cmd":"frame","dt":0.0167,"events":[...]}` | Dispatch input events, advance whole engine frames covering `dt` seconds, lay out, and export | Scene delta (changed nodes, `removed` IDs, updated draw lists/fonts/header, and `styleLinks` when the StyleLinks that style nothing changed since the ready reply's `diagnostics.styleLinks`) or `unchanged` |
-| `{"cmd":"frame","dt":0.0083,"cadence":"display",...}` | Same at display refresh cadence: elapsed Heartbeats + one render step | Scene delta or `unchanged` |
+| `{"cmd":"frame","dt":0.0083,"cadence":"display",...}` | Same at display refresh cadence: elapsed Heartbeats + one render step (a loopback client: one frame of the elapsed time for its server, then for it) | Scene delta or `unchanged` |
 | `{"cmd":"control","path":["Group","Name"],"value":...}` | Update a UI Labs / Flipbook control and advance one frame | Scene delta |
 | `{"cmd":"scene"}` | Export the full current `scene.json` | Full scene |
 | `{"cmd":"leaks"}` | Inspect unparented UI trees kept alive by references or connected handlers | Leak report |
