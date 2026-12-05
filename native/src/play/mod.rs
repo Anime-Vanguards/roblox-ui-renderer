@@ -249,6 +249,8 @@ pub struct Play {
     frames: u32,
     live: ror::scene::live::Live,
     renderer: ror::render::Renderer,
+    /// What ror keeps of the world's last frame for the next ([`ror::render::Renderer::render_kept`])
+    kept: ror::render::ClipKept,
     gpu: Arc<ror::render::gpu::Gpu>,
     scene: SceneStore,
     presentation: ScrollPresentation,
@@ -334,6 +336,7 @@ impl Play {
             frames: 0,
             live,
             renderer,
+            kept: ror::render::ClipKept::live(),
             gpu,
             scene,
             presentation: ScrollPresentation::default(),
@@ -423,6 +426,11 @@ impl Play {
         self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
         self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_reply(&reply);
+        if std::env::var_os("ROR_PROFILE").is_some() {
+            let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
+            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
+            eprintln!("{line}");
+        }
         self.watch_runaway();
         drop(_scope);
         let started = Instant::now();
@@ -495,11 +503,18 @@ impl Play {
 
     /// The recorder's sample of the frame just stepped, handed to the live scene.
     fn sample(&mut self) -> Result<()> {
+        let started = Instant::now();
         self.recorder.sample(&self.host.engine, self.frames);
         self.frames += 1;
+        let sampled = started.elapsed();
         if let Some(taken) = self.recorder.take() {
+            let taken_at = started.elapsed();
             let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
             self.live.push(frame)?;
+            if std::env::var_os("ROR_PROFILE").is_some() {
+                let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
+                eprintln!("profile: bridge {:.3} ms: sample {:.3}, take {:.3}, push {:.3}", ms(started.elapsed()), ms(sampled), ms(taken_at - sampled), ms(started.elapsed() - taken_at));
+            }
         }
         Ok(())
     }
@@ -510,29 +525,29 @@ impl Play {
         ror::render::ViewRequest { width, height, camera: self.live.camera(), texture, quality: self.quality, ..Default::default() }
     }
 
-    /// The world's scene of this frame: ror's live scene without the ScreenGuis and Roblox's own GUI, which rur draws.
-    fn world_scene(&mut self) -> Result<ror::scene::Scene> {
+    /// The frame last stepped is drawn (its log's).
+    fn mark_drawn(&mut self) {
         if let Some(last) = self.log.last_mut() {
             last.drawn = true;
         }
-        let mut scene = self.live.scene()?;
-        scene.guis.retain(|gui| !matches!(gui.kind, ror::scene::guis::GuiKind::Screen(_) | ror::scene::guis::GuiKind::Chrome(_)));
-        Ok(scene)
     }
 
     /// Draws the frame on the GPU: the world (ror) and the GUI (rur), each a texture of the frame's device pixels holding
     /// sRGB values with straight alpha, the GUI's transparent where it draws nothing.
     pub fn draw(&mut self) -> Result<Drawn<'_>> {
         let started = Instant::now();
+        self.mark_drawn();
+        let view = self.view(true);
+        // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
         let scene = {
             let _scope = crate::microprofile::scope("live scene");
-            self.world_scene()?
+            self.live.frame()?
         };
         self.times.live = ms(started);
         let drawing = Instant::now();
         {
             let _scope = crate::microprofile::scope("ror draw");
-            let (mut images, _) = self.renderer.render(&scene, &[self.view(true)])?;
+            let (mut images, _) = self.renderer.render_kept(scene, &[view], &self.kept)?;
             let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
             if let Some(old) = self.world.replace(texture) {
                 self.renderer.give_back(old);
@@ -553,8 +568,9 @@ impl Play {
     /// (its images and glyphs waited for).
     pub fn screenshot(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         let started = Instant::now();
-        let scene = self.world_scene()?;
-        let (mut images, _) = self.renderer.render(&scene, &[self.view(false)])?;
+        self.mark_drawn();
+        let view = self.view(false);
+        let (mut images, _) = self.renderer.render_kept(self.live.frame()?, &[view], &self.kept)?;
         let world = images.pop().context("ror drew no image")?;
         self.times.ror = ms(started);
         let started = Instant::now();
@@ -591,8 +607,9 @@ impl Play {
 
     /// The world alone as ror draws it, read back (straight-alpha RGBA rows of the frame's device pixels).
     pub fn world_rgba(&mut self) -> Result<(u32, u32, Vec<u8>)> {
-        let scene = self.world_scene()?;
-        let (mut images, _) = self.renderer.render(&scene, &[self.view(false)])?;
+        self.mark_drawn();
+        let view = self.view(false);
+        let (mut images, _) = self.renderer.render_kept(self.live.frame()?, &[view], &self.kept)?;
         let world = images.pop().context("ror drew no image")?;
         Ok((world.width, world.height, world.rgba))
     }
