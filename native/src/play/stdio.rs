@@ -94,7 +94,7 @@ impl Stats {
             return None;
         }
         type PartOf = fn(&(FrameTimes, f64)) -> f64;
-        let parts: [(&str, PartOf); 11] = [
+        let parts: [(&str, PartOf); 12] = [
             ("frame", |(_, frame)| *frame),
             ("ree", |(times, _)| times.ree),
             ("bridge", |(times, _)| times.bridge),
@@ -106,6 +106,7 @@ impl Stats {
             ("gui", |(times, _)| times.gui),
             ("live", |(times, _)| times.live),
             ("draw", |(times, _)| times.draw),
+            ("guiDrawn", |(times, _)| times.gui_drawn),
         ];
         let mut summary = serde_json::Map::new();
         summary.insert("frames".into(), json!(frames.len()));

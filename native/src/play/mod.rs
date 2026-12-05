@@ -158,7 +158,8 @@ pub struct FrameTimes {
     pub bridge: f64,
     /// ror: the frame's scene, then the world drawn
     pub ror: f64,
-    /// rur: the GUI prepared and drawn
+    /// rur: the GUI prepared and drawn, beside the world's draw ([`Play::draw`]): the part of it the frame waited for
+    /// past the world's (the GUI's own time in `gui_drawn`)
     pub rur: f64,
     /// The window's composite and present (the window's own; 0 headless): with vsync on, the wait for the display too
     pub present: f64,
@@ -172,6 +173,8 @@ pub struct FrameTimes {
     pub live: f64,
     /// ror: the world drawn from it
     pub draw: f64,
+    /// rur: the GUI prepared and drawn, on its thread beside the world's draw
+    pub gui_drawn: f64,
 }
 
 /// What the engine's frame reply says of a frame beyond its time (its parts in [`FrameTimes`]): where the step's time
@@ -538,29 +541,50 @@ impl Play {
         let started = Instant::now();
         self.mark_drawn();
         let view = self.view(true);
-        // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
-        let scene = {
-            let _scope = crate::microprofile::scope("live scene");
-            self.live.frame()?
-        };
-        self.times.live = ms(started);
-        let drawing = Instant::now();
-        {
-            let _scope = crate::microprofile::scope("ror draw");
-            let (mut images, _) = self.renderer.render_kept(scene, &[view], &self.kept)?;
-            let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
-            if let Some(old) = self.world.replace(texture) {
-                self.renderer.give_back(old);
-            }
-        }
-        self.times.draw = ms(drawing);
-        self.times.ror = ms(started);
-        let started = Instant::now();
-        let gui = {
-            let _scope = crate::microprofile::scope("rur GUI");
-            self.draw_gui(false)?
-        };
-        self.times.rur = ms(started);
+        // rur draws the GUI on a thread of its own while ror draws the world on this one: neither reads what the other
+        // writes (ror its world texture, rur its frame), and the window composites both once both are drawn
+        let Self { live, renderer, kept, world, assets, scene, presentation, preparer, gui, times, .. } = self;
+        let (drawn, beside) = std::thread::scope(|scope| {
+            let beside = std::thread::Builder::new().name("rur-play-gui".into()).spawn_scoped(scope, || {
+                let started = Instant::now();
+                let _scope = crate::microprofile::scope("rur GUI");
+                (draw_gui(assets, scene, presentation, preparer, gui, false), ms(started))
+            });
+            // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
+            let drawn = (|| -> Result<()> {
+                let live_scene = {
+                    let _scope = crate::microprofile::scope("live scene");
+                    live.frame()?
+                };
+                times.live = ms(started);
+                let drawing = Instant::now();
+                let _scope = crate::microprofile::scope("ror draw");
+                let (mut images, _) = renderer.render_kept(live_scene, &[view], kept)?;
+                let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
+                if let Some(old) = world.replace(texture) {
+                    renderer.give_back(old);
+                }
+                times.draw = ms(drawing);
+                Ok(())
+            })();
+            times.ror = ms(started);
+            let waiting = Instant::now();
+            let beside = beside.ok().map(|beside| {
+                let (gui, drawn) = beside.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (gui, drawn, ms(waiting))
+            });
+            (drawn, beside)
+        });
+        let (gui, gui_drawn, waited) = beside.unwrap_or_else(|| {
+            // (no thread: drawn here, after the world)
+            let started = Instant::now();
+            let gui = draw_gui(assets, scene, presentation, preparer, gui, false);
+            let drawn = ms(started);
+            (gui, drawn, drawn)
+        });
+        (self.times.gui_drawn, self.times.rur) = (gui_drawn, waited);
+        drawn?;
+        let gui = gui?;
         Ok(Drawn { world: self.world.as_ref().expect("drawn above"), gui: gui.view, gui_generation: gui.generation })
     }
 
@@ -659,23 +683,28 @@ impl Play {
 
     /// The GUI drawn into rur's frame texture (waiting for its images and glyphs when `settle`).
     fn draw_gui(&mut self, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
-        self.assets.request_missing(&self.scene);
-        if settle {
-            let deadline = Instant::now() + Duration::from_secs(120);
-            loop {
-                self.assets.poll();
-                if self.assets.pending_count() == 0 || Instant::now() >= deadline {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        } else {
-            self.assets.poll();
-        }
-        let presented = self.presentation.project(&self.scene);
-        let packet = self.preparer.prepare(&presented, &self.assets)?;
-        self.gui.render(&packet)
+        draw_gui(&mut self.assets, &self.scene, &mut self.presentation, &mut self.preparer, &mut self.gui, settle)
     }
+}
+
+/// [`Play::draw_gui`] of its parts (a frame's on a thread of its own: [`Play::draw`]).
+fn draw_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut ScrollPresentation, preparer: &mut DrawPreparer, gui: &mut GpuRenderer, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
+    assets.request_missing(scene);
+    if settle {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            assets.poll();
+            if assets.pending_count() == 0 || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    } else {
+        assets.poll();
+    }
+    let presented = presentation.project(scene);
+    let packet = preparer.prepare(&presented, assets)?;
+    gui.render(&packet)
 }
 
 /// A frame drawn on the GPU ([`Play::draw`]).
