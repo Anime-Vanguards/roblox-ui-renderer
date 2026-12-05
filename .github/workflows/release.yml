@@ -474,6 +474,8 @@ jobs:
           path: ~/apt-archives
       # Build tools only; none of these packages ship in the zip. mesa-vulkan-drivers is the software
       # Vulkan the installed release tests need to draw a PNG, because the runner has no GPU.
+      # libudev-dev is for gamepad input in `rur play` (gilrs): libudev-sys's build script finds it
+      # through pkg-config, and the binary links the system's libudev.so.1 (docs/setup.md).
       # Installed before the build, which looks for some of them. A mirror that does not answer is
       # given up after 10 seconds and the next one tried: on 2026-11-19 one that kept each package
       # waiting about 30 seconds made this step take five minutes.
@@ -484,7 +486,7 @@ jobs:
           sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/apt-archives" install -y \
             libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
-            libgl1-mesa-dev mesa-vulkan-drivers
+            libgl1-mesa-dev libudev-dev pkg-config mesa-vulkan-drivers
           # apt leaves its lock and the files root-owned; the cache step reads them as the runner user
           sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
       # The smoke job restores the same files, a superset of the one package it installs
@@ -604,12 +606,14 @@ jobs:
           key: rur-apt-v1-${{ matrix.runner }}-${{ hashFiles('inputs/.github/workflows/release.yml') }}
           restore-keys: rur-apt-v1-${{ matrix.runner }}-
           path: ~/apt-archives
-      - name: Linux software Vulkan
+      # libudev1: the binary links libudev.so.1 for gamepad input (docs/setup.md). The runner's image
+      # has it already; it is named here because a user's system needs it too.
+      - name: Linux software Vulkan and libudev
         if: runner.os == 'Linux'
         run: |
           mkdir -p ~/apt-archives/partial
           sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/apt-archives" install -y mesa-vulkan-drivers
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/apt-archives" install -y mesa-vulkan-drivers libudev1
       - name: Installed binary smoke test outside the checkout
         shell: bash
         run: node inputs/tools/release/smoke.mjs --zip "archives/rur-native-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" --version "$VERSION" --png "$SMOKE_PNG"

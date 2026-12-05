@@ -15,6 +15,7 @@ Extract `rur-native` onto your `PATH` or install it via `rokit.toml` (see [READM
 
 Release binaries require no Rust, C++ compiler, or Node.js.
 - **GPU driver:** Required for PNG rendering and the desktop storybook (`render --no-png` exports `scene.json` without a GPU).
+- **libudev (Linux):** The Linux binary links `libudev.so.1` for gamepad input in `rur play` and does not start without it. Desktop distributions have it (`libudev1` on Debian and Ubuntu, `systemd-libs` on Fedora and Arch); a minimal container may need it installed.
 - **Roblox Studio install:** Supplies Roblox fonts and `rbxasset://` textures (`rur` ships none; FreeType and egui's own UI fonts are compiled in). On Linux/macOS or machines without Studio, point `RUR_ROBLOX_CONTENT` at a copied Studio `content` directory (the one holding `fonts/` and `textures/`). Without Studio's fonts, text in Roblox's built-in fonts is not drawn, and each render lists those fonts in its summary's `missingFonts`.
 
 ### Running without a checkout
