@@ -1,0 +1,17 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-05",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"a button at offset 100 in a ScreenGui that ignores the inset: button at 40.00 42.00 size 200.00 60.00; ScreenGui at 0.00 -58.00 size 1280.00 720.00, None, inset ignored",
+		"a click at 140 70, above the button on screen: nothing",
+		"a click at 140 150, on it: GUI enter Button; GUI MouseButton1Click Button; GUI Activated Button by MouseButton1",
+		"the ScreenGui on the device's safe insets: button at 40.00 42.00 size 200.00 60.00; ScreenGui at 0.00 -58.00 size 1280.00 720.00, DeviceSafeInsets, inset ignored",
+		"a click at 140 70 there: GUI leave Button",
+		"a click at 140 150 there: GUI enter Button; GUI MouseButton1Click Button; GUI Activated Button by MouseButton1",
+		"the ScreenGui below the top bar: button at 40.00 100.00 size 200.00 60.00; ScreenGui at 0.00 0.00 size 1280.00 662.00, CoreUISafeInsets, inset kept",
+		"a click at 140 170, on it there: GUI MouseButton1Click Button; GUI Activated Button by MouseButton1",
+		"the pointer leaves it: GUI leave Button"
+	]
+}

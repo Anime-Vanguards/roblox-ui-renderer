@@ -218,6 +218,35 @@
 			]
 		},
 		{
+			"group": "GUI", "name": "inset button", "frames": 40,
+			"events": [
+				{ "f": 2, "mouse": "move", "x": 140, "y": 70 },
+				{ "f": 4, "mouse": "down", "button": 1, "x": 140, "y": 70 }, { "f": 6, "mouse": "up", "button": 1, "x": 140, "y": 70 },
+				{ "f": 8, "mouse": "move", "x": 140, "y": 150 },
+				{ "f": 10, "mouse": "down", "button": 1, "x": 140, "y": 150 }, { "f": 12, "mouse": "up", "button": 1, "x": 140, "y": 150 },
+				{ "f": 14, "act": "client:hud-device-safe" },
+				{ "f": 16, "mouse": "move", "x": 140, "y": 70 },
+				{ "f": 18, "mouse": "down", "button": 1, "x": 140, "y": 70 }, { "f": 20, "mouse": "up", "button": 1, "x": 140, "y": 70 },
+				{ "f": 22, "mouse": "move", "x": 140, "y": 150 },
+				{ "f": 24, "mouse": "down", "button": 1, "x": 140, "y": 150 }, { "f": 26, "mouse": "up", "button": 1, "x": 140, "y": 150 },
+				{ "f": 28, "act": "client:hud-below-bar" },
+				{ "f": 30, "mouse": "move", "x": 140, "y": 170 },
+				{ "f": 32, "mouse": "down", "button": 1, "x": 140, "y": 170 }, { "f": 34, "mouse": "up", "button": 1, "x": 140, "y": 170 },
+				{ "f": 36, "mouse": "move", "x": 640, "y": 600 }
+			],
+			"steps": [
+				{ "f": 0, "probe": "button", "label": "a button at offset 100 in a ScreenGui that ignores the inset" },
+				{ "f": 7, "probe": "log", "args": ["client", "GUI"], "label": "a click at 140 70, above the button on screen" },
+				{ "f": 13, "probe": "log", "args": ["client", "GUI"], "label": "a click at 140 150, on it" },
+				{ "f": 15, "probe": "button", "label": "the ScreenGui on the device's safe insets" },
+				{ "f": 21, "probe": "log", "args": ["client", "GUI"], "label": "a click at 140 70 there" },
+				{ "f": 27, "probe": "log", "args": ["client", "GUI"], "label": "a click at 140 150 there" },
+				{ "f": 29, "probe": "button", "label": "the ScreenGui below the top bar" },
+				{ "f": 35, "probe": "log", "args": ["client", "GUI"], "label": "a click at 140 170, on it there" },
+				{ "f": 38, "probe": "log", "args": ["client", "GUI"], "label": "the pointer leaves it" }
+			]
+		},
+		{
 			"group": "GUI", "name": "insets", "frames": 180,
 			"events": [],
 			"steps": [

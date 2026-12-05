@@ -144,6 +144,11 @@ play's own:
 | `{"cmd":"overlay","panes":["summary","render"],"hover":"spike"}` | In a window: opens exactly the stats panes named (`summary`, `render`, `network`, `physics`), `"micro":true` the MicroProfiler; `hover` hovers the graph at `[x, y]` (the window's points), at its largest spike (`"spike"`) or with the pointer again (`null`). For programs and recordings |
 | `{"cmd":"scene"}`, `{"cmd":"quit"}` | As in a live session |
 
+Input events are at the window's points from its top-left corner, where a mouse on a Roblox client is. A GUI object is drawn
+and clicked at its `AbsolutePosition` plus `GuiService:GetGuiInset()` in every ScreenGui, as on a client:
+`AbsolutePosition` counts from below the top bar, and a ScreenGui that ignores the inset sits at (0, -inset) (the Play
+scenario "GUI/inset button", [tools/play](../tools/play/README.md)).
+
 Each headless frame's reply carries the frame's moment (`time`) and, when the run wrote any, its new output lines as a
 live session's `output` (`{"lines": [...], "skipped": 0}`; a window prints them instead). With the same commands a
 headless run draws the same frames.

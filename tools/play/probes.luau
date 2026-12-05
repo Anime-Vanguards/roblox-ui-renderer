@@ -150,6 +150,30 @@ function Probe.coreGui()
 	return table.concat(States, ", ")
 end
 
+-- The place's button where the client lays it out (AbsolutePosition and AbsoluteSize) and its ScreenGui's frame, with
+-- the ScreenGui's insets: the button sits at offset (40, 100) in a ScreenGui that ignores the top bar's inset
+function Probe.button()
+	local PlayerGui = Me:FindFirstChildOfClass("PlayerGui")
+	local Hud = PlayerGui and PlayerGui:FindFirstChild("PlayHud")
+	local Button = Hud and Hud:FindFirstChild("Button")
+	if not Button then
+		return "no button"
+	end
+	return string.format(
+		"button at %s %s size %s %s; ScreenGui at %s %s size %s %s, %s, inset %s",
+		N(Button.AbsolutePosition.X),
+		N(Button.AbsolutePosition.Y),
+		N(Button.AbsoluteSize.X),
+		N(Button.AbsoluteSize.Y),
+		N(Hud.AbsolutePosition.X),
+		N(Hud.AbsolutePosition.Y),
+		N(Hud.AbsoluteSize.X),
+		N(Hud.AbsoluteSize.Y),
+		Hud.ScreenInsets.Name,
+		if Hud.IgnoreGuiInset then "ignored" else "kept"
+	)
+end
+
 -- GuiService's insets: GetGuiInset's two corners, then where the top bar's Rect ends. Not where it starts: the
 -- capture's clients (roblox-sim with core scripts on its frame clock, headless or rendered) read 0 there, where the
 -- rendered clients of rur's earlier measurements read 164, past the menu button and the Unibar (notes/interaction.md,
@@ -310,6 +334,14 @@ function Probe.act(Name)
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 	elseif Name == "client:show-all" then
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+	elseif Name == "client:hud-device-safe" or Name == "client:hud-below-bar" then
+		local Hud = Me:FindFirstChildOfClass("PlayerGui"):FindFirstChild("PlayHud")
+		if Name == "client:hud-device-safe" then
+			Hud.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+		else
+			Hud.IgnoreGuiInset = false
+			Hud.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+		end
 	else
 		local Remote = game:GetService("ReplicatedStorage"):FindFirstChild("PlaySetup")
 		if not Remote then
