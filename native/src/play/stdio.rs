@@ -10,6 +10,8 @@
 //!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
 //!   {"cmd":"record","action":"start"|"stop","out":"<dir>"?}   a recording `ror video` draws
 //!   {"cmd":"stats","reset":true?}   the frame times so far (p50, p95, p99 of each part); `reset`: then from none
+//!   {"cmd":"flag","note":"..."?,"dir":"<dir>"?}   a flag's bundle of this moment (flag.rs), into `dir` or `<flags>/<moment>`
+//!   {"cmd":"overlay","panes":[...]?,"micro":bool?,"hover":[x,y]|"spike"|null?}   the window's stats overlay (overlay.rs)
 //!   {"cmd":"scene"}   the full GUI scene, as a story session's
 //!   {"cmd":"quit"}
 //!
@@ -92,13 +94,18 @@ impl Stats {
             return None;
         }
         type PartOf = fn(&(FrameTimes, f64)) -> f64;
-        let parts: [(&str, PartOf); 6] = [
+        let parts: [(&str, PartOf); 11] = [
             ("frame", |(_, frame)| *frame),
             ("ree", |(times, _)| times.ree),
             ("bridge", |(times, _)| times.bridge),
             ("ror", |(times, _)| times.ror),
             ("rur", |(times, _)| times.rur),
             ("present", |(times, _)| times.present),
+            ("input", |(times, _)| times.input),
+            ("step", |(times, _)| times.step),
+            ("gui", |(times, _)| times.gui),
+            ("live", |(times, _)| times.live),
+            ("draw", |(times, _)| times.draw),
         ];
         let mut summary = serde_json::Map::new();
         summary.insert("frames".into(), json!(frames.len()));
@@ -168,8 +175,24 @@ fn common(play: &mut Play, command: &Value, out: &Path, stats: &Stats) -> Option
             }
             Ok(json!({"type": "stats", "times": times}))
         }
+        "flag" => (|| {
+            let note = command.get("note").and_then(Value::as_str).unwrap_or("");
+            let dir = match command.get("dir").and_then(Value::as_str) {
+                Some(dir) => PathBuf::from(dir),
+                None => super::flag::bundle_dir(&flags_dir(play.options(), out), play.frame()),
+            };
+            let mut bundle = play.flag(&dir, note)?;
+            bundle["type"] = json!("flag");
+            bundle["dir"] = json!(dir.to_string_lossy());
+            Ok(bundle)
+        })(),
         _ => return None,
     })
+}
+
+/// Where a run's flags go: `--flags`, else `<out>/flags`.
+pub fn flags_dir(options: &Options, out: &Path) -> PathBuf {
+    options.flags.clone().unwrap_or_else(|| out.join("flags"))
 }
 
 /// One command between a window's frames ([`super::window`]): a frame's or a step's events go into its next frame.
@@ -192,18 +215,32 @@ pub fn window_command(play: &mut Play, command: &Value, out: &Path, stats: &Stat
 pub fn run(options: &Options) -> Result<()> {
     let gpu = std::sync::Arc::new(ror::render::gpu::Gpu::new()?);
     let mut play = Play::open(options, gpu)?;
+    serve(&mut play, options, None)
+}
+
+/// A headless session on `play` (opened, or replayed to a bundle's moment): `ready` (with `first`'s fields), then the
+/// commands on stdin until `quit` or its end.
+pub fn serve(play: &mut Play, options: &Options, first: Option<Value>) -> Result<()> {
     let stats = Stats::default();
     let step = 1.0 / options.fps;
-    let mut ready = json!({"type": "ready", "viewport": play.viewport(), "scale": play.scale(), "time": play.time()});
-    with_output(&mut ready, &mut play);
+    let mut ready = json!({"type": "ready", "viewport": play.viewport(), "scale": play.scale(), "time": play.time(), "features": ["flag", "replay"]});
+    if let Some(Value::Object(first)) = first {
+        for (key, value) in first {
+            if key != "type" {
+                ready[key] = value;
+            }
+        }
+    }
+    with_output(&mut ready, play);
     reply(&ready);
+    let play = &mut *play;
     let commands = reader();
     for command in commands {
         let name = command.get("cmd").and_then(Value::as_str).unwrap_or("").to_string();
         if name == "quit" {
             break;
         }
-        let result = match common(&mut play, &command, &options.out, &stats) {
+        let result = match common(play, &command, &options.out, &stats) {
             Some(result) => result,
             None => match name.as_str() {
                 "frame" | "step" => (|| {
@@ -220,7 +257,8 @@ pub fn run(options: &Options) -> Result<()> {
                         let started = std::time::Instant::now();
                         last = play.step(dt, false)?;
                         // (a headless frame draws only when asked to: a screenshot)
-                        stats.push(play.times, started.elapsed().as_secs_f64() * 1000.0);
+                        let record = play.finish_frame(started.elapsed().as_secs_f64() * 1000.0, false);
+                        stats.push(record.times, record.interval);
                     }
                     let mut result = if name == "frame" { last } else { json!({}) };
                     if !result.is_object() {
@@ -228,7 +266,7 @@ pub fn run(options: &Options) -> Result<()> {
                     }
                     result["type"] = json!(if name == "frame" { result.get("type").and_then(Value::as_str).unwrap_or("frame").to_string() } else { "step".to_string() });
                     result["time"] = json!(play.time());
-                    with_output(&mut result, &mut play);
+                    with_output(&mut result, play);
                     Ok(result)
                 })(),
                 _ => Err(anyhow::anyhow!("unknown command {name:?}")),

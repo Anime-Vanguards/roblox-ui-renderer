@@ -222,6 +222,8 @@ const PATH_OPTIONS: &[&str] = &[
     "--state-dir",
     "--viewport-from",
     "--icon",
+    "--flags",
+    "--replay",
 ];
 
 /// Whether `value` can follow the path option `option`. Another flag cannot: it would be taken

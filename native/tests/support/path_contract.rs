@@ -238,12 +238,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     ),
     // `rur-native play`: its one positional is the place (a Rojo project file, a folder with a
     // default.project.json, or a place file), read and never written, which startup checks
-    // (`assert_startup_checks_the_play_place`); `--out` is in PATH_OPTIONS and `--quality` a number
+    // (`assert_startup_checks_the_play_place`); `--out`, `--flags` (where flags' bundles are written) and `--replay` (a
+    // bundle, read) are in PATH_OPTIONS, `--quality` is a number
     (
         Crate::Native,
         "src/play/mod.rs",
         "pub fn parse(",
-        0x7def9dff6293f257,
+        0x40e2e55d95c46d19,
     ),
     // `rur-native assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
@@ -652,6 +653,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--frames",
     "--from",
     "--frozen",
+    "--fullscreen",
     "--git-ref",
     "--glyph-scale",
     "--headless",

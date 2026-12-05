@@ -17,8 +17,10 @@
 //!
 //! [`Play`] is the library's way in: open a place, give it input, step it, draw it.
 
+pub mod flag;
 pub mod guis;
 pub mod keys;
+pub mod overlay;
 pub mod stdio;
 pub mod window;
 
@@ -58,6 +60,12 @@ pub struct Options {
     pub out: PathBuf,
     /// `--vsync off`: present uncapped (the window's frames otherwise come at the display's rate)
     pub vsync: bool,
+    /// `--fullscreen`: the window covers the screen (F11 toggles it)
+    pub fullscreen: bool,
+    /// `--flags <dir>`: where the flag key's bundles go (`<out>/flags`)
+    pub flags: Option<PathBuf>,
+    /// `--replay <bundle>`: play a flag's bundle again, headless, to its moment ([`flag::replay`])
+    pub replay: Option<PathBuf>,
 }
 
 /// The engine options a play run takes unless its command line gives them.
@@ -86,6 +94,9 @@ impl Options {
                 "--fps" => options.fps = value("--fps")?.parse().ok().filter(|fps: &f64| fps.is_finite() && *fps > 0.0).ok_or_else(|| anyhow!("--fps is a frame rate"))?,
                 "--out" => options.out = PathBuf::from(value("--out")?),
                 "--vsync" => options.vsync = value("--vsync")? != "off",
+                "--fullscreen" => options.fullscreen = true,
+                "--flags" => options.flags = Some(PathBuf::from(value("--flags")?)),
+                "--replay" => options.replay = Some(PathBuf::from(value("--replay")?)),
                 other if !other.starts_with('-') && place.is_none() && engine.last().is_none_or(|last: &String| !takes_value(last)) => place = Some(other.to_string()),
                 other => engine.push(other.to_string()),
             }
@@ -136,9 +147,10 @@ fn takes_value(option: &str) -> bool {
     !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session") && option.starts_with("--") && !option.contains('=')
 }
 
-/// Where a frame's time went, in milliseconds (the speed report's split).
-#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+/// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts add up
+/// to the frame; `input`, `step` and `gui` are `ree`'s parts, `live` and `draw` are `ror`'s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct FrameTimes {
     /// The engine's frame: input, the step (server and client), layout and the GUI's export
     pub ree: f64,
@@ -148,8 +160,85 @@ pub struct FrameTimes {
     pub ror: f64,
     /// rur: the GUI prepared and drawn
     pub rur: f64,
-    /// The window's composite and present (the window's own; 0 headless)
+    /// The window's composite and present (the window's own; 0 headless): with vsync on, the wait for the display too
     pub present: f64,
+    /// ree: the input events dispatched to the client
+    pub input: f64,
+    /// ree: the step, the server's frame then the client's (their scripts, physics, deferred work)
+    pub step: f64,
+    /// ree: the client's GUI laid out and exported to rur
+    pub gui: f64,
+    /// ror: the live scene of the frame (the recording resolved at its moment, the world extracted)
+    pub live: f64,
+    /// ror: the world drawn from it
+    pub draw: f64,
+}
+
+/// What the engine's frame reply says of a frame beyond its time (its parts in [`FrameTimes`]): where the step's time
+/// went by the engine's buckets, and its counts.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FrameDetail {
+    /// The step's time by the engine's buckets (`heartbeat`, `renderEvents`, `deferred`, `timers`, `tweens`, ...), in
+    /// milliseconds, largest first
+    pub step_parts: Vec<(String, f64)>,
+    /// Deferred jobs the frame ran (task.defer, deferred signal handlers)
+    pub deferred_jobs: u64,
+    /// The client's live instances
+    pub instances: u64,
+    /// The client's Luau heap, bytes
+    pub luau_heap: u64,
+    /// The process's private bytes, where measured
+    pub process_bytes: Option<u64>,
+}
+
+impl FrameDetail {
+    /// Reads a frame reply's `timings` and `counters` (engine::session's frame reply).
+    fn from_reply(reply: &Value) -> FrameDetail {
+        let timings = &reply["timings"];
+        let mut step_parts: Vec<(String, f64)> = timings["simulationParts"]
+            .as_object()
+            .map(|parts| parts.iter().filter_map(|(name, seconds)| Some((name.clone(), seconds.as_f64()? * 1000.0))).filter(|(_, ms)| *ms > 0.0).collect())
+            .unwrap_or_default();
+        step_parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        FrameDetail {
+            step_parts,
+            deferred_jobs: reply["counters"]["simulationDetail"]["deferredJobs"].as_u64().unwrap_or(0),
+            instances: timings["instances"].as_u64().unwrap_or(0),
+            luau_heap: timings["luauHeapBytes"].as_u64().unwrap_or(0),
+            process_bytes: timings["processBytes"].as_u64(),
+        }
+    }
+}
+
+/// Counts the stats overlay reads only while it is open ([`Play::gauges`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Gauges {
+    pub client_instances: u64,
+    /// None without a server (a place played with no loopback server)
+    pub server_instances: Option<u64>,
+    pub server_heap: Option<u64>,
+}
+
+/// One frame as the player stepped it: the time it covered, how it stepped and the input that went in before it. A run's
+/// frames from the first, in order, step it again the same way ([`flag`]'s replay).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LoggedFrame {
+    /// Seconds of the engine's clock the frame covered
+    pub dt: f64,
+    /// Stepped as a window presents (the Heartbeats the time holds and one render step), else whole fixed frames
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
+    /// The input events given before it (live session shapes)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<Value>,
+    /// Luau run before the frame by a session's `eval` (`[side, source]`)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evals: Vec<(String, String)>,
+    /// The world was drawn after it (a window draws every frame; a session when it takes a screenshot). The live scene
+    /// takes up its history from the frame it last drew, so a replay draws where the run drew.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn: bool,
 }
 
 /// A place played live (module docs).
@@ -176,6 +265,16 @@ pub struct Play {
     world: Option<wgpu::Texture>,
     /// The frame's times so far
     pub times: FrameTimes,
+    /// What the engine's reply said of the frame last stepped
+    pub detail: FrameDetail,
+    /// Every frame stepped so far, from the first: what a replay steps again
+    log: Vec<LoggedFrame>,
+    /// Luau a session ran since the last frame (logged with the next)
+    evals: Vec<(String, String)>,
+    /// The last frames' times ([`Play::finish_frame`]): the overlay's graph and a flag's timings
+    history: flag::History,
+    /// The options the run was opened with (a flag's bundle keeps them)
+    options: Options,
     /// The output of the run so far that was not reported yet (print, warn, error)
     reported: usize,
     /// A recording asked for (`record start`): its first frame's moment
@@ -247,6 +346,11 @@ impl Play {
             quality: options.quality,
             world: None,
             times: FrameTimes::default(),
+            detail: FrameDetail::default(),
+            log: Vec::new(),
+            evals: Vec::new(),
+            history: flag::History::default(),
+            options: options.clone(),
             reported: 0,
             recording: None,
             _profile: profile,
@@ -301,7 +405,10 @@ impl Play {
             bail!("{reason}");
         }
         let started = Instant::now();
-        let mut command = json!({"cmd": "frame", "dt": dt, "events": std::mem::take(&mut self.pending), "presentation": self.presentation.snapshot()});
+        let _scope = crate::microprofile::scope("ree");
+        let events = std::mem::take(&mut self.pending);
+        self.log.push(LoggedFrame { dt, display, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
+        let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": self.presentation.snapshot()});
         if display {
             command["cadence"] = json!("display");
         }
@@ -312,11 +419,60 @@ impl Play {
         self.scene.apply_owned(&mut reply).map_err(anyhow::Error::msg)?;
         self.presentation.update(&self.scene, reply.get("presentation"));
         self.times.ree = ms(started);
+        self.times.input = reply["timings"]["input"].as_f64().unwrap_or(0.0) * 1000.0;
+        self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
+        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
+        self.detail = FrameDetail::from_reply(&reply);
         self.watch_runaway();
+        drop(_scope);
         let started = Instant::now();
-        self.sample()?;
+        {
+            let _scope = crate::microprofile::scope("bridge");
+            self.sample()?;
+        }
         self.times.bridge = ms(started);
         Ok(reply)
+    }
+
+    /// Closes the frame last stepped and drawn: `interval` is the whole frame in ms (a window's from this frame's start to
+    /// the next's; headless, the step), and in a window the time its parts leave is the present's. Kept in the history.
+    pub fn finish_frame(&mut self, interval: f64, window: bool) -> &flag::FrameRecord {
+        if window {
+            self.times.present = (interval - (self.times.ree + self.times.bridge + self.times.ror + self.times.rur)).max(0.0);
+        }
+        self.history.push(flag::FrameRecord { frame: self.frame(), time: self.time(), interval, times: self.times, detail: self.detail.clone() });
+        self.history.frames().back().expect("pushed above")
+    }
+
+    /// The last frames' records ([`Play::finish_frame`]).
+    pub fn history(&self) -> &flag::History {
+        &self.history
+    }
+
+    /// The frames stepped so far, from the first ([`LoggedFrame`]).
+    pub fn log(&self) -> &[LoggedFrame] {
+        &self.log
+    }
+
+    /// The options the run was opened with.
+    pub fn options(&self) -> &Options {
+        &self.options
+    }
+
+    /// The frames stepped so far.
+    pub fn frame(&self) -> usize {
+        self.log.len()
+    }
+
+    /// The client's and the server's live instances, and the server's Luau heap (bytes): the overlay's gauges, read when
+    /// it is open.
+    pub fn gauges(&self) -> Gauges {
+        let server = self.host.engine.peer_server();
+        Gauges {
+            client_instances: self.host.engine.state.borrow().dom.live_count() as u64,
+            server_instances: server.as_ref().map(|(_, engine)| engine.state.borrow().dom.live_count() as u64),
+            server_heap: server.as_ref().map(|(lua, _)| lua.used_memory() as u64),
+        }
     }
 
     /// Why the engine steps no more, if it was stopped ([`Play::step`]).
@@ -342,7 +498,8 @@ impl Play {
         self.recorder.sample(&self.host.engine, self.frames);
         self.frames += 1;
         if let Some(taken) = self.recorder.take() {
-            let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
+            let playback = world_playback(&taken.playback)?;
+            let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &playback, camera: &taken.camera };
             self.live.push(frame)?;
         }
         Ok(())
@@ -356,6 +513,9 @@ impl Play {
 
     /// The world's scene of this frame: ror's live scene without the ScreenGuis and Roblox's own GUI, which rur draws.
     fn world_scene(&mut self) -> Result<ror::scene::Scene> {
+        if let Some(last) = self.log.last_mut() {
+            last.drawn = true;
+        }
         let mut scene = self.live.scene()?;
         scene.guis.retain(|gui| !matches!(gui.kind, ror::scene::guis::GuiKind::Screen(_) | ror::scene::guis::GuiKind::Chrome(_)));
         Ok(scene)
@@ -365,15 +525,27 @@ impl Play {
     /// sRGB values with straight alpha, the GUI's transparent where it draws nothing.
     pub fn draw(&mut self) -> Result<Drawn<'_>> {
         let started = Instant::now();
-        let scene = self.world_scene()?;
-        let (mut images, _) = self.renderer.render(&scene, &[self.view(true)])?;
-        let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
-        if let Some(old) = self.world.replace(texture) {
-            self.renderer.give_back(old);
+        let scene = {
+            let _scope = crate::microprofile::scope("live scene");
+            self.world_scene()?
+        };
+        self.times.live = ms(started);
+        let drawing = Instant::now();
+        {
+            let _scope = crate::microprofile::scope("ror draw");
+            let (mut images, _) = self.renderer.render(&scene, &[self.view(true)])?;
+            let texture = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
+            if let Some(old) = self.world.replace(texture) {
+                self.renderer.give_back(old);
+            }
         }
+        self.times.draw = ms(drawing);
         self.times.ror = ms(started);
         let started = Instant::now();
-        let gui = self.draw_gui(false)?;
+        let gui = {
+            let _scope = crate::microprofile::scope("rur GUI");
+            self.draw_gui(false)?
+        };
         self.times.rur = ms(started);
         Ok(Drawn { world: self.world.as_ref().expect("drawn above"), gui: gui.view, gui_generation: gui.generation })
     }
@@ -429,6 +601,8 @@ impl Play {
     /// Runs Luau on the client or the server (`side`) at a game script's identity, as a harness's own code runs: the
     /// values it returns as JSON (an Instance, a function and the like as their `tostring`), or why it failed.
     pub fn eval(&mut self, side: &str, source: &str) -> Result<Value> {
+        // (a replay runs it before the same frame)
+        self.evals.push((side.to_string(), source.to_string()));
         match side {
             "client" => eval_on(&self.host.lua, &self.host.engine.clone(), source),
             "server" => {
@@ -525,7 +699,9 @@ pub fn cli(argv: &[String]) -> i32 {
             return 2;
         }
     };
-    let result = if options.headless {
+    let result = if options.replay.is_some() {
+        flag::replay(&options)
+    } else if options.headless {
         options.session = true;
         stdio::run(&options)
     } else {
@@ -542,6 +718,32 @@ pub fn cli(argv: &[String]) -> i32 {
 
 fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
+}
+
+/// Whether a recording's path is in its `PlayerGui`, the instances rur draws itself.
+fn in_player_gui(path: &str) -> bool {
+    path == "PlayerGui" || path.starts_with("PlayerGui.") || path.starts_with("PlayerGui[")
+}
+
+/// A take's playback without the motion of what is in the recording's `PlayerGui`. The live scene, made
+/// [`ror::scene::live::Live::without_screen`], leaves the PlayerGui's instances and their actions out but takes their
+/// motion, whose targets it then cannot find: a model turning in a ScreenGui's ViewportFrame stopped every world draw
+/// after it. The bytes stay as they are when no motion is there (the usual frame).
+fn world_playback(playback: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
+    const MARK: &[u8] = b"\"PlayerGui";
+    if !playback.windows(MARK.len()).any(|window| window == MARK) {
+        return Ok(playback.into());
+    }
+    let mut entries: Value = serde_json::from_slice(playback).context("a frame's playback")?;
+    let Some(motion) = entries.get_mut("motion").and_then(Value::as_array_mut) else {
+        return Ok(playback.into());
+    };
+    let before = motion.len();
+    motion.retain(|track| !track.get("target").and_then(Value::as_str).is_some_and(in_player_gui));
+    if motion.len() == before {
+        return Ok(playback.into());
+    }
+    Ok(serde_json::to_vec(&entries)?.into())
 }
 
 #[cfg(test)]
@@ -588,5 +790,15 @@ mod tests {
         let error = super::validate_arguments(&[String::new()]).unwrap_err();
         assert!(error.starts_with("rur play: "), "{error}");
         assert!(super::validate_arguments(&["game.project.json".to_string(), "--device".to_string(), "touch".to_string()]).is_ok());
+    }
+
+    #[test]
+    fn the_world_takes_no_motion_from_the_player_gui() {
+        let usual = br#"{"actions":[{"target":"PlayerGui.Hud.Label","at":0.1}],"motion":[{"target":"Workspace.Door","keys":[]}],"frames":[0.1]}"#;
+        assert!(matches!(super::world_playback(usual).unwrap(), std::borrow::Cow::Borrowed(_)));
+        let viewport = br#"{"motion":[{"target":"PlayerGui.Shop.ViewportFrame.WorldModel.Rig.Torso","keys":[]},{"target":"Workspace.Door","keys":[]},{"target":"PlayerGui","keys":[]}],"frames":[0.1]}"#;
+        let kept: serde_json::Value = serde_json::from_slice(&super::world_playback(viewport).unwrap()).unwrap();
+        assert_eq!(kept, serde_json::json!({"motion": [{"target": "Workspace.Door", "keys": []}], "frames": [0.1]}));
+        assert!(!super::in_player_gui("PlayerGuiStorage.Rig") && super::in_player_gui("PlayerGui[2].Rig"));
     }
 }

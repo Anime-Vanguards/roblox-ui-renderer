@@ -59,6 +59,72 @@ And:
 | `--fps <n>` | A headless run's frame rate (60) |
 | `--out <dir>` | Where screenshots and recordings go (`play/`) |
 | `--vsync off` | Present frames uncapped instead of at the display's rate |
+| `--fullscreen` | The window covers the screen (F11 switches) |
+| `--flags <dir>` | Where F8 saves a flag's bundle (`<out>/flags`) |
+| `--replay <bundle>` | Play a flag's bundle again, headless, to its moment ([below](#flags-and-replays)) |
+
+## While playing
+
+| Keys | |
+|---|---|
+| Ctrl+Shift+F1 | Stats: summary. FPS, the frame time graph, memory, instances, deferred jobs |
+| Ctrl+Shift+F2 | Stats: render. Each part of the frame now, at p50 and p95, and its share |
+| Ctrl+Shift+F3 | Stats: network. The loopback's server and client, the world's stream to ror |
+| Ctrl+Shift+F4 | Stats: physics. Whether it runs, its step and the engine's buckets |
+| Ctrl+F6 | The MicroProfiler: every scope of each frame on one time axis (Ctrl+P pauses it) |
+| F8 | Flag this moment: saves a bundle, then asks for a note (Enter keeps it, Esc leaves it empty) |
+| F11 | Full screen on or off |
+
+The keys are Roblox's own for its stats panes and MicroProfiler; the game's scripts don't get them.
+
+### Stats
+
+The panes stack at the top left of the game's view; each opens and closes on its key. The summary's graph shows the last 180 frames,
+one bar each, split into the frame's parts bottom to top:
+
+| Part | What it times |
+|---|---|
+| `ree` | the engine's frame: the input, the step (the server's and the client's, physics and scripts), the PlayerGui's layout and export |
+| `bridge` | the frame's change handed from the engine's recorder to ror's live scene |
+| `live scene` | ror resolving the world at the frame's moment |
+| `ror draw` | ror drawing the world |
+| `rur GUI` | rur drawing the GUI |
+| `present` | the rest of the frame: the window's own work and the wait for the display |
+
+Lines mark 60 and 30 FPS. A frame that took at least twice the median and 8 ms more is a spike: a red ▲ over its
+bar, the largest written beside it. Hover a bar for its breakdown. The render pane splits `ree` further: input, step,
+and GUI layout and export; the physics pane lists the step's buckets (heartbeat, deferred, timers, tweens and the rest).
+
+The numbers are each frame's own; nothing is smoothed or averaged away. Closed, the overlay costs nothing: it reads
+no counts and draws nothing, and the MicroProfiler records only while it is open. The engine steps the server and the
+client together, so the step is one number for both.
+
+## Flags and replays
+
+F8 saves the moment as a bundle in `--flags` (`<out>/flags`), a folder named by its UTC time and frame
+(`20261205-141502-f5321`):
+
+| File | |
+|---|---|
+| `bundle.json` | the moment (frame, game time), the note, the run's options, the build (rur's version and commit, the engine's and ror's commits, the executable) |
+| `screenshot.png` | the frame as shown, the GUI over the world |
+| `inputs.jsonl` | every frame from the run's first: the time it covered and the input that went in |
+| `timings.json` | the last 15 s of frames, each with its split and counts |
+| `output.json` | the last 15 s of output lines |
+| `recording/` | the run's recording, which `ror video` draws ([Recordings](#recordings)) |
+| `note.txt` | the note typed after F8 |
+
+```sh
+rur play --replay <bundle>                   # replay.png, replay.json, replay-diff.png when it differs
+rur play --replay <bundle> --session         # then a session from that frame on
+```
+
+`--replay` opens the bundle's place with its options, from the folder the run started in, plays the input log
+headless to the moment and writes the frame into `--out` (default `<bundle>/replay`): `replay.png`, `replay.json`
+(whether it matches the bundle's screenshot, how many pixels differ and by how much) and, if they differ,
+`replay-diff.png` (the replay dimmed, every differing pixel red). Each frame of the log is stepped with the time it
+took in the window, so a replay is the run's frames, not a fixed rate's. With `--session` the session's commands go on
+from the moment.
 
 ## Programs: `--session`
 
@@ -73,7 +139,9 @@ play's own:
 | `{"cmd":"screenshot","file":"x.png"}` | The frame as a PNG (default `<out>/screenshot-<time>.png`): the GUI over the world; `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone (transparent where it draws nothing) |
 | `{"cmd":"eval","side":"client","source":"return workspace.CurrentCamera.CFrame"}` | Luau on the `client` or the `server` at a game script's identity; its values as JSON (an Instance or a function as its `tostring`) |
 | `{"cmd":"record","action":"start"}`, `{"cmd":"record","action":"stop","out":"<dir>"}` | A recording `ror video` draws (below) |
-| `{"cmd":"stats"}` | The frame times so far: p50, p95, p99 and mean of the frame and of each part (`ree`, `bridge`, `ror`, `rur`, `present`); with `"reset":true` the times from then on start from none (to leave the start out) |
+| `{"cmd":"stats"}` | The frame times so far: p50, p95, p99 and mean of the frame and of each part (`ree`, `bridge`, `ror`, `rur`, `present`, and within them `input`, `step`, `gui`, `live`, `draw`); with `"reset":true` the times from then on start from none (to leave the start out) |
+| `{"cmd":"flag","note":"..."}` | A flag's bundle of this moment, as F8 saves it, into `"dir"` or `--flags`; replied with its `bundle.json` and `dir` |
+| `{"cmd":"overlay","panes":["summary","render"],"hover":"spike"}` | In a window: opens exactly the stats panes named (`summary`, `render`, `network`, `physics`), `"micro":true` the MicroProfiler; `hover` hovers the graph at `[x, y]` (the window's points), at its largest spike (`"spike"`) or with the pointer again (`null`). For programs and recordings |
 | `{"cmd":"scene"}`, `{"cmd":"quit"}` | As in a live session |
 
 Each headless frame's reply carries the frame's moment (`time`) and, when the run wrote any, its new output lines as a

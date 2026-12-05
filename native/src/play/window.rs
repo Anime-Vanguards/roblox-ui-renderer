@@ -1,6 +1,9 @@
 //! `rur play`'s window: the frame ror and rur draw, shown at the display's rate, and the window's input given to the client
 //! as a Roblox client takes it (keys, text, mouse buttons, the wheel and movement, a locked mouse's deltas, touches as
 //! fingers, gamepads through gilrs).
+//!
+//! The window's own keys, which the game doesn't get: Ctrl+Shift+F1..F4 and Ctrl+F6, the stats overlay ([`overlay`]);
+//! F8, a flag ([`flag`]: the moment saved as a bundle, then a note typed for it); F11, full screen.
 
 use std::{
     collections::HashMap,
@@ -12,14 +15,14 @@ use anyhow::Result;
 use eframe::egui;
 use serde_json::{Value, json};
 
-use super::{Options, Play, keys, stdio};
+use super::{Options, Play, flag, keys, overlay, stdio};
 
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
     let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
     let play = Play::open(&options, gpu.clone())?;
     let [width, height] = play.pixels();
-    let mut viewport = egui::ViewportBuilder::default().with_title("rur play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_title("rur play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]).with_fullscreen(options.fullscreen);
     // RUR_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);
     // RUR_PLAY_OFFSCREEN=1 also puts it off the screen and out of the taskbar (the window's own tests)
     if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") {
@@ -38,11 +41,15 @@ pub fn run(options: Options) -> Result<()> {
     });
     let session = options.session.then(stdio::reader);
     let out = options.out.clone();
+    let flags = stdio::flags_dir(&options, &options.out);
+    let fullscreen = options.fullscreen;
     eframe::run_native(
         "rur play",
         native,
         Box::new(move |context| {
-            let app = PlayApp::new(context, play, session, out).map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.to_string().into() })?;
+            let mut app = PlayApp::new(context, play, session, out).map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.to_string().into() })?;
+            app.flags = flags;
+            app.fullscreen = fullscreen;
             Ok(Box::new(app))
         }),
     )
@@ -71,6 +78,18 @@ struct PlayApp {
     out: std::path::PathBuf,
     stats: stdio::Stats,
     error: Option<String>,
+    /// The stats overlay (Ctrl+Shift+F1..F4, Ctrl+F6)
+    overlay: overlay::Overlay,
+    /// When this frame began (the last frame's record closes at the next's start)
+    frame_started: Option<Instant>,
+    /// MicroProfiler frame markers
+    micro_frames: u64,
+    /// Where F8's bundles go, and the bundle waiting for its note (its folder and the note so far)
+    flags: std::path::PathBuf,
+    noting: Option<(std::path::PathBuf, String)>,
+    /// A line shown for a few seconds (a flag saved, or why it failed)
+    notice: Option<(String, Instant)>,
+    fullscreen: bool,
 }
 
 impl PlayApp {
@@ -103,6 +122,13 @@ impl PlayApp {
             out,
             stats: stdio::Stats::default(),
             error: None,
+            overlay: overlay::Overlay::default(),
+            frame_started: None,
+            micro_frames: 0,
+            flags: std::path::PathBuf::from("play/flags"),
+            noting: None,
+            notice: None,
+            fullscreen: false,
         })
     }
 
@@ -119,6 +145,38 @@ impl PlayApp {
     /// The window's input since the last frame, as the client's input events.
     fn input(&mut self, ctx: &egui::Context) {
         let (events, modifiers) = ctx.input(|input| (input.events.clone(), input.modifiers));
+        // (while a flag's note is typed, the keyboard and the mouse are the note's)
+        if self.noting.is_some() {
+            return;
+        }
+        let mut events = events;
+        let mut flagged = false;
+        let mut fullscreen = false;
+        events.retain(|event| {
+            let egui::Event::Key { key, pressed, repeat, modifiers: held, .. } = event else { return true };
+            let plain = !held.ctrl && !held.shift && !held.alt && !held.command;
+            let window_key = match key {
+                egui::Key::F8 if plain => {
+                    flagged |= *pressed && !*repeat;
+                    true
+                }
+                egui::Key::F11 if plain => {
+                    fullscreen |= *pressed && !*repeat;
+                    true
+                }
+                _ => *pressed && !*repeat && self.overlay.key(*key, *held),
+            };
+            // (the overlay's keys' releases stay the window's too)
+            let overlay_release = !*pressed && (held.ctrl || held.command) && matches!(key, egui::Key::F1 | egui::Key::F2 | egui::Key::F3 | egui::Key::F4 | egui::Key::F6);
+            !(window_key || overlay_release)
+        });
+        if fullscreen {
+            self.fullscreen = !self.fullscreen;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        }
+        if flagged {
+            self.flag();
+        }
         let touch = self.play.engine().profile().device.kind().touch();
         let held = [modifiers.shift, modifiers.ctrl, modifiers.alt];
         for (index, (&now, was)) in held.iter().zip(self.modifiers.iter_mut()).enumerate() {
@@ -237,6 +295,64 @@ impl PlayApp {
         }
     }
 
+    /// F8: the moment saved as a bundle (flag.rs), then a box for its note.
+    fn flag(&mut self) {
+        let dir = flag::bundle_dir(&self.flags, self.play.frame());
+        match self.play.flag(&dir, "") {
+            Ok(_) => {
+                eprintln!("rur play: flagged {}", dir.display());
+                self.noting = Some((dir, String::new()));
+            }
+            Err(error) => {
+                eprintln!("rur play: the flag failed: {error:#}");
+                self.notice = Some((format!("the flag failed: {error:#}"), Instant::now()));
+            }
+        }
+    }
+
+    /// The flag's note box (Enter saves the note, Esc leaves it empty), and the last notice.
+    fn note(&mut self, ctx: &egui::Context) {
+        if let Some((text, since)) = &self.notice {
+            if since.elapsed().as_secs_f64() > 6.0 {
+                self.notice = None;
+            } else {
+                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rur-play-notice")));
+                let at = egui::pos2(self.shown.center().x, self.shown.bottom() - 24.0);
+                let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(15.0), egui::Color32::WHITE);
+                let rect = egui::Rect::from_center_size(at, galley.size() + egui::vec2(24.0, 14.0));
+                painter.rect_filled(rect, 6.0, egui::Color32::from_rgba_premultiplied(15, 15, 15, 230));
+                painter.galley(rect.min + egui::vec2(12.0, 7.0), galley, egui::Color32::WHITE);
+            }
+        }
+        let Some((dir, text)) = self.noting.as_mut() else { return };
+        let mut done = None;
+        egui::Window::new("Flag")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(format!("Saved this moment in {}", dir.display()));
+                ui.label("What did you see? Enter saves the note, Esc leaves it empty.");
+                let edit = ui.add(egui::TextEdit::singleline(text).desired_width(520.0).hint_text("a note for whoever looks at it"));
+                edit.request_focus();
+                if ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                    done = Some(true);
+                } else if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                    done = Some(false);
+                }
+            });
+        if let Some(save) = done {
+            let (dir, text) = self.noting.take().expect("noting above");
+            if save
+                && !text.trim().is_empty()
+                && let Err(error) = flag::set_note(&dir, text.trim())
+            {
+                eprintln!("rur play: the flag's note: {error:#}");
+            }
+            self.notice = Some((format!("Flag saved: {}", dir.display()), Instant::now()));
+        }
+    }
+
     /// The cursor as the client's UserInputService has it: MouseBehavior LockCenter and LockCurrentPosition lock and hide
     /// it (the moves then come as deltas), MouseIconEnabled false hides it.
     fn cursor(&mut self, ctx: &egui::Context) {
@@ -294,8 +410,15 @@ impl eframe::App for PlayApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f64().min(0.25);
-        let interval = now.duration_since(self.last).as_secs_f64() * 1000.0;
         self.last = now;
+        // the last frame closes: from its start to this one's, the time its parts leave being the present's
+        if let Some(started) = self.frame_started.replace(now) {
+            let record = self.play.finish_frame(now.duration_since(started).as_secs_f64() * 1000.0, true);
+            self.stats.push(record.times, record.interval);
+        }
+        crate::microprofile::register_thread("Main");
+        let micro_started = crate::microprofile::now();
+        let frame_scope = crate::microprofile::scope("Frame");
         self.input(ctx);
         // a session's commands between frames (its frames' input goes into this frame)
         if let Some(session) = &self.session {
@@ -305,12 +428,24 @@ impl eframe::App for PlayApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     continue;
                 }
+                if command.get("cmd").and_then(Value::as_str) == Some("overlay") {
+                    let reply = self.overlay.command(&command).unwrap_or_else(|error| json!({"type": "error", "message": format!("{error:#}")}));
+                    stdio::reply(&reply);
+                    continue;
+                }
                 let reply = stdio::window_command(&mut self.play, &command, &self.out, &self.stats);
                 stdio::reply(&reply);
             }
         }
         // (an engine that was stopped still draws its last frame: Play::halted)
-        let stepped = if self.play.halted().is_some() { Ok(Value::Null) } else { self.play.step(dt, true) };
+        let stepped = if self.play.halted().is_some() {
+            // (no engine frame: none of its parts took time)
+            let times = &mut self.play.times;
+            (times.ree, times.input, times.step, times.gui, times.bridge) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            Ok(Value::Null)
+        } else {
+            self.play.step(dt, true)
+        };
         let step_error = stepped.err().map(|error| format!("{error:#}"));
         if let Some(error) = &step_error
             && self.error.as_ref() != Some(error)
@@ -351,6 +486,7 @@ impl eframe::App for PlayApp {
                 eprintln!("{kind}: {}", line["message"].as_str().unwrap_or(""));
             }
         }
+        self.overlay.show_micro(ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx, |ui| {
             let available = ui.max_rect();
             let [width, height] = self.play.viewport();
@@ -366,13 +502,23 @@ impl eframe::App for PlayApp {
                 ui.painter().image(gui, rect, uv, egui::Color32::WHITE);
             }
             if let Some(error) = &self.error {
-                ui.painter().text(rect.left_top() + egui::vec2(8.0, 8.0), egui::Align2::LEFT_TOP, error, egui::FontId::monospace(14.0), egui::Color32::LIGHT_RED);
+                ui.painter().text(rect.left_bottom() + egui::vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, error, egui::FontId::monospace(14.0), egui::Color32::LIGHT_RED);
             }
         });
+        // (closed, the overlay reads nothing: overlay.rs)
+        if self.overlay.wants_counts() {
+            let counts = overlay::Counts {
+                gauges: self.play.gauges(),
+                halted: self.play.halted().map(str::to_string),
+                physics: !self.play.options().engine.windows(2).any(|pair| pair[0] == "--physics" && pair[1] == "off"),
+            };
+            self.overlay.show(ctx, self.shown, self.play.history().frames(), &counts);
+        }
+        self.note(ctx);
         self.cursor(ctx);
-        let mut times = self.play.times;
-        times.present = (interval - (times.ree + times.bridge + times.ror + times.rur)).max(0.0);
-        self.stats.push(times, interval);
+        drop(frame_scope);
+        crate::microprofile::frame(self.micro_frames, micro_started, crate::microprofile::now());
+        self.micro_frames += 1;
         ctx.request_repaint();
     }
 
