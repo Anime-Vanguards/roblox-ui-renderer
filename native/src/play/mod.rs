@@ -498,8 +498,7 @@ impl Play {
         self.recorder.sample(&self.host.engine, self.frames);
         self.frames += 1;
         if let Some(taken) = self.recorder.take() {
-            let playback = world_playback(&taken.playback)?;
-            let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &playback, camera: &taken.camera };
+            let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
             self.live.push(frame)?;
         }
         Ok(())
@@ -720,32 +719,6 @@ fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
 }
 
-/// Whether a recording's path is in its `PlayerGui`, the instances rur draws itself.
-fn in_player_gui(path: &str) -> bool {
-    path == "PlayerGui" || path.starts_with("PlayerGui.") || path.starts_with("PlayerGui[")
-}
-
-/// A take's playback without the motion of what is in the recording's `PlayerGui`. The live scene, made
-/// [`ror::scene::live::Live::without_screen`], leaves the PlayerGui's instances and their actions out but takes their
-/// motion, whose targets it then cannot find: a model turning in a ScreenGui's ViewportFrame stopped every world draw
-/// after it. The bytes stay as they are when no motion is there (the usual frame).
-fn world_playback(playback: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
-    const MARK: &[u8] = b"\"PlayerGui";
-    if !playback.windows(MARK.len()).any(|window| window == MARK) {
-        return Ok(playback.into());
-    }
-    let mut entries: Value = serde_json::from_slice(playback).context("a frame's playback")?;
-    let Some(motion) = entries.get_mut("motion").and_then(Value::as_array_mut) else {
-        return Ok(playback.into());
-    };
-    let before = motion.len();
-    motion.retain(|track| !track.get("target").and_then(Value::as_str).is_some_and(in_player_gui));
-    if motion.len() == before {
-        return Ok(playback.into());
-    }
-    Ok(serde_json::to_vec(&entries)?.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::Options;
@@ -790,15 +763,5 @@ mod tests {
         let error = super::validate_arguments(&[String::new()]).unwrap_err();
         assert!(error.starts_with("rur play: "), "{error}");
         assert!(super::validate_arguments(&["game.project.json".to_string(), "--device".to_string(), "touch".to_string()]).is_ok());
-    }
-
-    #[test]
-    fn the_world_takes_no_motion_from_the_player_gui() {
-        let usual = br#"{"actions":[{"target":"PlayerGui.Hud.Label","at":0.1}],"motion":[{"target":"Workspace.Door","keys":[]}],"frames":[0.1]}"#;
-        assert!(matches!(super::world_playback(usual).unwrap(), std::borrow::Cow::Borrowed(_)));
-        let viewport = br#"{"motion":[{"target":"PlayerGui.Shop.ViewportFrame.WorldModel.Rig.Torso","keys":[]},{"target":"Workspace.Door","keys":[]},{"target":"PlayerGui","keys":[]}],"frames":[0.1]}"#;
-        let kept: serde_json::Value = serde_json::from_slice(&super::world_playback(viewport).unwrap()).unwrap();
-        assert_eq!(kept, serde_json::json!({"motion": [{"target": "Workspace.Door", "keys": []}], "frames": [0.1]}));
-        assert!(!super::in_player_gui("PlayerGuiStorage.Rig") && super::in_player_gui("PlayerGui[2].Rig"));
     }
 }
