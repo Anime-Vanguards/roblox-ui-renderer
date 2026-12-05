@@ -1,9 +1,10 @@
 //! The storybook's look: its fonts, colours, sizes and the few widgets every panel shares. A story's own pixels never
 //! pass through here (the preview is the renderer's texture as `rur-native render` draws it).
 //!
-//! - **Type:** Builder Sans, Roblox's UI font, from the local Studio install (the story's fonts come from there too), in
-//!   Regular and Bold only; without Studio the system's UI font (Segoe UI, Arial, DejaVu Sans), then egui's own. Three
-//!   sizes: 12 (secondary lines), 14 (everything else), 16 (headings).
+//! - **Type:** the system's UI font (Segoe UI, Arial, DejaVu Sans), else egui's own, in Regular and Bold only. Never a
+//!   font from the Studio install: Roblox licenses Builder Sans for what is made for Roblox, and this window is not (a
+//!   story's own text still draws in the Studio fonts). Three sizes: 12 (secondary lines), 14 (everything else), 16
+//!   (headings).
 //! - **Colour:** three greys for surfaces (the preview's backdrop, the panels, fields and buttons), two for text, one
 //!   accent (selection, toggles that are on, the inspector) and one red for what failed. The output panel's lines add
 //!   Studio's output colours for info (blue) and warnings (orange). No borders or rules: panels and groups stand apart by
@@ -14,6 +15,7 @@
 //!   drop in over [`POP`]; nothing takes longer than [`MOVE`]. Each move asks for frames only while it runs, so an idle
 //!   window stays idle.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Id, Margin, Response, RichText, Sense, Stroke, TextStyle, Ui, Vec2};
@@ -80,27 +82,12 @@ pub fn install(ctx: &egui::Context) {
     ctx.style_mut(style);
 }
 
-/// The UI font's two faces: Builder Sans from the Studio install, else the system's UI font, else egui's
+/// The UI font's two faces: the system's UI font, else egui's
 fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     let fallbacks = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let read = |path: std::path::PathBuf| std::fs::read(path).ok();
-    let content = crate::engine::text::fonts::discover_content_root().map(std::path::PathBuf::from);
-    let mut candidates: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
-    if let Some(content) = content {
-        candidates.push((content.join("fonts/BuilderSans-Regular.otf"), content.join("fonts/BuilderSans-Bold.otf")));
-    }
-    if cfg!(windows) {
-        let windows = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
-        candidates.push((windows.join("Fonts/segoeui.ttf"), windows.join("Fonts/segoeuib.ttf")));
-    } else if cfg!(target_os = "macos") {
-        let fonts = std::path::Path::new("/System/Library/Fonts/Supplemental");
-        candidates.push((fonts.join("Arial.ttf"), fonts.join("Arial Bold.ttf")));
-    } else {
-        let fonts = std::path::Path::new("/usr/share/fonts/truetype/dejavu");
-        candidates.push((fonts.join("DejaVuSans.ttf"), fonts.join("DejaVuSans-Bold.ttf")));
-    }
-    let faces = candidates.into_iter().find_map(|(regular, bold)| Some((read(regular)?, read(bold)?)));
+    let (regular, heavy) = system_ui_font();
+    let faces = std::fs::read(regular).ok().zip(std::fs::read(heavy).ok());
     let mut bold = fallbacks.clone();
     if let Some((regular, heavy)) = faces {
         fonts.font_data.insert("ui-regular".into(), Arc::new(egui::FontData::from_owned(regular)));
@@ -111,6 +98,20 @@ fn fonts() -> egui::FontDefinitions {
     }
     fonts.families.insert(bold_family(), bold);
     fonts
+}
+
+/// The system's UI font, Regular and Bold: Segoe UI on Windows, Arial on macOS, DejaVu Sans elsewhere
+fn system_ui_font() -> (PathBuf, PathBuf) {
+    if cfg!(windows) {
+        let windows = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
+        (windows.join("Fonts/segoeui.ttf"), windows.join("Fonts/segoeuib.ttf"))
+    } else if cfg!(target_os = "macos") {
+        let fonts = Path::new("/System/Library/Fonts/Supplemental");
+        (fonts.join("Arial.ttf"), fonts.join("Arial Bold.ttf"))
+    } else {
+        let fonts = Path::new("/usr/share/fonts/truetype/dejavu");
+        (fonts.join("DejaVuSans.ttf"), fonts.join("DejaVuSans-Bold.ttf"))
+    }
 }
 
 fn style(style: &mut egui::Style) {
@@ -529,4 +530,35 @@ pub fn fade_overflow<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(1, 3, 2);
     ui.painter().add(mesh);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The interface's faces are the system's UI font, never a font from the Studio install (Builder Sans is licensed
+    /// for what is made for Roblox, and the storybook's own interface is not)
+    #[test]
+    fn interface_takes_the_system_font_never_a_studio_font() {
+        let fonts = fonts();
+        let (regular, heavy) = system_ui_font();
+        let content = crate::engine::text::fonts::discover_content_root().map(PathBuf::from);
+        for file in [&regular, &heavy] {
+            assert!(content.as_ref().is_none_or(|content| !file.starts_with(content)), "{} is in the Studio install", file.display());
+        }
+        match (std::fs::read(&regular), std::fs::read(&heavy)) {
+            (Ok(regular), Ok(heavy)) => {
+                for (name, bytes) in [("ui-regular", regular), ("ui-bold", heavy)] {
+                    assert!(fonts.font_data.get(name).is_some_and(|data| data.font[..] == bytes[..]), "{name} is not the system's UI font");
+                }
+                assert_eq!(fonts.families[&FontFamily::Proportional][0], "ui-regular");
+                assert_eq!(fonts.families[&bold_family()][0], "ui-bold");
+            }
+            _ => assert!(!fonts.font_data.contains_key("ui-regular") && !fonts.font_data.contains_key("ui-bold"), "a face without the system's UI font"),
+        }
+        // (a Studio install's Builder Sans, when there is one, is none of the faces)
+        if let Some(builder) = content.and_then(|content| std::fs::read(content.join("fonts/BuilderSans-Regular.otf")).ok()) {
+            assert!(fonts.font_data.values().all(|data| data.font[..] != builder[..]), "the interface loads Builder Sans");
+        }
+    }
 }

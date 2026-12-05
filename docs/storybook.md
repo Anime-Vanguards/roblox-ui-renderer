@@ -20,7 +20,8 @@ The status bar names the open story and what it is drawn without: a `StyleLink` 
 
 Drag the preview borders to resize the viewport. Control changes update live without remounting the story. Between engine ticks, the storybook predicts mouse wheel scrolling at display refresh rate using Studio's measured scroll spring.
 
-The interface uses Builder Sans from your Roblox Studio install (the system's UI font without one).
+The interface uses your system's UI font (Segoe UI on Windows, Arial on macOS, DejaVu Sans on Linux). Stories still
+draw their text in the fonts from your Roblox Studio install.
 
 ## The window
 
