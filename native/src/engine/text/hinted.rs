@@ -197,10 +197,10 @@ impl Hinted {
     }
 
     fn prepare_inner(&mut self, path: &str, font: Option<&Font>) -> Result<Option<Arc<HintedData>>, String> {
-        if roblox_engine_emulator::lua::modules::keeping_between_runs() {
-            if let Some((key, stamp)) = self.shared_key(path, font) {
-                return self.prepare_shared(key, stamp, path, font);
-            }
+        if super::fonts::keeping()
+            && let Some((key, stamp)) = self.shared_key(path, font)
+        {
+            return self.prepare_shared(key, stamp, path, font);
         }
         self.prepare_uncached(path, font)
     }
@@ -263,7 +263,7 @@ impl Hinted {
             }
         }
         let cache = format!("{}/hinted/{key}.json", self.cache);
-        let keep = roblox_engine_emulator::lua::modules::keeping_between_runs();
+        let keep = super::fonts::keeping();
         let loaded = if keep {
             roblox_engine_emulator::alloc::long_lived(|| self.load(&cache, &key))
         } else {

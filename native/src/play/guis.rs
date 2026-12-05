@@ -79,6 +79,8 @@ pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
     if !ror::render::rur::draw_in_process(drawer) {
         return;
     }
+    // (a new engine for each atlas: its fonts read and parsed once, not for every atlas)
+    crate::engine::text::fonts::keep_between_engines();
     let repo = repo.to_path_buf();
     let spawned = thread::Builder::new().name("rur-play-guis".into()).spawn(move || {
         let mut renderer = StoryRenderer::new(repo);

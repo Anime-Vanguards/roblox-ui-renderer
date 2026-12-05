@@ -234,6 +234,21 @@ fn font_dirs_cache() -> &'static RwLock<HashMap<(String, bool, bool), CachedFont
     CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
+/// A process that lays text out in many engines one after another without being a service ([`keep_between_engines`])
+static KEEP_BETWEEN_ENGINES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This process keeps its fonts from engine to engine as a service keeps them between its runs (font directories'
+/// listings, family files, parsed fonts and their hinted metrics, each checked against its file on every use), without
+/// keeping anything else a service keeps: `rur play`'s world GUIs, a new engine for each atlas (play::guis).
+pub fn keep_between_engines() {
+    KEEP_BETWEEN_ENGINES.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether fonts are kept between runs or engines ([`keep_between_engines`])
+pub(crate) fn keeping() -> bool {
+    roblox_engine_emulator::lua::modules::keeping_between_runs() || KEEP_BETWEEN_ENGINES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn families_cache() -> &'static RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Option<Arc<Family>>)>> {
     static CACHE: OnceLock<RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Option<Arc<Family>>)>>> = OnceLock::new();
     CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
@@ -351,7 +366,7 @@ fn scan_font_dir(
 }
 
 fn preload_font_dir(directory: &str, recursive: bool, skip_fonts_json: bool) -> Arc<HashSet<String>> {
-    let keep = roblox_engine_emulator::lua::modules::keeping_between_runs();
+    let keep = keeping();
     if keep {
         let cache = font_dirs_cache().read().unwrap();
         if let Some(entry) = cache.get(&(directory.to_string(), recursive, skip_fonts_json)) {
@@ -406,7 +421,7 @@ fn parse_family_file(path: &str) -> Option<Arc<Family>> {
 }
 
 fn load_family_file(path: &str) -> Option<Arc<Family>> {
-    if !roblox_engine_emulator::lua::modules::keeping_between_runs() {
+    if !keeping() {
         return parse_family_file(path);
     }
     let Some(stamp) = roblox_engine_emulator::files::stamp(Path::new(path)) else {
@@ -446,7 +461,7 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
         Ok(bytes) => Font::parse(bytes, path).map(Arc::new),
         Err(error) => Err(format!("failed to parse font {path}: {error}")),
     };
-    if !roblox_engine_emulator::lua::modules::keeping_between_runs() {
+    if !keeping() {
         return read_and_parse();
     }
     let Some(stamp) = roblox_engine_emulator::files::stamp(Path::new(path)) else {
