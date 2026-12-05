@@ -23,7 +23,8 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   controls), PlayerScriptsLoader, RbxCharacterSounds and a character's Animate, each where the place has none of its own.
   The engine reads them from your Roblox Studio install (`RUR_ROBLOX_CONTENT` names its `content` folder) and says once
   when it finds none. A client profile with `"playerScripts": false` leaves them out.
-- **Physics** is on (`--physics off` turns it off).
+- **Physics** is on (`--physics off` turns it off). The client moves its own character, as a Roblox client does: the
+  PlayerModule's controls walk it through `Player:Move` (WASD, a stick, the touch thumbstick) and the camera follows.
 - **The world:** each frame the engine's recorder hands what changed in the world to `ror`'s live scene, which draws it as
   `ror video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera` as the client's scripts
   left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this
@@ -40,10 +41,6 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
 
 ## Not yet
 
-- **Walking:** the PlayerModule's controls move a character through `Player:Move`, which the engine does not emulate yet,
-  so the keys and sticks reach the controls but the character stands. The camera follows it and turns with a right-drag.
-- **A GUI looked up before the character spawns comes twice:** a client script's `PlayerGui:WaitForChild(name)` gets a
-  copy of StarterGui's at once, where a client waits for the spawn, and the spawn's copy comes on top (the engine's).
 - **Sound** is not played.
 - **Roblox's menu:** the top bar's menu button highlights under the pointer and on a click, but no menu opens.
 
