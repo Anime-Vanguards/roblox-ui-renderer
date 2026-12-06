@@ -3753,6 +3753,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui-wgpu",
+ "egui-winit",
  "flate2",
  "gilrs",
  "image",
@@ -3780,6 +3781,7 @@ dependencies = [
  "ureq",
  "wgpu",
  "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]

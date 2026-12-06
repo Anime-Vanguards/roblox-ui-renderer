@@ -30,7 +30,7 @@ required-features = ["web"]
 [features]
 default = ["desktop"]
 # The egui desktop app (the storybook viewer) and everything `native` has
-desktop = ["native", "dep:eframe", "dep:egui", "dep:egui-wgpu", "dep:ror", "dep:gilrs"]
+desktop = ["native", "dep:eframe", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:winit", "dep:ror", "dep:gilrs"]
 # Everything but the egui viewer: headless captures, the render service, the runtime worker thread,
 # asset downloads, the profile viewer, the Luau JIT and the native GPU backends. A program that
 # embeds rur without the viewer takes `default-features = false, features = ["native"]`
@@ -56,6 +56,9 @@ anstyle = "1.0.14"
 eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"], optional = true }
 egui = { version = "0.33.3", optional = true }
 egui-wgpu = { version = "0.33.3", default-features = false, optional = true }
+# `rur play`'s window drawn straight to its swapchain (src/play/direct.rs): the window, its input as egui reads it, and
+# winit; the versions and features eframe already brings (no new crate)
+egui-winit = { version = "0.33.3", default-features = false, features = ["clipboard", "links"], optional = true }
 image = { version = "0.25.8", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # The emulated engine (instances, reflection, signals, the scheduler, services, project mounting, the
 # 3D world, the recorder) with its patched Luau VM: roblox-engine-emulator at a pinned commit. Its
@@ -101,6 +104,7 @@ flate2 = { version = "1.1.10", optional = true }
 # Roblox's HTTP cache names its entries by MD5: Studio's Blocked-thumbnail placeholders (src/download.rs)
 md-5 = { version = "0.10.6", optional = true }
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "gles", "wgsl", "glsl"] }
+winit = { version = "0.30.12", default-features = false, features = ["rwh_06"], optional = true }
 
 # The account signed in to Roblox Studio (src/download/studio_cookie.rs, ROR_STUDIO_COOKIE=1): the Credential Manager
 # and the registry of older Studio builds; and what identifies an open file (src/assets.rs FileIdentity). The version

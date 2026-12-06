@@ -22,6 +22,7 @@
 //! [`Play`] is the library's way in: open a place, give it input, step it, draw it.
 
 pub mod console;
+mod direct;
 pub mod flag;
 pub mod guis;
 pub mod keys;
