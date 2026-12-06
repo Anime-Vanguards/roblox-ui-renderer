@@ -330,7 +330,7 @@ mod tests {
         // (a TrueType font of the machine, as the glyph tests take one; none skips this)
         let fonts = [std::env::var("RUR_TEST_FONT").ok(), Some("C:/Windows/Fonts/arial.ttf".into()), Some("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()), Some("/System/Library/Fonts/Supplemental/Arial.ttf".into())];
         let Some(file) = fonts.into_iter().flatten().find(|file: &String| Path::new(file).is_file()) else { return };
-        let directory = std::env::temp_dir().join(format!("rur-hinted-key-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-hinted-key");
         std::fs::create_dir_all(&directory).unwrap();
         let cache = directory.display().to_string().replace('\\', "/");
         let bytes = std::fs::read(&file).unwrap();

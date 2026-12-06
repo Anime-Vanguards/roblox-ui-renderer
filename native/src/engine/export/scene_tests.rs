@@ -1293,7 +1293,7 @@ fn a_lone_ellipsis_is_drawn_at_its_size_taken_through_the_uiscale_twice() {
         eprintln!("skipped: no test font (set RUR_TEST_FONT)");
         return;
     }
-    let directory = std::env::temp_dir().join(format!("rur-lone-ellipsis-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let directory = crate::test_dirs::unique("rur-lone-ellipsis");
     std::fs::create_dir_all(&directory).unwrap();
     let fonts = crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo());
     run_with_fonts(

@@ -356,11 +356,7 @@ mod tests {
     }
 
     fn project() -> PathBuf {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-catalog-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-catalog");
         for dir in ["src/Stories", ".git/hooks", "node_modules/pkg", "Packages/Lib"] {
             fs::create_dir_all(directory.join(dir)).unwrap();
         }

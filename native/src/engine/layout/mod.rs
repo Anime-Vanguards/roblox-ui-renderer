@@ -213,13 +213,24 @@ impl CarryList {
     fn place(&self, child: InstanceId) -> Option<usize> {
         #[cfg(test)]
         if SCAN_CARRIES.with(|scan| scan.get()) {
-            return self.entries.iter().position(|(other, _)| *other == child);
+            return self.scan(child);
         }
         if self.entries.len() <= Self::SCAN {
-            self.entries.iter().position(|(other, _)| *other == child)
+            self.scan(child)
         } else {
+            #[cfg(test)]
+            CARRY_COMPARISONS.with(|count| count.set(count.get() + 1));
             self.index.get(&child).map(|&place| place as usize)
         }
+    }
+
+    /// `child`'s place by a search entry by entry
+    #[inline]
+    fn scan(&self, child: InstanceId) -> Option<usize> {
+        let found = self.entries.iter().position(|(other, _)| *other == child);
+        #[cfg(test)]
+        CARRY_COMPARISONS.with(|count| count.set(count.get() + found.map_or(self.entries.len(), |place| place + 1) as u64));
+        found
     }
 
     /// Sets `child`'s entry: a child set again keeps its place and takes the new entry.
@@ -266,6 +277,9 @@ thread_local! {
     pub(crate) static FRESH_CHILD_FLAGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the carry entries this thread's layouts set and looked up
     pub(crate) static CARRY_CALLS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+    /// Tests: the work this thread's carry lookups did, in entries compared by a search plus one for each index probe
+    /// (what the carry list's cost is measured in: a count does not move with the machine's load, a time does)
+    pub(crate) static CARRY_COMPARISONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 pub(crate) type Carry = std::rc::Rc<CarryList>;

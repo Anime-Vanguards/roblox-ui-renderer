@@ -2687,11 +2687,7 @@ mod lifetime_tests {
             }
             return;
         }
-        let dir = std::env::temp_dir().join(format!(
-            "rur-frozen-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-frozen-test");
         let root = dir.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let fixture = dir.join("fix.luau");
@@ -2876,7 +2872,7 @@ mod kept_tests {
     /// or a module it required
     #[test]
     fn a_changed_file_ends_a_kept_run() {
-        let directory = std::env::temp_dir().join(format!("rur-kept-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-kept");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let module = root.join("ReplicatedStorage").join("KeptText.luau");
@@ -2917,7 +2913,7 @@ mod work_clock_tests {
     /// (native code's prices). Natively compiled modules were charged nothing (both readings 0)
     #[test]
     fn every_host_charges_a_scripts_luau_alike() {
-        let directory = std::env::temp_dir().join(format!("rur-clock-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-clock");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         std::fs::write(root.join("ReplicatedStorage").join("Plain.luau"), LOOP).unwrap();
@@ -3198,7 +3194,7 @@ mod layer_tests {
 	end)
 end
 "#;
-        let directory = std::env::temp_dir().join(format!("rur-late-layers-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-late-layers");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("late.luau");
         std::fs::write(&fixture, FIXTURE).unwrap();
@@ -3223,7 +3219,7 @@ end
     /// "|", which it kerns with no space: a tab beside a letter a face kerns with a space is not measured).
     #[test]
     fn a_tab_is_four_spaces() {
-        let directory = std::env::temp_dir().join(format!("rur-tabs-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-tabs");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("tabs.luau");
         std::fs::write(&fixture, r#"return function(Target)
@@ -3257,7 +3253,7 @@ end
     #[test]
     fn load_puts_a_model_in_a_folder() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{UDim, UDim2}};
-        let directory = std::env::temp_dir().join(format!("rur-load-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-load");
         std::fs::create_dir_all(&directory).unwrap();
         let frame = |name: &str| InstanceBuilder::new("Frame").with_name(name).with_property("Size", UDim2::new(UDim::new(0., 50), UDim::new(0., 40)));
         let dom = WeakDom::new(InstanceBuilder::new("DataModel")
@@ -3284,7 +3280,7 @@ end
     #[test]
     fn load_and_model_read_an_archive_with_its_values() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{UDim, UDim2}};
-        let directory = std::env::temp_dir().join(format!("rur-load-archive-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-load-archive");
         std::fs::create_dir_all(&directory).unwrap();
         let text = "abcdefghij".repeat(30);
         let label = || InstanceBuilder::new("TextLabel").with_name("Long").with_property("Text", text.clone()).with_property("Size", UDim2::new(UDim::new(0., 300), UDim::new(0., 40)));
@@ -3327,7 +3323,7 @@ end
     /// SurfaceGui in a client"). The scene's text is the text of a run at the glyph scale; its header names both scales.
     #[test]
     fn a_glyph_scale_lays_text_out_at_that_scale() {
-        let directory = std::env::temp_dir().join(format!("rur-glyph-scale-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-glyph-scale");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("labels.luau");
         std::fs::write(&fixture, r#"return function(Target)
@@ -3424,7 +3420,7 @@ mod loopback_tests {
     /// loopback context is refused.
     #[test]
     fn a_story_on_a_loopback_client_shows_what_the_server_sent() {
-        let directory = std::env::temp_dir().join(format!("rur-loopback-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-loopback");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let (server, fixture) = (directory.join("server.luau"), directory.join("labels.luau"));
@@ -3490,7 +3486,7 @@ mod font_tests {
     /// with nothing missing. With the fallback face to read, the same button draws and nothing is unavailable.
     #[test]
     fn text_with_no_face_to_draw_with_is_a_missing_font() {
-        let directory = std::env::temp_dir().join(format!("rur-no-fonts-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-no-fonts");
         let (fixture, fonts, out) = (directory.join("button.luau"), directory.join("fonts"), directory.join("out"));
         std::fs::create_dir_all(&fonts).unwrap();
         std::fs::create_dir_all(&out).unwrap();
@@ -3573,7 +3569,7 @@ end
     /// and all, under RichText.
     #[test]
     fn truncated_rich_text_tiny_rich_lines_and_placeholders_measure_as_the_client() {
-        let directory = std::env::temp_dir().join(format!("rur-text-measure-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-text-measure");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("labels.luau");
         std::fs::write(&fixture, FIXTURE).unwrap();
@@ -3602,11 +3598,7 @@ end
     /// written as an empty file: both `--out` and `--dependencies` get complete valid JSON.
     #[test]
     fn inline_digest_with_out_and_dependencies_never_writes_empty_out_file() {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-inline-out-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-inline-out");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("simple.luau");
         std::fs::write(&fixture, "return function(Target)\n\tlocal F = Instance.new(\"Frame\")\n\tF.Size = UDim2.fromOffset(10, 10)\n\tF.Parent = Target\nend\n").unwrap();
@@ -3659,11 +3651,7 @@ end
     fn static_model_fast_path_matches_full_lua_run() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, Enum, UDim, UDim2}};
 
-        let dir = std::env::temp_dir().join(format!(
-            "rur-static-model-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-static-model");
         let empty = dir.join("empty-root");
         std::fs::create_dir_all(&empty).unwrap();
 
@@ -3948,7 +3936,7 @@ end
     /// unstyled. A link to a sheet in the DataModel says nothing, nor does one outside the services styles reach.
     #[test]
     fn a_style_link_that_styles_nothing_is_named() {
-        let directory = std::env::temp_dir().join(format!("rur-style-links-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-style-links");
         let (fixture, out) = (directory.join("links.luau"), directory.join("out"));
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(&fixture, FIXTURE).unwrap();

@@ -1204,11 +1204,7 @@ mod tests {
     /// the retry is profiled and finishes cleanly instead of failing with "no profile ran".
     #[test]
     fn restarting_a_profile_for_a_font_retry_keeps_the_replacement_session_active() {
-        let dir = std::env::temp_dir().join(format!(
-            "rur-profile-retry-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-profile-retry");
         let config = profiler::Config::new(profiler::Kinds::parse("work,caches").unwrap(), dir.clone());
         let mut session = Some(begin_profile(config.clone()));
         // Simulate the cloud-font retry closure restarting the profile on the same thread.

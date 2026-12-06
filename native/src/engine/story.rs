@@ -1355,11 +1355,7 @@ mod storybook_finder_tests {
 
     #[test]
     fn storybook_finder_matches_disk_case_order_and_skips_links_and_ignored_dirs() {
-        let dir = std::env::temp_dir().join(format!(
-            "rur-storybook-finder-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-storybook-finder");
         let root = dir.join("root");
         let rs = root.join("ReplicatedStorage");
         std::fs::create_dir_all(rs.join("B")).unwrap();
@@ -1458,11 +1454,7 @@ mod template_tests {
     #[test]
     fn only_a_batch_on_unchanging_files_mounts_from_a_template() {
         let Some(dir) = std::env::var_os("RUR_TEST_TEMPLATE_DIR").map(PathBuf::from) else {
-            let dir = std::env::temp_dir().join(format!(
-                "rur-template-test-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-            ));
+            let dir = crate::test_dirs::unique("rur-template-test");
             let shared = dir.join("root/ReplicatedStorage");
             std::fs::create_dir_all(shared.join("Deep")).unwrap();
             std::fs::write(shared.join("A.luau"), "return 1").unwrap();

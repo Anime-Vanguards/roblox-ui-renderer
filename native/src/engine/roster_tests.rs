@@ -67,7 +67,7 @@ struct Setup {
 }
 
 fn setup(name: &str) -> Setup {
-    let directory = std::env::temp_dir().join(format!("rur-roster-{name}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let directory = crate::test_dirs::unique(&format!("rur-roster-{name}"));
     let root = directory.join("root");
     std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
     let (harness, fixture) = (directory.join("harness.luau"), directory.join("story.luau"));

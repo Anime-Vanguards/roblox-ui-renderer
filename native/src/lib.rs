@@ -59,6 +59,9 @@ pub mod paths;
 /// What the client-capture tests found, for the parity page (tools/parity-page)
 #[cfg(test)]
 pub(crate) mod parity_record;
+/// Unique temporary folder names for the unit tests
+#[cfg(test)]
+pub(crate) mod test_dirs;
 pub mod presentation;
 #[cfg(feature = "native")]
 pub mod process;

@@ -1005,8 +1005,7 @@ mod tests {
     }
 
     fn temp_profile(name: &str) -> std::path::PathBuf {
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("rur-profile-{name}-{}-{stamp}", std::process::id()))
+        crate::test_dirs::unique(&format!("rur-profile-{name}"))
     }
 
     /// The profiling suite's switches and its caches' counts are the process's (a profile runs in a process of its own):

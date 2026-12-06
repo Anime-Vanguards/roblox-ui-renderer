@@ -297,7 +297,7 @@ mod tests {
     /// teleport to the match with the options' data, and asks the --requests module first
     #[test]
     fn the_server_teleports_the_player_to_a_place_of_the_project() {
-        let directory = std::env::temp_dir().join(format!("rur-teleport-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-teleport");
         // (the lobby's root, the match's, and the match's place name)
         let (lobby, game, place) = ("lobby_root", "match_root", "match");
         let scripts = directory.join(lobby).join("ServerScriptService");

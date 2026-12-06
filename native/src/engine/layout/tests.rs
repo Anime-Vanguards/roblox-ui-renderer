@@ -551,7 +551,7 @@ fn text_bounds_round_up_to_whole_logical_pixels() {
         eprintln!("skipped: no Studio content root and no test font (set RUR_TEST_FONT)");
         return;
     }
-    let directory = std::env::temp_dir().join(format!("rur-text-bounds-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let directory = crate::test_dirs::unique("rur-text-bounds");
     std::fs::create_dir_all(&directory).unwrap();
     let fonts = crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo());
     let lines = run_with_fonts(script, 1.5, 0.2, Some(&fonts));
@@ -1758,17 +1758,6 @@ fn a_joiner_takes_the_character_before_it_into_a_face_that_has_both() {
     assert_eq!(printed[3], "true", "the two faces' A differ, so the first line is not vacuous: {lines:#?}");
 }
 
-/// The least of `runs` timings of `work` (seconds): what the work costs without the machine's other load
-fn least_time(runs: usize, mut work: impl FnMut()) -> f64 {
-    (0..runs)
-        .map(|_| {
-            let started = std::time::Instant::now();
-            work();
-            started.elapsed().as_secs_f64()
-        })
-        .fold(f64::INFINITY, f64::min)
-}
-
 /// A carry list answers as the entry-by-entry list it replaced did (a child set again keeps its place and takes the
 /// new entry; the entries stay in the order they were first set), and setting and looking up n children costs in
 /// proportion to n: 10,000 children scanned entry by entry were 100 million comparisons.
@@ -1806,54 +1795,44 @@ fn a_carry_list_is_the_scanned_list_and_scales_with_its_children() {
     assert_eq!(flat(list.entries()), flat(&reference));
     assert!(!list.is_empty() && CarryList::default().is_empty());
 
-    // Scaling: n sets and n lookups, by the list and by the scanned vector
+    // Scaling, counted in entries compared (no clock: the count is the same on any machine under any load). n sets and
+    // n lookups of n distinct children, by the list, and by the same list searched entry by entry
     let entry = CarryEntry { height: Some(1.0), width: None };
-    let indexed = |n: u32| {
-        least_time(5, || {
-            let mut list = CarryList::default();
-            for index in 0..n {
-                list.set(id(index), entry);
-            }
-            let mut found = 0;
-            for index in 0..n {
-                found += usize::from(list.get(id(index)).is_some());
-            }
-            assert_eq!(found, n as usize);
-        })
-    };
-    let scanned = |n: u32| {
-        least_time(2, || {
-            let mut list: Vec<(InstanceId, CarryEntry)> = Vec::new();
-            for index in 0..n {
-                let child = id(index);
-                match list.iter_mut().find(|(other, _)| *other == child) {
-                    Some(existing) => existing.1 = entry,
-                    None => list.push((child, entry)),
-                }
-            }
-            let mut found = 0;
-            for index in 0..n {
-                let child = id(index);
-                found += usize::from(list.iter().any(|(other, _)| *other == child));
-            }
-            assert_eq!(found, n as usize);
-        })
+    let comparisons = |n: u32, scan: bool| {
+        super::SCAN_CARRIES.with(|flag| flag.set(scan));
+        super::CARRY_COMPARISONS.with(|count| count.set(0));
+        let mut list = CarryList::default();
+        for index in 0..n {
+            list.set(id(index), entry);
+        }
+        let mut found = 0;
+        for index in 0..n {
+            found += usize::from(list.get(id(index)).is_some());
+        }
+        super::SCAN_CARRIES.with(|flag| flag.set(false));
+        assert_eq!(found, n as usize);
+        super::CARRY_COMPARISONS.with(|count| count.get())
     };
     let mut rows = Vec::new();
     for n in [1250u32, 2500, 5000, 10000, 20000, 40000] {
-        let fast = indexed(n);
-        let slow = if n <= 10000 { Some(scanned(n)) } else { None };
+        let indexed = comparisons(n, false);
+        let scanned = if n <= 10000 { Some(comparisons(n, true)) } else { None };
         eprintln!(
-            "carry list, {n:>5} children: indexed {:>9.1} us, scanned {}",
-            fast * 1e6,
-            slow.map_or("-".to_string(), |slow| format!("{:>10.1} us ({:.0}x)", slow * 1e6, slow / fast))
+            "carry list, {n:>5} children: indexed {indexed:>9} comparisons, scanned {}",
+            scanned.map_or("-".to_string(), |scanned| format!("{scanned:>10} ({}x)", scanned / indexed))
         );
-        rows.push((n, fast));
+        // A set or a lookup is one probe, or a search of at most SCAN entries while the list is that short
+        assert!(indexed <= 2 * u64::from(n) + 64, "{n} children took {indexed} comparisons for {} operations", 2 * n);
+        if let Some(scanned) = scanned {
+            // (n sets and n lookups of a scanned list: about n squared comparisons)
+            assert!(scanned >= u64::from(n) * u64::from(n) / 2, "{n} children scanned took {scanned} comparisons");
+            assert!(scanned > 100 * indexed, "{n} children: scanned {scanned}, indexed {indexed}");
+        }
+        rows.push((n, indexed));
     }
-    // 32 times the children cost about 32 times the time (a quadratic list would cost 1,024 times): well under 8 times that
-    let (few, many) = (rows[0].1.max(1e-7), rows[5].1);
-    assert!(many / few < 32.0 * 8.0, "40,000 children took {:.0} times 1,250's time", many / few);
-    assert!(rows[3].1 < 0.05, "10,000 children took {:.1} ms", rows[3].1 * 1e3);
+    // 32 times the children cost about 32 times the work (a quadratic list would cost 1,024 times): well under 2 times that
+    let (few, many) = (rows[0].1.max(1), rows[5].1);
+    assert!(many < few * 32 * 2, "40,000 children took {:.1} times 1,250's comparisons", many as f64 / few as f64);
 }
 
 /// A wide AutomaticSize frame lays out as it did when every carried label was looked up by a scan of the carry list

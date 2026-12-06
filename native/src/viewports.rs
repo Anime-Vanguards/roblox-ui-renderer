@@ -475,8 +475,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let folder = std::env::temp_dir().join(format!("rur-viewports-{name}-{}-{unique}", std::process::id()));
+        let folder = crate::test_dirs::unique(&format!("rur-viewports-{name}"));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }

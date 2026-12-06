@@ -131,7 +131,7 @@ mod tests {
     /// a whole content folder is not
     #[test]
     fn a_studio_content_folder_that_is_missing_or_lacks_fonts_is_a_problem() {
-        let directory = std::env::temp_dir().join(format!("rur-doctor-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-doctor");
         let install = directory.join("install");
         let content = directory.join("copy").join("content");
         std::fs::create_dir_all(content.join("textures")).unwrap();

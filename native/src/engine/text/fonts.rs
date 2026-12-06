@@ -934,11 +934,7 @@ mod tests {
 
     #[test]
     fn discover_content_root_rediscovers_after_cached_dir_disappears() {
-        let base = std::env::temp_dir().join(format!(
-            "rur-studio-update-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let base = crate::test_dirs::unique("rur-studio-update");
         let v1 = base.join("version-aaa/content");
         let v2 = base.join("version-bbb/content");
         std::fs::create_dir_all(&v1).unwrap();
@@ -977,11 +973,7 @@ mod tests {
 
     #[test]
     fn font_caches_invalidate_when_files_change_and_do_not_cache_bad_family_json() {
-        let dir = std::env::temp_dir().join(format!(
-            "rur-font-cache-inv-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-font-cache-inv");
         std::fs::create_dir_all(&dir).unwrap();
         let dir_str = normalize(&dir.to_string_lossy());
         let fam = dir.join("Custom.json");

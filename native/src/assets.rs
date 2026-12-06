@@ -2286,14 +2286,7 @@ pub(crate) mod tests {
 
     #[test]
     fn decoding_preserves_transparent_png_colors_and_supports_svg() {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-decode-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-native-decode");
         std::fs::create_dir(&directory).unwrap();
         let png = directory.join("pixels.png");
         image::RgbaImage::from_raw(2, 1, vec![91, 43, 27, 0, 12, 24, 36, 255])
@@ -2326,7 +2319,7 @@ pub(crate) mod tests {
     /// that changed or went, and not from pixels kept for a file of the same path, size and modification time
     #[test]
     fn reused_pixels_are_the_saved_files_own() {
-        let directory = std::env::temp_dir().join(format!("rur-native-reuse-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-native-reuse");
         std::fs::create_dir_all(directory.join("out-a")).unwrap();
         std::fs::create_dir_all(directory.join("out-b")).unwrap();
         let cache = Mutex::new(decoded_images(1 << 20));
@@ -2409,14 +2402,7 @@ pub(crate) mod tests {
 
     #[test]
     fn saved_manifest_needs_no_helper_and_scene_generations_isolate_glyphs_and_errors() {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-manifest-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-native-manifest");
         std::fs::create_dir(&directory).unwrap();
         let png = directory.join("pixels.png");
         image::RgbaImage::from_raw(1, 1, vec![12, 24, 36, 255])
@@ -2565,11 +2551,7 @@ pub(crate) mod tests {
     }
 
     fn unique_directory(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let directory = crate::test_dirs::unique(&format!("rur-native-{name}"));
         std::fs::create_dir_all(&directory).unwrap();
         directory
     }
@@ -2687,14 +2669,7 @@ pub(crate) mod tests {
 
     #[test]
     fn partial_saved_atlases_queue_missing_fill_and_stroke_requirements() {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-partial-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-native-partial");
         std::fs::create_dir(&directory).unwrap();
         image::RgbaImage::from_raw(1, 1, vec![255, 255, 255, 255])
             .unwrap()
@@ -2743,14 +2718,7 @@ pub(crate) mod tests {
         node["text"]["lines"][0]["glyphs"][0][2] = json!(7.5);
         assert_ne!(whole, glyph_signature(&node, &json!([]), 1.5), "q2 is another atlas glyph than q0");
 
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-quarter-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-native-quarter");
         std::fs::create_dir(&directory).unwrap();
         image::RgbaImage::from_raw(1, 1, vec![255, 255, 255, 255])
             .unwrap()
@@ -2869,14 +2837,7 @@ pub(crate) mod tests {
 
     #[test]
     fn manifest_source_changes_replace_pixels_even_at_the_same_path() {
-        let directory = std::env::temp_dir().join(format!(
-            "rur-native-source-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let directory = crate::test_dirs::unique("rur-native-source");
         std::fs::create_dir(&directory).unwrap();
         let mut scene = SceneStore::default();
         scene

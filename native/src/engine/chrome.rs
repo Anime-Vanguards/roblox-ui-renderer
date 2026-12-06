@@ -2475,7 +2475,7 @@ end
     fn teams_show_where_a_client_puts_them() {
         const SERVER: &str = "return {\n\tServer = function(Context)\n\t\tlocal Teams = game:GetService(\"Teams\")\n\t\tlocal function team(name, color)\n\t\t\tlocal made = Instance.new(\"Team\")\n\t\t\tmade.Name = name\n\t\t\tmade.TeamColor = BrickColor.new(color)\n\t\t\tmade.AutoAssignable = false\n\t\t\tmade.Parent = Teams\n\t\t\treturn made\n\t\tend\n\t\tlocal zeta = team(\"Zeta\", \"Bright red\")\n\t\tteam(\"Alpha\", \"Bright blue\")\n\t\ttask.wait(0.4)\n\t\tteam(\"Echo\", \"Magenta\")\n\t\ttask.wait(0.4)\n\t\tzeta.Parent = nil\n\t\ttask.wait(0.1)\n\t\tzeta.Parent = Teams\n\tend,\n}\n";
         const FIXTURE: &str = "return function(Target)\n\ttask.delay(0.1, function()\n\t\tlocal made = Instance.new(\"Team\")\n\t\tmade.Name = \"Lime\"\n\t\tmade.TeamColor = BrickColor.new(\"Lime green\")\n\t\tmade.AutoAssignable = false\n\t\tmade.Parent = game:GetService(\"Teams\")\n\tend)\nend\n";
-        let directory = std::env::temp_dir().join(format!("rur-teams-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = crate::test_dirs::unique("rur-teams");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let (server, fixture) = (directory.join("server.luau"), directory.join("teams.luau"));

@@ -1317,11 +1317,7 @@ mod tests {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, UDim, UDim2}};
 
         let repo = crate::engine::default_repo();
-        let dir = std::env::temp_dir().join(format!(
-            "rur-serve-static-scoped-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = crate::test_dirs::unique("rur-serve-static-scoped");
         let empty = dir.join("empty-root");
         std::fs::create_dir_all(&empty).unwrap();
 

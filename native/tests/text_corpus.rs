@@ -27,6 +27,11 @@
 #[path = "../src/engine/text/mod.rs"]
 mod text;
 
+// ... and names its temporary test folders with the crate's helper
+#[allow(dead_code)]
+#[path = "../src/test_dirs.rs"]
+mod test_dirs;
+
 // The text module (compiled here by path) resolves the state directory through the crate root
 pub fn state_dir(repo: &std::path::Path) -> std::path::PathBuf {
     rur_native::state_dir(repo)
