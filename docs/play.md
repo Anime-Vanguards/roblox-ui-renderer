@@ -40,6 +40,12 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   while the engine steps the next one. The window shows the engine's frame before the one it just stepped, and a frame
   takes about as long as the slowest of the three instead of their sum. `RUR_PLAY_PIPELINE=0` steps each frame, then
   draws it.
+- **Hot script functions run as native code** on x86-64, the client's and the server's: a function called 16 times, or
+  a loop past 64 turns, compiles while the engine counts the same work as when it interprets it. rur's own chunks and
+  the engine's Luau stay interpreted. `REE_DISABLE_WORK_JIT=1` interprets everything.
+- **The server steps at 60 Hz:** the window steps the place's server once 1/60 s has gathered, by the time gathered,
+  and the client every frame. A frame of 16.7 ms or longer steps both, as `--headless`, `--replay` and record runs
+  always do. `RUR_PLAY_FIXED_SERVER=0` steps the server with every frame.
 - **Input** goes through rur's input layer, the rules measured against Studio and a 0.747 client
   ([interaction.md](interaction.md)):
   - keys and text (the modifier keys as the left ones: a window can't tell the sides apart);
@@ -165,7 +171,7 @@ F8 saves the moment as a bundle in `--flags` (`<out>/flags`), a folder named by 
 |---|---|
 | `bundle.json` | the moment (frame, game time), the note, the run's options, the build (rur's version and commit, the engine's and ror's commits, the executable) |
 | `screenshot.png` | the frame as shown, the GUI over the world |
-| `inputs.jsonl` | every frame from the run's first: the time it covered and the input that went in |
+| `inputs.jsonl` | every frame from the run's first: the time it covered, the input that went in and the server's step |
 | `timings.json` | the last 15 s of frames, each with its split and counts |
 | `output.json` | the last 15 s of output lines |
 | `recording/` | the run's recording, which `ror video` draws ([Recordings](#recordings)) |
@@ -180,8 +186,9 @@ rur play --replay <bundle> --session         # then a session from that frame on
 headless to the moment and writes the frame into `--out` (default `<bundle>/replay`): `replay.png`, `replay.json`
 (whether it matches the bundle's screenshot, how many pixels differ and by how much) and, if they differ,
 `replay-diff.png` (the replay dimmed, every differing pixel red). Each frame of the log is stepped with the time it
-took in the window, so a replay is the run's frames, not a fixed rate's. With `--session` the session's commands go on
-from the moment.
+took in the window, so a replay is the run's frames, not a fixed rate's, and the server steps on the frames it stepped
+on in the window (`inputs.jsonl` logs each frame's server step; a bundle without them steps the server every frame).
+With `--session` the session's commands go on from the moment.
 
 ## Programs: `--session`
 

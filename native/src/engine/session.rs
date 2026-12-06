@@ -8,7 +8,8 @@
 //! Commands:
 //!   {"cmd":"frame","dt":0.0167,"events":[...],"cadence":"display"?}  input events, then whole
 //!        frames of virtual time (display cadence: the elapsed Heartbeats, one render step), layout,
-//!        export; the reply carries the scene delta, or `unchanged` when nothing could have changed
+//!        export; the reply carries the scene delta, or `unchanged` when nothing could have changed.
+//!        `"server":s` (a loopback display frame, rur play's window): the server steps s seconds, or stands at 0
 //!   {"cmd":"control","path":["Group","Name"],"value":...}   sets a UI Labs control source
 //!   {"cmd":"scene"}   the full one-shot export of the current state
 //!   {"cmd":"inspect","inspect":{"at":[x,y],"depth":n,"pinned":id}}   the storybook's element inspector (inspect.rs)
@@ -55,15 +56,20 @@ use super::{
 pub struct Stepper {
     frame: f64,
     pending: f64,
+    /// The loopback server's step in the next display frame, when its frame command gives one (`server`: rur play's window
+    /// keeps a live server's 60 Hz, `RUR_PLAY_FIXED_SERVER`): 0 it stands, else it steps that many seconds; None, it steps
+    /// with the client, as before
+    server: Option<f64>,
 }
 
 impl Stepper {
     pub fn new(engine: &Engine) -> Self {
-        Stepper { frame: engine.state.borrow().sched.frame_duration, pending: 0.0 }
+        Stepper { frame: engine.state.borrow().sched.frame_duration, pending: 0.0, server: None }
     }
 
     /// Advances by `dt` seconds: (render steps run, elapsed fixed intervals).
     pub fn advance(&mut self, lua: &Lua, engine: &Rc<Engine>, dt: f64, cadence: Option<&str>) -> LuaResult<(u32, f64)> {
+        let server = self.server.take();
         self.pending += dt.clamp(0.0, 0.25);
         let display = cadence == Some("display");
         if display && !engine.state.borrow().sched.has_recorded_clock() {
@@ -77,7 +83,11 @@ impl Stepper {
                 if duration <= 0.0 {
                     return Ok((0, 0.0));
                 }
-                scheduler::step(lua, engine, Some(duration))?;
+                match server {
+                    // (the window's own rate for its server: it steps once a 60th of a second has gathered, and stands between)
+                    Some(server) => super::loopback::step_sides(lua, engine, (server > 0.0).then_some(server), duration)?,
+                    None => scheduler::step(lua, engine, Some(duration))?,
+                }
                 return Ok((1, duration / self.frame));
             }
             return Ok((scheduler::step_display_duration(lua, engine, duration)?, duration / self.frame));
@@ -685,6 +695,7 @@ impl Session {
             Some("frame") => {
                 let dt = command.get("dt").and_then(json_number).unwrap_or(0.0);
                 let cadence = command.get("cadence").and_then(Json::as_str);
+                self.stepper.server = command.get("server").and_then(json_number);
                 let events = command.get("events").and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[]);
                 let reply = self.frame_with(lua, dt, cadence, events, command.get("presentation"));
                 let reply = self.inspected(reply, command);

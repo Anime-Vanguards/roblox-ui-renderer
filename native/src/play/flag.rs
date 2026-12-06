@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `bundle.json` | the moment (frame, time), the window of the last [`WINDOW_SECONDS`] it covers, the note, the run's options and working folder, the build |
 //! | `screenshot.png` | the frame at the moment, the GUI over the world |
-//! | `inputs.jsonl` | every frame from the run's first: the time it covered and the input that went in (what the replay steps) |
+//! | `inputs.jsonl` | every frame from the run's first: the time it covered, the input that went in and the server's step (what the replay steps) |
 //! | `timings.json` | the window's frames: their time and its split ([`super::FrameTimes`], [`super::FrameDetail`]) |
 //! | `output.json` | the output lines of the window (print, warn, error) |
 //! | `recording/` | the run's recording (`ror video recording/scene.rbxm --playback recording/playback.json --camera-track recording/camera.json --start <from>`) |
@@ -266,6 +266,7 @@ pub fn play_log(play: &mut Play, log: &[LoggedFrame], mut progress: impl FnMut(u
         if play.halted().is_some() {
             bail!("the engine stopped at frame {index} ({})", play.halted().unwrap_or_default());
         }
+        play.replay_server(frame.server);
         play.step(frame.dt, frame.display)?;
         if frame.drawn {
             play.draw()?;
@@ -394,9 +395,9 @@ mod tests {
 
     #[test]
     fn a_logged_frame_keeps_its_input_and_leaves_out_what_it_lacks() {
-        let frame = LoggedFrame { dt: 0.016, display: true, events: vec![json!({"type": "key", "key": "W", "down": true})], evals: Vec::new(), drawn: false };
+        let frame = LoggedFrame { dt: 0.016, display: true, server: None, events: vec![json!({"type": "key", "key": "W", "down": true})], evals: Vec::new(), drawn: false };
         let text = serde_json::to_string(&frame).unwrap();
-        assert!(!text.contains("evals") && !text.contains("drawn"), "{text}");
+        assert!(!text.contains("evals") && !text.contains("drawn") && !text.contains("server"), "{text}");
         assert_eq!(serde_json::from_str::<LoggedFrame>(&text).unwrap(), frame);
         let drawn = LoggedFrame { evals: vec![("server".into(), "return 1".into())], drawn: true, ..frame };
         assert_eq!(serde_json::from_str::<LoggedFrame>(&serde_json::to_string(&drawn).unwrap()).unwrap(), drawn);

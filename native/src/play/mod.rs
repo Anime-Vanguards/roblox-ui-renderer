@@ -265,6 +265,10 @@ pub struct LoggedFrame {
     /// Stepped as a window presents (the Heartbeats the time holds and one render step), else whole fixed frames
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub display: bool,
+    /// The loopback server's step in a window that kept a live server's rate ([`Play::keep_server_rate`]): 0 it stood, else
+    /// the seconds it stepped; absent, it stepped with the frame. A replay steps it the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<f64>,
     /// The input events given before it (live session shapes)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<Value>,
@@ -305,6 +309,11 @@ pub struct Play {
     pub detail: FrameDetail,
     /// Every frame stepped so far, from the first: what a replay steps again
     log: Vec<LoggedFrame>,
+    /// The time the loopback server has gathered since it last stepped, when the window keeps a live server's rate for it
+    /// ([`Play::keep_server_rate`]); None, it steps with every frame
+    server_time: Option<f64>,
+    /// The server's step a replay gives the next frame ([`Play::replay_server`])
+    replayed_server: Option<f64>,
     /// Luau a session ran since the last frame (logged with the next)
     evals: Vec<(String, String)>,
     /// The last frames' times ([`Play::finish_frame`]): the overlay's graph and a flag's timings
@@ -335,6 +344,17 @@ const RUNAWAY_FRAMES: u32 = 3;
 
 /// [`Play::world`] and [`Play::gui`] are taken only while a frame draws.
 const BACK: &str = "the world's and the GUI's draws are back between frames";
+
+/// A live Roblox server's frame: it steps 60 times a second whatever its clients draw at ([`Play::keep_server_rate`])
+const SERVER_FRAME: f64 = 1.0 / 60.0;
+
+/// The server's step in a window's frame of `dt` while the window keeps a live server's rate ([`Play::keep_server_rate`]):
+/// 0 while less than [`SERVER_FRAME`] has gathered since its last step (`gathered`), else all of it.
+fn server_frame(gathered: &mut f64, dt: f64) -> f64 {
+    // (the engine's display step takes at most a quarter second of a frame: engine::session Stepper)
+    *gathered += dt.clamp(0.0, 0.25);
+    if *gathered < SERVER_FRAME - 1e-9 { 0.0 } else { std::mem::take(gathered) }
+}
 
 /// ror: what draws the world.
 struct WorldDraw {
@@ -494,6 +514,8 @@ impl Play {
             times: FrameTimes::default(),
             detail: FrameDetail::default(),
             log: Vec::new(),
+            server_time: None,
+            replayed_server: None,
             evals: Vec::new(),
             history: flag::History::default(),
             options: options.clone(),
@@ -571,16 +593,41 @@ impl Play {
     fn step_engine(&mut self, dt: f64, display: bool, presentation: Value) -> Result<Value> {
         let _scope = crate::microprofile::scope("ree");
         let events = std::mem::take(&mut self.pending);
-        self.log.push(LoggedFrame { dt, display, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
+        let server = self.server_step(dt, display);
+        self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
         let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": presentation});
         if display {
             command["cadence"] = json!("display");
+        }
+        if let Some(server) = server {
+            command["server"] = json!(server);
         }
         let reply = self.host.handle(&command).context("the session ended")?;
         if reply.get("type").and_then(Value::as_str) == Some("error") {
             bail!("{}", reply["message"].as_str().unwrap_or("the frame failed"));
         }
         Ok(reply)
+    }
+
+    /// The window keeps a live server's rate for the loopback server: it steps once a 60th of a second has gathered, by all
+    /// of it, and stands in the frames between (the emulator's loopback::step_sides). At frames of a 60th of a second or
+    /// longer every frame steps it, as before; a faster window stops paying for a server frame in each of its own.
+    pub fn keep_server_rate(&mut self) {
+        self.server_time = Some(0.0);
+    }
+
+    /// The server's step for the next frame as a logged frame says it ([`LoggedFrame::server`]): a flag's replay.
+    pub fn replay_server(&mut self, server: Option<f64>) {
+        self.replayed_server = server;
+    }
+
+    /// The server's step in a frame of `dt` ([`LoggedFrame::server`]): a replay's, else the window's rate's, else None.
+    fn server_step(&mut self, dt: f64, display: bool) -> Option<f64> {
+        if let Some(server) = self.replayed_server.take() {
+            return Some(server);
+        }
+        let gathered = self.server_time.as_mut().filter(|_| display && dt > 0.0)?;
+        Some(server_frame(gathered, dt))
     }
 
     /// Takes in the engine's reply to a frame of `dt` stepped in `spent` ms: the GUI's scene and its scrolling, the
@@ -1006,6 +1053,26 @@ mod tests {
 
     fn parse(words: &[&str]) -> anyhow::Result<Options> {
         Options::parse(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_window_steps_its_server_once_a_60th_of_a_second_has_gathered() {
+        let steps = |dt: f64, frames: usize| {
+            let mut gathered = 0.0;
+            (0..frames).map(|_| super::server_frame(&mut gathered, dt)).collect::<Vec<_>>()
+        };
+        // 250 frames a second: the server stands four frames and steps the fifth by all five
+        let fast = steps(0.004, 10);
+        assert_eq!(fast.iter().filter(|&&step| step > 0.0).count(), 2, "{fast:?}");
+        assert!(fast[..4].iter().all(|&step| step == 0.0) && (fast[4] - 0.02).abs() < 1e-12, "{fast:?}");
+        // a 60th of a second or longer: every frame steps it by the frame, as a window that kept no rate
+        for dt in [1.0 / 60.0, 0.025, 0.04] {
+            assert_eq!(steps(dt, 4), vec![dt; 4]);
+        }
+        // no time is lost: 7 ms frames step the server every third frame by the three
+        let odd = steps(0.007, 6);
+        assert!(odd[2] > 0.0 && odd[5] > 0.0 && odd.iter().filter(|&&step| step > 0.0).count() == 2, "{odd:?}");
+        assert!((odd[2] - 0.021).abs() < 1e-12 && (odd[5] - 0.021).abs() < 1e-12, "{odd:?}");
     }
 
     #[test]

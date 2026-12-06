@@ -1058,6 +1058,12 @@ impl Host {
         }
         let lua = Lua::new();
         interpret(&lua, &engine);
+        // (a played place's script functions compile to native code once they are hot, counting the work clock's counts as
+        // the interpreter does, so os.clock and every result stay the same: the emulator's modules::jit_scripts;
+        // REE_DISABLE_WORK_JIT=1 keeps them interpreted)
+        if args.play {
+            super::lua::modules::jit_scripts(&engine);
+        }
         let project = mount_story_project_with(&lua, &engine, args, &spec, started, server, setup)?;
         Ok(Host {
             session: None,

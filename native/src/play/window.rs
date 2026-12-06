@@ -22,7 +22,12 @@ use super::{Options, Play, console, flag, keys, overlay, stdio};
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
     let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
-    let play = Play::open(&options, gpu.clone())?;
+    let mut play = Play::open(&options, gpu.clone())?;
+    // (the place's server keeps a live server's 60 Hz however fast the window draws; RUR_PLAY_FIXED_SERVER=0 steps it with
+    // every frame, as a headless run, a proof and a replay of an older flag do)
+    if std::env::var("RUR_PLAY_FIXED_SERVER").as_deref() != Ok("0") {
+        play.keep_server_rate();
+    }
     let [width, height] = play.pixels();
     let mut viewport = egui::ViewportBuilder::default().with_title("rur play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]).with_fullscreen(options.fullscreen);
     // RUR_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);

@@ -1283,6 +1283,48 @@ fn a_loopback_clients_display_frames_step_its_server() {
     let _ = std::fs::remove_file(fixture);
 }
 
+/// A display frame's `server` step (rur play's window keeping a live server's 60 Hz): 0 leaves the loopback server standing
+/// while its client steps, a duration steps it by that, and a frame without one steps both as before.
+#[test]
+fn a_display_frames_server_step_stands_or_steps_the_loopback_server() {
+    let fixture = std::env::temp_dir().join(format!("rur-display-server-step-{}.luau", std::process::id()));
+    std::fs::write(&fixture, "return function(Target) end
+").unwrap();
+    let repo = crate::engine::default_repo();
+    let argv: Vec<String> = [
+        "--repo", &repo.to_string_lossy(), "--fixture", &fixture.to_string_lossy(), "--viewport", "400x200", "--no-snapshots", "--mode", "play",
+        "--run-context", "loopback", "--session", "1",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    let args = crate::engine::cli::parse(&argv).unwrap();
+    let mut host = crate::engine::cli::Host::start(&args).unwrap();
+    host.mount(&args).unwrap();
+    let (_, server) = host.engine.peer_server().expect("a loopback run's server");
+    let frame = |host: &mut crate::engine::cli::Host, server_step: Option<f64>| {
+        let mut command = json!({"cmd": "frame", "dt": 0.004, "cadence": "display", "events": []});
+        if let Some(step) = server_step {
+            command["server"] = json!(step);
+        }
+        let reply = host.handle(&command).unwrap();
+        assert_ne!(reply["type"], "error", "{reply}");
+    };
+    let (client_before, server_before) = (now(&host.engine), now(&server));
+    for _ in 0..4 {
+        frame(&mut host, Some(0.0));
+    }
+    assert!((now(&server) - server_before).abs() < 1e-12, "the server stood");
+    assert!((now(&host.engine) - client_before - 0.016).abs() < 1e-6, "the client stepped its four frames");
+    frame(&mut host, Some(0.02));
+    assert!((now(&server) - server_before - 0.02).abs() < 1e-6, "the server stepped the 20 ms gathered");
+    let before = now(&server);
+    frame(&mut host, None);
+    assert!((now(&server) - before - 0.004).abs() < 1e-6, "a frame without a server step steps both");
+    drop(host);
+    let _ = std::fs::remove_file(fixture);
+}
+
 /// A play run's server answers its scripts' teleports as a Studio session that reaches no web does (cli.rs
 /// `answer_teleports_as_studio`, the emulator's `teleport_requests` captures): a plain teleport is refused its
 /// authorization, a new reserved server's and `ReserveServer` cannot reach the web. Unanswered, the emulator let them
