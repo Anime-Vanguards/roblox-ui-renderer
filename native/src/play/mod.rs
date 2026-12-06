@@ -397,13 +397,33 @@ struct GuiDraw {
     assets: AssetStore,
     preparer: DrawPreparer,
     renderer: GpuRenderer,
+    /// rur's frame texture as last drawn (its view, size and generation): what a frame with nothing to draw anew shows
+    /// again ([`GuiDraw::unchanged`])
+    last: Option<(wgpu::TextureView, u32, u32, u64)>,
 }
 
 impl GuiDraw {
     /// The GUI's scene as the frame shows it ([`present_gui`]) drawn into rur's frame texture.
     fn draw(&mut self, presented: &SceneStore) -> Result<crate::render::gpu::RenderedFrame> {
+        self.last = None;
         let packet = self.preparer.prepare(presented, &self.assets)?;
-        self.renderer.render(&packet)
+        let frame = self.renderer.render(&packet)?;
+        self.last = Some((frame.view.clone(), frame.width, frame.height, frame.generation));
+        Ok(frame)
+    }
+
+    /// The frame last drawn when `presented` has nothing to draw anew (the preparer's packet would be `unchanged`, and
+    /// the renderer would answer it with the frame it holds): the frame needs no draw on the GUI's thread. Never under
+    /// `RUR_PLAY_GUI_REUSE=0`.
+    fn unchanged(&self, presented: &SceneStore) -> Option<crate::render::gpu::RenderedFrame> {
+        static REUSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*REUSE.get_or_init(|| std::env::var("RUR_PLAY_GUI_REUSE").map_or(true, |value| value != "0")) {
+            return None;
+        }
+        let (view, width, height, generation) = self.last.as_ref()?;
+        let (device_width, device_height) = presented.viewport().device_size();
+        let same = (device_width, device_height) == (*width, *height) && self.preparer.unchanged(presented, &self.assets);
+        same.then(|| crate::render::gpu::RenderedFrame { view: view.clone(), width: *width, height: *height, generation: *generation, stats: Default::default() })
     }
 }
 
@@ -501,7 +521,7 @@ impl Play {
             recorder,
             frames: 0,
             world: Some(WorldDraw { live, renderer, kept: ror::render::ClipKept::live(), texture: None }),
-            gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui }),
+            gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui, last: None }),
             world_thread: Worker::new("ror world")?,
             gui_thread: Worker::new("rur GUI")?,
             gpu,
@@ -792,13 +812,19 @@ impl Play {
             let halted = anyhow!("{reason}");
             return (Err(halted), self.draw());
         }
+        // (the reply taken in beside the draws: neither reads the GUI's scene or scrolling, the GUI's thread draws the copy
+        // presented before; after them under RUR_PLAY_JSON_REPLY=1)
+        let beside = reply_beside();
         // (the GUI's scrolling given in is as the drawn frame's projection left it, as in a frame stepped after its draw)
         let (stepped, gui) = self.draw_beside(|play| {
             let started = Instant::now();
             let presentation = play.presentation.snapshot();
-            let reply = play.step_engine(dt, true, presentation)?;
+            let mut reply = play.step_engine(dt, true, presentation)?;
             let spent = ms(started);
             let (taken, sampling) = play.take_sample();
+            if beside {
+                play.take_reply(&mut reply, dt, spent)?;
+            }
             anyhow::Ok((reply, spent, taken, sampling))
         });
         // the frame stepped taken in once its draw is done, as Play::step takes it in
@@ -806,7 +832,9 @@ impl Play {
             let started = Instant::now();
             let pushed = taken.as_ref().map_or(Ok(()), |taken| self.push_sample(taken, sampling));
             self.times.bridge = sampling[0] + sampling[1] + ms(started);
-            self.take_reply(&mut reply, dt, spent)?;
+            if !beside {
+                self.take_reply(&mut reply, dt, spent)?;
+            }
             pushed?;
             Ok(reply)
         });
@@ -837,12 +865,19 @@ impl Play {
         });
         let mut gui = self.gui.take().expect(BACK);
         let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, false);
-        let gui_drawn = self.gui_thread.run(move || {
-            let started = Instant::now();
-            let _scope = crate::microprofile::scope("rur GUI");
-            let frame = gui.draw(&presented);
-            (gui, frame, ms(started))
-        });
+        // (a GUI with nothing to draw anew shows its last frame: no draw on its thread)
+        let gui_drawn = match gui.unchanged(&presented) {
+            Some(frame) => {
+                self.gui = Some(gui);
+                Err(frame)
+            }
+            None => Ok(self.gui_thread.run(move || {
+                let started = Instant::now();
+                let _scope = crate::microprofile::scope("rur GUI");
+                let frame = gui.draw(&presented);
+                (gui, frame, ms(started))
+            })),
+        };
         let preparing = ms(started);
         let value = beside(self);
         let waiting = Instant::now();
@@ -850,8 +885,14 @@ impl Play {
         self.world = Some(world);
         self.times.ror = ms(waiting);
         let waiting = Instant::now();
-        let (gui, frame, gui_drawn) = joined(&gui_drawn);
-        self.gui = Some(gui);
+        let (frame, gui_drawn) = match gui_drawn {
+            Ok(gui_drawn) => {
+                let (gui, frame, gui_drawn) = joined(&gui_drawn);
+                self.gui = Some(gui);
+                (frame, gui_drawn)
+            }
+            Err(frame) => (Ok(frame), 0.0),
+        };
         self.times.rur = preparing + ms(waiting);
         (self.times.live, self.times.draw, self.times.gui_drawn) = (live, draw, gui_drawn);
         (value, drawn.and(frame))
@@ -968,6 +1009,13 @@ impl Play {
         let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle);
         gui.draw(&presented)
     }
+}
+
+/// Whether a pipelined frame takes the engine's reply in beside the draws ([`Play::step_drawing`]): unless
+/// `RUR_PLAY_JSON_REPLY=1`, which takes it in after them, as before.
+fn reply_beside() -> bool {
+    static BESIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BESIDE.get_or_init(|| std::env::var("RUR_PLAY_JSON_REPLY").map_or(true, |value| value != "1"))
 }
 
 /// The GUI's scene as a frame shows it: its images and glyphs asked for (waited for when `settle`), its scrollers where

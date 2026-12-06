@@ -1745,15 +1745,15 @@
 			"status": "ok"
 		},
 		"fast/live/input/60hz-input-probe": {
-			"digest": "0fdd703b6ba4bce939d9b674f224f60337722ee3abaa381b80d1b91ec645dcc8",
+			"digest": "33e0b2a8a47dc51d75166172d789c7ffdbf4e3499cc245e62cbc51e9f37828c2",
 			"status": "live"
 		},
 		"fast/live/interaction-textbox/120hz-click": {
-			"digest": "b07fb8a51978e25489637cba833fd53d8ed47edf2c6f79faa448e4166bfa37c4",
+			"digest": "623956bedd8a5da845438d787b0bb6236bbe9b4cc61478341040dba3bb319a60",
 			"status": "live"
 		},
 		"fast/live/live-scroll/60hz-default": {
-			"digest": "69504b01f19e69dcd1a615ec31ab7f76f56105744590ba3fafe3941b5eb9a4ba",
+			"digest": "fc8d06235a9d020ffe74b50a85e125495c69001339eb7590ba7f077badb1c555",
 			"status": "live"
 		},
 		"fixtures/edit/anim-mount": {
@@ -4837,39 +4837,39 @@
 			"status": "ok"
 		},
 		"live/input/120hz-input-probe": {
-			"digest": "5576f06ee68a8b502e4f8a35fa199b42653c20978b0c744be9564358d0504734",
+			"digest": "02b223b694986b483da15d91ae382151dc090c8d0c51b2e1b1fe272d50b61192",
 			"status": "live"
 		},
 		"live/input/144hz-input-probe": {
-			"digest": "27e0369d475fb6213e3158087bf12344c323b0afaacdf765a2e2d602c792685b",
+			"digest": "3bc962283af04d1136d3ae5f6b0d67cd293fa5c006c1da63b020811c4a681188",
 			"status": "live"
 		},
 		"live/input/60hz-input-probe": {
-			"digest": "c017a0ae2c82a64b61c7667b60833863cf8acd84a849396d488d90e6532c96bd",
+			"digest": "956b53b5bed33bb194924ee5ab00f3346431f21177c44a1678bf83c28b88a0e4",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-click": {
-			"digest": "a98c6499791a6d50d343fdefd0e4f03d086c3d66c0c865631ce272eaffe893de",
+			"digest": "56dac30d7b94bb9ef650cf0026a6c64596540965246c5febf4666ee42823ef82",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/120hz-default": {
-			"digest": "d4e91dcb03718aaad538c7a2c09f29923ad52d84bb86923450ae8b677f593cec",
+			"digest": "c2a249e19f2036d59ce609f6bd498f6cdafbb6065f67b27b095808abf965c355",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/144hz-click": {
-			"digest": "b1d527b0477318b11fd4529a9fbb5d84ae39573c7918a4593b0d54379bbd2efc",
+			"digest": "8bfd527e34c7f932e62d60646d7395ab879d214ba4713469ce35a2cf10ab3049",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/144hz-default": {
-			"digest": "d3820e250abee82571c84486b9e5997926a46c0b0999c643b1d84d89da603300",
+			"digest": "9651766046eb6f237d203c3dc3f32d53fc95f87cb5247b3dc57f5d767f4e670b",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/60hz-click": {
-			"digest": "dafbeb7f0aa1dbc5c9d6f45d77d7196e922676a024fbe53c94a1f516b4f3a655",
+			"digest": "74cf96fe3bcde4df3ef024c9f941ffa4eca91dcc69d19bb78cf4a593624b12cb",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/60hz-default": {
-			"digest": "38bc1c7eeae1b6dbdc2e38e28b7fdf419db5586a7e576b5e9a617819d7fc1938",
+			"digest": "5e24c79938824177adddc5b58e747a03297db5674edf0c31c8832cbb12a9efbf",
 			"status": "live"
 		},
 		"live/interaction-autobuttoncolor/60hz-no-input": {
@@ -4877,7 +4877,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-click": {
-			"digest": "a190c94a04e69d3ca0ed17234e15e7b03012e8adbc5453d31c9879dccb5d2daa",
+			"digest": "b450799919349e765b04aed1ef1bc369a7bcc8514a0c0c91e46a130e4dc4e382",
 			"status": "live"
 		},
 		"live/interaction-scroll/120hz-default": {
@@ -4893,7 +4893,7 @@
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-click": {
-			"digest": "8c0fdcae43f013493593ae11689573477ef17206e404cb47ebe69b8e43a0aca9",
+			"digest": "a41a14ea254aa6a6cdc1619337c68706d351c0c9fb852623f4cd0f488675ac9f",
 			"status": "live"
 		},
 		"live/interaction-scroll/60hz-default": {
@@ -4905,27 +4905,27 @@
 			"status": "live"
 		},
 		"live/interaction-textbox/120hz-click": {
-			"digest": "555145b05037691862a896fb06ca8f767a8b43999a01f86142787ecdd4d19751",
+			"digest": "1a7a3d6fb95410b48d769826068366232cc76705d131a611b7119b802cfadbf5",
 			"status": "live"
 		},
 		"live/interaction-textbox/120hz-default": {
-			"digest": "678198e3157fd279ea367b33eaa2fab91f98b1eb5c4089c6d49cef0b85dd1e03",
+			"digest": "0a7f0aeffc6bcfd7b1e8be05e7c108f74cebff8f05a1d4e8048d2ab70b0b0333",
 			"status": "live"
 		},
 		"live/interaction-textbox/144hz-click": {
-			"digest": "08811681ce9d4b21c5dee88b09102c319a07ebd99719d3bd47428356e0d581b4",
+			"digest": "5e384d7a0733e8eb2d4fdef73b4dc582bc8cbea3e8cb7db409d5ef6dd6bf4369",
 			"status": "live"
 		},
 		"live/interaction-textbox/144hz-default": {
-			"digest": "ad4341165bf6ec595f820c6aad3cc105f3ff515fdd8859f52677f4f6ed5ede02",
+			"digest": "f4e35efb5b7bbc8e5c6d1bc23c77dc9b807bd2d5fb58e55d3f6accdcddc772d8",
 			"status": "live"
 		},
 		"live/interaction-textbox/60hz-click": {
-			"digest": "a84ee8c85faaf025719f198401b61e3e44b1c12714262d4cc1278d29d6abaaf9",
+			"digest": "ea29c50459cd9301e66bfc08ab96c39b0e3fdd7884f7d6cc8565d89f4a540529",
 			"status": "live"
 		},
 		"live/interaction-textbox/60hz-default": {
-			"digest": "219ebb967bd30356a2963d41ba6db51a24616f255835eaacd0ca26e1ab1333af",
+			"digest": "b9d77510b3971fc4098dfcd2544200334205b083bf2251927b0d5ca6b2e889b6",
 			"status": "live"
 		},
 		"live/interaction-textbox/60hz-no-input": {
@@ -4933,31 +4933,31 @@
 			"status": "live"
 		},
 		"live/live-rotated-cull/120hz-click": {
-			"digest": "93ff1e5494e53bba12609f867e27326719681cb19afb24b87b8f5df20147464b",
+			"digest": "90533d3df8257b65aeeea43a0ee19e6c5300a0754173523f582cc52c77555e4a",
 			"status": "live"
 		},
 		"live/live-rotated-cull/120hz-default": {
-			"digest": "fde3509396b9f75b6b5069231fe5bf4771c8f01f7a3036ff5fce1aace1f42a60",
+			"digest": "407d58571b405f913851814ebfb9509a751c7d925e425dab3acc59bb08a3b733",
 			"status": "live"
 		},
 		"live/live-rotated-cull/144hz-click": {
-			"digest": "26c2690dda0e395b25f25665f1073ea36be080bbca08129f2a083d0b467ccd7d",
+			"digest": "d4bb36fd8e99d4d9279050a09c0bc81b1a713c3492d72067f4ef37a0b6cd7395",
 			"status": "live"
 		},
 		"live/live-rotated-cull/144hz-default": {
-			"digest": "526a3f712030ca35f5bc629d8acba31de0ca9f209827c753c273b27169ad6461",
+			"digest": "38b3f6d65c8cd494a170f89ba913fcd0efcf6f3dbf18483a1ed67fe1596bb77f",
 			"status": "live"
 		},
 		"live/live-rotated-cull/144hz-presentation": {
-			"digest": "29a396184e742ce4e148201fe61c6176266153e08109a09819ea0f7cb8a7ad72",
+			"digest": "f2eeb11d7afe6012d20a1ec4901f1bba4a61d3b7c153617c5d508bb9d43569db",
 			"status": "live"
 		},
 		"live/live-rotated-cull/60hz-click": {
-			"digest": "e45512011c1601b5cb8d0900496c049d05972542018b7eee458fccac673a493f",
+			"digest": "7f989d6ba2872785304555df62fb11e9bbcb8aa2c250ac0f6a90a8fefbae18bd",
 			"status": "live"
 		},
 		"live/live-rotated-cull/60hz-default": {
-			"digest": "b765c95080ffe57d40eb2d0ae929378325363020abe99341afd38d59434233c7",
+			"digest": "e018fef2e2f2ba72a4f4b1569e8421cf6e701fc674c10cd454807ef6bf27e255",
 			"status": "live"
 		},
 		"live/live-rotated-cull/60hz-no-input": {
@@ -4965,35 +4965,35 @@
 			"status": "live"
 		},
 		"live/live-rotated-cull/60hz-presentation": {
-			"digest": "e96f34477b100058b0bdb885bd7ead88b002a664e9aa6ffe2be6993536284975",
+			"digest": "637846a779463a1c566aa03b3efd671e6dc63fb6b9237207bc64a23133a9887a",
 			"status": "live"
 		},
 		"live/live-scroll/120hz-click": {
-			"digest": "93433b1ab797f9268bf4be8e7bb6a1d85ea77722a33f6676e7f0cbc2f656871c",
+			"digest": "b8d1115ac8acb618a4d8b27cea4e573d280511c9d2f81403a0bfbbf10a9486e3",
 			"status": "live"
 		},
 		"live/live-scroll/120hz-default": {
-			"digest": "fac16c4cd28396a961fd74a3be6f6357253a0311e19f5f75ef1e1a3533eab921",
+			"digest": "8a507a05a88dbe6538e330d5f11738b218d7ce636d0f1d814c20382544baa56d",
 			"status": "live"
 		},
 		"live/live-scroll/144hz-click": {
-			"digest": "55788dad98984819e6703662d4b6c82cb607a221b58b3f044d9e261b4ce709f2",
+			"digest": "7466f51e12e37f08333049fb29afea05f8e1e04a277167b86dbf3314708cfbc3",
 			"status": "live"
 		},
 		"live/live-scroll/144hz-default": {
-			"digest": "b85fbdf5b02a12a1ce3b5a9e114633eb9c32c075adefb0c31184648be25a48d8",
+			"digest": "5ac7271480f9a256c358fdc6c55507fc62f1802a04f46bd14b4cf3297d52afdc",
 			"status": "live"
 		},
 		"live/live-scroll/144hz-presentation": {
-			"digest": "f8013f96b820ada1e931ceb0dd2019a42b5d5cea9f7e9a4df650a06301307ae1",
+			"digest": "77c1b7a9629ef3a70e42a1136a7c667ea40478b36a574af7d34fad9de593c8c4",
 			"status": "live"
 		},
 		"live/live-scroll/60hz-click": {
-			"digest": "d8f74c4fadeb091a280173f4956e0e4437ee111cf6e56817bf2a449637acfe9f",
+			"digest": "6173cffe81511df6036fd57c2d79297386ec655cbbf7091a46f55ae4372bcc34",
 			"status": "live"
 		},
 		"live/live-scroll/60hz-default": {
-			"digest": "98bd23f5ea2be9ac5c04e245a17517f5c6de0c10d3b057ca9394f212a61bb6a4",
+			"digest": "18545f2c0bb8128b5bc42897f842f6648f2c7ad1d528470d8043bbd605e10937",
 			"status": "live"
 		},
 		"live/live-scroll/60hz-no-input": {
@@ -5001,7 +5001,7 @@
 			"status": "live"
 		},
 		"live/live-scroll/60hz-presentation": {
-			"digest": "2f53ba15bbe1dbb51ac366bdccf0436f9014c49a7ba52b72e152d1c588919517",
+			"digest": "0dd3779c6fa50acfbf489b479f56d00599b03a4b666c89d8b28b2171d73114ff",
 			"status": "live"
 		},
 		"live/live-stress/120hz-click": {
@@ -5041,31 +5041,31 @@
 			"status": "live"
 		},
 		"live/stories-autosize-cull/120hz-click": {
-			"digest": "30c2b0f65b54fa75cca305fcf46b706b5c3dbdbff8e5f17c26e9f5e9c8dc80f0",
+			"digest": "476fc95876fad4404132746f5a90bf28ff8accb0ae0eda91ebc088e7807f8076",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/120hz-default": {
-			"digest": "a3bf9fc41eaa09da230dc45328fa7a6e5d5943a839067e918d39704ec4869949",
+			"digest": "914b51c8048dda1eaa6183be63f1ef683098f11a065bf28c65911e6fb224498c",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/144hz-click": {
-			"digest": "b06df2112f925249eb3fc706abc1cdf7243445e3708bcc313e4848b27db0e6ca",
+			"digest": "2f1ee77a8637676d3a256f0207d46a64c9c6af316448bf548d3e91237812bd54",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/144hz-default": {
-			"digest": "d422f97450539ed035a559d48bfc62b2a6020913895fc437c28de59b4c7f8d82",
+			"digest": "1b388489141a290cb4280b42d381cc6d99ae914f7ada70453b489b071761d31b",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/144hz-presentation": {
-			"digest": "f88a57510d562683beabc4d10c9064219ac6e233795663d0d195f56c663df0f6",
+			"digest": "7b9dfe7a8fbb87e9cd32817eaca7ceabd8132c5b028fd9648ce520f5c1e85eba",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/60hz-click": {
-			"digest": "e04f8eb67a2babea0bfd19f2437265285bcb96c4bd120a7b760829e2a9c76451",
+			"digest": "c85ab17c3cca9d0cf34be9d33f06c842778b4a05bacfb22a9621b5b111fdaffa",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/60hz-default": {
-			"digest": "3ad2d7a56227a9a1bc8629277d8c3c66a67f3e000d8eec9e4df2baa8b5aa6541",
+			"digest": "c94f89f7d37a7159f956f15b316409dde8906615dd180eb3756a2430b6492640",
 			"status": "live"
 		},
 		"live/stories-autosize-cull/60hz-no-input": {
@@ -5073,11 +5073,11 @@
 			"status": "live"
 		},
 		"live/stories-autosize-cull/60hz-presentation": {
-			"digest": "ce797514853dc6a30eeabca1bfaefed265e63481ee17680257f350569120137d",
+			"digest": "37548c39c0a1de7bcf5cadc0f810db2417e591adc056906f5dade38f72ab3ff9",
 			"status": "live"
 		}
 	},
-	"recorded": "2026-12-05T19:09:18.582Z",
+	"recorded": "2026-12-06T21:30:33.696Z",
 	"fonts": {
 		"frozen": "2026-10-09T23:43:34.099Z",
 		"studio": "version-2366ba214ec740ca",

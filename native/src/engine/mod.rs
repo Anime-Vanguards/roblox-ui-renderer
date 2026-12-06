@@ -35,6 +35,8 @@ mod roster_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
+mod session_dirty_tests;
+#[cfg(test)]
 mod tests;
 
 use std::{

@@ -92,6 +92,9 @@ pub(crate) struct Versions {
     /// Subtree dirty marks: the build that first sees a change in the instance's subtree (the
     /// instance, a descendant, a record, the children), set on the instance and its ancestors
     dirty: Slots<u64>,
+    /// The build that first sees a change of the instance itself (a property, a decoration, a child moving in or out, a
+    /// camera it shows): [`Retained::shown_changes`] tells it from a change only under it
+    touched: Slots<u64>,
     /// The number of the next build (the value marks take)
     pub(super) pending: u64,
     pub(super) structure: u64,
@@ -136,6 +139,7 @@ impl Versions {
             own: Slots::default(),
             paths: Slots::default(),
             dirty: Slots::default(),
+            touched: Slots::default(),
             pending: 1,
             structure: 0,
             automatic: FxHashMap::default(),
@@ -190,6 +194,7 @@ impl Versions {
 
     fn bump(&mut self, state: &State, id: InstanceId, style: bool) {
         self.mark(state, id);
+        self.touched.set(id, self.pending);
         match self.own.get_mut(id) {
             Some((version, style_version)) => {
                 *version = version.wrapping_add(1);
@@ -320,7 +325,61 @@ pub struct Retained {
     selection: Option<Json>,
 }
 
+/// Whether `id` is a GuiObject whose descendants the export never visits (`traverse`: a record that is not visible): its
+/// `Visible` false, both as set and as a style gives it, and no AutomaticSize either way (its size, which it exports,
+/// would follow its descendants)
+fn hidden(engine: &Engine, state: &State, id: InstanceId) -> bool {
+    use crate::engine::{styled, value::Value};
+    let set = |name: K| state.dom.raw_get(id, name as NameId);
+    let styled = |name: K| styled::seen_get(state, true, styled::Part::Instance(id), name as NameId);
+    let off = |value: Option<&Value>| matches!(value, Some(Value::Bool(false)));
+    let fixed = |value: Option<&Value>| value.and_then(Value::as_enum).is_none_or(|item| &*engine.reflection.enum_item_info(item).name == "None");
+    off(set(K::Visible)) && off(styled(K::Visible)) && fixed(set(K::AutomaticSize)) && fixed(styled(K::AutomaticSize))
+}
+
 impl Retained {
+    /// Whether anything in the subtree of one of `ids` changed since the last build (the hooks marked it for the next):
+    /// an instance, a decoration, a ViewportFrame whose camera moved ([`Versions::mark`]).
+    pub fn changed_under(&self, ids: &[InstanceId]) -> bool {
+        let versions = self.versions.borrow();
+        ids.iter().any(|&id| versions.dirty_of(id) >= versions.pending)
+    }
+
+    /// What changed since the last build under `ids` that the export draws, at most `limit` instances ([`changed_under`]
+    /// marks): a change inside a hidden GuiObject ([`hidden`]) is left out, the export never visits its descendants, and
+    /// a change of the object itself counts. A session leaves its screen GUI clean when there is none (session.rs
+    /// `screen_changed`); its `RUR_SESSION_BUILT_WHY=1` line names them.
+    ///
+    /// [`changed_under`]: Retained::changed_under
+    pub fn shown_changes(&self, engine: &Engine, ids: &[InstanceId], limit: usize) -> Vec<InstanceId> {
+        let versions = self.versions.borrow();
+        let state = engine.state.borrow();
+        let marked = |id: InstanceId| versions.dirty_of(id) >= versions.pending;
+        let mut found = Vec::new();
+        let mut stack: Vec<InstanceId> = ids.iter().copied().filter(|&id| marked(id)).collect();
+        while let Some(id) = stack.pop() {
+            if found.len() == limit {
+                break;
+            }
+            if versions.touched.get(id).copied().unwrap_or(0) >= versions.pending {
+                found.push(id);
+                continue;
+            }
+            if hidden(engine, &state, id) {
+                continue;
+            }
+            let before = stack.len();
+            if let Some(instance) = state.dom.get(id) {
+                stack.extend(instance.children.iter().copied().filter(|&child| marked(child)));
+            }
+            // (marked for no change of its own and none of a child's still here: it counts)
+            if stack.len() == before {
+                found.push(id);
+            }
+        }
+        found
+    }
+
     /// A cache for `engine`'s session; its invalidation hooks stay installed while it lives.
     pub fn new(engine: &Rc<Engine>) -> Retained {
         let versions = Rc::new(RefCell::new(Versions::new(&engine.reflection)));
@@ -352,6 +411,7 @@ impl Retained {
                 versions.own.take(id);
                 versions.paths.take(id);
                 versions.dirty.take(id);
+                versions.touched.take(id);
                 versions.automatic.remove(&id);
                 versions.children.remove(&id);
                 versions.freed.push(id);

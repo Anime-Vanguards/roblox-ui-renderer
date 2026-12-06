@@ -962,6 +962,20 @@ impl DrawPreparer {
         self.shadowed_known = false;
         self.retired.extend(self.gpu_image_cache.clear());
     }
+    /// Whether [`Self::prepare`] of `scene` with `assets` has nothing to draw anew (its packet `unchanged`): the same nodes,
+    /// layers, header (viewport, background) and fonts as the last packet, with the same assets.
+    pub fn unchanged(&self, scene: &SceneStore, assets: &AssetStore) -> bool {
+        self.last_scene.as_ref().is_some_and(|(last, revision)| {
+            self.retired.is_empty()
+                && *revision == assets.render_revision()
+                && last.shares_nodes(scene)
+                && std::ptr::eq(last.layers(), scene.layers())
+                && std::ptr::eq(last.header(), scene.header())
+                && std::ptr::eq(last.fonts(), scene.fonts())
+                && (scene.header().get("sky").is_none() || self.backdrop_seen == crate::backdrop::revision())
+        })
+    }
+
     pub fn prepare(
         &mut self,
         scene: &SceneStore,
@@ -975,15 +989,10 @@ impl DrawPreparer {
         let view = scene.viewport();
         // Nothing to draw anew: the same nodes, layers, header (viewport, background) and fonts as the
         // last packet, with the same assets. The renderer keeps that frame (RenderPacket::unchanged).
+        let unchanged = self.unchanged(scene, assets);
         let last = self.last_scene.take();
-        if let Some((last, revision)) = &last
-            && self.retired.is_empty()
-            && *revision == assets.render_revision()
-            && last.shares_nodes(scene)
-            && std::ptr::eq(last.layers(), scene.layers())
-            && std::ptr::eq(last.header(), scene.header())
-            && std::ptr::eq(last.fonts(), scene.fonts())
-            && (scene.header().get("sky").is_none() || self.backdrop_seen == crate::backdrop::revision())
+        if let Some((_, revision)) = &last
+            && unchanged
         {
             self.stats.unchanged = true;
             self.stats.total_ms = prepare_started.elapsed().as_secs_f64() * 1000.;

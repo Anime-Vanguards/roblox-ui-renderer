@@ -50,6 +50,9 @@ use super::{
     story::{self, Project, Story},
 };
 
+/// A change a session's hooks saw: the instance, and the property that changed (none: the instance moved)
+type Change = (super::InstanceId, Option<super::NameId>);
+
 /// Session.NewStepper: scripted callers accumulate whole fixed intervals; interactive displays
 /// (cadence "display") consume the actual elapsed time, so a high-refresh display can present
 /// more often than the fixed replay clock.
@@ -163,8 +166,23 @@ pub struct Session {
     /// `--background sky`: the header carries the sky's descriptor (sky.rs), drawn under the scene
     pub sky: bool,
     stepper: Stepper,
-    /// Anything that can change the picture marks the scene dirty; clean frames skip layout + export
+    /// Anything that can change the picture marks the scene dirty; clean frames skip layout + export. A change inside the
+    /// 3D world (strictly under Workspace), inside a LayerCollector (a ScreenGui's contents, a BillboardGui's), of
+    /// Lighting or under it (the world's look) or outside the DataModel (a tween, a GUI built before it is parented)
+    /// leaves it clean: the retained cache marks what of them the export reads in the trees it draws (a drawn
+    /// ScreenGui's contents, a ViewportFrame whose camera moved), which [`Session::screen_changed`] reads ([`DirtyRule`])
     dirty: Rc<Cell<bool>>,
+    /// The change that marked `dirty`: the instance and the property (none: it moved), for [`Session::built_because`]
+    dirtied_by: Rc<Cell<Option<Change>>>,
+    /// Set by every change, as `dirty` was before the world's were left out: `RUR_SESSION_DIRTY_CHECK=1` builds every
+    /// frame it marks and reports a build that changed what the filter left clean
+    dirty_all: Rc<Cell<bool>>,
+    pub(crate) rule: DirtyRule,
+    /// `RUR_SESSION_DIRTY_CHECK=1`: frames the filter left clean whose build changed the export
+    pub dirty_mismatches: u64,
+    /// The process's private bytes for the replies' `timings.processBytes`, measured at most every
+    /// [`ProcessBytes::EVERY`] (a system call a frame otherwise)
+    process_bytes: ProcessBytes,
     /// The retained export (Scene.NewCache) and the header the client holds
     cache: super::export::retained::Retained,
     sent_header: Option<Json>,
@@ -202,15 +220,84 @@ impl Session {
         self.cache.entry_count()
     }
 
+    /// Whether the scene may have changed since the last build: a change of what `dirty` does not leave out (a ScreenGui
+    /// added, moved, enabled or reordered, a service's property, a StyleSheet's rule), or one the retained cache
+    /// marked in the roots the export draws and not only inside a hidden GuiObject (a ViewportFrame whose camera moved is
+    /// marked there too: [`super::export::retained::Retained::shown_changes`]). Every change counts under
+    /// `RUR_SESSION_DIRTY_ALL=1`.
+    fn screen_changed(&self) -> bool {
+        if self.dirty.get() {
+            return true;
+        }
+        // (a sky drawn behind the GUI is the world's camera and clouds: sky.rs)
+        if self.rule == DirtyRule::All || self.sky {
+            return self.dirty_all.get();
+        }
+        // (with what the export draws besides the story's roots: Roblox's own GUI, the touch buttons, nested ScreenGuis)
+        !self.cache.shown_changes(&self.engine, &super::export::drawn_roots(&self.engine, &self.story.roots), 1).is_empty()
+    }
+
+    /// Why a frame's screen GUI is built ([`Session::screen_changed`]), for the line `RUR_SESSION_BUILT_WHY=1` prints
+    fn built_because(&self, (changed, checking): (bool, bool)) -> String {
+        let name = |id: super::InstanceId| {
+            let state = self.engine.state.borrow();
+            if state.dom.get(id).is_some() {
+                state.dom.full_name(&self.engine.reflection, id)
+            } else {
+                "a freed instance".to_string()
+            }
+        };
+        if self.dirty.get() {
+            return match self.dirtied_by.get() {
+                Some((id, Some(property))) => format!("{}.{} changed", name(id), self.engine.reflection.name(property)),
+                Some((id, None)) => format!("{} moved", name(id)),
+                None => "the session marked it".into(),
+            };
+        }
+        if changed && (self.rule == DirtyRule::All || self.sky) {
+            return "a change (every change counts)".into();
+        }
+        if changed {
+            let roots = super::export::drawn_roots(&self.engine, &self.story.roots);
+            let names: Vec<String> = self.cache.shown_changes(&self.engine, &roots, 4).into_iter().map(name).collect();
+            return format!("a change of {}", names.join(", "));
+        }
+        if checking {
+            return "RUR_SESSION_DIRTY_CHECK".into();
+        }
+        "Roblox's own GUI moves".into()
+    }
+
     /// Session.Run's setup: dirty tracking through the property / hierarchy hooks.
     pub fn new(engine: &Rc<Engine>, project: Project, story: Story, background: [f64; 3], patches: bool) -> Session {
         let dirty = Rc::new(Cell::new(true));
+        let dirty_all = Rc::new(Cell::new(true));
+        let dirtied_by = Rc::new(Cell::new(None));
+        let rule = DirtyRule::from_env();
         {
             let mut hooks = engine.hooks.borrow_mut();
-            let flag = dirty.clone();
-            hooks.property_changed.push(Box::new(move |_, _, _| flag.set(true)));
-            let flag = dirty.clone();
-            hooks.hierarchy_changed.push(Box::new(move |_, _, _, _| flag.set(true)));
+            let world = WorldWatch::new(engine);
+            let (flag, all, by, watch) = (dirty.clone(), dirty_all.clone(), dirtied_by.clone(), world.clone());
+            hooks.property_changed.push(Box::new(move |state, id, name| {
+                all.set(true);
+                if !flag.get() && (!watch.left_out(state, id) || watch.shown_on_screen(state, id, name)) {
+                    flag.set(true);
+                    by.set(Some((id, Some(name))));
+                }
+            }));
+            let (flag, all, by, watch) = (dirty.clone(), dirty_all.clone(), dirtied_by.clone(), world.clone());
+            hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
+                all.set(true);
+                // (an instance's place in the tree changed: what lay inside the world or a LayerCollector may not any more)
+                watch.forget();
+                let within = (old.is_some() || new.is_some()) && [old, new].into_iter().flatten().all(|parent| watch.left_out_or_at(state, parent));
+                if !flag.get() && (!within || watch.is_humanoid(state, id)) {
+                    flag.set(true);
+                    by.set(Some((id, None)));
+                }
+            }));
+            let watch = world;
+            hooks.instance_freed.push(Box::new(move |_, _| watch.forget()));
         }
         Session {
             engine: engine.clone(),
@@ -221,6 +308,11 @@ impl Session {
             transparent: false,
             sky: false,
             dirty,
+            dirtied_by,
+            dirty_all,
+            rule,
+            dirty_mismatches: 0,
+            process_bytes: ProcessBytes::default(),
             cache: super::export::retained::Retained::new(engine),
             sent_header: None,
             last_nodes: 0,
@@ -308,12 +400,17 @@ impl Session {
         let layout_before = profile.layout_before.unwrap_or_else(|| layout_time(&self.engine));
         let mut message = self.message(kind, frames, &profile, layout_time(&self.engine) - layout_before);
         // (Roblox's own GUI moves on its own: chrome.rs)
-        if kind == "frame" && !self.dirty.get() && !super::chrome::animating(&self.engine) {
+        let changed = self.screen_changed();
+        let checking = self.rule == DirtyRule::Check && !changed && self.dirty_all.get();
+        if kind == "frame" && !changed && !checking && !super::chrome::animating(&self.engine) {
             message.insert("unchanged".into(), Json::Bool(true));
             self.insert_presentation(lua, &mut message);
             message.extend(extra);
             self.finish_timings(lua, &mut message, &profile, started, 0.0);
             return Ok(Json::Object(message));
+        }
+        if kind == "frame" && explaining() {
+            eprintln!("profile: screen GUI built: {}", self.built_because(reading));
         }
         // Frame replies: the session cache's export (runtime/session.luau Scene.Build with Cache), of an `--all-layers`
         // run's layers as they are now (a ScreenGui parented or enabled since marked the scene dirty)
@@ -333,6 +430,20 @@ impl Session {
         self.layout_time = layout_time(&self.engine) - build_layout_before;
         // Cleared after layout + export: their own writes (Absolute*, TextBounds) are not changes
         self.dirty.set(false);
+        self.dirtied_by.set(None);
+        self.dirty_all.set(false);
+        if checking && (!update.nodes.is_empty() || !update.removed.is_empty() || update.layers.is_some() || update.fonts.is_some() || !update.images.is_empty()) {
+            self.dirty_mismatches += 1;
+            let frame = self.engine.state.borrow().sched.frame;
+            eprintln!(
+                "rur: RUR_SESSION_DIRTY_CHECK: frame {frame}, left clean by the filter, changed the export ({} nodes, {} removed{}{}{})",
+                update.nodes.len(),
+                update.removed.len(),
+                if update.layers.is_some() { ", layers" } else { "" },
+                if update.fonts.is_some() { ", fonts" } else { "" },
+                if update.images.is_empty() { "" } else { ", images" }
+            );
+        }
         if kind == "frame" {
             let links = story::style_link_problems(&self.engine);
             if links != self.style_links {
@@ -387,7 +498,7 @@ impl Session {
             // DataModel or not, and the Luau heap. A story that leaks what it rebuilds shows here.
             timings.insert("instances".into(), json!(self.engine.state.borrow().dom.live_count()));
             timings.insert("luauHeapBytes".into(), json!(lua.used_memory()));
-            if let Some((private, _)) = crate::memtrace::process_bytes() {
+            if let Some(private) = self.process_bytes.get() {
                 timings.insert("processBytes".into(), json!(private));
             }
             if crate::memtrace::reporting() {
@@ -1202,3 +1313,153 @@ mod dedup_tests {
         }
     }
 }
+
+/// What marks a session's scene dirty ([`Session::screen_changed`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DirtyRule {
+    /// A change outside the 3D world, the LayerCollectors' contents, Lighting and what lies outside the DataModel, or one
+    /// the retained cache marks in the roots the export draws, not only inside a hidden GuiObject
+    World,
+    /// `RUR_SESSION_DIRTY_ALL=1`: every change, as before the world's changes were left out
+    All,
+    /// `RUR_SESSION_DIRTY_CHECK=1`: as `World`, and a frame only `All` marks is built too and reported when it changed
+    /// the export ([`Session::dirty_mismatches`])
+    Check,
+}
+
+/// Whether a built frame's reply prints why the screen GUI was built (`RUR_SESSION_BUILT_WHY=1`)
+fn explaining() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_SESSION_BUILT_WHY").is_ok_and(|value| value == "1"))
+}
+
+impl DirtyRule {
+    fn from_env() -> DirtyRule {
+        if super::env::var("RUR_SESSION_DIRTY_ALL").as_deref() == Some("1") {
+            DirtyRule::All
+        } else if super::env::var("RUR_SESSION_DIRTY_CHECK").as_deref() == Some("1") {
+            DirtyRule::Check
+        } else {
+            DirtyRule::World
+        }
+    }
+}
+
+/// Which instances a session's dirty flag leaves out: strictly inside the 3D world (under Workspace, not Workspace itself)
+/// or a LayerCollector, Lighting and what lies under it, and instances outside the DataModel; remembered until an
+/// instance moves or is freed (only that changes it): a session's dirty hooks ask it of every change.
+#[derive(Clone)]
+struct WorldWatch(Rc<WorldWatchState>);
+
+struct WorldWatchState {
+    /// The engine's Workspace (none before the engine started: nothing is inside then)
+    workspace: Option<super::InstanceId>,
+    /// The DataModel: an instance with another topmost ancestor is drawn by nothing
+    game: Option<super::InstanceId>,
+    /// Lighting: the world's look (sky, atmosphere, post effects), which ror draws; the screen GUI reads none of it
+    lighting: Option<super::InstanceId>,
+    /// LayerCollector: a ScreenGui's, SurfaceGui's or BillboardGui's contents are left to the retained cache's marks
+    layer_collector: Option<super::ClassId>,
+    reflection: std::sync::Arc<super::Reflection>,
+    known: std::cell::RefCell<rustc_hash::FxHashMap<super::InstanceId, bool>>,
+    /// What the screen reads of the world: Roblox's own health bar, a Humanoid's Health and MaxHealth (chrome.rs)
+    humanoid: Option<super::ClassId>,
+    health: Option<super::NameId>,
+    max_health: Option<super::NameId>,
+}
+
+impl WorldWatch {
+    fn new(engine: &Rc<Engine>) -> WorldWatch {
+        let game = engine.state.borrow().collection.game;
+        let workspace = game.and_then(|game| super::services::find_service(engine, game, "Workspace"));
+        let lighting = game.and_then(|game| super::services::find_service(engine, game, "Lighting"));
+        let reflection = &engine.reflection;
+        WorldWatch(Rc::new(WorldWatchState {
+            workspace,
+            game,
+            lighting,
+            layer_collector: reflection.class_id("LayerCollector"),
+            reflection: reflection.clone(),
+            known: Default::default(),
+            humanoid: reflection.class_id("Humanoid"),
+            health: reflection.name_id("Health"),
+            max_health: reflection.name_id("MaxHealth"),
+        }))
+    }
+
+    /// Whether a change of `name` on `id` inside the world is one the screen shows all the same: a Humanoid's Health or
+    /// MaxHealth, which Roblox's own health bar reads (chrome.rs follows the local character's).
+    fn shown_on_screen(&self, state: &super::State, id: super::InstanceId, name: super::NameId) -> bool {
+        (Some(name) == self.0.health || Some(name) == self.0.max_health) && self.is_humanoid(state, id)
+    }
+
+    /// Whether `id` is a Humanoid (one coming into or leaving a character changes what the health bar follows).
+    fn is_humanoid(&self, state: &super::State, id: super::InstanceId) -> bool {
+        self.0.humanoid.is_some() && state.dom.get(id).is_some_and(|instance| Some(instance.class) == self.0.humanoid)
+    }
+
+    /// Whether a change of `id` is left to the retained cache's marks of what the screen draws: `id` lies strictly under
+    /// Workspace or a LayerCollector, is Lighting or lies under it, or lies outside the DataModel.
+    fn left_out(&self, state: &super::State, id: super::InstanceId) -> bool {
+        if Some(id) == self.0.lighting {
+            return true;
+        }
+        if let Some(&known) = self.0.known.borrow().get(&id) {
+            return known;
+        }
+        let mut node = state.dom.get(id).and_then(|instance| instance.parent);
+        let (mut inside, mut top) = (false, id);
+        while let Some(current) = node {
+            if Some(current) == self.0.workspace || Some(current) == self.0.lighting || self.is_layer(state, current) {
+                inside = true;
+                break;
+            }
+            top = current;
+            node = state.dom.get(current).and_then(|instance| instance.parent);
+        }
+        // (outside the DataModel: a tween, a GUI built before it is parented, which comes in as a change of the tree)
+        inside |= self.0.game.is_some_and(|game| top != game);
+        self.0.known.borrow_mut().insert(id, inside);
+        inside
+    }
+
+    /// Whether `id` is Workspace or a LayerCollector, or is left out ([`WorldWatch::left_out`]: a parent an instance moved
+    /// from or to).
+    fn left_out_or_at(&self, state: &super::State, id: super::InstanceId) -> bool {
+        Some(id) == self.0.workspace || self.is_layer(state, id) || self.left_out(state, id)
+    }
+
+    /// Whether `id` is a LayerCollector
+    fn is_layer(&self, state: &super::State, id: super::InstanceId) -> bool {
+        self.0.layer_collector.is_some_and(|class| state.dom.get(id).is_some_and(|instance| self.0.reflection.class(instance.class).is_a(class)))
+    }
+
+    fn forget(&self) {
+        let mut known = self.0.known.borrow_mut();
+        if !known.is_empty() {
+            known.clear();
+        }
+    }
+}
+
+/// The process's private bytes as a reply reports them: measured again once [`ProcessBytes::EVERY`] passed since the last
+/// measurement (every time under `RUR_MEMTRACE`, whose reports read them beside the live counts).
+#[derive(Default)]
+struct ProcessBytes(std::cell::Cell<Option<(Instant, Option<u64>)>>);
+
+impl ProcessBytes {
+    const EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+
+    fn get(&self) -> Option<u64> {
+        if let Some((at, private)) = self.0.get()
+            && at.elapsed() < Self::EVERY
+            && !crate::memtrace::reporting()
+        {
+            return private;
+        }
+        let private = crate::memtrace::process_bytes().map(|(private, _)| private);
+        self.0.set(Some((Instant::now(), private)));
+        private
+    }
+}
+
