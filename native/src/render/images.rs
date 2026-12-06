@@ -195,8 +195,42 @@ pub struct ImageCache {
     sample_bytes: usize,
     ghosts: std::collections::VecDeque<u64>,
     ghost_set: rustc_hash::FxHashSet<u64>,
+    /// The bytes it holds at most in all, besides each kind's own budget ([`ImageCache::limit_to`])
+    limit: Option<usize>,
 }
 impl ImageCache {
+    /// Holds the cache to `bytes` in all from now on: what was used least recently (a layer, a mip chain, a quad's
+    /// samples) leaves first. A drawer whose scenes change every frame (the play run's world GUIs) keeps its memory
+    /// bounded; the taps' own small budget stays outside it.
+    pub fn limit_to(&mut self, bytes: usize) {
+        self.limit = Some(bytes);
+        self.trim();
+    }
+    /// The limit [`ImageCache::limit_to`] set
+    pub fn limit(&self) -> Option<usize> {
+        self.limit
+    }
+    /// Evicts what was used least recently until the cache holds at most its limit
+    fn trim(&mut self) {
+        let Some(limit) = self.limit else { return };
+        while self.bytes() > limit {
+            let layer = self.layers.values().map(|entry| entry.used).min();
+            let mip = self.mips.values().map(|entry| entry.used).min();
+            let sample = self.samples.values().map(|entry| entry.used).min();
+            let Some(oldest) = [layer, mip, sample].into_iter().flatten().min() else { break };
+            if layer == Some(oldest) {
+                let key = self.layers.iter().find(|(_, entry)| entry.used == oldest).map(|(key, _)| key.clone()).expect("found above");
+                self.remove_layer(&key);
+            } else if mip == Some(oldest) {
+                let key = *self.mips.iter().find(|(_, entry)| entry.used == oldest).expect("found above").0;
+                self.mip_bytes -= self.mips.remove(&key).expect("found above").bytes;
+                self.stats.mip_evictions += 1;
+            } else {
+                let key = self.samples.iter().find(|(_, entry)| entry.used == oldest).map(|(key, _)| key.clone()).expect("found above");
+                self.sample_bytes -= self.samples.remove(&key).expect("found above").values.len() * 4;
+            }
+        }
+    }
     pub fn reset_stats(&mut self) {
         self.stats = ImageCacheStats::default();
     }
@@ -270,6 +304,7 @@ impl ImageCache {
                     _source: source.rgba.clone(),
                 },
             );
+            self.trim();
         }
         values
     }
@@ -301,6 +336,7 @@ impl ImageCache {
                     used: self.clock,
                 },
             );
+            self.trim();
         }
         self.stats.mip_ms += started.elapsed().as_secs_f64() * 1000.;
         levels
@@ -431,6 +467,7 @@ impl ImageCache {
                     }
                 }
             }
+            self.trim();
         }
         layer
     }
@@ -1790,6 +1827,26 @@ mod cache_tests {
         assert_eq!(cache.bytes(), 0);
         assert!(cache.layer_sources.is_empty());
         assert_eq!(Arc::strong_count(&replacement), 1);
+    }
+
+    #[test]
+    fn a_limited_cache_keeps_what_was_used_last_within_its_limit() {
+        let mut cache = ImageCache::default();
+        cache.limit_to(1024 * 1024);
+        let layer = |fill: u8| ImageLayer { x: 0, y: 0, width: 256, height: 256, rgba: vec![fill; 256 * 256 * 4].into(), premultiplied: true };
+        let source: Arc<[u8]> = Vec::new().into();
+        for i in 0..8u8 {
+            cache.store(format!("layer:{i}"), layer(i), source.clone(), Instant::now());
+            if i >= 1 {
+                // (the first, used again each time, stays; the others leave oldest first)
+                assert!(cache.cached("layer:0").is_some());
+            }
+            assert!(cache.bytes() <= 1024 * 1024, "{} bytes held over the limit", cache.bytes());
+        }
+        assert!(cache.cached("layer:7").is_some());
+        assert!(cache.cached("layer:1").is_none());
+        assert!(cache.stats().layer_evictions >= 4);
+        assert_eq!(cache.limit(), Some(1024 * 1024));
     }
 
     #[test]

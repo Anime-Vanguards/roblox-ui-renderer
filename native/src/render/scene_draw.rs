@@ -942,7 +942,11 @@ impl DrawPreparer {
         self.layer_textures.clear();
         self.node_cache.clear();
         self.group_cache.clear();
+        let limit = self.image_cache.limit();
         self.image_cache = Default::default();
+        if let Some(limit) = limit {
+            self.image_cache.limit_to(limit);
+        }
         self.text_cache.clear();
         self.stroke_coverage.clear();
         self.stroke_coverage_bytes = 0;

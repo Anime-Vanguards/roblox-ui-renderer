@@ -13,8 +13,25 @@ use serde_json::{Value, json};
 
 use crate::story_render::{Pixels, RenderOptions, StoryRenderer};
 
-/// One atlas to draw: the engine arguments, the output directory, offline, left on the GPU; and where the answer goes.
-type Job = (Vec<String>, PathBuf, bool, bool, mpsc::Sender<Result<(Value, Pixels)>>);
+/// Where an atlas's answer goes; a model held in memory's is None when it needs the engine's full run (a file then).
+type Answer = mpsc::Sender<Result<(Value, Pixels)>>;
+type ModelAnswer = mpsc::Sender<Option<Result<(Value, Pixels)>>>;
+
+/// One atlas to draw.
+enum Job {
+    /// A model file named on the command line: the engine arguments, the output directory, offline, left on the GPU
+    File(Vec<String>, PathBuf, bool, bool, Answer),
+    /// A model held in memory, left on the GPU: its bytes, the engine arguments but the model, offline
+    Model(Vec<u8>, Vec<String>, bool, ModelAnswer),
+}
+
+/// What an atlas held in memory is called in its scene's `source` and its load notes (no file has it).
+const IN_MEMORY: &str = "rur-play-world-guis.rbxm";
+/// The bytes of decoded images the world GUIs' drawer keeps between atlases
+const DECODED_BUDGET: usize = 64 << 20;
+/// The bytes its image cache (rasterized layers, mip chains, samples) holds at most: atlases whose GUIs change size every
+/// frame (a BillboardGui scaled by distance) would otherwise fill the screen drawer's budgets, hundreds of MB
+const IMAGE_CACHE_LIMIT: usize = 32 << 20;
 
 /// The drawer ror calls ([`install`]).
 struct Drawer {
@@ -50,12 +67,26 @@ impl ror::render::rur::InProcess for Drawer {
     fn render_texture(&self, argv: &[String], out: &Path, offline: bool) -> Option<Result<(Value, wgpu::Texture)>> {
         Some(self.draw(argv, out, offline, true).and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("rur drew no texture"))?))))
     }
+
+    fn render_model_texture(&self, model: &[u8], args: &[String], offline: bool) -> Option<Result<(Value, wgpu::Texture)>> {
+        let args = self.with_repo(args);
+        let drawn = match self.ask(|answer| Job::Model(model.to_vec(), args, offline, answer)) {
+            Ok(drawn) => drawn?,
+            Err(error) => Err(error),
+        };
+        Some(drawn.and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("rur drew no texture"))?))))
+    }
 }
 
 impl Drawer {
     /// One atlas drawn on the drawer's thread ([`render`]).
     fn draw(&self, argv: &[String], out: &Path, offline: bool, texture: bool) -> Result<(Value, Pixels)> {
-        // (ror names its checkout of rur as the repo: here it is this build's)
+        let args = self.with_repo(argv);
+        self.ask(|answer| Job::File(args, out.to_path_buf(), offline, texture, answer))?
+    }
+
+    /// `argv` with this build as the repo (ror names its checkout of rur as the repo).
+    fn with_repo(&self, argv: &[String]) -> Vec<String> {
         let mut args = Vec::with_capacity(argv.len() + 2);
         let mut words = argv.iter();
         while let Some(word) = words.next() {
@@ -66,9 +97,14 @@ impl Drawer {
             args.push(word.clone());
         }
         args.extend(["--repo".to_string(), self.repo.to_string_lossy().into_owned()]);
+        args
+    }
+
+    /// The job `job` makes of its answer's sender drawn on the drawer's thread, and its answer.
+    fn ask<T>(&self, job: impl FnOnce(mpsc::Sender<T>) -> Job) -> Result<T> {
         let (answer, answered) = mpsc::channel();
-        self.jobs.lock().map_err(|_| anyhow!("the GUI drawer stopped"))?.send((args, out.to_path_buf(), offline, texture, answer)).map_err(|_| anyhow!("the GUI drawer stopped"))?;
-        answered.recv().map_err(|_| anyhow!("the GUI drawer stopped"))?
+        self.jobs.lock().map_err(|_| anyhow!("the GUI drawer stopped"))?.send(job(answer)).map_err(|_| anyhow!("the GUI drawer stopped"))?;
+        answered.recv().map_err(|_| anyhow!("the GUI drawer stopped"))
     }
 }
 
@@ -84,10 +120,26 @@ pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
     let repo = repo.to_path_buf();
     let spawned = thread::Builder::new().name("rur-play-guis".into()).spawn(move || {
         let mut renderer = StoryRenderer::new(repo);
+        // (every atlas a scene of its own, showing the same images again: decoded once, their pixels kept in one
+        // allocation, which the draw caches key on; not under RUR_PLAY_GUI_DECODED=0)
+        if std::env::var("RUR_PLAY_GUI_DECODED").ok().as_deref() != Some("0") {
+            renderer.keep_decoded_images(DECODED_BUDGET);
+        }
+        // (the screen drawer's budgets alone under RUR_PLAY_GUI_IMAGE_LIMIT=0)
+        if std::env::var("RUR_PLAY_GUI_IMAGE_LIMIT").ok().as_deref() != Some("0") {
+            renderer.limit_image_cache(IMAGE_CACHE_LIMIT);
+        }
         let (device, queue) = (Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()));
         renderer.start_gpu(move || crate::render::gpu::GpuRenderer::new(device, queue), |_| {});
-        for (argv, out, offline, texture, answer) in taken {
-            let _ = answer.send(render(&mut renderer, &argv, &out, offline, texture));
+        for job in taken {
+            match job {
+                Job::File(argv, out, offline, texture, answer) => {
+                    let _ = answer.send(render(&mut renderer, &argv, &out, offline, texture));
+                }
+                Job::Model(model, args, offline, answer) => {
+                    let _ = answer.send(render_model(&mut renderer, &model, &args, offline));
+                }
+            }
         }
     });
     if let Err(error) = spawned {
@@ -111,4 +163,28 @@ fn render(renderer: &mut StoryRenderer, argv: &[String], out: &Path, offline: bo
     result["width"] = json!(pixels.width);
     result["height"] = json!(pixels.height);
     Ok((result, pixels))
+}
+
+/// One atlas held in memory ([`Job::Model`]), as [`render`] draws its file with `texture`: nothing read or written on disk
+/// for it (no output directory: the scene, glyphs and images stay in memory). None when the model needs the engine's full
+/// run (`try_run_static_model` declines it: a profile, a dump), which reads it from a file.
+fn render_model(renderer: &mut StoryRenderer, model: &[u8], args: &[String], offline: bool) -> Option<Result<(Value, Pixels)>> {
+    let argv: Vec<String> = ["--model".to_string(), IN_MEMORY.to_string()].into_iter().chain(args.iter().cloned()).collect();
+    let mut args = match crate::engine::cli::parse(&argv) {
+        Ok(args) => args,
+        Err(error) => return Some(Err(anyhow::Error::msg(error))),
+    };
+    args.offline |= offline;
+    let output = match crate::engine::cli::try_run_static_model_bytes(&args, model, false) {
+        Ok(Some(output)) => Ok(output),
+        Ok(None) => return None,
+        Err(error) => Err(error),
+    };
+    let options = RenderOptions { png: true, offline, pixels: true, no_files: true, texture: true, ..Default::default() };
+    Some(renderer.render(&args, Path::new(""), options, move |_| output, || {}).and_then(|(mut result, pixels)| {
+        let pixels = pixels.ok_or_else(|| anyhow!("rur drew no pixels"))?;
+        result["width"] = json!(pixels.width);
+        result["height"] = json!(pixels.height);
+        Ok((result, pixels))
+    }))
 }

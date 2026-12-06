@@ -164,6 +164,8 @@ pub struct AssetStore {
     clean_at: Option<u64>,
     /// The repo the store was made for (a Sky backdrop's ror caches sit in its state dir, backdrop.rs)
     repo: PathBuf,
+    /// The decoded images its workers keep between scenes, once [`AssetStore::keeping_decoded`] gave them their own
+    decoded: StoreDecoded,
 }
 
 /// A scene node's asset needs (AssetStore::needs), with the node they were computed from
@@ -188,6 +190,23 @@ impl AssetStore {
         Self::with_timeout(repo, offline, byte_limit, Duration::from_secs(60))
     }
 
+    /// [`AssetStore::new`] whose workers keep up to `decoded_budget` bytes of decoded images between scenes, as
+    /// [`reuse_decoded_images`] has every store keep them, for this store alone: a scene drawn after another that showed
+    /// the same image file decodes it no more, and its pixels keep their allocation, so the draw caches keyed by that
+    /// allocation hit (the play run's world GUIs, a scene of their own for every atlas: play/guis.rs)
+    pub fn keeping_decoded(repo: impl Into<PathBuf>, offline: bool, decoded_budget: usize) -> Self {
+        let store = Self::new(repo, offline);
+        let _ = store.decoded.set(Mutex::new(decoded_images(decoded_budget)));
+        store
+    }
+
+    /// (bytes, entries) of the decoded images this store's workers keep ([`AssetStore::keeping_decoded`]); none when they
+    /// keep none of their own
+    pub fn decoded_memory(&self) -> Option<(usize, usize)> {
+        let decoded = self.decoded.get()?.lock().ok()?;
+        Some((decoded.bytes, decoded.entries.len()))
+    }
+
     fn with_timeout(
         repo: impl Into<PathBuf>,
         offline: bool,
@@ -196,6 +215,7 @@ impl AssetStore {
     ) -> Self {
         let (send, receive) = mpsc::sync_channel(4);
         let active_generation = Arc::new(AtomicU64::new(0));
+        let decoded = StoreDecoded::default();
         let worker_generation = active_generation.clone();
         let repo = repo.into();
         let kept_repo = repo.clone();
@@ -207,10 +227,11 @@ impl AssetStore {
         let completed = {
             let (done, completed) = mpsc::sync_channel(8);
             {
-                let (repo, done, generation) = (repo.clone(), done.clone(), active_generation.clone());
+                let (repo, done, generation, decoded) = (repo.clone(), done.clone(), active_generation.clone(), decoded.clone());
                 std::thread::Builder::new()
                     .name("rur-glyphs".into())
                     .spawn(move || {
+                        STORE_DECODED.with(|slot| *slot.borrow_mut() = Some(decoded));
                         worker(
                             repo,
                             offline,
@@ -223,9 +244,11 @@ impl AssetStore {
                     })
                     .expect("starting glyph worker");
             }
+            let decoded = decoded.clone();
             std::thread::Builder::new()
                 .name("rur-assets".into())
                 .spawn(move || {
+                    STORE_DECODED.with(|slot| *slot.borrow_mut() = Some(decoded));
                     worker(
                         repo,
                         offline,
@@ -290,6 +313,7 @@ impl AssetStore {
             request_state: 0,
             clean_at: None,
             repo: kept_repo,
+            decoded,
         }
     }
 
@@ -1877,8 +1901,21 @@ pub fn decoded_image_memory() -> (usize, usize) {
     DECODED.get().and_then(|cache| cache.lock().ok().map(|cache| (cache.bytes, cache.entries.len()))).unwrap_or((0, 0))
 }
 
+/// One asset store's decoded images, kept once it keeps its own ([`AssetStore::keeping_decoded`]): shared by the store
+/// and its workers
+type StoreDecoded = Arc<std::sync::OnceLock<Mutex<DecodedImages>>>;
+
+thread_local! {
+    /// The decoded images of the store whose worker runs on this thread ([`decode_texture`])
+    static STORE_DECODED: std::cell::RefCell<Option<StoreDecoded>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn decode_texture(id: AssetId, file: &Path, byte_limit: usize) -> Result<TextureAsset, String> {
-    match DECODED.get() {
+    if let Some(cache) = DECODED.get() {
+        return decode_reusing(cache, id, file, byte_limit);
+    }
+    let store = STORE_DECODED.with(|slot| slot.borrow().clone());
+    match store.as_deref().and_then(std::sync::OnceLock::get) {
         Some(cache) => decode_reusing(cache, id, file, byte_limit),
         None => decode_file(id, file, byte_limit),
     }

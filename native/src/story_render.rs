@@ -75,6 +75,11 @@ pub struct StoryRenderer {
     /// The manifest [`Self::write_outputs`] wrote last, for the directory it wrote it into: the draw of that
     /// directory takes it from here instead of reading manifest.json and glyphs.png back
     written: Option<(PathBuf, crate::assets::SavedManifest)>,
+    /// The bytes of decoded images its asset store keeps between renders, when it keeps its own
+    /// ([`Self::keep_decoded_images`])
+    decoded_budget: Option<usize>,
+    /// The bytes its draws' image cache holds at most ([`Self::limit_image_cache`])
+    image_limit: Option<usize>,
 }
 
 struct Draw {
@@ -86,7 +91,48 @@ struct Draw {
 impl StoryRenderer {
     pub fn new(repo: impl Into<PathBuf>) -> Self {
         let repo = repo.into();
-        Self { resolver: Resolver::new(repo.clone(), false), glyphs: None, draw: None, gpu_start: None, placeholders: false, written: None, repo }
+        Self {
+            resolver: Resolver::new(repo.clone(), false),
+            glyphs: None,
+            draw: None,
+            gpu_start: None,
+            placeholders: false,
+            written: None,
+            decoded_budget: None,
+            image_limit: None,
+            repo,
+        }
+    }
+
+    /// Holds its draws' image cache (rasterized layers, mip chains, samples) to `bytes` in all
+    /// ([`crate::render::images::ImageCache::limit_to`]): a renderer whose scenes change every render (the play run's
+    /// world GUIs). Before its first draw.
+    pub fn limit_image_cache(&mut self, bytes: usize) {
+        self.image_limit = Some(bytes);
+    }
+
+    /// A new preparer for its draws, its image cache limited ([`Self::limit_image_cache`])
+    fn new_preparer(&self) -> DrawPreparer {
+        let mut preparer = DrawPreparer::new();
+        if let Some(limit) = self.image_limit {
+            preparer.image_cache.limit_to(limit);
+        }
+        preparer
+    }
+
+    /// Has its asset store keep up to `budget` bytes of decoded images between renders, for it alone
+    /// ([`AssetStore::keeping_decoded`]): a renderer whose renders show the same images again in a process that keeps
+    /// none for every store (the play run's world GUIs). Before its first draw.
+    pub fn keep_decoded_images(&mut self, budget: usize) {
+        self.decoded_budget = Some(budget);
+    }
+
+    /// A new asset store for its draws (offline: what it draws was resolved as it was written)
+    fn new_assets(&self) -> AssetStore {
+        match self.decoded_budget {
+            Some(budget) => AssetStore::keeping_decoded(self.repo.clone(), true, budget),
+            None => AssetStore::new(self.repo.clone(), true),
+        }
     }
 
     /// What this renderer keeps between renders, in bytes (the render service's /memory)
@@ -94,6 +140,9 @@ impl StoryRenderer {
         let mut report = Map::new();
         if let Some(draw) = &self.draw {
             report.insert("assetsResident".into(), json!(draw.assets.resident_bytes()));
+            if let Some((bytes, entries)) = draw.assets.decoded_memory() {
+                report.insert("assetsDecoded".into(), json!({"bytes": bytes, "entries": entries}));
+            }
             report.insert("prepare".into(), draw.preparer.memory());
             report.insert("gpu".into(), draw.gpu.memory());
         }
@@ -115,10 +164,13 @@ impl StoryRenderer {
     /// The GPU device, its pipelines, the glyph rasterizer's faces and the resolver stay, so the next
     /// render only decodes and uploads again what it draws.
     pub fn release(&mut self) {
-        if let Some(draw) = &mut self.draw {
-            draw.preparer = DrawPreparer::new();
+        if self.draw.is_some() {
+            let assets = self.new_assets();
+            let preparer = self.new_preparer();
+            let draw = self.draw.as_mut().expect("checked above");
+            draw.preparer = preparer;
             draw.gpu.release_scene_textures();
-            draw.assets = AssetStore::new(self.repo.clone(), true);
+            draw.assets = assets;
             let _ = draw.gpu.device().poll(wgpu::PollType::wait_indefinitely());
         }
         crate::assets::clear_decoded_images();
@@ -198,7 +250,7 @@ impl StoryRenderer {
                 Some(start) => start.join().map_err(|_| anyhow!("GPU start panicked"))??,
                 None => headless_gpu()?,
             };
-            self.draw = Some(Draw { gpu, preparer: DrawPreparer::new(), assets: AssetStore::new(self.repo.clone(), true) });
+            self.draw = Some(Draw { gpu, preparer: self.new_preparer(), assets: self.new_assets() });
         }
         Ok(self.draw.as_mut().unwrap())
     }

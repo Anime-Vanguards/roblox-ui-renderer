@@ -1227,6 +1227,27 @@ pub fn run_once(args: &Args) -> Result<SceneOutput, String> {
 /// and exports the scene without creating a Luau VM. Returns `Ok(None)` whenever any option requires
 /// the full Luau VM path so callers fall back seamlessly.
 pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<SceneOutput>, String> {
+    try_run_static(args, need_text, None)
+}
+
+/// [`try_run_static_model`] of a model held in memory: `model` the bytes the `--model` file would hold (`args.model` then
+/// only names it, in the scene's `source`), so nothing is read from disk for it. The same scene as the model's file gives.
+pub fn try_run_static_model_bytes(args: &Args, model: &[u8], need_text: bool) -> Result<Option<SceneOutput>, String> {
+    try_run_static(args, need_text, Some(model))
+}
+
+/// A model's instances made in `engine` from its bytes, as `project::load_model` makes a model file's (`name` the file's
+/// name in its load notes).
+fn load_model_bytes(engine: &Engine, name: &str, bytes: &[u8]) -> Result<Vec<super::InstanceId>, String> {
+    let (mut dom, notes) = project::decode_model(bytes)?;
+    for note in notes {
+        engine.warn(format!("{name}: {note}"));
+    }
+    project::received::as_received(&mut dom);
+    Ok(project::convert_model(engine, &dom, None))
+}
+
+fn try_run_static(args: &Args, need_text: bool, model: Option<&[u8]>) -> Result<Option<SceneOutput>, String> {
     if args.model.is_none()
         || args.story.is_some()
         || args.module.is_some()
@@ -1374,7 +1395,11 @@ pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<Scene
         let mut roots = vec![gui_id];
         engine.state.borrow_mut().sched.begin_mount();
         let source = source_of(args).expect("model checked above");
-        let model_roots = project::load_model(&engine, std::path::Path::new(&source.path)).map_err(|e| format!("{}: {e}", source.path))?;
+        let model_roots = match model {
+            Some(bytes) => load_model_bytes(&engine, &source.path, bytes),
+            None => project::load_model(&engine, std::path::Path::new(&source.path)),
+        }
+        .map_err(|e| format!("{}: {e}", source.path))?;
         let layer_collector = reflection.class_id("LayerCollector");
         let gui_object = reflection.class_id("GuiObject");
         let folder = reflection.class_id("Folder");
@@ -3659,7 +3684,7 @@ end
         let model_path = dir.join("atlas.rbxm");
         let mut bytes = Vec::new();
         rbx_binary::to_writer(&mut bytes, &dom, &[screen, loose]).unwrap();
-        std::fs::write(&model_path, bytes).unwrap();
+        std::fs::write(&model_path, &bytes).unwrap();
 
         let repo = crate::engine::default_repo();
         let strip_timings = |mut scene: Json| {
@@ -3683,6 +3708,11 @@ end
             argv.extend(extra.iter().map(|s| s.to_string()));
             let args = parse(&argv).unwrap();
             let fast = try_run_static_model(&args, true).unwrap().expect("static model fast path must activate");
+            // (the model's bytes in memory give the scene its file gives: rur play's world GUI atlases, play/guis.rs)
+            let in_memory = try_run_static_model_bytes(&args, &bytes, true).unwrap().expect("static model fast path must activate");
+            assert_eq!(in_memory.nodes, fast.nodes);
+            assert_eq!(in_memory.lines, fast.lines);
+            assert_eq!(strip_timings(in_memory.scene), strip_timings(fast.scene.clone()), "in memory for {extra:?}");
             let full = run_once_with(&args, |_| {}).unwrap();
             assert_eq!(fast.status, full.status);
             assert_eq!(fast.nodes, full.nodes);
