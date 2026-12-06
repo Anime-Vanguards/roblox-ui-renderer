@@ -80,6 +80,24 @@ pub struct Grab {
     ratio: f64,
 }
 
+/// Caches `PresentationSnapshot` across unchanged frames and skips settling empty no-op packets
+/// (off with `RUR_SCROLL_SNAPSHOT_CACHE=0`).
+fn scroll_snapshot_cache() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUR_SCROLL_SNAPSHOT_CACHE").as_deref() != Ok("0"))
+}
+
+struct CachedSnapshot {
+    game: Option<InstanceId>,
+    hierarchy_version: u64,
+    layout_generation: u64,
+    scroll_version: u64,
+    /// Listed ScrollingFrames and their `layout.record(id)` version when the snapshot was built
+    frames: Vec<(InstanceId, Option<u64>)>,
+    /// Serialized `scrolls` rows (independent of `scroll.sequence`, which increments each frame)
+    scrolls: Vec<Json>,
+}
+
 #[derive(Default)]
 pub struct Scroll {
     /// The ScrollingFrames whose thumb a press held at some time, and whether the last one was the vertical bar's
@@ -98,9 +116,16 @@ pub struct Scroll {
     slots: RefCell<FxHashMap<InstanceId, usize>>,
     /// Presented frames by creation id
     ids: RefCell<FxHashMap<u32, InstanceId>>,
-    /// The ScrollingFrames in the DataModel, in slot order, at a structure version of the dom
-    /// (`snapshot`)
-    listed: RefCell<Option<(u64, Vec<InstanceId>)>>,
+    /// The ScrollingFrames in the DataModel, in slot order, at a hierarchy version (`snapshot`)
+    listed: RefCell<Option<(bool, u64, Vec<InstanceId>)>>,
+    /// Bumped on any mutation to scroll state or scroll-relevant DOM properties
+    snapshot_version: Cell<u64>,
+    /// Bumped on hierarchy edits that may add, remove or reparent a ScrollingFrame
+    hierarchy_version: Cell<u64>,
+    /// Cached `PresentationSnapshot` rows for unchanged frames
+    snapshot_cache: RefCell<Option<CachedSnapshot>>,
+    #[cfg(test)]
+    snapshot_hits: Cell<u64>,
     pub(crate) grabbed: RefCell<Option<Grab>>,
     initialized: Cell<bool>,
 }
@@ -113,6 +138,17 @@ impl Scroll {
         }
     }
 
+    #[inline]
+    pub(crate) fn bump_snapshot(&self) {
+        self.snapshot_version.set(self.snapshot_version.get().wrapping_add(1));
+    }
+
+    #[inline]
+    fn bump_hierarchy(&self) {
+        self.hierarchy_version.set(self.hierarchy_version.get().wrapping_add(1));
+        self.bump_snapshot();
+    }
+
     fn motion(&self, id: InstanceId) -> Option<Motion> {
         self.motions.borrow().iter().find(|(m, _)| *m == id).map(|(_, m)| *m)
     }
@@ -123,10 +159,16 @@ impl Scroll {
             Some(entry) => entry.1 = motion,
             None => motions.push((id, motion)),
         }
+        self.bump_snapshot();
     }
 
     fn remove_motion(&self, id: InstanceId) {
-        self.motions.borrow_mut().retain(|(m, _)| *m != id);
+        let mut motions = self.motions.borrow_mut();
+        let before = motions.len();
+        motions.retain(|(m, _)| *m != id);
+        if motions.len() != before {
+            self.bump_snapshot();
+        }
     }
 
     fn presented(&self, id: InstanceId) -> Option<Presented> {
@@ -137,6 +179,7 @@ impl Scroll {
     fn update(&self, id: InstanceId, f: impl FnOnce(&mut Presented)) {
         let Some(slot) = self.slots.borrow().get(&id).copied() else { return };
         f(&mut self.presented.borrow_mut()[slot].1);
+        self.bump_snapshot();
     }
 
     fn insert(&self, id: InstanceId, serial: u32, state: Presented) {
@@ -144,6 +187,7 @@ impl Scroll {
         self.slots.borrow_mut().insert(id, presented.len());
         presented.push((id, state));
         self.ids.borrow_mut().insert(serial, id);
+        self.bump_snapshot();
     }
 
     /// Drops the state of a freed instance (the instance GC, lua/raw.rs). A story that rebuilds its
@@ -161,11 +205,17 @@ impl Scroll {
         }
         self.ids.borrow_mut().retain(|_, frame| *frame != id);
         self.motions.borrow_mut().retain(|(m, _)| *m != id);
+        self.bump_hierarchy();
     }
 
     #[cfg(test)]
     pub(crate) fn presented_count(&self) -> usize {
         self.presented.borrow().len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn snapshot_hits(&self) -> u64 {
+        self.snapshot_hits.get()
     }
 
     /// Scrolling.Animating
@@ -369,9 +419,14 @@ fn refresh_presentation(engine: &Engine, input: &Input, state: &State, id: Insta
 pub(crate) fn property_changed(engine: &Engine, input: &Input, state: &mut State, id: InstanceId, name: NameId) {
     let scroll = &input.scroll;
     let n = &input.n;
+    if name == n.ScrollingDirection || name == n.AbsoluteCanvasSize || name == n.AbsoluteWindowSize {
+        scroll.bump_snapshot();
+        return;
+    }
     if name != n.CanvasPosition && name != n.ScrollingEnabled {
         return;
     }
+    scroll.bump_snapshot();
     // A touch device shows a ScrollingFrame's own scroll bars when its CanvasPosition changes (a script's write, a drag,
     // a coast, a spring; measured P6e, input/touch.rs)
     if name == n.CanvasPosition && engine.options.profile.device.kind().touch() {
@@ -401,6 +456,8 @@ pub(crate) fn enable_presentation(input: &Input, engine: &Engine, enabled: bool)
     }
     scroll.enabled.set(enabled);
     *scroll.pending.borrow_mut() = None;
+    *scroll.snapshot_cache.borrow_mut() = None;
+    scroll.bump_snapshot();
     scroll.sequence.set(-1.0);
     let ids: Vec<InstanceId> = scroll.presented.borrow().iter().map(|(id, _)| *id).collect();
     let state = engine.state.borrow();
@@ -446,11 +503,23 @@ fn ensure(engine: &Engine, id: InstanceId) {
     crate::engine::layout::ensure(engine, id);
 }
 
-fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: bool) -> LuaResult<bool> {
+/// Invalidates cached ScrollingFrame listings when a ScrollingFrame or any non-leaf subtree changes parent.
+pub(crate) fn hierarchy_changed(state: &State, input: &Input, id: InstanceId) {
+    let affects = state.dom.get(id).is_none_or(|instance| {
+        Some(instance.class) == input.c.ScrollingFrame || !instance.children.is_empty()
+    });
+    if affects {
+        input.scroll.bump_hierarchy();
+    }
+}
+
+/// Applies a presentation packet; returns `(accepted, mutated)` where `mutated` is true only when
+/// at least one ScrollingFrame's `CanvasPosition` was written or an owned scroller was released.
+fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: bool) -> LuaResult<(bool, bool)> {
     let scroll = &cx.i.scroll;
     scroll.init();
     if !scroll.enabled.get() {
-        return Ok(false);
+        return Ok((false, false));
     }
     let engine = cx.engine;
     let valid = packet.is_object()
@@ -460,19 +529,28 @@ fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: b
         && samples(packet).len() <= 256;
     if !valid || matches!(packet.get("scrolls"), Some(Json::Array(items)) if items.len() > 256) {
         let owned: Vec<InstanceId> = scroll.presented.borrow().iter().filter(|(_, p)| p.owned).map(|(id, _)| *id).collect();
+        let mut released = false;
         for id in owned {
             if alive(engine, id) {
                 reset_presentation(engine, cx.i, &engine.state.borrow(), id);
+                released = true;
             }
         }
-        return Ok(false);
+        return Ok((false, released));
     }
     let seq = sequence(packet.get("seq")).unwrap();
     if seq < scroll.sequence.get() {
-        return Ok(false);
+        return Ok((false, false));
     }
     let list = samples(packet);
+    let empty_samples = list.is_empty();
+    let has_owned = scroll.presented.borrow().iter().any(|(_, p)| p.owned);
+    if empty_samples && !has_owned {
+        scroll.sequence.set(scroll.sequence.get().max(seq));
+        return Ok((true, false));
+    }
     let mut applied = false;
+    let mut released = false;
     let included: FxHashSet<u64> = list
         .iter()
         .filter(|s| s.is_object())
@@ -480,7 +558,7 @@ fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: b
         .map(|id| id as u64)
         .collect();
     // Each fresh packet is the complete ownership set; omitted scrollers return to runtime motion.
-    if seq > scroll.sequence.get() {
+    if seq > scroll.sequence.get() && has_owned {
         // (only owned frames are released below; nothing in this loop makes another frame owned)
         let ids: Vec<InstanceId> = scroll.presented.borrow().iter().filter(|(_, p)| p.owned).map(|(id, _)| *id).collect();
         for id in ids {
@@ -500,6 +578,7 @@ fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: b
             }
             let (target, velocity) = (current.target, current.velocity);
             reset_presentation(engine, cx.i, &engine.state.borrow(), id);
+            released = true;
             // Voluntary handoff preserves accepted wheel targets while the runtime resumes from its
             // authoritative pose. Invalid packets and programmatic resets do not.
             if eligible(cx, id) {
@@ -557,7 +636,7 @@ fn apply_presentation(cx: &Cx, packet: &Json, wheel_only: bool, commit_queued: b
         applied = true;
     }
     scroll.sequence.set(scroll.sequence.get().max(seq));
-    Ok(applied || samples(packet).is_empty())
+    Ok((applied || empty_samples, applied || released))
 }
 
 /// Scrolling.ApplyPresentation(packet, phase)
@@ -580,13 +659,13 @@ pub(crate) fn apply_presentation_phase(cx: &Cx, packet: &Json, phase: &str) -> L
             Ok(true)
         }
         "wheel" => {
-            let applied = apply_presentation(cx, packet, true, false)?;
-            if applied {
+            let (accepted, _) = apply_presentation(cx, packet, true, false)?;
+            if accepted {
                 *scroll.pending.borrow_mut() = if packet.is_null() { None } else { Some(packet.clone()) };
             }
-            Ok(applied)
+            Ok(accepted)
         }
-        _ => apply_presentation(cx, packet, false, false),
+        _ => Ok(apply_presentation(cx, packet, false, false)?.0),
     }
 }
 
@@ -595,7 +674,10 @@ pub(crate) fn flush_presentation(cx: &Cx) -> LuaResult<bool> {
     let packet = cx.i.scroll.pending.borrow_mut().take();
     match packet {
         None => Ok(false),
-        Some(packet) => apply_presentation(cx, &packet, false, true),
+        Some(packet) => {
+            let (accepted, mutated) = apply_presentation(cx, &packet, false, true)?;
+            Ok(if scroll_snapshot_cache() { mutated } else { accepted })
+        }
     }
 }
 
@@ -613,35 +695,84 @@ fn in_data_model(state: &State, id: InstanceId, game: Option<InstanceId>) -> boo
 
 /// Scrolling.PresentationSnapshot
 pub(crate) fn snapshot(cx: &Cx) -> Option<Json> {
+    snapshot_with_cache(cx, scroll_snapshot_cache())
+}
+
+pub(crate) fn snapshot_with_cache(cx: &Cx, use_cache: bool) -> Option<Json> {
     let scroll = &cx.i.scroll;
     scroll.init();
     if !scroll.enabled.get() {
         return None;
     }
     let engine = cx.engine;
+    let no_motions = scroll.motions.borrow().is_empty();
+    if use_cache && no_motions {
+        let state = engine.state.borrow();
+        let guard = engine.layout().borrow();
+        let layout = guard.as_ref()?;
+        let game = state.collection.game;
+        if game.is_some() {
+            let hierarchy_version = scroll.hierarchy_version.get();
+            let scroll_version = scroll.snapshot_version.get();
+            if let Some(cached) = scroll.snapshot_cache.borrow().as_ref()
+                && cached.game == game
+                && cached.hierarchy_version == hierarchy_version
+                && cached.layout_generation == layout.generation
+                && cached.scroll_version == scroll_version
+                && cached.frames.iter().all(|&(id, version)| {
+                    state.dom.get(id).is_some_and(|i| !i.has(flags::DESTROYED))
+                        && layout.record(id).map(|r| r.version) == version
+                })
+            {
+                #[cfg(test)]
+                scroll.snapshot_hits.set(scroll.snapshot_hits.get() + 1);
+                let mut result = Map::with_capacity(3);
+                result.insert("version".into(), json!(1));
+                result.insert("seq".into(), number(scroll.sequence.get()));
+                result.insert("scrolls".into(), Json::Array(cached.scrolls.clone()));
+                return Some(Json::Object(result));
+            }
+        }
+    }
     // (the ScrollingFrames in slot order, from the dom's class index rather than a walk over
     // every slot)
     // Only frames in the DataModel: a frame in a tree a script removed and still holds (a story that
     // rebuilds its UI and keeps the old one alive through its connections) cannot be scrolled or
     // drawn, and a client has no node for it. Listing them made every reply cost in proportion to
-    // every ScrollingFrame the story ever made. Which frames are in the DataModel only changes with
-    // a parent change somewhere (the dom's structure version), so the list is kept until then.
-    let frames: Vec<InstanceId> = {
+    // every ScrollingFrame the story ever made. Which frames are in the DataModel only changes when
+    // a ScrollingFrame or a subtree that may hold one changes parent.
+    let (game, hierarchy_version, layout_generation, tracked, frames) = {
         let mut state = engine.state.borrow_mut();
         let guard = engine.layout().borrow();
         let layout = guard.as_ref()?;
         let game = state.collection.game;
-        let version = state.dom.structure_version;
+        let has_game = game.is_some();
+        let version = if has_game && use_cache {
+            scroll.hierarchy_version.get()
+        } else {
+            state.dom.structure_version
+        };
         let mut listed = scroll.listed.borrow_mut();
-        if game.is_none() || listed.as_ref().map(|(at, _)| *at) != Some(version) {
+        if !has_game || listed.as_ref().map(|(g, at, _)| (*g, *at)) != Some((has_game, version)) {
             let mut frames = cx.i.c.ScrollingFrame.map(|class| state.dom.instances_of_class(class)).unwrap_or_default();
             frames.retain(|&id| !state.dom.at(id).has(flags::DESTROYED) && in_data_model(&state, id, game));
-            *listed = Some((version, frames));
+            *listed = Some((has_game, version, frames));
         }
-        let frames = &listed.as_ref()?.1;
-        frames.iter().copied().filter(|&id| state.dom.get(id).is_some() && layout.record(id).is_some()).collect()
+        let listed_frames = &listed.as_ref()?.2;
+        let mut tracked = Vec::with_capacity(listed_frames.len());
+        let mut frames = Vec::with_capacity(listed_frames.len());
+        for &id in listed_frames {
+            if state.dom.get(id).is_some_and(|i| !i.has(flags::DESTROYED)) {
+                let record_version = layout.record(id).map(|r| r.version);
+                tracked.push((id, record_version));
+                if record_version.is_some() {
+                    frames.push(id);
+                }
+            }
+        }
+        (game, version, layout.generation, tracked, frames)
     };
-    let mut scrolls = Vec::new();
+    let mut scrolls = Vec::with_capacity(frames.len());
     for id in frames {
         let state = engine.state.borrow();
         presentation_state(engine, cx.i, &state, id);
@@ -670,10 +801,23 @@ pub(crate) fn snapshot(cx: &Cx) -> Option<Json> {
         scrolls.push((serial, row));
     }
     scrolls.sort_by_key(|(serial, _)| *serial);
-    let mut result = Map::new();
+    let rows: Vec<Json> = scrolls.into_iter().map(|(_, row)| row).collect();
+    if use_cache && game.is_some() && scroll.motions.borrow().is_empty() {
+        *scroll.snapshot_cache.borrow_mut() = Some(CachedSnapshot {
+            game,
+            hierarchy_version,
+            layout_generation,
+            scroll_version: scroll.snapshot_version.get(),
+            frames: tracked,
+            scrolls: rows.clone(),
+        });
+    } else {
+        *scroll.snapshot_cache.borrow_mut() = None;
+    }
+    let mut result = Map::with_capacity(3);
     result.insert("version".into(), json!(1));
     result.insert("seq".into(), number(scroll.sequence.get()));
-    result.insert("scrolls".into(), Json::Array(scrolls.into_iter().map(|(_, row)| row).collect()));
+    result.insert("scrolls".into(), Json::Array(rows));
     Some(Json::Object(result))
 }
 

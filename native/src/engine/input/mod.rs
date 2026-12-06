@@ -3331,10 +3331,15 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
         // (behaviour Changed hooks: GuiObject Interactable, own or styled (the engine fires the GuiState changes of both: ree
         // styles/mod.rs flip_gui_state), TextBox Text; a styled Text is no edit of the box's text)
         if name == n.Interactable && input.class_is(class, input.c.GuiObject) {
+            input.scroll.bump_snapshot();
             interactable_changed(&engine, &input, state, id);
         }
         if name == n.Visible && input.class_is(class, input.c.GuiObject) {
+            input.scroll.bump_snapshot();
             visibility_changed(&engine, &input, state, id);
+        }
+        if name == n.Enabled && input.class_is(class, input.c.LayerCollector) {
+            input.scroll.bump_snapshot();
         }
         // (a ScreenGui turned off forgets what the cursor was over in it, and what a held press reached there: they keep their
         // GuiState; the mouse's objects get MouseMoved at the cursor as it goes, measured, U05 pergui)
@@ -3385,6 +3390,7 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
     hooks.hierarchy_changed.push(Box::new(move |state, id, _, _| {
         if let Some(input) = weak.upgrade() {
             input.invalidate_hit();
+            scrolling::hierarchy_changed(state, &input, id);
             // (the selected object's parent: a change of it, a destroy's too)
             if let Some(engine) = weak_engine.upgrade() {
                 watch_changed(&engine, &input, state, id);

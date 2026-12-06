@@ -776,6 +776,35 @@ pub struct ScrollState {
     pub constraint_reason: Option<&'static str>,
 }
 
+/// Reuses cached draw-order ranks, extracted scroller metadata and unchanged ack updates
+/// across frames with the same scene revision (off with `RUR_PRESENTATION_UPDATE_CACHE=0`).
+fn presentation_update_cache() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUR_PRESENTATION_UPDATE_CACHE").as_deref() != Ok("0"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SceneCacheKey {
+    revision: u64,
+    layers_ptr: usize,
+    node_count: usize,
+    scale_bits: u64,
+}
+
+#[derive(Clone)]
+struct CachedScroller {
+    id: NodeId,
+    authoritative: Position,
+    presentation_range: Option<Position>,
+    max_range: Option<Position>,
+    epoch: Option<u64>,
+    scrolling_enabled: bool,
+    presentation_enabled: bool,
+    presentation_direction: Option<String>,
+    direction: Option<String>,
+    zero_sensitive: bool,
+}
+
 pub struct ScrollPresentation {
     pub states: BTreeMap<NodeId, ScrollState>,
     pub max_prediction: f64,
@@ -794,6 +823,16 @@ pub struct ScrollPresentation {
     pub projected_nodes: usize,
     /// LeftShift / RightShift held state tracked from session `key` events (`note_key` / `prepare_command`).
     shift_held: [bool; 2],
+    /// Scene key for cached `ranks` and `scrollers`
+    scene_cache_key: Option<SceneCacheKey>,
+    scrollers: Vec<CachedScroller>,
+    /// Scene key and `ack["scrolls"]` of the last completed `update()`
+    last_update_key: Option<SceneCacheKey>,
+    last_ack_scrolls: Option<Value>,
+    /// Set whenever `self.states` is modified outside `update()`
+    states_dirty: bool,
+    #[cfg(test)]
+    update_hits: u64,
 }
 /// Prediction stays within 200 logical px of the latest authoritative CanvasPosition: rows further
 /// out may not be instantiated in the retained scene yet.
@@ -827,13 +866,49 @@ impl ScrollPresentation {
             memo: ProjectionMemo::default(),
             projected_nodes: 0,
             shift_held: [false; 2],
+            scene_cache_key: None,
+            scrollers: Vec::new(),
+            last_update_key: None,
+            last_ack_scrolls: None,
+            states_dirty: true,
+            #[cfg(test)]
+            update_hits: 0,
         }
     }
     pub fn reset(&mut self) {
         *self = Self::new(self.max_prediction, self.spring_frequency);
     }
     pub fn update(&mut self, scene: &SceneStore, ack: Option<&Value>) -> bool {
+        self.update_with_cache(scene, ack, presentation_update_cache())
+    }
+    fn update_with_cache(&mut self, scene: &SceneStore, ack: Option<&Value>, use_cache: bool) -> bool {
         let _memory = crate::memtrace::scope(crate::memtrace::Tag::Presentation);
+        let scale = scene.viewport().scale;
+        let cache_key = (use_cache && scene.revision > 0).then_some(SceneCacheKey {
+            revision: scene.revision,
+            layers_ptr: scene.layers() as *const Value as usize,
+            node_count: scene.node_count(),
+            scale_bits: scale.to_bits(),
+        });
+        let valid_ack = ack.filter(|a| {
+            a["version"].as_u64() == Some(1)
+                && node_id(&a["seq"]).is_some_and(|seq| seq >= self.acknowledged)
+        });
+        let ack_scrolls = valid_ack.and_then(|a| a.get("scrolls"));
+        if let Some(key) = cache_key
+            && self.last_update_key == Some(key)
+            && !self.states_dirty
+            && self.last_ack_scrolls.as_ref() == ack_scrolls
+        {
+            if let Some(ack) = valid_ack {
+                self.acknowledged = node_id(&ack["seq"]).unwrap();
+            }
+            #[cfg(test)]
+            {
+                self.update_hits += 1;
+            }
+            return false;
+        }
         let previous: HashMap<_, _> = self
             .states
             .iter()
@@ -850,36 +925,77 @@ impl ScrollPresentation {
                 )
             })
             .collect();
-        self.scale = scene.viewport().scale;
-        self.ranks.clear();
-        fn ranks(entries: &Value, output: &mut HashMap<NodeId, u64>, rank: &mut u64) {
-            for entry in array(entries).unwrap_or(&[]) {
-                if let Some(group) = entry.get("group").and_then(node_id) {
-                    output.insert(group, *rank);
-                    *rank += 1;
-                    if let Some(draw) = entry.get("draw") {
-                        ranks(draw, output, rank);
+        self.scale = scale;
+        if cache_key.is_none() || self.scene_cache_key != cache_key {
+            self.ranks.clear();
+            fn ranks(entries: &Value, output: &mut HashMap<NodeId, u64>, rank: &mut u64) {
+                for entry in array(entries).unwrap_or(&[]) {
+                    if let Some(group) = entry.get("group").and_then(node_id) {
+                        output.insert(group, *rank);
+                        *rank += 1;
+                        if let Some(draw) = entry.get("draw") {
+                            ranks(draw, output, rank);
+                        }
+                    } else if let Some(id) = node_id(entry).filter(|id| *id > 0) {
+                        output.insert(id, *rank);
+                        *rank += 1;
                     }
-                } else if let Some(id) = node_id(entry).filter(|id| *id > 0) {
-                    output.insert(id, *rank);
-                    *rank += 1;
                 }
             }
-        }
-        let mut layers: Vec<_> = array(scene.layers()).unwrap_or(&[]).iter().collect();
-        layers.sort_by(|a, b| {
-            layer_pass(a).cmp(&layer_pass(b)).then(number(a.get("displayOrder"), 0.0).total_cmp(&number(b.get("displayOrder"), 0.0)))
-        });
-        let mut rank = 0;
-        for layer in layers {
-            if let Some(draw) = layer.get("draw") {
-                ranks(draw, &mut self.ranks, &mut rank);
+            let mut layers: Vec<_> = array(scene.layers()).unwrap_or(&[]).iter().collect();
+            layers.sort_by(|a, b| {
+                layer_pass(a).cmp(&layer_pass(b)).then(
+                    number(a.get("displayOrder"), 0.0)
+                        .total_cmp(&number(b.get("displayOrder"), 0.0)),
+                )
+            });
+            let mut rank = 0;
+            for layer in layers {
+                if let Some(draw) = layer.get("draw") {
+                    ranks(draw, &mut self.ranks, &mut rank);
+                }
             }
+            self.scrollers.clear();
+            for node in scene.ordered_nodes() {
+                let Some(scroll) = node.get("scroll") else {
+                    continue;
+                };
+                if node.get("matrix").is_some_and(|v| !v.is_null())
+                    || !owners_listed(node.get("clipOwners"))
+                {
+                    continue;
+                }
+                let Some(authoritative) = pair(scroll.get("canvasPosition")) else {
+                    continue;
+                };
+                let id = node_id(&node["id"]).unwrap();
+                self.scrollers.push(CachedScroller {
+                    id,
+                    authoritative,
+                    presentation_range: pair(scroll.pointer("/presentation/range")),
+                    max_range: pair(scroll.get("maxRange")),
+                    epoch: scroll.get("epoch").and_then(node_id),
+                    scrolling_enabled: scroll["scrollingEnabled"].as_bool() != Some(false),
+                    presentation_enabled: scroll
+                        .pointer("/presentation/enabled")
+                        .and_then(Value::as_bool)
+                        != Some(false),
+                    presentation_direction: scroll
+                        .pointer("/presentation/direction")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    direction: scroll
+                        .get("direction")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    zero_sensitive: scroll
+                        .pointer("/presentation/zeroSensitive")
+                        .and_then(Value::as_bool)
+                        == Some(true),
+                });
+            }
+            self.scene_cache_key = cache_key;
         }
-        let valid_ack = ack.filter(|a| {
-            a["version"].as_u64() == Some(1)
-                && node_id(&a["seq"]).is_some_and(|seq| seq >= self.acknowledged)
-        });
         let mut replies = HashMap::new();
         if let Some(ack) = valid_ack {
             self.acknowledged = node_id(&ack["seq"]).unwrap();
@@ -893,47 +1009,34 @@ impl ScrollPresentation {
                 }
             }
         }
-        let mut alive = HashSet::new();
-        for node in scene.ordered_nodes() {
-            let Some(scroll) = node.get("scroll") else {
-                continue;
-            };
-            if node.get("matrix").is_some_and(|v| !v.is_null())
-                || owners(node.get("clipOwners")).is_none()
-            {
-                continue;
-            }
-            let Some(authoritative) = pair(scroll.get("canvasPosition")) else {
-                continue;
-            };
-            let id = node_id(&node["id"]).unwrap();
+        let mut alive = HashSet::with_capacity(self.scrollers.len());
+        for scroller in &self.scrollers {
+            let id = scroller.id;
+            let authoritative = scroller.authoritative;
             let reply = replies.get(&id).copied();
             let Some(range) = pair(reply.and_then(|r| r.get("range")))
-                .or_else(|| pair(scroll.pointer("/presentation/range")))
-                .or_else(|| pair(scroll.get("maxRange")))
+                .or(scroller.presentation_range)
+                .or(scroller.max_range)
             else {
                 continue;
             };
             alive.insert(id);
             let epoch = reply
                 .and_then(|r| r.get("epoch"))
-                .or_else(|| scroll.get("epoch"))
                 .and_then(node_id)
+                .or(scroller.epoch)
                 .unwrap_or(0);
             let enabled = reply
                 .and_then(|r| r.get("enabled"))
                 .and_then(Value::as_bool)
                 != Some(false)
-                && scroll["scrollingEnabled"].as_bool() != Some(false)
-                && scroll
-                    .pointer("/presentation/enabled")
-                    .and_then(Value::as_bool)
-                    != Some(false);
+                && scroller.scrolling_enabled
+                && scroller.presentation_enabled;
             let direction = reply
                 .and_then(|r| r.get("direction"))
-                .or_else(|| scroll.pointer("/presentation/direction"))
-                .or_else(|| scroll.get("direction"))
                 .and_then(Value::as_str)
+                .or(scroller.presentation_direction.as_deref())
+                .or(scroller.direction.as_deref())
                 .unwrap_or("XY")
                 .to_owned();
             // A newer epoch (a runtime script write, reset or clamp) or a scroller the client does not
@@ -968,10 +1071,7 @@ impl ScrollPresentation {
             state.range = range;
             state.authoritative = authoritative;
             state.enabled = enabled;
-            state.zero_sensitive = scroll
-                .pointer("/presentation/zeroSensitive")
-                .and_then(Value::as_bool)
-                == Some(true);
+            state.zero_sensitive = scroller.zero_sensitive;
             state.direction = direction;
             if !enabled {
                 state.owned = false;
@@ -982,6 +1082,15 @@ impl ScrollPresentation {
             }
         }
         self.states.retain(|id, _| alive.contains(id));
+        if cache_key.is_some() {
+            self.last_update_key = cache_key;
+            self.last_ack_scrolls = ack_scrolls.cloned();
+            self.states_dirty = false;
+        } else {
+            self.last_update_key = None;
+            self.last_ack_scrolls = None;
+            self.states_dirty = true;
+        }
         previous.len() != self.states.len()
             || self.states.iter().any(|(id, s)| {
                 previous.get(id)
@@ -1144,10 +1253,12 @@ impl ScrollPresentation {
                     let other = 1 - axis;
                     if state.zero_sensitive && target == 0.0 && state.target[other] == 0.0 {
                         state.owned = false;
+                        self.states_dirty = true;
                         return None;
                     }
                     state.target[axis] = target;
                     state.owned = true;
+                    self.states_dirty = true;
                     return Some(id);
                 }
             }
@@ -1214,7 +1325,9 @@ impl ScrollPresentation {
         let dt = f32_round(dt);
         let scale = scene.viewport().scale;
         let mut moved = false;
+        let mut stepped = false;
         for state in self.states.values_mut().filter(|s| s.owned && s.enabled) {
+            stepped = true;
             let before = offset(state.position, scale);
             state.constrained = false;
             state.constraint_reason = None;
@@ -1290,6 +1403,9 @@ impl ScrollPresentation {
             }
             moved |= before != offset(state.position, scale);
         }
+        if stepped {
+            self.states_dirty = true;
+        }
         moved
     }
     pub fn snapshot(&mut self) -> Value {
@@ -1340,6 +1456,7 @@ impl ScrollPresentation {
     }
     fn release_with_error(&mut self, error: String) {
         self.fallback = Some(error);
+        self.states_dirty = true;
         for state in self.states.values_mut() {
             state.owned = false;
         }
@@ -1772,5 +1889,49 @@ mod tests {
         ]});
         motion.prepare_command(&mut up, &both, None);
         assert_eq!(motion.states[&1].target, [200.0, 100.0]);
+    }
+
+    #[test]
+    fn cached_update_hits_on_unchanged_frames_and_matches_uncached() {
+        let mut source = scroller();
+        let mut cached = ScrollPresentation::default();
+        let mut uncached = ScrollPresentation::default();
+        let ack1 = json!({"version": 1, "seq": 1, "scrolls": [{"id": 1, "epoch": 0, "position": [0, 0], "target": [0, 0], "velocity": [0, 0], "range": [0, 1700], "enabled": true}]});
+        let ack2 = json!({"version": 1, "seq": 2, "scrolls": [{"id": 1, "epoch": 0, "position": [0, 0], "target": [0, 0], "velocity": [0, 0], "range": [0, 1700], "enabled": true}]});
+        assert_eq!(cached.update_with_cache(&source, Some(&ack1), true), uncached.update_with_cache(&source, Some(&ack1), false));
+        assert_eq!(cached.update_hits, 0);
+        // Same scene revision and identical `scrolls` with incrementing `seq` hits the fast path
+        assert_eq!(cached.update_with_cache(&source, Some(&ack2), true), uncached.update_with_cache(&source, Some(&ack2), false));
+        assert_eq!(cached.update_hits, 1);
+        assert_eq!(cached.acknowledged, 2);
+        assert_eq!(cached.inspect(), uncached.inspect());
+
+        // Wheel mutation invalidates the fast path until the next settled update
+        assert_eq!(cached.wheel(&source, 10.0, 10.0, -1.0), uncached.wheel(&source, 10.0, 10.0, -1.0));
+        let ack3 = json!({"version": 1, "seq": 3, "scrolls": [{"id": 1, "epoch": 0, "position": [0, 0], "target": [0, 0], "velocity": [0, 0], "range": [0, 1700], "enabled": true}]});
+        assert_eq!(cached.update_with_cache(&source, Some(&ack3), true), uncached.update_with_cache(&source, Some(&ack3), false));
+        assert_eq!(cached.update_hits, 1);
+        assert_eq!(cached.inspect(), uncached.inspect());
+
+        // Changing the ack payload invalidates the fast path
+        let ack4 = json!({"version": 1, "seq": 4, "scrolls": [{"id": 1, "epoch": 1, "position": [0, 50], "target": [0, 50], "velocity": [0, 0], "range": [0, 1700], "enabled": true}]});
+        assert_eq!(cached.update_with_cache(&source, Some(&ack4), true), uncached.update_with_cache(&source, Some(&ack4), false));
+        assert_eq!(cached.update_hits, 1);
+        assert_eq!(cached.inspect(), uncached.inspect());
+
+        // Subsequent unchanged frame hits again
+        let ack5 = json!({"version": 1, "seq": 5, "scrolls": [{"id": 1, "epoch": 1, "position": [0, 50], "target": [0, 50], "velocity": [0, 0], "range": [0, 1700], "enabled": true}]});
+        assert_eq!(cached.update_with_cache(&source, Some(&ack5), true), uncached.update_with_cache(&source, Some(&ack5), false));
+        assert_eq!(cached.update_hits, 2);
+        assert_eq!(cached.inspect(), uncached.inspect());
+
+        // Changing the scene revision invalidates both ranks/scrollers and update cache
+        let mut node = source.node(1).unwrap().clone();
+        node["scroll"]["maxRange"] = json!([0, 900]);
+        source.apply(&json!({"delta": {"nodes": [node]}})).unwrap();
+        let ack6 = json!({"version": 1, "seq": 6, "scrolls": [{"id": 1, "epoch": 1, "position": [0, 50], "target": [0, 50], "velocity": [0, 0], "range": [0, 900], "enabled": true}]});
+        assert_eq!(cached.update_with_cache(&source, Some(&ack6), true), uncached.update_with_cache(&source, Some(&ack6), false));
+        assert_eq!(cached.update_hits, 2);
+        assert_eq!(cached.inspect(), uncached.inspect());
     }
 }

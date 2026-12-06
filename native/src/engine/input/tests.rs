@@ -575,6 +575,88 @@ Snapshot()
     assert_eq!(presented(), 2, "freed frames keep no presentation state");
 }
 
+/// Cached `PresentationSnapshot` matches an uncached rebuild across unchanged frames, incrementing
+/// empty-packet `seq` numbers, leaf Workspace mutations, and every scroll-relevant invalidation.
+#[test]
+fn presentation_snapshot_cache_hits_and_invalidates_exactly() {
+    let (lua, engine) = start(900.0, 400.0);
+    let input = super::get(&engine).unwrap();
+    let assert_matches_fresh = |label: &str| {
+        let cx = super::Cx { lua: &lua, engine: &engine, i: &input };
+        let cached = super::scrolling::snapshot_with_cache(&cx, true);
+        let fresh = super::scrolling::snapshot_with_cache(&cx, false);
+        assert_eq!(cached, fresh, "snapshot mismatch after {label}");
+    };
+    run(
+        &lua,
+        &engine,
+        r#"
+local Root = Instance.new("ScreenGui", game:GetService("CoreGui"))
+Root.IgnoreGuiInset = true
+local Holder = Instance.new("Frame", Root)
+Holder.Size = UDim2.fromOffset(400, 400)
+local Scroll = Instance.new("ScrollingFrame", Holder)
+Scroll.Size = UDim2.fromOffset(400, 400)
+Scroll.CanvasSize = UDim2.fromOffset(400, 2000)
+_G._Root, _G._Holder, _G._Scroll = Root, Holder, Scroll
+UpdateAll()
+Flush()
+Enable(true)
+"#,
+    );
+    let hits = || input.scroll.snapshot_hits();
+    let cx = super::Cx { lua: &lua, engine: &engine, i: &input };
+    let first = super::scrolling::snapshot_with_cache(&cx, true).unwrap();
+    assert_eq!(hits(), 0);
+    let second = super::scrolling::snapshot_with_cache(&cx, true).unwrap();
+    assert_eq!(hits(), 1);
+    assert_eq!(first, second);
+
+    // Incrementing `seq` with an empty packet keeps the cached rows and needs no settle flush
+    let empty_pkt = json!({ "version": 1, "seq": 5, "scrolls": [] });
+    assert!(input.apply_presentation(&lua, &engine, &empty_pkt, "frame").unwrap());
+    let flushed = super::scrolling::flush_presentation(&cx).unwrap();
+    assert!(!flushed, "empty packet with no owned scrollers should not trigger settle");
+    let after_seq = super::scrolling::snapshot_with_cache(&cx, true).unwrap();
+    assert_eq!(hits(), 2, "seq-only advance should still hit snapshot cache");
+    assert_eq!(after_seq["seq"], json!(5));
+    assert_eq!(after_seq["scrolls"], first["scrolls"]);
+
+    // Leaf Workspace spawns/destroys leave the cached snapshot intact
+    run(
+        &lua,
+        &engine,
+        r#"
+local P = Instance.new("Part")
+P.Parent = workspace
+P.Parent = nil
+"#,
+    );
+    let _ = super::scrolling::snapshot_with_cache(&cx, true).unwrap();
+    assert_eq!(hits(), 3, "leaf Workspace hierarchy churn should not bust snapshot cache");
+
+    // Every scroll-relevant mutation invalidates cleanly and matches an uncached snapshot
+    for (label, script) in [
+        ("CanvasPosition", "_G._Scroll.CanvasPosition = Vector2.new(0, 120)"),
+        ("ScrollingEnabled false", "_G._Scroll.ScrollingEnabled = false"),
+        ("ScrollingEnabled true", "_G._Scroll.ScrollingEnabled = true"),
+        ("ScrollingDirection X", "_G._Scroll.ScrollingDirection = Enum.ScrollingDirection.X"),
+        ("ScrollingDirection XY", "_G._Scroll.ScrollingDirection = Enum.ScrollingDirection.XY"),
+        ("CanvasSize layout", "_G._Scroll.CanvasSize = UDim2.fromOffset(400, 3000); UpdateAll()"),
+        ("ancestor Interactable false", "_G._Holder.Interactable = false"),
+        ("ancestor Interactable true", "_G._Holder.Interactable = true"),
+        ("ancestor Visible false", "_G._Holder.Visible = false; UpdateAll()"),
+        ("ancestor Visible true", "_G._Holder.Visible = true; UpdateAll()"),
+        ("ScreenGui Enabled false", "_G._Root.Enabled = false; UpdateAll()"),
+        ("ScreenGui Enabled true", "_G._Root.Enabled = true; UpdateAll()"),
+        ("reparent out", "_G._Holder.Parent = nil; UpdateAll()"),
+        ("reparent in", "_G._Holder.Parent = _G._Root; UpdateAll()"),
+    ] {
+        run(&lua, &engine, script);
+        assert_matches_fresh(label);
+    }
+}
+
 /// TextBox focus, caret placement, multi-click selection, editing keys and the clipboard rules of
 /// runtime/input/textbox.luau (measured: caret.mjs, caret2.mjs, textbox-focus.mjs).
 #[test]

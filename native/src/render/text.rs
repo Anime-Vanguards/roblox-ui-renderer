@@ -1495,6 +1495,7 @@ enum NodeLayer {
 }
 struct NodeEntry {
     serial: u64,
+    scale_bits: u64,
     text: Value,
     strokes: Value,
     /// The first line's pen (x, top) the entry was made at
@@ -1502,6 +1503,13 @@ struct NodeEntry {
     /// Layouts relative to the anchor
     layer: NodeLayer,
     used: u64,
+}
+struct PendingNode {
+    hash: u64,
+    scale_bits: u64,
+    anchor: [f64; 2],
+    text: Value,
+    strokes: Value,
 }
 /// A layer's quads and the layout they composite over (as placed where they were built: composite()
 /// reads positions relative to the layout only)
@@ -1521,8 +1529,8 @@ impl TextPixels {
 pub struct TextStore {
     /// Layer key: hash, key, least cover corner (computed from the quads when first needed)
     layer: Option<(u64, Vec<u64>, [f64; 2])>,
-    /// A node entry to make: hash, anchor, text, strokes
-    node: Option<(u64, [f64; 2], Value, Value)>,
+    /// A node entry to make: hash, scale, anchor, text, strokes
+    node: Option<PendingNode>,
     /// A node entry to complete: hash, serial
     existing: Option<(u64, u64)>,
     /// The layer's layout where it is drawn this time
@@ -1747,6 +1755,12 @@ fn quads_key(quads: &[Quad]) -> (u64, Vec<u64>, [f64; 2], bool) {
     }
     (hasher.finish(), key, [ox, oy], relative)
 }
+/// Keeps text node entries across differing device scales (off with `RUR_TEXT_NODE_MULTI_SCALE=0`).
+fn multi_scale_nodes() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUR_TEXT_NODE_MULTI_SCALE").as_deref() != Ok("0"))
+}
+
 impl TextLayerCache {
     pub fn clear(&mut self) {
         self.layers.clear();
@@ -1851,22 +1865,23 @@ impl TextLayerCache {
             }
             return;
         }
-        let Some((hash, anchor, text, strokes)) = store.node.take() else {
+        let Some(pending) = store.node.take() else {
             return;
         };
         self.serial += 1;
         let entry = NodeEntry {
             serial: self.serial,
-            text,
-            strokes,
-            anchor,
-            layer: relative(layer, anchor),
+            scale_bits: pending.scale_bits,
+            text: pending.text,
+            strokes: pending.strokes,
+            anchor: pending.anchor,
+            layer: relative(layer, pending.anchor),
             used,
         };
         let bytes = Self::node_bytes(&entry);
         self.make_room(bytes);
         self.bytes += bytes;
-        self.nodes.entry(hash).or_default().push(entry);
+        self.nodes.entry(pending.hash).or_default().push(entry);
     }
     /// Plans an unrotated text node's layers (the others as prep_text draws them)
     pub fn plan(
@@ -1875,6 +1890,16 @@ impl TextLayerCache {
         fonts: &Value,
         assets: &AssetStore,
         scale: f64,
+    ) -> Result<TextPlan, TextError> {
+        self.plan_with_multi_scale(node, fonts, assets, scale, multi_scale_nodes())
+    }
+    fn plan_with_multi_scale(
+        &mut self,
+        node: &Value,
+        fonts: &Value,
+        assets: &AssetStore,
+        scale: f64,
+        keep_scales: bool,
     ) -> Result<TextPlan, TextError> {
         if !scale.is_finite() || scale <= 0.0 {
             return Err(TextError("invalid text device scale".into()));
@@ -1885,9 +1910,10 @@ impl TextLayerCache {
         {
             return Ok(TextPlan::Layers(prep_text(node, fonts, assets, scale)?));
         }
-        if scale.to_bits() != self.node_scale {
+        let scale_bits = scale.to_bits();
+        if !keep_scales && scale_bits != self.node_scale {
             self.drop_nodes();
-            self.node_scale = scale.to_bits();
+            self.node_scale = scale_bits;
         }
         self.clock += 1;
         let clock = self.clock;
@@ -1897,7 +1923,9 @@ impl TextLayerCache {
             let strokes = &node["strokes"];
             if let Some(entry) = self.nodes.get_mut(&hash).and_then(|list| {
                 list.iter_mut().find(|e| {
-                    e.strokes == *strokes && same_text(&e.text, e.anchor, text, anchor, scale)
+                    e.scale_bits == scale_bits
+                        && e.strokes == *strokes
+                        && same_text(&e.text, e.anchor, text, anchor, scale)
                 })
             }) {
                 entry.used = clock;
@@ -1927,9 +1955,13 @@ impl TextLayerCache {
         // Scaled quads' corners snap the same moved by whole px unless one sat on a snapping boundary
         let settled = quads.iter().all(|q| q.margin > 1e-6);
         let node_entry = |relative: bool| {
-            node_key
-                .filter(|_| relative && settled)
-                .map(|(hash, anchor)| (hash, anchor, node["text"].clone(), node["strokes"].clone()))
+            node_key.filter(|_| relative && settled).map(|(hash, anchor)| PendingNode {
+                hash,
+                scale_bits,
+                anchor,
+                text: node["text"].clone(),
+                strokes: node["strokes"].clone(),
+            })
         };
         let empty_layout = TextLayout { x: 0.0, y: 0.0, w: 0.0, h: 0.0, width: 0, height: 0 };
         if quads.is_empty() {
@@ -3397,5 +3429,72 @@ mod tests {
             margin: f64::INFINITY,
         };
         assert_eq!(shading(&q, 5.0, 5.0, 255.0), [0.0, 255.0, 0.0, 255.0]);
+    }
+    #[test]
+    fn text_layer_cache_keeps_node_entries_across_device_scales() {
+        let assets = AssetStore::new(std::env::temp_dir().join("rur-text-multi-scale"), true);
+        let fonts = serde_json::json!([{
+            "ascender": 900,
+            "descender": -300,
+            "unitsPerEm": 1000,
+            "lineGap": 0,
+            "weight": 400
+        }]);
+        let ppem = 31.0 * 1000.0 / 1200.0;
+        let node = serde_json::json!({
+            "rect": [10.0, 20.0, 100.0, 30.0],
+            "strokes": [],
+            "text": {
+                "color": [1.0, 1.0, 1.0],
+                "transparency": 1.0,
+                "runs": [{"mark": {"color": [0.2, 0.8, 0.4], "transparency": 0.0}}],
+                "lines": [{
+                    "x": 10.0,
+                    "px": 10.0,
+                    "top": 20.0,
+                    "glyphs": [[0, 2, 0.0, ppem, 0.0]],
+                    "runs": [[0, 0, 40]]
+                }]
+            }
+        });
+        let render = |cache: &mut TextLayerCache, scale: f64, keep_scales: bool| {
+            match cache.plan_with_multi_scale(&node, &fonts, &assets, scale, keep_scales).unwrap() {
+                TextPlan::Layers(layers) => layers,
+                TextPlan::Composite { layout, pixels, store } => {
+                    let rgba: Arc<[u8]> = (pixels.job())().into();
+                    cache.store(store, &pixels, rgba.clone());
+                    vec![layer_quad(layout, rgba)]
+                }
+            }
+        };
+        // Alternating between two device scales keeps distinct node cache entries for both scales
+        let mut multi = TextLayerCache::default();
+        let a1 = render(&mut multi, 1.5, true);
+        let b1 = render(&mut multi, 1.4511719, true);
+        assert!(!a1.is_empty() && !b1.is_empty());
+        assert_eq!(multi.node_hits, 0);
+        assert_eq!(multi.nodes.values().flatten().count(), 2);
+        let a2 = render(&mut multi, 1.5, true);
+        let b2 = render(&mut multi, 1.4511719, true);
+        assert_eq!(multi.node_hits, 2);
+        assert_eq!(
+            (a1[0].x, a1[0].y, a1[0].width, a1[0].height, &*a1[0].rgba),
+            (a2[0].x, a2[0].y, a2[0].width, a2[0].height, &*a2[0].rgba)
+        );
+        assert_eq!(
+            (b1[0].x, b1[0].y, b1[0].width, b1[0].height, &*b1[0].rgba),
+            (b2[0].x, b2[0].y, b2[0].width, b2[0].height, &*b2[0].rgba)
+        );
+
+        // Kill switch (`keep_scales = false`) restores dropping node entries on scale switches
+        let mut single = TextLayerCache::default();
+        let _ = render(&mut single, 1.5, false);
+        let _ = render(&mut single, 1.4511719, false);
+        let a3 = render(&mut single, 1.5, false);
+        assert_eq!(single.node_hits, 0);
+        assert_eq!(
+            (a1[0].x, a1[0].y, a1[0].width, a1[0].height, &*a1[0].rgba),
+            (a3[0].x, a3[0].y, a3[0].width, a3[0].height, &*a3[0].rgba)
+        );
     }
 }
