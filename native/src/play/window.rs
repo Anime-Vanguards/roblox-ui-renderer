@@ -3,7 +3,9 @@
 //! fingers, gamepads through gilrs).
 //!
 //! The window's own keys, which the game doesn't get: Ctrl+Shift+F1..F4 and Ctrl+F6, the stats overlay ([`overlay`]);
-//! F8, a flag ([`flag`]: the moment saved as a bundle, then a note typed for it); F11, full screen.
+//! F8, a flag ([`flag`]: the moment saved as a bundle, then a note typed for it); F9, the Developer Console ([`console`]);
+//! F11, full screen. The pointer over the console, or a press outside the game's frame (the MicroProfiler's panel), is
+//! the window's, and so are the keys while the console's filter is typed in.
 
 use std::{
     collections::HashMap,
@@ -15,7 +17,7 @@ use anyhow::Result;
 use eframe::egui;
 use serde_json::{Value, json};
 
-use super::{Options, Play, flag, keys, overlay, stdio};
+use super::{Options, Play, console, flag, keys, overlay, stdio};
 
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
@@ -80,6 +82,10 @@ struct PlayApp {
     error: Option<String>,
     /// The stats overlay (Ctrl+Shift+F1..F4, Ctrl+F6)
     overlay: overlay::Overlay,
+    /// The Developer Console (F9)
+    console: console::Console,
+    /// The mouse buttons the game was given down (left, right, middle): their releases are the game's wherever they come
+    game_buttons: [bool; 3],
     /// When this frame began (the last frame's record closes at the next's start)
     frame_started: Option<Instant>,
     /// MicroProfiler frame markers
@@ -126,6 +132,8 @@ impl PlayApp {
             stats: stdio::Stats::default(),
             error: None,
             overlay: overlay::Overlay::default(),
+            console: console::Console::default(),
+            game_buttons: [false; 3],
             frame_started: None,
             micro_frames: 0,
             flags: std::path::PathBuf::from("play/flags"),
@@ -156,6 +164,7 @@ impl PlayApp {
         let mut events = events;
         let mut flagged = false;
         let mut fullscreen = false;
+        let mut console = false;
         events.retain(|event| {
             let egui::Event::Key { key, pressed, repeat, modifiers: held, .. } = event else { return true };
             let plain = !held.ctrl && !held.shift && !held.alt && !held.command;
@@ -166,6 +175,10 @@ impl PlayApp {
                 }
                 egui::Key::F11 if plain => {
                     fullscreen |= *pressed && !*repeat;
+                    true
+                }
+                egui::Key::F9 if plain => {
+                    console |= *pressed && !*repeat;
                     true
                 }
                 _ => *pressed && !*repeat && self.overlay.key(*key, *held),
@@ -181,6 +194,13 @@ impl PlayApp {
         if flagged {
             self.flag();
         }
+        if console {
+            self.console.toggle();
+        }
+        // (while the console's filter is typed in, the keys are its; the window's pointer over the console is the
+        // console's, and a press outside the game's frame the window's)
+        let typing = ctx.wants_keyboard_input();
+        let pointer = ctx.input(|input| input.pointer.latest_pos());
         let touch = self.play.engine().profile().device.kind().touch();
         let held = [modifiers.shift, modifiers.ctrl, modifiers.alt];
         for (index, (&now, was)) in held.iter().zip(self.modifiers.iter_mut()).enumerate() {
@@ -193,16 +213,17 @@ impl PlayApp {
         for event in events {
             match event {
                 egui::Event::Key { key, physical_key, pressed, repeat, .. } => {
-                    if repeat {
+                    if repeat || (typing && pressed) {
                         continue;
                     }
                     if let Some(code) = keys::key_code(physical_key.unwrap_or(key).name()) {
                         self.play.input(json!({"type": "key", "key": code, "down": pressed, "shift": modifiers.shift, "ctrl": modifiers.ctrl, "alt": modifiers.alt}));
                     }
                 }
+                egui::Event::Text(_) | egui::Event::Paste(_) if typing => {}
                 egui::Event::Text(text) => self.play.input(json!({"type": "text", "text": text})),
                 egui::Event::Paste(text) => self.play.input(json!({"type": "paste", "text": text})),
-                egui::Event::PointerMoved(pos) if self.locked.is_none() => {
+                egui::Event::PointerMoved(pos) if self.locked.is_none() && !self.console.contains(pos) => {
                     let (x, y) = self.logical(pos);
                     self.mouse = (x, y);
                     // (a touch screen's mouse is finger 0, down only while a button is)
@@ -229,10 +250,18 @@ impl PlayApp {
                     if touch && button != 1 {
                         continue;
                     }
+                    let game_down = self.game_buttons[button - 1];
+                    if if pressed { self.locked.is_none() && self.windows(pos) } else { !game_down } {
+                        continue;
+                    }
+                    self.game_buttons[button - 1] = pressed;
                     let (x, y) = self.locked.unwrap_or_else(|| self.logical(pos));
                     self.play.input(json!({"type": if pressed { "down" } else { "up" }, "button": button, "x": x, "y": y}));
                 }
                 egui::Event::MouseWheel { unit, delta, .. } => {
+                    if self.locked.is_none() && pointer.is_some_and(|pos| self.windows(pos)) {
+                        continue;
+                    }
                     let notches = match unit {
                         egui::MouseWheelUnit::Line => f64::from(delta.y),
                         egui::MouseWheelUnit::Page => f64::from(delta.y) * 3.0,
@@ -266,6 +295,12 @@ impl PlayApp {
             }
         }
         self.gamepad_input();
+    }
+
+    /// Whether a point is the window's rather than the game's: over the console, or outside the game's frame (the
+    /// MicroProfiler's panel, the bars beside a frame of another shape).
+    fn windows(&self, pos: egui::Pos2) -> bool {
+        self.console.contains(pos) || !self.shown.contains(pos)
     }
 
     /// The gamepads' buttons and sticks since the last frame.
@@ -358,10 +393,12 @@ impl PlayApp {
     }
 
     /// The cursor as the client's UserInputService has it: MouseBehavior LockCenter and LockCurrentPosition lock and hide
-    /// it (the moves then come as deltas), MouseIconEnabled false hides it.
+    /// it (the moves then come as deltas), MouseIconEnabled false hides it. While the console or the MicroProfiler is
+    /// open the mouse is the window's, never locked and the cursor shown, and so it is over a point of the window's.
     fn cursor(&mut self, ctx: &egui::Context) {
         let (behavior, icon) = mouse_state(&self.play);
-        let lock = behavior == "LockCenter" || behavior == "LockCurrentPosition";
+        let free = self.console.open || self.overlay.micro_open();
+        let lock = !free && (behavior == "LockCenter" || behavior == "LockCurrentPosition");
         if lock && self.locked.is_none() {
             let [width, height] = self.play.viewport();
             self.locked = Some(if behavior == "LockCenter" { (width / 2.0, height / 2.0) } else { self.mouse });
@@ -374,7 +411,8 @@ impl PlayApp {
             // (the system cursor kept still at the middle of the view: the window has no locked mode on every platform)
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(self.shown.center()));
         }
-        let visible = icon && self.locked.is_none();
+        let window = ctx.input(|input| input.pointer.latest_pos()).is_some_and(|pos| self.windows(pos));
+        let visible = free || window || (icon && self.locked.is_none());
         ctx.set_cursor_icon(if visible { egui::CursorIcon::Default } else { egui::CursorIcon::None });
     }
 
@@ -391,7 +429,8 @@ impl PlayApp {
     }
 }
 
-/// The client's UserInputService.MouseBehavior (its item's name) and MouseIconEnabled.
+/// The client's UserInputService.MouseBehavior (its item's name) and MouseIconEnabled (true until a script turns it off:
+/// the input layer's reading, not reflection's default).
 fn mouse_state(play: &Play) -> (String, bool) {
     let engine = play.engine();
     let game = engine.world().game;
@@ -406,7 +445,8 @@ fn mouse_state(play: &Play) -> (String, bool) {
             _ => None,
         })
         .unwrap_or_else(|| "Default".into());
-    let icon = engine.reflection.name_id("MouseIconEnabled").and_then(|name| state.dom.boolean(service, name)).unwrap_or(true);
+    drop(state);
+    let icon = crate::engine::input::get(engine).is_none_or(|input| input.mouse_icon_enabled(engine));
     (behavior, icon)
 }
 
@@ -430,6 +470,11 @@ impl eframe::App for PlayApp {
             for command in commands {
                 if command.get("cmd").and_then(Value::as_str) == Some("quit") {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    continue;
+                }
+                if command.get("cmd").and_then(Value::as_str) == Some("console") {
+                    let reply = self.console.command(&command).unwrap_or_else(|error| json!({"type": "error", "message": format!("{error:#}")}));
+                    stdio::reply(&reply);
                     continue;
                 }
                 if command.get("cmd").and_then(Value::as_str) == Some("overlay") {
@@ -493,6 +538,7 @@ impl eframe::App for PlayApp {
             if kind != "print" || std::env::var_os("RUR_PLAY_PRINTS").is_some() {
                 eprintln!("{kind}: {}", line["message"].as_str().unwrap_or(""));
             }
+            self.console.push(&line);
         }
         self.overlay.show_micro(ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx, |ui| {
@@ -522,6 +568,7 @@ impl eframe::App for PlayApp {
             };
             self.overlay.show(ctx, self.shown, self.play.history().frames(), &counts);
         }
+        self.console.show(ctx, self.shown);
         self.note(ctx);
         self.cursor(ctx);
         drop(frame_scope);

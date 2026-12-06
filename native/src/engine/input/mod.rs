@@ -3922,6 +3922,13 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             });
             behaviors.add_getter(uis, n.PreferredInput, getter);
         }
+        // (MouseIconEnabled reads true until a script turns it off, as the cursor a client starts with shows: reflection's
+        // default is false)
+        if valid(n.MouseIconEnabled) {
+            let i = input.clone();
+            let getter: GetterFn = Rc::new(move |_, engine, _| Ok(LuaValue::Boolean(i.mouse_icon_enabled(engine))));
+            behaviors.add_getter(uis, n.MouseIconEnabled, getter);
+        }
         let connected = engine.options.profile.device.kind().name() == "gamepad";
         // Where a connected controller's glyphs live in Studio's content (Xbox art, the default)
         behaviors.add_method(uis, n.GetImageForKeyCode, method(move |lua, engine, _, args| {

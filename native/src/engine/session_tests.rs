@@ -1283,6 +1283,57 @@ fn a_loopback_clients_display_frames_step_its_server() {
     let _ = std::fs::remove_file(fixture);
 }
 
+/// A play run's server answers its scripts' teleports as a Studio session that reaches no web does (cli.rs
+/// `answer_teleports_as_studio`, the emulator's `teleport_requests` captures): a plain teleport is refused its
+/// authorization, a new reserved server's and `ReserveServer` cannot reach the web. Unanswered, the emulator let them
+/// through and a game waited out its own timeout on its teleport screen.
+#[test]
+fn a_play_runs_teleports_fail_as_in_a_studio_session_without_the_web() {
+    let dir = std::env::temp_dir().join(format!("rur-play-teleports-{}", std::process::id()));
+    let scripts = dir.join("ServerScriptService");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(
+        scripts.join("Teleports.server.luau"),
+        r#"
+local Players, TeleportService = game:GetService("Players"), game:GetService("TeleportService")
+Players.PlayerAdded:Connect(function(Player)
+	print("plain", pcall(TeleportService.TeleportAsync, TeleportService, 123, { Player }))
+	local Reserved = Instance.new("TeleportOptions")
+	Reserved.ShouldReserveServer = true
+	print("reserved", pcall(TeleportService.TeleportAsync, TeleportService, 123, { Player }, Reserved))
+	print("reserve", pcall(TeleportService.ReserveServer, TeleportService, 123))
+end)
+"#,
+    )
+    .unwrap();
+    let repo = crate::engine::default_repo();
+    let argv: Vec<String> = [
+        "--repo", &repo.to_string_lossy(), "--roots", &dir.to_string_lossy(), "--viewport", "400x200", "--no-snapshots", "--offline", "--physics", "off",
+        "--mode", "play", "--run-context", "loopback", "--all-layers", "1", "--time", "0",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    let mut args = crate::engine::cli::parse(&argv).unwrap();
+    args.play = true;
+    let mut host = crate::engine::cli::Host::start(&args).unwrap();
+    host.mount(&args).unwrap();
+    for _ in 0..10 {
+        let reply = host.handle(&json!({"cmd": "frame", "dt": 1.0 / 60.0, "cadence": "display", "events": []})).unwrap();
+        assert_ne!(reply["type"], "error", "{reply}");
+    }
+    let lines: Vec<String> = host.engine.state.borrow().output.entries.iter().filter(|entry| entry.kind == "print").map(|entry| entry.message.clone()).collect();
+    drop(host);
+    let _ = std::fs::remove_dir_all(&dir);
+    for expected in [
+        "plain false Failed to send teleport authorization request",
+        "reserved false HTTP unknown error (HttpError: ConnectFail)",
+        "reserve false HTTP unknown error (HttpError: ConnectFail)",
+    ] {
+        assert!(lines.iter().any(|line| line == expected), "no {expected:?} in {lines:?}");
+    }
+}
+
 /// A storybook session (`keep_output`) sends the output panel the engine's lines written since the last reply that carried
 /// them, only to a frame command that asks (`"output": true`): the newest OUTPUT_LINES of them and how many before those it
 /// skipped. However long a story prints every frame, asked or not, the engine's list stays under twice that.

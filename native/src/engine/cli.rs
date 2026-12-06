@@ -1531,7 +1531,46 @@ fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) 
             super::animation::enable(engine, super::animation::Loading { directories: Vec::new(), download: true });
         }
     })?;
+    if args.play && args.server_harness.is_none() {
+        answer_teleports_as_studio(&server)?;
+    }
     Ok(Some(Loopback { server, options: prepared.options.clone() }))
+}
+
+/// What a play run's server answers its scripts' teleports with: Studio 0.747's errors for a session that reaches no web
+/// (the emulator's `tools/parity` captures `teleport_requests` and `loopback/teleport_failed`). A teleport naming a reserved
+/// server (by access code, or a new one) and `ReserveServer` fail to reach it; any other teleport is refused its
+/// authorization. A play run has no other place to go, and with no answer the emulator lets a teleport through and the
+/// player stays, so a game waits out its own timeout on its teleport screen; refused, it shows its failure at once. A
+/// failed teleport that names a reserved server fires `OnTeleport` and `TeleportInitFailed` too, as the emulator's
+/// request does. The place's data store, memory store and messaging requests go through as before.
+fn answer_teleports_as_studio(server: &super::Emulator) -> Result<(), String> {
+    const HANDLER: &str = r#"
+local NO_WEB, REFUSED = "HTTP unknown error (HttpError: ConnectFail)", "Failed to send teleport authorization request"
+local function Field(Options, Name)
+	local Ok, Value = pcall(function() return Options[Name] end)
+	return Ok and Value
+end
+return function(Request)
+	if Request.Service ~= "TeleportService" then
+		return nil
+	end
+	if Request.Method ~= "TeleportAsync" then
+		return NO_WEB
+	end
+	local Options = Request.Options
+	if typeof(Options) == "Instance" and Options:IsA("TeleportOptions") then
+		local Code, Id = Field(Options, "ReservedServerAccessCode"), Field(Options, "ReservedServerId")
+		if (type(Code) == "string" and Code ~= "") or (type(Id) == "string" and Id ~= "") or Field(Options, "ShouldReserveServer") == true then
+			return NO_WEB
+		end
+	end
+	return REFUSED
+end
+"#;
+    let Some(on_request) = super::lua::stubs::on_request(&server.lua) else { return Ok(()) };
+    let handler: LuaFunction = server.lua.load(HANDLER).set_name("=rur play: teleports").eval().map_err(|error| error.to_string())?;
+    on_request.call::<()>(handler).map_err(|error| error.to_string())
 }
 
 /// `--render-client` and the actions' `client` fields checked against the run's clients before anything runs (roster.rs): with

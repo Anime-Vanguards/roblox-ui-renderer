@@ -147,6 +147,11 @@ impl Overlay {
         self.open.iter().any(|open| *open) || self.micro
     }
 
+    /// The MicroProfiler is open.
+    pub fn micro_open(&self) -> bool {
+        self.micro
+    }
+
     /// Whether the run's counts are read this frame: only while a pane is open.
     pub fn wants_counts(&self) -> bool {
         self.open.iter().any(|open| *open)

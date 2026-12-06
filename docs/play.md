@@ -30,6 +30,11 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this
   process.
 - **The GUI:** the client's PlayerGui, Roblox's top bar and player list, as `rur render --mode play` draws them.
+- **Teleports** fail as they do in a Studio session that reaches no web, since play has one place: `TeleportAsync` of a
+  reserved server (by access code, or a new one) and `ReserveServer` raise `HTTP unknown error (HttpError: ConnectFail)`,
+  any other teleport `Failed to send teleport authorization request` (a reserved server's also fires `OnTeleport` and
+  `TeleportInitFailed`). A game shows its teleport failure at once instead of waiting out its own timeout on its
+  loading screen. A `--server-harness` answers them instead.
 - **A frame behind:** the world and the GUI of the frame the engine stepped last are drawn, each on a thread of its own,
   while the engine steps the next one. The window shows the engine's frame before the one it just stepped, and a frame
   takes about as long as the slowest of the three instead of their sum. `RUR_PLAY_PIPELINE=0` steps each frame, then
@@ -39,7 +44,9 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   - keys and text (the modifier keys as the left ones: a window can't tell the sides apart);
   - mouse buttons, the wheel and movement; while `UserInputService.MouseBehavior` is `LockCenter` or
     `LockCurrentPosition` the window locks and hides the cursor and the client gets the mouse's movement;
-    `MouseIconEnabled` false hides it;
+    `MouseIconEnabled` false hides it (it reads true until a script turns it off, as on a client). While the Developer
+    Console or the MicroProfiler is open the mouse is the window's: never locked, the cursor shown. The pointer over the
+    console, and a press or the wheel outside the game's frame (the MicroProfiler's panel), are the window's too;
   - gamepads (buttons as `ButtonA` ... `DPadRight`, both sticks), through the `gilrs` crate;
   - a touchscreen's touches as fingers 0 to 9. With `--device touch` and no touchscreen, the mouse is finger 0.
 
@@ -77,9 +84,10 @@ And:
 | Ctrl+Shift+F4 | Stats: physics. Whether it runs, its step and the engine's buckets |
 | Ctrl+F6 | The MicroProfiler: every scope of each frame on one time axis (Ctrl+P pauses it) |
 | F8 | Flag this moment: saves a bundle, then asks for a note (Enter keeps it, Esc leaves it empty) |
+| F9 | The Developer Console: the client's or the server's output, each kind in its colour and an error's stack under it, filtered by kind (Output, Info, Warnings, Errors; a member the engine does not emulate shows with the warnings) and by text |
 | F11 | Full screen on or off |
 
-The keys are Roblox's own for its stats panes and MicroProfiler; the game's scripts don't get them.
+The keys are Roblox's own for its stats panes, MicroProfiler and Developer Console; the game's scripts don't get them.
 
 ### Stats
 
@@ -147,6 +155,7 @@ play's own:
 | `{"cmd":"record","action":"start"}`, `{"cmd":"record","action":"stop","out":"<dir>"}` | A recording `ror video` draws (below) |
 | `{"cmd":"stats"}` | The frame times so far: p50, p95, p99 and mean of the frame and of each part (`ree`, `bridge`, `ror`, `rur`, `present`, and within them `input`, `step`, `gui`, `live`, `draw`); with `"reset":true` the times from then on start from none (to leave the start out) |
 | `{"cmd":"flag","note":"..."}` | A flag's bundle of this moment, as F8 saves it, into `"dir"` or `--flags`; replied with its `bundle.json` and `dir` |
+| `{"cmd":"console","open":true,"side":"server","search":"text"}` | In a window: opens or closes the Developer Console, shows the `client`'s or the `server`'s lines, filters them by text; replied with the rows it shows |
 | `{"cmd":"overlay","panes":["summary","render"],"hover":"spike"}` | In a window: opens exactly the stats panes named (`summary`, `render`, `network`, `physics`), `"micro":true` the MicroProfiler; `hover` hovers the graph at `[x, y]` (the window's points), at its largest spike (`"spike"`) or with the pointer again (`null`). For programs and recordings |
 | `{"cmd":"scene"}`, `{"cmd":"quit"}` | As in a live session |
 
