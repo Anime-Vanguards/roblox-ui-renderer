@@ -1,5 +1,5 @@
 {
-	"groups": ["Boot", "Input", "Character", "Camera", "GUI", "World input", "Sound", "Several players", "Frame", "Roblox's player scripts"],
+	"groups": ["Boot", "Input", "Character", "Camera", "GUI", "World input", "Sound", "Teleport", "Several players", "Frame", "Roblox's player scripts"],
 	"scenarios": [
 		{
 			"group": "Boot", "name": "joins", "frames": 40,
@@ -301,6 +301,22 @@
 			"events": [{ "f": 1, "act": "sound" }],
 			"steps": [
 				{ "f": 32, "probe": "sound", "tol": 0.1, "label": "a Sound plays through the speakers" }
+			]
+		},
+		{
+			"group": "Teleport", "name": "plain join", "frames": 2,
+			"events": [],
+			"steps": [
+				{ "f": 1, "probe": "teleport", "label": "a player who joined, not teleported, has no teleport data" }
+			]
+		},
+		{
+			"group": "Teleport", "name": "fails", "frames": 185,
+			"events": [{ "f": 1, "act": "teleport" }],
+			"steps": [
+				{ "f": 180, "probe": "log", "args": ["server", "SRV"], "label": "a teleport to a place that cannot open fails on the server" },
+				{ "f": 180, "probe": "log", "args": ["client", "TELEPORT"], "label": "what the client hears of it" },
+				{ "f": 180, "probe": "character", "label": "the player stays, its character too" }
 			]
 		},
 		{

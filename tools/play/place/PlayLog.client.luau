@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
+local TeleportService = game:GetService("TeleportService")
 local Me = Players.LocalPlayer
 
 local Count = 0
@@ -132,6 +133,14 @@ Box.Focused:Connect(function()
 end)
 Box.FocusLost:Connect(function(Enter)
 	Log("GUI FocusLost Box enter " .. tostring(Enter))
+end)
+
+-- what the client hears of a teleport the server starts for it
+Me.OnTeleport:Connect(function(State)
+	Log("TELEPORT state " .. State.Name)
+end)
+TeleportService.TeleportInitFailed:Connect(function(_, Result)
+	Log("TELEPORT init failed " .. Result.Name)
 end)
 
 if Me.Character then

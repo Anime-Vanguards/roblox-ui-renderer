@@ -1040,6 +1040,12 @@ impl Drop for Host {
 impl Host {
     /// Engine.Start and the project mount of `args` (no story yet).
     pub fn start(args: &Args) -> Result<Host, String> {
+        Host::start_with(args, None)
+    }
+
+    /// [`Host::start`], `setup` called with a loopback pair's server (its VM and engine) once it is linked, before its scripts
+    /// start: a play run's request handler goes in there (play/teleport.rs)
+    pub fn start_with(args: &Args, setup: Option<&ServerSetup<'_>>) -> Result<Host, String> {
         let _memory = crate::memtrace::scope(crate::memtrace::Tag::Project);
         let started = Instant::now();
         let prepared = prepare(args)?;
@@ -1052,7 +1058,7 @@ impl Host {
         }
         let lua = Lua::new();
         interpret(&lua, &engine);
-        let project = mount_story_project(&lua, &engine, args, &spec, started, server)?;
+        let project = mount_story_project_with(&lua, &engine, args, &spec, started, server, setup)?;
         Ok(Host {
             session: None,
             project: Some(project),
@@ -1543,8 +1549,16 @@ fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) 
 /// authorization. A play run has no other place to go, and with no answer the emulator lets a teleport through and the
 /// player stays, so a game waits out its own timeout on its teleport screen; refused, it shows its failure at once. A
 /// failed teleport that names a reserved server fires `OnTeleport` and `TeleportInitFailed` too, as the emulator's
-/// request does. The place's data store, memory store and messaging requests go through as before.
+/// request does. The place's data store, memory store and messaging requests go through as before. rur play's own handler
+/// (play/teleport.rs) takes its place and falls back on it for a teleport it does not follow.
 fn answer_teleports_as_studio(server: &super::Emulator) -> Result<(), String> {
+    let Some(on_request) = super::lua::stubs::on_request(&server.lua) else { return Ok(()) };
+    on_request.call::<()>(studio_teleports(&server.lua)?).map_err(|error| error.to_string())
+}
+
+/// The handler [`answer_teleports_as_studio`] installs, made in `lua` (a server's VM): Studio's answer to a teleport request
+/// with no web, nil for any other request
+pub fn studio_teleports(lua: &Lua) -> Result<LuaFunction, String> {
     const HANDLER: &str = r#"
 local NO_WEB, REFUSED = "HTTP unknown error (HttpError: ConnectFail)", "Failed to send teleport authorization request"
 local function Field(Options, Name)
@@ -1568,9 +1582,7 @@ return function(Request)
 	return REFUSED
 end
 "#;
-    let Some(on_request) = super::lua::stubs::on_request(&server.lua) else { return Ok(()) };
-    let handler: LuaFunction = server.lua.load(HANDLER).set_name("=rur play: teleports").eval().map_err(|error| error.to_string())?;
-    on_request.call::<()>(handler).map_err(|error| error.to_string())
+    lua.load(HANDLER).set_name("=rur play: teleports").eval().map_err(|error| error.to_string())
 }
 
 /// `--render-client` and the actions' `client` fields checked against the run's clients before anything runs (roster.rs): with
@@ -1617,11 +1629,31 @@ fn story_engine(prepared: &Prepared, server: &Option<Loopback>) -> Result<Rc<Eng
 /// the place's own server scripts), and its player joins before the story mounts. With a roster of several clients the
 /// others start and link too, and each client's part of the harness starts after the join (roster.rs).
 fn mount_story_project(lua: &Lua, engine: &Rc<Engine>, args: &Args, spec: &story::ProjectSpec, started: Instant, server: Option<Loopback>) -> Result<story::Project, String> {
+    mount_story_project_with(lua, engine, args, spec, started, server, None)
+}
+
+/// What a host does with a loopback pair's server before its scripts start ([`Host::start_with`])
+pub type ServerSetup<'a> = dyn Fn(&Lua, &Rc<Engine>) -> Result<(), String> + 'a;
+
+/// [`mount_story_project`], `setup` given the server once it is linked
+fn mount_story_project_with(
+    lua: &Lua,
+    engine: &Rc<Engine>,
+    args: &Args,
+    spec: &story::ProjectSpec,
+    started: Instant,
+    server: Option<Loopback>,
+    setup: Option<&ServerSetup<'_>>,
+) -> Result<story::Project, String> {
     let Some(Loopback { server, options }) = server else { return story::mount_project(lua, engine, spec, started) };
     let client = story::ProjectSpec { roots: Vec::new(), snapshots: Vec::new(), snapshot_dir: None, mounts: Vec::new(), ..spec.clone() };
     let mut project = story::mount_project(lua, engine, &client, started)?;
     let latency = args.latency.unwrap_or(1);
     super::loopback::link(server, lua, engine, super::loopback::Spec { latency, record_server: false, ..Default::default() })?;
+    if let Some(setup) = setup {
+        let (server_lua, server) = engine.peer_server().ok_or("the loopback server is gone")?;
+        setup(&server_lua, &server)?;
+    }
     let harness = args.server_harness.as_deref().map(std::path::Path::new);
     if !options.roster.is_empty() {
         project.roster = Some(super::roster::Session::begin(lua, engine, &options, latency, harness, draw_scale(args), args.render_client)?);

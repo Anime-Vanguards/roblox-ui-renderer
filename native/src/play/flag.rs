@@ -125,6 +125,9 @@ fn options_json(options: &Options) -> Value {
         "quality": options.quality,
         "fps": options.fps,
         "vsync": options.vsync,
+        "requests": options.requests,
+        "placeSnapshots": options.place_snapshots,
+        "arrived": options.arrived,
         "cwd": std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned()),
     })
 }
@@ -141,6 +144,10 @@ fn options_from(bundle: &Value, out: PathBuf) -> Result<Options> {
         fps: saved["fps"].as_f64().unwrap_or(60.0),
         out,
         vsync: false,
+        // (a teleport's: the server's requests module, the places' snapshots and the layer the run arrived with)
+        requests: serde_json::from_value(saved["requests"].clone()).unwrap_or_default(),
+        place_snapshots: serde_json::from_value(saved["placeSnapshots"].clone()).unwrap_or_default(),
+        arrived: serde_json::from_value(saved["arrived"].clone()).unwrap_or_default(),
         ..Default::default()
     })
 }

@@ -1,0 +1,11 @@
+{
+	"studio": "Roblox 0.747.0.7471481 client",
+	"captured": "2026-12-05",
+	"how": "a headless client session with core scripts, on a frame clock, input through VirtualInputManager",
+	"takes": 2,
+	"lines": [
+		"a teleport to a place that cannot open fails on the server: SRV act teleport; SRV teleport failed",
+		"what the client hears of it: nothing",
+		"the player stays, its character too: R15, a root, health 100 / 100, 16 parts"
+	]
+}

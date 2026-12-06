@@ -30,9 +30,10 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this
   process.
 - **The GUI:** the client's PlayerGui, Roblox's top bar and player list, as `rur render --mode play` draws them.
-- **Teleports** fail as they do in a Studio session that reaches no web, since play has one place: `TeleportAsync` of a
-  reserved server (by access code, or a new one) and `ReserveServer` raise `HTTP unknown error (HttpError: ConnectFail)`,
-  any other teleport `Failed to send teleport authorization request` (a reserved server's also fires `OnTeleport` and
+- **Teleports** of the player to another place of the project go there ([below](#teleports)). Any other fails as it
+  does in a Studio session that reaches no web: `TeleportAsync` of a reserved server (by access code, or a new one) and
+  `ReserveServer` (in a run of no project's places) raise `HTTP unknown error (HttpError: ConnectFail)`, any other
+  teleport `Failed to send teleport authorization request` (a reserved server's also fires `OnTeleport` and
   `TeleportInitFailed`). A game shows its teleport failure at once instead of waiting out its own timeout on its
   loading screen. A `--server-harness` answers them instead.
 - **A frame behind:** the world and the GUI of the frame the engine stepped last are drawn, each on a thread of its own,
@@ -73,6 +74,48 @@ And:
 | `--fullscreen` | The window covers the screen (F11 switches) |
 | `--flags <dir>` | Where F8 saves a flag's bundle (`<out>/flags`) |
 | `--replay <bundle>` | Play a flag's bundle again, headless, to its moment ([below](#flags-and-replays)) |
+| `--snapshot <place>=<file>` | The snapshot of the project's place `<place>`: for the place the run starts in (`--place`) and a teleport's ([below](#teleports)) |
+| `--requests <module.luau>` | A Luau module that answers the server's requests first ([below](#teleports)) |
+
+## Teleports
+
+A place's server that teleports the player (`TeleportService:TeleportAsync` with the player in its list) sends it to the
+place it names, as a Roblox client goes:
+
+- **The request goes through.** The server's requests reach a handler of rur's (the engine's `Context.OnRequest`, in place
+  before the place's scripts start): `ReserveServer` answers an access code, and a `TeleportAsync` the playing player is in
+  to a place of the project comes back as it does with a harness that lets it through (a `TeleportAsyncResult` where the
+  options name a private server).
+- **The target place opens.** A frame after the request came back, the place closes and the project's place whose place
+  id is the teleport's opens with the same options, its own `--place` and its snapshots (`--snapshot <place>=<file>`; a
+  plain `--snapshot` is the start place's). A place's id is the game's own data, as the engine reads it for a run of that
+  place: rur.json's `placeIds` for the place's root, else the Studio project's `studioPlaceId`. Only a project's places are
+  candidates: a run of a place file or a Rojo project file has no other place to go to.
+- **The player arrives as a teleport brings it.** The new run's client profile says where the player came from
+  (`game.placeId` and `game.privateServerId` the target's; `joinData` the source place and game, the players teleported
+  together and the options' teleport data). The new server's `Player:GetJoinData()` answers it and the client's
+  `TeleportService:GetLocalPlayerTeleportData()` its `TeleportData`. A reserved server's `game.PrivateServerId` is an id
+  of the access code's.
+- **A teleport that cannot go fails** as in a Studio session with no web (above): a place id no place of the project
+  has, say. rur play's output names the project's places (`rur play: a teleport to place id <id> fails as with no web`).
+- **A session** sees the frame that followed a teleport: its reply's `teleport` says where it went (`placeId`, `place`,
+  `privateServerId`), and the output goes on from the new place. Time starts again at 0 there.
+
+`rur play` plays one client: a teleport of several players carries every one of them in `joinData.Members`, and only the
+playing player arrives. Nothing else of the old run carries over: the new place's data stores start as a new run's do
+(empty, or the client profile's `data`), so a game that saves a player in one place and loads it in the next sees a new
+player there.
+
+`--requests <module.luau>` answers the server's requests before rur does: a Luau file that returns its handler,
+`function(Request)`, run on the server as a ModuleScript (with `game`, as the place's scripts have it). It gets each
+request a harness's `Context.OnRequest` handler gets (the engine's docs/engine.md: the data stores, MessagingService,
+teleports and HttpService's `GetAsync`, `PostAsync` and `RequestAsync`) and answers as one does: nil to go on, a string
+to fail the request with, or an HTTP request's response (`{ StatusCode, Body, Headers }`). That is the way to play a game
+that calls a web service of its own, with a local stand-in for it.
+
+```sh
+rur play --project <dir> --place lobby --snapshot lobby=lobby.rbxl --snapshot game=match.rbxl --requests matchmaking.luau
+```
 
 ## While playing
 

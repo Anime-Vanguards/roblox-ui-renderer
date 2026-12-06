@@ -27,6 +27,7 @@ pub mod guis;
 pub mod keys;
 pub mod overlay;
 pub mod stdio;
+pub mod teleport;
 pub mod window;
 
 use std::{
@@ -71,6 +72,15 @@ pub struct Options {
     pub flags: Option<PathBuf>,
     /// `--replay <bundle>`: play a flag's bundle again, headless, to its moment ([`flag::replay`])
     pub replay: Option<PathBuf>,
+    /// `--requests <module.luau>`: a Luau module whose handler, `function(Request)`, answers the server's requests first (its
+    /// HttpService calls, say), as the emulator's `Context.OnRequest` handler does ([`teleport`])
+    pub requests: Option<PathBuf>,
+    /// `--snapshot <place>=<file>`: the snapshots of the project's places by name, for the place the run starts in
+    /// (`--place`) or a teleport goes to ([`teleport`])
+    pub place_snapshots: Vec<(String, String)>,
+    /// The client profile layer the run arrived with by a teleport (its JSON, the last `--client-profile`), which the next
+    /// teleport's replaces
+    pub arrived: Option<String>,
 }
 
 /// The engine options a play run takes unless its command line gives them.
@@ -102,8 +112,23 @@ impl Options {
                 "--fullscreen" => options.fullscreen = true,
                 "--flags" => options.flags = Some(PathBuf::from(value("--flags")?)),
                 "--replay" => options.replay = Some(PathBuf::from(value("--replay")?)),
+                "--requests" => options.requests = Some(PathBuf::from(value("--requests")?)),
+                "--snapshot" => {
+                    let file = value("--snapshot")?;
+                    match teleport::place_snapshot(&file) {
+                        Some(named) => options.place_snapshots.push(named),
+                        None => engine.extend(["--snapshot".to_string(), file]),
+                    }
+                }
                 other if !other.starts_with('-') && place.is_none() && engine.last().is_none_or(|last: &String| !takes_value(last)) => place = Some(other.to_string()),
                 other => engine.push(other.to_string()),
+            }
+        }
+        // (the snapshots of the place the run starts in)
+        let start = engine.windows(2).rev().find(|pair| pair[0] == "--place").map(|pair| pair[1].clone());
+        for (name, file) in &options.place_snapshots {
+            if start.as_ref() == Some(name) {
+                engine.extend(["--snapshot".to_string(), file.clone()]);
             }
         }
         let mut args = Vec::new();
@@ -296,6 +321,10 @@ pub struct Play {
     /// output was looked at last
     halted: Option<String>,
     overruns: (u32, usize),
+    /// The teleports the server lets through, the one to follow among them ([`teleport`])
+    teleports: Rc<teleport::Teleports>,
+    /// Output of the places the run left by a teleport, not reported yet
+    carried: Vec<Value>,
 }
 
 /// A frame whose deferred queue still held work after the engine's per-flush budget (a chain of scripts' signals that
@@ -420,7 +449,10 @@ impl Play {
         eprintln!("rur play: starting the place (its server, the player's join, its client)");
         let started = Instant::now();
         let profile = crate::luau_profile::begin();
-        let mut host = engine::cli::Host::start(&args).map_err(anyhow::Error::msg)?;
+        // (the server's request handler goes in before its scripts start: the launcher's --requests, then the teleports)
+        let teleports = teleport::Teleports::new(options);
+        let install: &engine::cli::ServerSetup = &|lua, server| teleports.install(lua, server);
+        let mut host = engine::cli::Host::start_with(&args, Some(install)).map_err(anyhow::Error::msg)?;
         crate::luau_profile::install(&host.lua);
         let ready = host.mount(&args).map_err(anyhow::Error::msg)?;
         let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
@@ -470,6 +502,8 @@ impl Play {
             _profile: profile,
             halted: None,
             overruns: (0, 0),
+            teleports,
+            carried: Vec::new(),
         };
         play.presentation.update(&play.scene, None);
         play.sample()?;
@@ -528,6 +562,7 @@ impl Play {
             self.sample()?;
         }
         self.times.bridge = ms(started);
+        self.follow_teleport(&mut reply)?;
         Ok(reply)
     }
 
@@ -566,6 +601,30 @@ impl Play {
             eprintln!("{line}");
         }
         self.watch_runaway();
+        Ok(())
+    }
+
+    /// Follows a teleport the frame just stepped let through ([`Play::follow`]), if any: the frame's reply says where it went
+    fn follow_teleport(&mut self, reply: &mut Value) -> Result<bool> {
+        let Some(teleport) = self.teleports.ready() else {
+            return Ok(false);
+        };
+        reply["teleport"] = json!({ "placeId": teleport.place_id, "place": teleport.place, "privateServerId": teleport.private_server_id });
+        self.follow(&teleport)?;
+        Ok(true)
+    }
+
+    /// Follows a teleport the server let through: this place closes and the teleport's opens, the player arriving as a teleport
+    /// brings it ([`Options::teleported`]); the output of this place not reported yet comes before the new place's
+    fn follow(&mut self, teleport: &teleport::Teleport) -> Result<()> {
+        let game = self.host.engine.profile().game.clone();
+        let options = self.options.teleported(teleport, game.place_id(), game.game_id());
+        eprintln!("rur play: teleporting to {} (place {})", teleport.place, teleport.place_id);
+        let mut carried = std::mem::take(&mut self.carried);
+        carried.extend(self.output());
+        let mut next = Play::open(&options, self.gpu.clone()).with_context(|| format!("the teleport to {} (place {})", teleport.place, teleport.place_id))?;
+        next.carried = carried;
+        *self = next;
         Ok(())
     }
 
@@ -704,7 +763,16 @@ impl Play {
             pushed?;
             Ok(reply)
         });
-        (stepped, self.drawn(gui))
+        // (a teleport the frame let through: the frame drawn is the teleport's place, as it opened)
+        let followed = match stepped {
+            Ok(mut reply) => self.follow_teleport(&mut reply).map(|followed| (reply, followed)),
+            Err(error) => Err(error),
+        };
+        match followed {
+            Ok((reply, true)) => (Ok(reply), self.draw()),
+            Ok((reply, false)) => (Ok(reply), self.drawn(gui)),
+            Err(error) => (Err(error), self.drawn(gui)),
+        }
     }
 
     /// Draws the frame last stepped ([`Play::draw`]): the world on its thread and the GUI on its, while `beside` runs here
@@ -841,7 +909,8 @@ impl Play {
     pub fn output(&mut self) -> Vec<Value> {
         let state = self.host.engine.state.borrow();
         let entries = &state.output.entries;
-        let lines: Vec<Value> = entries.iter().skip(self.reported).map(engine::output::Entry::json).collect();
+        let mut lines = std::mem::take(&mut self.carried);
+        lines.extend(entries.iter().skip(self.reported).map(engine::output::Entry::json));
         self.reported = entries.len();
         lines
     }

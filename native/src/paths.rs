@@ -224,6 +224,7 @@ const PATH_OPTIONS: &[&str] = &[
     "--icon",
     "--flags",
     "--replay",
+    "--requests",
 ];
 
 /// Whether `value` can follow the path option `option`. Another flag cannot: it would be taken

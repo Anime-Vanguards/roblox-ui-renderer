@@ -4,7 +4,8 @@
 //!   {"cmd":"frame","dt":0.0167,"events":[...]}   input, then a frame (headless: whole frames of the fixed step covering
 //!                                                 `dt`; in the window the events go into its next frame)
 //!   {"cmd":"step","frames":n,"dt":0.0167?,"events":[...]?}   n whole frames at a fixed dt (the run's `1 / --fps`), the
-//!                                                 events in the first
+//!                                                 events in the first; a reply's `teleport` says where a teleport the frames
+//!                                                 followed went (play/teleport.rs)
 //!   {"cmd":"screenshot","file":"x.png"?}         the composited frame as a PNG (default `<out>/screenshot-<frame>.png`);
 //!                                                 `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone
 //!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
@@ -254,9 +255,12 @@ pub fn serve(play: &mut Play, options: &Options, first: Option<Value>) -> Result
                     };
                     let dt = command.get("dt").and_then(Value::as_f64).filter(|_| name == "step").unwrap_or(step);
                     let mut last = Value::Null;
+                    let mut teleport = None;
                     for _ in 0..frames {
                         let started = std::time::Instant::now();
                         last = play.step(dt, false)?;
+                        // (a teleport the frames followed: where the run went)
+                        teleport = last.get("teleport").cloned().or(teleport);
                         // (a headless frame draws only when asked to: a screenshot)
                         let record = play.finish_frame(started.elapsed().as_secs_f64() * 1000.0, false);
                         stats.push(record.times, record.interval);
@@ -267,6 +271,9 @@ pub fn serve(play: &mut Play, options: &Options, first: Option<Value>) -> Result
                     }
                     result["type"] = json!(if name == "frame" { result.get("type").and_then(Value::as_str).unwrap_or("frame").to_string() } else { "step".to_string() });
                     result["time"] = json!(play.time());
+                    if let Some(teleport) = teleport {
+                        result["teleport"] = teleport;
+                    }
                     with_output(&mut result, play);
                     Ok(result)
                 })(),

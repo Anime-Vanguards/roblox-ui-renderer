@@ -3,6 +3,10 @@
 -- the client's log probe), and carries out the scenarios' actions asked through the PlaySetup remote. It names no player.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+
+-- A place id no place of the run has: the `teleport` action's teleport goes nowhere and fails
+local NOWHERE = 1
 
 local Counts = {}
 local function Log(Player, Line)
@@ -32,12 +36,24 @@ ReplicatedStorage:WaitForChild("PlaySetup").OnServerEvent:Connect(function(Playe
 		Player:LoadCharacter()
 	elseif Name == "sound" then
 		workspace:WaitForChild("PlaySound"):Play()
+	elseif Name == "teleport" then
+		task.spawn(function()
+			local Ok = pcall(TeleportService.TeleportAsync, TeleportService, NOWHERE, { Player })
+			Log(Player, "SRV teleport " .. (if Ok then "went" else "failed"))
+		end)
 	end
 	Log(Player, "SRV act " .. tostring(Name))
 end)
 
+TeleportService.TeleportInitFailed:Connect(function(Player, Result)
+	Log(Player, "SRV teleport init failed " .. Result.Name)
+end)
+
 local function Joined(Player)
 	Log(Player, "SRV joined")
+	Player.OnTeleport:Connect(function(State)
+		Log(Player, "SRV teleport state " .. State.Name)
+	end)
 	Player.CharacterAdded:Connect(function(Model)
 		Model.ChildAdded:Connect(function(Item)
 			if Item:IsA("Tool") and not Item:GetAttribute("PlaySrvLogged") then

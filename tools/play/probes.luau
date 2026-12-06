@@ -303,6 +303,15 @@ function Probe.touchGui()
 	return Sorted(Names)
 end
 
+-- What the client arrived with: the teleport data and the arriving teleport GUI a teleport brings (none in a plain
+-- join), and whether its server is a private one
+function Probe.teleport()
+	local TeleportService = game:GetService("TeleportService")
+	local Data = TeleportService:GetLocalPlayerTeleportData()
+	local Gui = TeleportService:GetArrivingTeleportGui()
+	return "data " .. typeof(Data) .. ", arriving gui " .. (if Gui then Gui.ClassName else "none") .. ", private server " .. (if game.PrivateServerId ~= "" then "yes" else "no")
+end
+
 -- The lines the place's log kept since the last read of that side ("client": its PlayLog script, "server": its
 -- PlayServer script, through the player's attributes), each that starts with one of the given words. Reading marks them
 -- read.
