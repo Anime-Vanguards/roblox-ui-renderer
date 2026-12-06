@@ -317,6 +317,10 @@ pub struct Play {
     pub times: FrameTimes,
     /// What the engine's reply said of the frame last stepped
     pub detail: FrameDetail,
+    /// Whether the engine's reply to the frame last stepped left its screen GUI clean (`unchanged`)
+    pub screen_clean: bool,
+    /// Whether the frame last drawn kept the GUI's last texture (nothing of it to draw anew)
+    pub gui_kept: bool,
     /// Every frame stepped so far, from the first: what a replay steps again
     log: Vec<LoggedFrame>,
     /// The time the loopback server has gathered since it last stepped, when the window keeps a live server's rate for it
@@ -543,6 +547,8 @@ impl Play {
             quality: options.quality,
             times: FrameTimes::default(),
             detail: FrameDetail::default(),
+            screen_clean: false,
+            gui_kept: false,
             log: Vec::new(),
             server_time: None,
             replayed_server: None,
@@ -672,6 +678,7 @@ impl Play {
         self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
         self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_reply(reply);
+        self.screen_clean = reply.get("unchanged") == Some(&Value::Bool(true));
         if std::env::var_os("ROR_PROFILE").is_some() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
             let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
@@ -740,6 +747,7 @@ impl Play {
         self.times.step = json_seconds(typed.simulation) * 1000.0;
         self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_typed(typed);
+        self.screen_clean = true;
         if std::env::var_os("ROR_PROFILE").is_some() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
             let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, typed.frames, self.times.gui, parts.join(", "));
@@ -942,6 +950,7 @@ impl Play {
         self.world = Some(world);
         self.times.ror = ms(waiting);
         let waiting = Instant::now();
+        self.gui_kept = gui_drawn.is_err();
         let (frame, gui_drawn) = match gui_drawn {
             Ok(gui_drawn) => {
                 let (gui, frame, gui_drawn) = joined(&gui_drawn);

@@ -266,7 +266,7 @@ impl Running {
             let ms = |from: Instant, to: Instant| to.duration_since(from).as_secs_f64() * 1000.0;
             let egui_ms = ms(taken, ran) - app_ms;
             eprintln!(
-                "profile: window {:.3} ms beside the frame: input {:.3}, egui {egui_ms:.3}, paint {:.3} (acquire {:.3}, encode {:.3}, submit {:.3}, present {:.3}), commands {:.3}, shapes {shape_count}",
+                "profile: window {:.3} ms beside the frame: input {:.3}, egui {egui_ms:.3}, paint {:.3} (acquire {:.3}, encode {:.3}, submit {:.3}, present {:.3}), commands {:.3}, shapes {shape_count}; screen GUI {} {:.3}, GUI {} {:.3}",
                 ms(began, Instant::now()) - app_ms,
                 ms(began, taken),
                 ms(ran, presented),
@@ -275,6 +275,10 @@ impl Running {
                 times[2],
                 times[3],
                 ms(presented, Instant::now()),
+                if self.app.play.screen_clean { "clean" } else { "built" },
+                self.app.play.times.gui,
+                if self.app.play.gui_kept { "kept" } else { "drawn" },
+                self.app.play.times.gui_drawn,
             );
         }
         Ok(!last)
