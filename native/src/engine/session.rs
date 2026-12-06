@@ -111,6 +111,29 @@ impl Stepper {
 /// An input event handler (runtime/input Dispatch).
 pub type InputHandler = Box<dyn FnMut(&Lua, &Rc<Engine>, &Json) -> LuaResult<()>>;
 
+/// A frame's reply as [`Session::frame_typed`] gives it: the JSON reply when the frame is not clean, else the fields of a
+/// clean frame's reply (`unchanged`) its caller reads.
+#[derive(Debug, Default)]
+pub struct TypedFrame {
+    /// The JSON reply (a frame that changed the scene); none for a clean frame
+    pub reply: Option<Json>,
+    /// The render steps the frame took (`frames`)
+    pub frames: u32,
+    /// `timings.input` and `timings.simulation`, seconds
+    pub input: f64,
+    pub simulation: f64,
+    /// `timings.simulationParts`: the simulation's buckets, seconds, in first-charged order
+    pub parts: Vec<(&'static str, f64)>,
+    /// `counters.simulationDetail.deferredJobs`
+    pub deferred_jobs: u64,
+    /// `timings.instances`, `timings.luauHeapBytes`, `timings.processBytes`
+    pub instances: u64,
+    pub luau_heap: u64,
+    pub process_bytes: Option<u64>,
+    /// `presentation`: the scrolling as the client presents it
+    pub presentation: Option<Json>,
+}
+
 /// Timings / counters of the frame being answered (runtime/session.luau Frame profile): input
 /// and simulation work excluding layout, and a frame command's input / simulation profiles
 /// (engine::profile: `timings.inputParts` / `simulationParts` / `*Layout` / `*Callbacks`,
@@ -392,6 +415,41 @@ impl Session {
         message
     }
 
+    /// The dirty filter's reading for a reply: whether the screen changed, and whether a frame it leaves clean is built
+    /// anyway to check it (`RUR_SESSION_DIRTY_CHECK=1`).
+    fn dirty_reading(&self) -> (bool, bool) {
+        let changed = self.screen_changed();
+        (changed, self.rule == DirtyRule::Check && !changed && self.dirty_all.get())
+    }
+
+    /// Whether a `kind` reply with the dirty filter's `reading` is a clean frame's (`unchanged`): nothing on the screen
+    /// changed, no check is due, and Roblox's own GUI is still (it moves on its own: chrome.rs).
+    fn clean(&self, kind: &str, (changed, checking): (bool, bool)) -> bool {
+        kind == "frame" && !changed && !checking && !super::chrome::animating(&self.engine)
+    }
+
+    /// A clean frame's reply as fields ([`Session::frame_typed`]): what its JSON's `timings`, `counters` and
+    /// `presentation` would say.
+    fn typed_clean(&self, lua: &Lua, frames: u32, profile: &Profile) -> TypedFrame {
+        let detail = profile.detail.as_ref();
+        let presentation = match (self.presentation, super::input::get(&self.engine)) {
+            (true, Some(input)) => input.presentation_snapshot(lua, &self.engine),
+            _ => None,
+        };
+        TypedFrame {
+            reply: None,
+            frames,
+            input: profile.input,
+            simulation: profile.simulation,
+            parts: detail.map(|detail| detail.parts.clone()).unwrap_or_default(),
+            deferred_jobs: detail.and_then(|detail| detail.count("deferredJobs")).unwrap_or(0),
+            instances: self.engine.state.borrow().dom.live_count() as u64,
+            luau_heap: lua.used_memory() as u64,
+            process_bytes: self.process_bytes.get(),
+            presentation,
+        }
+    }
+
     /// Session Frame: a reply for `kind` after `frames` render steps, with the scene delta (or
     /// `unchanged` for a clean "frame").
     fn frame_reply(&mut self, lua: &Lua, kind: &str, frames: u32, extra: Map<String, Json>, profile: Profile) -> LuaResult<Json> {
@@ -399,10 +457,9 @@ impl Session {
         let _reply_scope = crate::microprofile::scope("Build reply");
         let layout_before = profile.layout_before.unwrap_or_else(|| layout_time(&self.engine));
         let mut message = self.message(kind, frames, &profile, layout_time(&self.engine) - layout_before);
-        // (Roblox's own GUI moves on its own: chrome.rs)
-        let changed = self.screen_changed();
-        let checking = self.rule == DirtyRule::Check && !changed && self.dirty_all.get();
-        if kind == "frame" && !changed && !checking && !super::chrome::animating(&self.engine) {
+        let reading = self.dirty_reading();
+        let (_, checking) = reading;
+        if self.clean(kind, reading) {
             message.insert("unchanged".into(), Json::Bool(true));
             self.insert_presentation(lua, &mut message);
             message.extend(extra);
@@ -606,82 +663,118 @@ impl Session {
 
     /// {"cmd":"frame"} with the command's `presentation` packet (predicted scrolling).
     pub fn frame_with(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, events: &[Json], presentation: Option<&Json>) -> Json {
-        let stepped = Instant::now();
         let _frame_scope = crate::microprofile::scope_detail("Engine frame", events.len() as u64);
-        let layout_before = layout_time(&self.engine);
-        let input = super::input::get(&self.engine).filter(|_| self.input.is_some());
-        let result = (|| -> LuaResult<Json> {
-            // The input profile: presentation poses and each event's dispatch
-            let input_scope = crate::microprofile::scope_detail("Input", events.len() as u64);
-            begin_profile(&self.engine);
-            if let (Some(input), Some(packet @ Json::Object(_))) = (&input, presentation) {
-                let enabled = packet.get("version").and_then(Json::as_f64) == Some(1.0);
-                if enabled != self.presentation {
-                    self.presentation = enabled;
-                    self.cache.set_presentation(enabled);
-                    input.enable_presentation(&self.engine, enabled);
-                    self.dirty.set(true);
-                }
-            }
-            for event in events {
-                let pose = event.get("presentation").filter(|p| !p.is_null() && **p != Json::Bool(false));
-                if let (true, Some(input), Some(pose)) = (self.presentation, &input, pose) {
-                    let phase = match event.get("type").and_then(Json::as_str) {
-                        Some("wheel") => "wheel",
-                        Some("move") => "frame",
-                        _ => "input",
-                    };
-                    input.apply_presentation(lua, &self.engine, pose, phase)?;
-                }
-                profile::enter("dispatch");
-                profile::count("events", 1);
-                if event.get("type").and_then(Json::as_str) == Some("control") {
-                    let path = event.get("path").cloned().unwrap_or(Json::Array(Vec::new()));
-                    let value = event.get("value").cloned().unwrap_or(Json::Null);
-                    self.set_control(lua, &path, &value, false)?;
-                } else if let Some(input) = self.input.as_mut() {
-                    input(lua, &self.engine, event)?;
-                }
-                profile::leave();
-            }
-            drop(input_scope);
-            let mut input_detail = profile::finish().unwrap_or_default();
-            let input_time = stepped.elapsed().as_secs_f64();
-            let input_layout = layout_time(&self.engine) - layout_before;
-            let input_work = (input_time - input_layout).max(0.0);
-            fill_other(&mut input_detail, input_work);
-            // The simulation profile: the frame's presentation packet and the stepped frames
-            let simulated = Instant::now();
-            let simulation_scope = crate::microprofile::scope("Simulation");
-            begin_profile(&self.engine);
-            if let (true, Some(input)) = (self.presentation, &input) {
-                input.apply_presentation(lua, &self.engine, presentation.unwrap_or(&Json::Null), "frame")?;
-            }
-            let (frames, intervals) = self.stepper.advance(lua, &self.engine, dt, cadence)?;
-            drop(simulation_scope);
-            let mut detail = profile::finish().unwrap_or_default();
-            let step_time = stepped.elapsed().as_secs_f64();
-            let simulation_time = simulated.elapsed().as_secs_f64();
-            let simulation = (simulation_time - (layout_time(&self.engine) - layout_before - input_layout)).max(0.0);
-            fill_other(&mut detail, simulation);
-            let mut extra = Map::new();
-            extra.insert("stepTime".into(), json!(step_time));
-            let profile = Profile {
-                started: Some(stepped),
-                layout_before: Some(layout_before),
-                input: input_work,
-                simulation,
-                events: events.len(),
-                intervals,
-                input_detail: Some(input_detail),
-                detail: Some(detail),
-            };
-            self.frame_reply(lua, "frame", frames, extra, profile)
-        })();
+        let result = self.frame_stepped(lua, dt, cadence, events, presentation).and_then(|(frames, extra, profile)| self.frame_reply(lua, "frame", frames, extra, profile));
         if result.is_err() {
             profile::cancel();
         }
         self.with_clipboard(result.unwrap_or_else(|error| error_reply(&error)))
+    }
+
+    /// [`Session::frame_with`] for an in-process caller that reads the reply as fields (`rur play`'s window): the same
+    /// frame as a `frame` command without `inspect` or `output` ([`Session::handle`]), its JSON reply built only when
+    /// the frame is not clean (or under `RUR_MEMTRACE`, whose replies carry more). `server`: the command's `server`, the
+    /// loopback server's step. Errors as the error reply's message.
+    pub fn frame_typed(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<TypedFrame, String> {
+        let _frame_scope = crate::microprofile::scope_detail("Engine frame", events.len() as u64);
+        self.stepper.server = server;
+        let result = self.frame_stepped(lua, dt, cadence, events, presentation).and_then(|(frames, extra, profile)| {
+            if !self.clean("frame", self.dirty_reading()) || crate::memtrace::reporting() {
+                return self.frame_reply(lua, "frame", frames, extra, profile).map(|reply| TypedFrame { reply: Some(reply), ..TypedFrame::default() });
+            }
+            Ok(self.typed_clean(lua, frames, &profile))
+        });
+        if result.is_err() {
+            profile::cancel();
+        }
+        // (what a command's reply takes besides: the clipboard of a copy since the last reply, dropped with a clean
+        // frame's as the window drops its replies; the output kept to its lines)
+        let result = match result {
+            Ok(TypedFrame { reply: Some(reply), .. }) => Ok(TypedFrame { reply: Some(self.with_clipboard(reply)), ..TypedFrame::default() }),
+            Ok(typed) => {
+                self.with_clipboard(Json::Null);
+                Ok(typed)
+            }
+            Err(error) => {
+                self.with_clipboard(Json::Null);
+                Err(scheduler::error_message(&error))
+            }
+        };
+        self.trim_output();
+        result
+    }
+
+    /// A frame's input and steps ([`Session::frame_with`]): the frames stepped, the reply's extra fields and the profile.
+    fn frame_stepped(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, events: &[Json], presentation: Option<&Json>) -> LuaResult<(u32, Map<String, Json>, Profile)> {
+        let stepped = Instant::now();
+        let layout_before = layout_time(&self.engine);
+        let input = super::input::get(&self.engine).filter(|_| self.input.is_some());
+        // The input profile: presentation poses and each event's dispatch
+        let input_scope = crate::microprofile::scope_detail("Input", events.len() as u64);
+        begin_profile(&self.engine);
+        if let (Some(input), Some(packet @ Json::Object(_))) = (&input, presentation) {
+            let enabled = packet.get("version").and_then(Json::as_f64) == Some(1.0);
+            if enabled != self.presentation {
+                self.presentation = enabled;
+                self.cache.set_presentation(enabled);
+                input.enable_presentation(&self.engine, enabled);
+                self.dirty.set(true);
+            }
+        }
+        for event in events {
+            let pose = event.get("presentation").filter(|p| !p.is_null() && **p != Json::Bool(false));
+            if let (true, Some(input), Some(pose)) = (self.presentation, &input, pose) {
+                let phase = match event.get("type").and_then(Json::as_str) {
+                    Some("wheel") => "wheel",
+                    Some("move") => "frame",
+                    _ => "input",
+                };
+                input.apply_presentation(lua, &self.engine, pose, phase)?;
+            }
+            profile::enter("dispatch");
+            profile::count("events", 1);
+            if event.get("type").and_then(Json::as_str) == Some("control") {
+                let path = event.get("path").cloned().unwrap_or(Json::Array(Vec::new()));
+                let value = event.get("value").cloned().unwrap_or(Json::Null);
+                self.set_control(lua, &path, &value, false)?;
+            } else if let Some(input) = self.input.as_mut() {
+                input(lua, &self.engine, event)?;
+            }
+            profile::leave();
+        }
+        drop(input_scope);
+        let mut input_detail = profile::finish().unwrap_or_default();
+        let input_time = stepped.elapsed().as_secs_f64();
+        let input_layout = layout_time(&self.engine) - layout_before;
+        let input_work = (input_time - input_layout).max(0.0);
+        fill_other(&mut input_detail, input_work);
+        // The simulation profile: the frame's presentation packet and the stepped frames
+        let simulated = Instant::now();
+        let simulation_scope = crate::microprofile::scope("Simulation");
+        begin_profile(&self.engine);
+        if let (true, Some(input)) = (self.presentation, &input) {
+            input.apply_presentation(lua, &self.engine, presentation.unwrap_or(&Json::Null), "frame")?;
+        }
+        let (frames, intervals) = self.stepper.advance(lua, &self.engine, dt, cadence)?;
+        drop(simulation_scope);
+        let mut detail = profile::finish().unwrap_or_default();
+        let step_time = stepped.elapsed().as_secs_f64();
+        let simulation_time = simulated.elapsed().as_secs_f64();
+        let simulation = (simulation_time - (layout_time(&self.engine) - layout_before - input_layout)).max(0.0);
+        fill_other(&mut detail, simulation);
+        let mut extra = Map::new();
+        extra.insert("stepTime".into(), json!(step_time));
+        let profile = Profile {
+            started: Some(stepped),
+            layout_before: Some(layout_before),
+            input: input_work,
+            simulation,
+            events: events.len(),
+            intervals,
+            input_detail: Some(input_detail),
+            detail: Some(detail),
+        };
+        Ok((frames, extra, profile))
     }
 
     /// A frame reply for a clock the caller ran itself (`frames` render steps: a sequence's timeline,
@@ -773,14 +866,9 @@ impl Session {
     /// when the command doesn't ask, so a closed panel costs nothing. A session in process (`keep_output`) takes the oldest
     /// lines out of the engine's list once it holds twice as many as a reply can carry.
     fn with_output(&mut self, mut reply: Json, command: &Json) -> Json {
-        let mut state = self.engine.state.borrow_mut();
-        let entries = &mut state.output.entries;
-        if self.keep_output && entries.len() >= 2 * OUTPUT_LINES {
-            let taken = entries.len() - OUTPUT_LINES;
-            entries.drain(..taken);
-            self.output_missed += taken.saturating_sub(self.output_sent) as u64;
-            self.output_sent = self.output_sent.saturating_sub(taken);
-        }
+        self.trim_output();
+        let state = self.engine.state.borrow();
+        let entries = &state.output.entries;
         if command.get("output") != Some(&Json::Bool(true)) {
             return reply;
         }
@@ -797,6 +885,18 @@ impl Session {
             map.insert("output".into(), json!({ "lines": lines, "skipped": skipped }));
         }
         reply
+    }
+
+    /// The output kept to [`OUTPUT_LINES`] lines and up to as many again (a session that keeps it: `keep_output`).
+    fn trim_output(&mut self) {
+        let mut state = self.engine.state.borrow_mut();
+        let entries = &mut state.output.entries;
+        if self.keep_output && entries.len() >= 2 * OUTPUT_LINES {
+            let taken = entries.len() - OUTPUT_LINES;
+            entries.drain(..taken);
+            self.output_missed += taken.saturating_sub(self.output_sent) as u64;
+            self.output_sent = self.output_sent.saturating_sub(taken);
+        }
     }
 
     /// One decoded command; None for "quit".
@@ -1443,17 +1543,24 @@ impl WorldWatch {
 }
 
 /// The process's private bytes as a reply reports them: measured again once [`ProcessBytes::EVERY`] passed since the last
-/// measurement (every time under `RUR_MEMTRACE`, whose reports read them beside the live counts).
+/// measurement (every time under `RUR_MEMTRACE`, whose reports read them beside the live counts, and under
+/// `RUR_PROCESS_BYTES_EVERY_FRAME=1`, as every reply did before).
 #[derive(Default)]
 struct ProcessBytes(std::cell::Cell<Option<(Instant, Option<u64>)>>);
 
 impl ProcessBytes {
     const EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
+    fn every_reply() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var("RUR_PROCESS_BYTES_EVERY_FRAME").is_ok_and(|value| value == "1"))
+    }
+
     fn get(&self) -> Option<u64> {
         if let Some((at, private)) = self.0.get()
             && at.elapsed() < Self::EVERY
             && !crate::memtrace::reporting()
+            && !Self::every_reply()
         {
             return private;
         }

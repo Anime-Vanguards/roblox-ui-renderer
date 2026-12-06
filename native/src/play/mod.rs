@@ -229,6 +229,15 @@ pub struct FrameDetail {
 }
 
 impl FrameDetail {
+    /// [`FrameDetail::from_reply`] of a clean frame read as fields: the same parts in the same order (the JSON's map
+    /// holds them by name, a value JSON cannot hold left out).
+    fn from_typed(typed: &engine::session::TypedFrame) -> FrameDetail {
+        let mut step_parts: Vec<(String, f64)> = typed.parts.iter().filter(|(_, seconds)| seconds.is_finite()).map(|(name, seconds)| (name.to_string(), seconds * 1000.0)).filter(|(_, ms)| *ms > 0.0).collect();
+        step_parts.sort_by(|a, b| a.0.cmp(&b.0));
+        step_parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        FrameDetail { step_parts, deferred_jobs: typed.deferred_jobs, instances: typed.instances, luau_heap: typed.luau_heap, process_bytes: typed.process_bytes }
+    }
+
     /// Reads a frame reply's `timings` and `counters` (engine::session's frame reply).
     fn from_reply(reply: &Value) -> FrameDetail {
         let timings = &reply["timings"];
@@ -695,6 +704,50 @@ impl Play {
         Ok(())
     }
 
+    /// [`Play::step_engine`] of a window's frame read as fields ([`engine::session::TypedFrame`]): the JSON reply only
+    /// when the frame is not clean.
+    fn step_typed(&mut self, dt: f64, presentation: Value) -> Result<Reply> {
+        let _scope = crate::microprofile::scope("ree");
+        let events = std::mem::take(&mut self.pending);
+        let server = self.server_step(dt, true);
+        self.log.push(LoggedFrame { dt, display: true, server, events, evals: std::mem::take(&mut self.evals), drawn: false });
+        let events = &self.log.last().expect("pushed above").events;
+        let typed = self.host.frame_typed(dt, Some("display"), server, events, Some(&presentation)).map_err(|message| anyhow!("{message}"))?;
+        Ok(match typed.reply {
+            Some(reply) => {
+                if reply.get("type").and_then(Value::as_str) == Some("error") {
+                    bail!("{}", reply["message"].as_str().unwrap_or("the frame failed"));
+                }
+                Reply::Json(reply)
+            }
+            None => Reply::Clean(typed),
+        })
+    }
+
+    /// [`Play::take_reply`] of a reply [`Play::step_typed`] gave: a clean frame's fields as its JSON's would be taken in
+    /// (no scene change, the scrolling, the frame's times and detail).
+    fn take_typed(&mut self, reply: &mut Reply, dt: f64, spent: f64) -> Result<()> {
+        let typed = match reply {
+            Reply::Json(reply) => return self.take_reply(reply, dt, spent),
+            Reply::Clean(typed) => typed,
+        };
+        let started = Instant::now();
+        let _scope = crate::microprofile::scope("ree");
+        self.presentation.update(&self.scene, typed.presentation.as_ref());
+        self.times.ree = spent + ms(started);
+        self.times.input = json_seconds(typed.input) * 1000.0;
+        self.times.step = json_seconds(typed.simulation) * 1000.0;
+        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
+        self.detail = FrameDetail::from_typed(typed);
+        if std::env::var_os("ROR_PROFILE").is_some() {
+            let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
+            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, typed.frames, self.times.gui, parts.join(", "));
+            eprintln!("{line}");
+        }
+        self.watch_runaway();
+        Ok(())
+    }
+
     /// Closes the frame last stepped and drawn: `interval` is the whole frame in ms (a window's from this frame's start to
     /// the next's; headless, the step), and in a window the time its parts leave is the present's. Kept in the history.
     pub fn finish_frame(&mut self, interval: f64, window: bool) -> &flag::FrameRecord {
@@ -819,11 +872,11 @@ impl Play {
         let (stepped, gui) = self.draw_beside(|play| {
             let started = Instant::now();
             let presentation = play.presentation.snapshot();
-            let mut reply = play.step_engine(dt, true, presentation)?;
+            let mut reply = if beside { play.step_typed(dt, presentation)? } else { Reply::Json(play.step_engine(dt, true, presentation)?) };
             let spent = ms(started);
             let (taken, sampling) = play.take_sample();
             if beside {
-                play.take_reply(&mut reply, dt, spent)?;
+                play.take_typed(&mut reply, dt, spent)?;
             }
             anyhow::Ok((reply, spent, taken, sampling))
         });
@@ -833,10 +886,13 @@ impl Play {
             let pushed = taken.as_ref().map_or(Ok(()), |taken| self.push_sample(taken, sampling));
             self.times.bridge = sampling[0] + sampling[1] + ms(started);
             if !beside {
-                self.take_reply(&mut reply, dt, spent)?;
+                self.take_typed(&mut reply, dt, spent)?;
             }
             pushed?;
-            Ok(reply)
+            Ok(match reply {
+                Reply::Json(reply) => reply,
+                Reply::Clean(_) => Value::Null,
+            })
         });
         // (a teleport the frame let through: the frame drawn is the teleport's place, as it opened)
         let followed = match stepped {
@@ -1011,8 +1067,20 @@ impl Play {
     }
 }
 
-/// Whether a pipelined frame takes the engine's reply in beside the draws ([`Play::step_drawing`]): unless
-/// `RUR_PLAY_JSON_REPLY=1`, which takes it in after them, as before.
+/// The engine's reply to a window's frame: its JSON, or a clean frame's fields ([`Play::step_typed`]).
+enum Reply {
+    Json(Value),
+    Clean(engine::session::TypedFrame),
+}
+
+/// Seconds as a JSON reply carries them and `as_f64().unwrap_or(0.0)` reads them back: a value JSON cannot hold is 0.
+fn json_seconds(seconds: f64) -> f64 {
+    if seconds.is_finite() { seconds } else { 0.0 }
+}
+
+/// Whether a pipelined frame's reply is read as fields ([`Play::step_typed`]) and taken in beside the draws
+/// ([`Play::step_drawing`]): unless `RUR_PLAY_JSON_REPLY=1`, which builds every frame's JSON reply and takes it in after
+/// the draws, as before.
 fn reply_beside() -> bool {
     static BESIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *BESIDE.get_or_init(|| std::env::var("RUR_PLAY_JSON_REPLY").map_or(true, |value| value != "1"))

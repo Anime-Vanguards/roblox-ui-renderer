@@ -1095,6 +1095,16 @@ impl Host {
         Ok(ready)
     }
 
+    /// A frame read as fields ([`super::session::Session::frame_typed`]): `rur play`'s window. An error without a
+    /// mounted story.
+    pub fn frame_typed(&mut self, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<super::session::TypedFrame, String> {
+        let lua = &self.lua;
+        match self.session.as_mut() {
+            Some(session) => session.frame_typed(lua, dt, cadence, server, events, presentation),
+            None => Err("no mounted story".into()),
+        }
+    }
+
     /// One session command (None for "quit").
     pub fn handle(&mut self, command: &Json) -> Option<Json> {
         let lua = &self.lua;
