@@ -846,7 +846,7 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     let (width, height) = engine.viewport.unwrap_or((1920.0, 1080.0));
     engine.viewport = Some((width + 2.0 * args.margin, height + 2.0 * args.margin));
     #[cfg(feature = "native")]
-    select_standalone_project(args, &mut engine)?;
+    select_project(args, &mut engine)?;
     // A threaded batch job's RUR_ROTATION_CLIPPING and RUR_VERBOSE stand in for the flags as the process's do
     // (launch::prepare reads those of any other run from the environment: env.rs)
     if engine.rotation_clipping.is_none() {
@@ -1749,7 +1749,8 @@ pub fn startup_key(args: &Args) -> String {
 
 /// A copy of `args` that carries the project, place and roots a run of `args` uses, so a cache key
 /// built from the copy tells two runs apart by their resolved project, not by how they spell it.
-/// Only standalone mode resolves anything; other builds return `args` unchanged.
+/// Standalone mode always resolves the project; checkout builds resolve a `--project` whose
+/// `rur.json` declares places.
 ///
 /// The spelling is not enough because `rur.json` can change between two requests that spell the
 /// same arguments, and the story's location then picks another place or another root order.
@@ -1759,26 +1760,38 @@ fn with_selected_project(args: &Args) -> Result<Args, String> {
     #[cfg(feature = "native")]
     {
         let mut selected = args.clone();
-        select_standalone_project(args, &mut selected.engine)?;
+        select_project(args, &mut selected.engine)?;
         Ok(selected)
     }
     #[cfg(not(feature = "native"))]
     Ok(args.clone())
 }
 
-/// Standalone mode only: gives `engine` the project, place and roots that a run of `args` uses
-/// ([`crate::paths::prepare_project`]; the story's own place gives the roots unless `--place` names
-/// another). `prepare` runs it before the engine reads its options, and the cache keys run it
+/// Gives `engine` the project, place and roots that a run of `args` uses: in standalone mode
+/// always ([`crate::paths::prepare_project`]), and in a checkout build when `--project <dir>` is
+/// given without explicit roots, mounts or `--rojo` (its `rur.json` places, else the folder
+/// itself). `prepare` runs it before the engine reads its options, and the cache keys run it
 /// through [`with_selected_project`].
 #[cfg(feature = "native")]
-fn select_standalone_project(args: &Args, engine: &mut launch::Args) -> Result<(), String> {
-    if !crate::paths::is_standalone() {
-        return Ok(());
-    }
+fn select_project(args: &Args, engine: &mut launch::Args) -> Result<(), String> {
     let source = source_of(args);
     let source_path = source.as_ref().map(|source| std::path::Path::new(&source.path));
-    let repo = args.repo.as_ref().map(std::path::PathBuf::from).unwrap_or_else(super::default_repo);
-    crate::paths::prepare_project(engine, &repo, source_path, args.roots_given)
+    if crate::paths::is_standalone() {
+        let repo = args.repo.as_ref().map(std::path::PathBuf::from).unwrap_or_else(super::default_repo);
+        return crate::paths::prepare_project(engine, &repo, source_path, args.roots_given);
+    }
+    if args.roots_given || !engine.roots.is_empty() || !engine.mounts.is_empty() || args.engine.rojo.is_some() {
+        return Ok(());
+    }
+    let Some(project) = engine.project.as_deref() else {
+        return Ok(());
+    };
+    let project = std::path::absolute(std::path::Path::new(project)).map_err(|error| error.to_string())?;
+    let place = crate::paths::selected_place(&project, engine.place.as_deref(), source_path)?;
+    engine.roots = place.roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
+    engine.place = Some(place.name);
+    engine.project = Some(project.to_string_lossy().into_owned());
+    Ok(())
 }
 
 /// The engine and the project of some startup arguments, loaded ahead of one run: the render service

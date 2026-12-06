@@ -175,7 +175,8 @@ fn project_places(options: &Options) -> Vec<(String, f64)> {
         return Vec::new();
     }
     let Ok(args) = engine::cli::parse_command(&base) else { return Vec::new() };
-    let project = args.project.as_ref().map(PathBuf::from);
+    let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
+    let project = args.project.as_ref().map(PathBuf::from).or_else(|| crate::paths::is_standalone().then(|| crate::paths::default_project(&repo)));
     let names: Vec<String> = project.iter().flat_map(|project| crate::places::places(project)).map(|place| place.name).collect();
     let mut places = Vec::new();
     for name in names {
@@ -350,6 +351,10 @@ end)
         }
         let lines: Vec<String> = host.engine.state.borrow().output.entries.iter().map(|entry| entry.message.clone()).collect();
         drop(host);
+        let target = followed.as_ref().map(|teleport| {
+            let next = options.teleported(teleport, 1001.0, 0.0);
+            engine::cli::prepare(&engine::cli::parse_command(&engine::cli::with_rojo_project(&next.engine).unwrap()).unwrap()).unwrap()
+        });
         let _ = std::fs::remove_dir_all(&directory);
         let printed = |start: &str| lines.iter().find(|line| line.starts_with(start)).cloned().unwrap_or_else(|| panic!("no {start:?} line: {lines:?}"));
         assert_eq!(printed("store "), "store false the stand-in's answer");
@@ -360,6 +365,10 @@ end)
         assert_eq!((teleport.place.as_str(), teleport.place_id, teleport.members.len()), (place, 2002.0, 1));
         assert_eq!(teleport.teleport_data, Some(json!({ "Stage": "S", "Players": [teleport.members[0] as u64] })));
         assert_eq!(teleport.private_server_id.len(), 36);
+        let target = target.unwrap();
+        assert_eq!(target.roots, [std::path::absolute(&directory).unwrap().join(game).to_string_lossy().into_owned()]);
+        assert_eq!(target.options.profile.game.place_id, Some(2002.0));
+        assert_eq!(target.options.profile.game.private_server_id.as_deref(), Some(teleport.private_server_id.as_str()));
     }
 
     #[test]
