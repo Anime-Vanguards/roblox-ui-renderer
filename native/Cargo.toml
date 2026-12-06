@@ -68,7 +68,7 @@ ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emu
 # `rur play`'s world (src/play/): roblox-object-renderer's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
-ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "46d20d8eaa4b0704d1aa31f4e47744166321b334", default-features = false, optional = true }
+ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "9da3e593752f2d8ef1927d0c5012b3a2946fbe15", default-features = false, optional = true }
 # `rur play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
 gilrs = { version = "0.11.0", optional = true }
 rbx_binary = "2.0.1"
