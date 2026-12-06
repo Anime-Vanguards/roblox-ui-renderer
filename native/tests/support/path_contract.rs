@@ -376,12 +376,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn accept(",
         0x14a8bb5919a9bf9d,
     ),
-    // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id)
+    // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id;
+    // `--receive-buffer` a switch)
     (
         Crate::Engine,
         "src/record/run.rs",
         "pub fn parse(",
-        0xaa61dc3c507257d7,
+        0x27923704e7977f00,
     ),
     (
         Crate::Engine,
@@ -703,6 +704,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--quiet",
     "--retries",
     "--rojo-at",
+    "--receive-buffer",
     "--record-side",
     "--render-client",
     "--rotation-clipping",

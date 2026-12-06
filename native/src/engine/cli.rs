@@ -1621,7 +1621,7 @@ fn mount_story_project(lua: &Lua, engine: &Rc<Engine>, args: &Args, spec: &story
     let client = story::ProjectSpec { roots: Vec::new(), snapshots: Vec::new(), snapshot_dir: None, mounts: Vec::new(), ..spec.clone() };
     let mut project = story::mount_project(lua, engine, &client, started)?;
     let latency = args.latency.unwrap_or(1);
-    super::loopback::link(server, lua, engine, super::loopback::Spec { latency, record_server: false })?;
+    super::loopback::link(server, lua, engine, super::loopback::Spec { latency, record_server: false, ..Default::default() })?;
     let harness = args.server_harness.as_deref().map(std::path::Path::new);
     if !options.roster.is_empty() {
         project.roster = Some(super::roster::Session::begin(lua, engine, &options, latency, harness, draw_scale(args), args.render_client)?);
