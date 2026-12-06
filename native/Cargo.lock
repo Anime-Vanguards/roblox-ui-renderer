@@ -2171,7 +2171,7 @@ dependencies = [
 [[package]]
 name = "luau0-src"
 version = "0.22.0+luau749"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "cc",
 ]
@@ -2179,7 +2179,7 @@ dependencies = [
 [[package]]
 name = "lune-roblox"
 version = "0.3.4"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "glam",
  "lune-utils",
@@ -2196,7 +2196,7 @@ dependencies = [
 [[package]]
 name = "lune-utils"
 version = "0.3.4"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "console",
  "dunce",
@@ -2346,7 +2346,7 @@ dependencies = [
 [[package]]
 name = "mlua-sys"
 version = "0.13.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "cc",
  "cfg-if 1.0.5",
@@ -3495,7 +3495,7 @@ dependencies = [
 [[package]]
 name = "ree-profile-view"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "fontdue",
  "png 0.18.1",
@@ -3579,7 +3579,7 @@ dependencies = [
 [[package]]
 name = "roblox-engine-emulator"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=5009db507da1facdf620533598f5e28c2e3d55c8#5009db507da1facdf620533598f5e28c2e3d55c8"
+source = "git+https://github.com/Anime-Vanguards/roblox-engine-emulator?rev=ce064f5a869393346df77e18050ae603402cabb8#ce064f5a869393346df77e18050ae603402cabb8"
 dependencies = [
  "base64 0.13.1",
  "cc",
