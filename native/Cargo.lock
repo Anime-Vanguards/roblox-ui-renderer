@@ -3622,7 +3622,7 @@ dependencies = [
 [[package]]
 name = "ror"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=93b9152daed83276ad00fa6c4a4f24ca4878cad2#93b9152daed83276ad00fa6c4a4f24ca4878cad2"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
 dependencies = [
  "anyhow",
  "ash",
@@ -3673,7 +3673,7 @@ dependencies = [
 [[package]]
 name = "ror-archive"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=93b9152daed83276ad00fa6c4a4f24ca4878cad2#93b9152daed83276ad00fa6c4a4f24ca4878cad2"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -3687,7 +3687,7 @@ dependencies = [
 [[package]]
 name = "ror-assets"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=93b9152daed83276ad00fa6c4a4f24ca4878cad2#93b9152daed83276ad00fa6c4a4f24ca4878cad2"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
 dependencies = [
  "blake3",
  "flate2",
@@ -3702,7 +3702,7 @@ dependencies = [
 [[package]]
 name = "ror-image"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=93b9152daed83276ad00fa6c4a4f24ca4878cad2#93b9152daed83276ad00fa6c4a4f24ca4878cad2"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
 dependencies = [
  "flate2",
  "image",
@@ -3725,7 +3725,7 @@ dependencies = [
 [[package]]
 name = "ror-mesh"
 version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=93b9152daed83276ad00fa6c4a4f24ca4878cad2#93b9152daed83276ad00fa6c4a4f24ca4878cad2"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
 dependencies = [
  "draco-core",
  "lz4_flex 0.13.2",
