@@ -537,12 +537,31 @@ fn flags(source: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The files a module file declares as unit tests of their own (`#[cfg(test)] mod name;`).
+fn test_files(module: &str) -> Vec<String> {
+    module
+        .split("#[cfg(test)]")
+        .skip(1)
+        .filter_map(|item| {
+            let item = item.trim_start();
+            let declared = ["mod ", "pub mod ", "pub(crate) mod "].iter().find_map(|start| item.strip_prefix(start))?;
+            let name = declared.split_once(';')?.0;
+            name.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                .then(|| format!("{name}.rs"))
+        })
+        .collect()
+}
+
 /// The options spelled in every `.rs` file below `dir`, outside unit tests.
 fn source_flags(dir: &Path, options: &mut BTreeSet<String>) {
+    let tests = test_files(&std::fs::read_to_string(dir.join("mod.rs")).unwrap_or_default());
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             source_flags(&path, options);
+        } else if tests.iter().any(|test| path.file_name().is_some_and(|name| name == test.as_str())) {
+            continue;
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let mut source = std::fs::read_to_string(&path).unwrap();
             // The path table cannot count as evidence that a parser accepts an option, or the
@@ -893,6 +912,27 @@ fn source_inventory_leaves_out_test_modules_wherever_they_stand() {
     // (a module that never closes takes the rest, as the end of a file's test module does)
     assert_eq!(without_tests("fn a() {}\n#[cfg(test)]\nmod tests { fn b() {"), "fn a() {}\n");
     assert_eq!(without_tests("fn a() {}"), "fn a() {}");
+}
+
+/// A test module in a file of its own is left out too, by its declaration: one declared without `cfg(test)`,
+/// or only named like a test, is still read.
+#[test]
+fn source_inventory_leaves_out_test_files() {
+    const MODULE: &str = concat!(
+        "mod run;\n",
+        "#[cfg(test)]\n",
+        "mod stream_tests;\n",
+        "mod unit_tests;\n",
+        "#[cfg(test)]\n",
+        "pub(crate) mod support;\n",
+        "#[cfg(test)]\n",
+        "mod inline { fn a() {} }\n",
+        "#[cfg(test)]\n",
+        "fn helper() {}\n",
+    );
+    for ending in ["\n", "\r\n"] {
+        assert_eq!(test_files(&MODULE.replace('\n', ending)), ["stream_tests.rs", "support.rs"]);
+    }
 }
 
 /// The inventories read production source, and a checkout may give that source either line
