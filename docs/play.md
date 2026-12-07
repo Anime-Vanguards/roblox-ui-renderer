@@ -25,6 +25,9 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   when it finds none. A client profile with `"playerScripts": false` leaves them out.
 - **Physics** is on (`--physics off` turns it off). The client moves its own character, as a Roblox client does: the
   PlayerModule's controls walk it through `Player:Move` (WASD, a stick, the touch thumbstick) and the camera follows.
+- **Unemulated members:** what a script uses and the engine does not emulate answers a stand-in value and is reported once;
+  `--unemulated error` (or `REE_UNEMULATED=error`) makes the use raise `<Class.Member> is not emulated` in the script instead
+  ([the engine's options](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md#engine-options)).
 - **The world:** each frame the engine's recorder hands what changed in the world to `ror`'s live scene, which draws it as
   `ror video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera` as the client's scripts
   left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this

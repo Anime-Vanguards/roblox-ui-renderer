@@ -372,12 +372,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn parse(",
         0x73d661f9db8ad9ac,
     ),
-    // (`--identity <2|4|5>` a number, `--physics on|off` a switch, `--physics-solver legacy|nextgen` a name)
+    // (`--identity <2|4|5>` a number, `--physics on|off` a switch, `--physics-solver legacy|nextgen` and
+    // `--unemulated report|error` names)
     (
         Crate::Engine,
         "src/launch.rs",
         "pub fn accept(",
-        0x14a8bb5919a9bf9d,
+        0x3a4d3d807debde69,
     ),
     // (options alone: `--max-output-bytes` among them, a byte count; `--record-side client:<userId>` a user id;
     // `--receive-buffer` a switch)
@@ -760,6 +761,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--to",
     "--top",
     "--topbar-inset",
+    "--unemulated",
     "--verbose",
     "--verify",
     "--version",
