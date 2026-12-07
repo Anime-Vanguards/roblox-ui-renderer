@@ -695,31 +695,441 @@ fn save_prefetch_list(path: &Path, files: &[String]) {
     }
 }
 
-/// Compiles a `--boot-ready` Luau predicate as work-exempt so polling it adds zero work-clock drift.
-fn compile_boot_ready(lua: &mlua::Lua, engine: &Rc<Engine>, path: &Path) -> Result<mlua::Function> {
+/// Compiled `--boot-ready` predicate running in its own isolated read-only Luau VM so polling it
+/// never allocates in the game's VM heap, shifts its GC threshold, or mutates work/cold-touch state.
+struct BootReady {
+    func: mlua::Function,
+    _lua: mlua::Lua,
+}
+
+#[derive(Clone)]
+struct ReadOnlyInstance {
+    engine: Rc<Engine>,
+    id: engine::InstanceId,
+}
+
+#[derive(Clone)]
+struct ReadOnlyEnumRoot {
+    reflection: Arc<engine::Reflection>,
+}
+
+#[derive(Clone)]
+struct ReadOnlyEnumType {
+    reflection: Arc<engine::Reflection>,
+    name: String,
+}
+
+#[derive(Clone)]
+struct ReadOnlyEnumItem {
+    reflection: Arc<engine::Reflection>,
+    id: engine::reflection::EnumItemId,
+}
+
+fn readonly_wrap(lua: &mlua::Lua, engine: &Rc<Engine>, id: Option<engine::InstanceId>) -> mlua::Result<mlua::Value> {
+    match id {
+        Some(found) => Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyInstance { engine: engine.clone(), id: found })?)),
+        None => Ok(mlua::Value::Nil),
+    }
+}
+
+fn readonly_vec2(lua: &mlua::Lua, x: f64, y: f64) -> mlua::Result<mlua::Value> {
+    let tbl = lua.create_table_with_capacity(0, 2)?;
+    tbl.raw_set("X", x)?;
+    tbl.raw_set("Y", y)?;
+    Ok(mlua::Value::Table(tbl))
+}
+
+fn readonly_value_to_lua(lua: &mlua::Lua, engine: &Rc<Engine>, dom: &engine::dom::Dom, value: Option<&engine::Value>) -> mlua::Result<mlua::Value> {
+    match value {
+        None | Some(engine::Value::Nil | engine::Value::NoInstance) => Ok(mlua::Value::Nil),
+        Some(engine::Value::Bool(b)) => Ok(mlua::Value::Boolean(*b)),
+        Some(engine::Value::Number(n)) => Ok(mlua::Value::Number(*n)),
+        Some(engine::Value::String(s)) => Ok(mlua::Value::String(lua.create_string(s.as_bytes())?)),
+        Some(engine::Value::EnumItem(id)) => Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyEnumItem {
+            reflection: engine.reflection.clone(),
+            id: *id,
+        })?)),
+        Some(engine::Value::Instance(target)) => {
+            if dom.get(*target).is_some() {
+                Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyInstance { engine: engine.clone(), id: *target })?))
+            } else {
+                Ok(mlua::Value::Nil)
+            }
+        }
+        Some(engine::Value::Vector2(v)) => readonly_vec2(lua, f64::from(v.x), f64::from(v.y)),
+        Some(engine::Value::Vector3(v)) => {
+            let tbl = lua.create_table_with_capacity(0, 3)?;
+            tbl.raw_set("X", f64::from(v.x))?;
+            tbl.raw_set("Y", f64::from(v.y))?;
+            tbl.raw_set("Z", f64::from(v.z))?;
+            Ok(mlua::Value::Table(tbl))
+        }
+        Some(engine::Value::Color3(c)) => {
+            let tbl = lua.create_table_with_capacity(0, 3)?;
+            tbl.raw_set("R", f64::from(c.r))?;
+            tbl.raw_set("G", f64::from(c.g))?;
+            tbl.raw_set("B", f64::from(c.b))?;
+            Ok(mlua::Value::Table(tbl))
+        }
+        Some(engine::Value::UDim(u)) => {
+            let tbl = lua.create_table_with_capacity(0, 2)?;
+            tbl.raw_set("Scale", f64::from(u.scale))?;
+            tbl.raw_set("Offset", u.offset)?;
+            Ok(mlua::Value::Table(tbl))
+        }
+        Some(engine::Value::UDim2(u)) => {
+            let x = lua.create_table_with_capacity(0, 2)?;
+            x.raw_set("Scale", f64::from(u.x.scale))?;
+            x.raw_set("Offset", u.x.offset)?;
+            let y = lua.create_table_with_capacity(0, 2)?;
+            y.raw_set("Scale", f64::from(u.y.scale))?;
+            y.raw_set("Offset", u.y.offset)?;
+            let tbl = lua.create_table_with_capacity(0, 2)?;
+            tbl.raw_set("X", x)?;
+            tbl.raw_set("Y", y)?;
+            Ok(mlua::Value::Table(tbl))
+        }
+        Some(engine::Value::Content(content)) => match content.uri() {
+            Some(uri) => Ok(mlua::Value::String(lua.create_string(uri.as_bytes())?)),
+            None => Ok(mlua::Value::Nil),
+        },
+        Some(_) => Ok(mlua::Value::Nil),
+    }
+}
+
+fn readonly_find_recursive(
+    dom: &engine::dom::Dom,
+    root: engine::InstanceId,
+    matches: &impl Fn(&engine::dom::Instance) -> bool,
+) -> Option<engine::InstanceId> {
+    let mut stack: Vec<engine::InstanceId> = Vec::new();
+    if let Some(inst) = dom.get(root) {
+        for &child in inst.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    while let Some(cur) = stack.pop() {
+        let Some(inst) = dom.get(cur) else { continue };
+        if matches(inst) {
+            return Some(cur);
+        }
+        for &child in inst.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    None
+}
+
+impl mlua::UserData for ReadOnlyEnumRoot {
+    fn add_methods<M: mlua::UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(mlua::MetaMethod::Index, |lua, this, name: String| {
+            if this.reflection.enum_id(&name).is_some() {
+                Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyEnumType {
+                    reflection: this.reflection.clone(),
+                    name,
+                })?))
+            } else {
+                Ok(mlua::Value::Nil)
+            }
+        });
+    }
+}
+
+impl mlua::UserData for ReadOnlyEnumType {
+    fn add_methods<M: mlua::UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(mlua::MetaMethod::Index, |lua, this, item: String| {
+            if let Some(id) = this.reflection.enum_item(&this.name, &item) {
+                Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyEnumItem {
+                    reflection: this.reflection.clone(),
+                    id,
+                })?))
+            } else {
+                Ok(mlua::Value::Nil)
+            }
+        });
+    }
+}
+
+impl mlua::UserData for ReadOnlyEnumItem {
+    fn add_methods<M: mlua::UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(mlua::MetaMethod::Eq, |_, this, other: mlua::AnyUserData| {
+            Ok(other.borrow::<ReadOnlyEnumItem>().is_ok_and(|o| o.id == this.id))
+        });
+        methods.add_meta_method(mlua::MetaMethod::ToString, |_, this, ()| Ok(this.reflection.enum_item_path(this.id)));
+        methods.add_meta_method(mlua::MetaMethod::Index, |lua, this, key: String| {
+            let info = this.reflection.enum_item_info(this.id);
+            match key.as_str() {
+                "Name" => Ok(mlua::Value::String(lua.create_string(info.name.as_bytes())?)),
+                "Value" => Ok(mlua::Value::Number(info.value)),
+                "EnumType" => Ok(mlua::Value::UserData(lua.create_userdata(ReadOnlyEnumType {
+                    reflection: this.reflection.clone(),
+                    name: this.reflection.enum_item_type_name(this.id).to_string(),
+                })?)),
+                _ => Ok(mlua::Value::Nil),
+            }
+        });
+    }
+}
+
+impl mlua::UserData for ReadOnlyInstance {
+    fn add_methods<M: mlua::UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("GetService", |lua, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            let found = state.dom.get(this.id).and_then(|inst| {
+                inst.children.iter().copied().find(|&child| {
+                    state.dom.get(child).is_some_and(|c| {
+                        this.engine.reflection.class(c.class).name.as_ref() == class_name || c.name.as_bytes() == class_name.as_bytes()
+                    })
+                })
+            });
+            readonly_wrap(lua, &this.engine, found)
+        });
+        methods.add_method("FindService", |lua, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            let found = state.dom.get(this.id).and_then(|inst| {
+                inst.children.iter().copied().find(|&child| {
+                    state.dom.get(child).is_some_and(|c| {
+                        this.engine.reflection.class(c.class).name.as_ref() == class_name || c.name.as_bytes() == class_name.as_bytes()
+                    })
+                })
+            });
+            readonly_wrap(lua, &this.engine, found)
+        });
+        methods.add_method("FindFirstChild", |lua, this, (name, recursive): (String, Option<bool>)| {
+            let state = this.engine.state.borrow();
+            let found = if state.dom.get(this.id).is_none() {
+                None
+            } else if recursive.unwrap_or(false) {
+                readonly_find_recursive(&state.dom, this.id, &|inst| inst.name.as_bytes() == name.as_bytes())
+            } else {
+                state.dom.find_child(this.id, name.as_bytes())
+            };
+            readonly_wrap(lua, &this.engine, found)
+        });
+        methods.add_method("FindFirstChildOfClass", |lua, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            let found = if state.dom.get(this.id).is_none() {
+                None
+            } else {
+                this.engine.reflection.class_id(&class_name).and_then(|cid| state.dom.find_child_of_class(this.id, cid))
+            };
+            readonly_wrap(lua, &this.engine, found)
+        });
+        methods.add_method("FindFirstChildWhichIsA", |lua, this, (class_name, recursive): (String, Option<bool>)| {
+            let state = this.engine.state.borrow();
+            let found = if state.dom.get(this.id).is_none() {
+                None
+            } else if recursive.unwrap_or(false) {
+                readonly_find_recursive(&state.dom, this.id, &|inst| this.engine.reflection.is_a(inst.class, &class_name))
+            } else {
+                state.dom.at(this.id).children.iter().copied().find(|&child| {
+                    state.dom.get(child).is_some_and(|inst| this.engine.reflection.is_a(inst.class, &class_name))
+                })
+            };
+            readonly_wrap(lua, &this.engine, found)
+        });
+        methods.add_method("FindFirstAncestor", |lua, this, name: String| {
+            let state = this.engine.state.borrow();
+            let mut cur = state.dom.get(this.id).and_then(|inst| inst.parent);
+            while let Some(node) = cur {
+                if state.dom.get(node).is_some_and(|inst| inst.name.as_bytes() == name.as_bytes()) {
+                    return readonly_wrap(lua, &this.engine, Some(node));
+                }
+                cur = state.dom.get(node).and_then(|inst| inst.parent);
+            }
+            Ok(mlua::Value::Nil)
+        });
+        methods.add_method("FindFirstAncestorOfClass", |lua, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            let mut cur = state.dom.get(this.id).and_then(|inst| inst.parent);
+            while let Some(node) = cur {
+                if state.dom.get(node).is_some_and(|inst| this.engine.reflection.class(inst.class).name.as_ref() == class_name) {
+                    return readonly_wrap(lua, &this.engine, Some(node));
+                }
+                cur = state.dom.get(node).and_then(|inst| inst.parent);
+            }
+            Ok(mlua::Value::Nil)
+        });
+        methods.add_method("FindFirstAncestorWhichIsA", |lua, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            let mut cur = state.dom.get(this.id).and_then(|inst| inst.parent);
+            while let Some(node) = cur {
+                if state.dom.get(node).is_some_and(|inst| this.engine.reflection.is_a(inst.class, &class_name)) {
+                    return readonly_wrap(lua, &this.engine, Some(node));
+                }
+                cur = state.dom.get(node).and_then(|inst| inst.parent);
+            }
+            Ok(mlua::Value::Nil)
+        });
+        methods.add_method("GetChildren", |lua, this, ()| {
+            let state = this.engine.state.borrow();
+            let children = state.dom.get(this.id).map_or(&[][..], |inst| inst.children.slice());
+            let tbl = lua.create_table_with_capacity(children.len(), 0)?;
+            for (idx, &child) in children.iter().enumerate() {
+                tbl.raw_set(idx + 1, lua.create_userdata(ReadOnlyInstance { engine: this.engine.clone(), id: child })?)?;
+            }
+            Ok(tbl)
+        });
+        methods.add_method("GetDescendants", |lua, this, ()| {
+            let state = this.engine.state.borrow();
+            let descendants = if state.dom.get(this.id).is_some() { state.dom.descendants(this.id) } else { Vec::new() };
+            let tbl = lua.create_table_with_capacity(descendants.len(), 0)?;
+            for (idx, child) in descendants.into_iter().enumerate() {
+                tbl.raw_set(idx + 1, lua.create_userdata(ReadOnlyInstance { engine: this.engine.clone(), id: child })?)?;
+            }
+            Ok(tbl)
+        });
+        methods.add_method("IsA", |_, this, class_name: String| {
+            let state = this.engine.state.borrow();
+            Ok(state.dom.get(this.id).is_some_and(|inst| this.engine.reflection.is_a(inst.class, &class_name)))
+        });
+        methods.add_method("IsDescendantOf", |_, this, other: Option<mlua::AnyUserData>| {
+            let Some(other) = other else { return Ok(true) };
+            let Ok(ancestor) = other.borrow::<ReadOnlyInstance>() else { return Ok(false) };
+            let state = this.engine.state.borrow();
+            let mut cur = state.dom.get(this.id).and_then(|inst| inst.parent);
+            while let Some(node) = cur {
+                if node == ancestor.id {
+                    return Ok(true);
+                }
+                cur = state.dom.get(node).and_then(|inst| inst.parent);
+            }
+            Ok(false)
+        });
+        methods.add_method("IsAncestorOf", |_, this, other: Option<mlua::AnyUserData>| {
+            let Some(other) = other else { return Ok(false) };
+            let Ok(descendant) = other.borrow::<ReadOnlyInstance>() else { return Ok(false) };
+            let state = this.engine.state.borrow();
+            let mut cur = state.dom.get(descendant.id).and_then(|inst| inst.parent);
+            while let Some(node) = cur {
+                if node == this.id {
+                    return Ok(true);
+                }
+                cur = state.dom.get(node).and_then(|inst| inst.parent);
+            }
+            Ok(false)
+        });
+        methods.add_method("GetFullName", |_, this, ()| {
+            let state = this.engine.state.borrow();
+            Ok(if state.dom.get(this.id).is_some() { state.dom.full_name(&this.engine.reflection, this.id) } else { String::new() })
+        });
+        methods.add_method("GetAttribute", |lua, this, name: String| {
+            let state = this.engine.state.borrow();
+            let val = state.dom.get(this.id).and_then(|inst| inst.attribute(name.as_bytes()));
+            readonly_value_to_lua(lua, &this.engine, &state.dom, val)
+        });
+        methods.add_method("GetAttributes", |lua, this, ()| {
+            let state = this.engine.state.borrow();
+            let tbl = lua.create_table()?;
+            if let Some(inst) = state.dom.get(this.id) {
+                for (key, val) in inst.cold().attributes.iter() {
+                    tbl.raw_set(lua.create_string(key.as_bytes())?, readonly_value_to_lua(lua, &this.engine, &state.dom, Some(val))?)?;
+                }
+            }
+            Ok(tbl)
+        });
+        methods.add_method("HasTag", |_, this, tag: String| {
+            let state = this.engine.state.borrow();
+            Ok(state.dom.get(this.id).is_some_and(|inst| inst.cold().tags.iter().any(|t| t.as_bytes() == tag.as_bytes())))
+        });
+        methods.add_method("GetTags", |lua, this, ()| {
+            let state = this.engine.state.borrow();
+            let tbl = lua.create_table()?;
+            if let Some(inst) = state.dom.get(this.id) {
+                for (idx, tag) in inst.cold().tags.iter().enumerate() {
+                    tbl.raw_set(idx + 1, lua.create_string(tag.as_bytes())?)?;
+                }
+            }
+            Ok(tbl)
+        });
+        methods.add_meta_method(mlua::MetaMethod::Eq, |_, this, other: mlua::AnyUserData| {
+            Ok(other.borrow::<ReadOnlyInstance>().is_ok_and(|o| o.id == this.id && Rc::ptr_eq(&o.engine, &this.engine)))
+        });
+        methods.add_meta_method(mlua::MetaMethod::ToString, |_, this, ()| {
+            let state = this.engine.state.borrow();
+            Ok(state.dom.get(this.id).map_or_else(|| "Instance".to_string(), |inst| inst.name.to_string()))
+        });
+        methods.add_meta_method(mlua::MetaMethod::NewIndex, |_, _, (_key, _val): (mlua::Value, mlua::Value)| -> mlua::Result<()> {
+            Err(mlua::Error::runtime("--boot-ready predicate is read-only"))
+        });
+        methods.add_meta_method(mlua::MetaMethod::Index, |lua, this, key: String| {
+            use crate::engine::GuiEngine;
+            let state = this.engine.state.borrow();
+            let Some(inst) = state.dom.get(this.id) else {
+                return Ok(mlua::Value::Nil);
+            };
+            match key.as_str() {
+                "Name" => return Ok(mlua::Value::String(lua.create_string(inst.name.as_bytes())?)),
+                "ClassName" => return Ok(mlua::Value::String(lua.create_string(this.engine.reflection.class(inst.class).name.as_bytes())?)),
+                "Parent" => return readonly_wrap(lua, &this.engine, inst.parent),
+                "LocalPlayer" | "localPlayer" if this.engine.reflection.is_a(inst.class, "Players") => {
+                    return readonly_wrap(lua, &this.engine, this.engine.world().local_player);
+                }
+                "CurrentCamera" if this.engine.reflection.is_a(inst.class, "Workspace") => {
+                    let world = this.engine.world();
+                    let cam = match state.dom.at(world.workspace).stored(engine::K::CurrentCamera as engine::NameId) {
+                        Some(engine::Value::Instance(id)) if state.dom.get(*id).is_some() => Some(*id),
+                        _ if this.engine.options.edit_mode() => state.dom.get(world.camera).is_some().then_some(world.camera),
+                        _ => None,
+                    };
+                    return readonly_wrap(lua, &this.engine, cam);
+                }
+                "DistributedGameTime" if this.engine.reflection.is_a(inst.class, "Workspace") => {
+                    return Ok(mlua::Value::Number(state.sched.game_time.unwrap_or_else(|| state.sched.time())));
+                }
+                "AbsolutePosition" | "AbsoluteSize" | "AbsoluteRotation" => {
+                    let layout = this.engine.layout().borrow();
+                    if let Some(record) = layout.as_ref().and_then(|l| l.record(this.id)) {
+                        return match key.as_str() {
+                            "AbsolutePosition" => {
+                                let (x, y) = engine::layout::absolute_position(record);
+                                readonly_vec2(lua, x, y)
+                            }
+                            "AbsoluteSize" => readonly_vec2(lua, record.w, record.h),
+                            _ => Ok(mlua::Value::Number(record.rotation)),
+                        };
+                    }
+                }
+                _ => {}
+            }
+            if let Some(name_id) = this.engine.reflection.name_id(&key)
+                && this.engine.reflection.class_property(inst.class, name_id).is_some()
+            {
+                return readonly_value_to_lua(lua, &this.engine, &state.dom, state.dom.raw_get_of(inst, name_id));
+            }
+            readonly_wrap(lua, &this.engine, state.dom.find_child(this.id, key.as_bytes()))
+        });
+    }
+}
+
+/// Compiles a `--boot-ready` Luau predicate in an isolated read-only VM so polling it adds zero
+/// allocations, GC threshold drift, or work/cold-touch perturbation to the game's VM.
+fn compile_boot_ready(engine: &Rc<Engine>, path: &Path) -> Result<BootReady> {
     let source = std::fs::read_to_string(path).with_context(|| format!("reading --boot-ready {}", path.display()))?;
-    let environment = engine.lua.borrow().shared.clone().context("the engine's script environment")?;
+    let lua = mlua::Lua::new();
+    let game_id = engine.state.borrow().collection.game.unwrap_or_else(|| engine.world().game);
+    let workspace_id = engine.world().workspace;
+    let globals = lua.globals();
+    globals
+        .set("game", ReadOnlyInstance { engine: engine.clone(), id: game_id })
+        .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
+    globals
+        .set("workspace", ReadOnlyInstance { engine: engine.clone(), id: workspace_id })
+        .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
+    globals
+        .set("Enum", ReadOnlyEnumRoot { reflection: engine.reflection.clone() })
+        .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
     let func = lua
         .load(&source)
         .set_name(format!("=rur.play.boot_ready:{}", path.display()))
-        .set_environment(environment)
         .into_function()
         .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
-    engine::cost::engine_luau(lua, func).map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))
+    Ok(BootReady { func, _lua: lua })
 }
 
-/// Evaluates a compiled `--boot-ready` predicate without charging the engine's work clock or scheduler.
-fn eval_boot_ready(lua: &mlua::Lua, engine: &Rc<Engine>, pred: &mlua::Function) -> Result<bool> {
-    struct MuteHost<'a>(&'a mlua::Lua);
-    impl Drop for MuteHost<'_> {
-        fn drop(&mut self) {
-            engine::cost::mute_host_nanos(self.0, false);
-        }
-    }
-    let _muted = engine::scheduler::Muted::raise(&engine.state.borrow().sched.muted);
-    engine::cost::mute_host_nanos(lua, true);
-    let _host_guard = MuteHost(lua);
-    let value: mlua::Value = pred.call(()).map_err(|error| anyhow!("--boot-ready: {error}"))?;
+/// Evaluates a compiled `--boot-ready` predicate in its isolated read-only VM.
+fn eval_boot_ready(pred: &BootReady) -> Result<bool> {
+    let value: mlua::Value = pred.func.call(()).map_err(|error| anyhow!("--boot-ready: {error}"))?;
     Ok(!matches!(value, mlua::Value::Nil | mlua::Value::Boolean(false)))
 }
 
@@ -1038,7 +1448,7 @@ impl Play {
             let t_fast = Instant::now();
             let dt = 1.0 / options.fps;
             let max_frames = options.boot_max_frames.max(options.boot_frames);
-            let pred = options.boot_ready.as_deref().map(|path| compile_boot_ready(&host.lua, &host.engine, path)).transpose()?;
+            let pred = options.boot_ready.as_deref().map(|path| compile_boot_ready(&host.engine, path)).transpose()?;
             let mut ready_hit = false;
             for step_idx in 1..=max_frames {
                 let pres = presentation.snapshot();
@@ -1055,7 +1465,7 @@ impl Play {
                     match &pred {
                         None => break,
                         Some(func) => {
-                            if eval_boot_ready(&host.lua, &host.engine, func)? {
+                            if eval_boot_ready(func)? {
                                 ready_hit = true;
                                 break;
                             }
@@ -2225,54 +2635,112 @@ local Players = game:GetService("Players")
 local lp = Players.LocalPlayer
 local pg = lp and lp:FindFirstChild("PlayerGui")
 local hud = pg and pg:FindFirstChild("BootHud")
-return hud ~= nil and hud:FindFirstChild("ReadyCard") ~= nil
+local counter = hud and hud:FindFirstChild("Counter")
+return hud ~= nil
+    and hud.Enabled == true
+    and counter ~= nil
+    and counter.Text == "frame:5"
+    and Enum.CameraType.Scriptable.Name == "Scriptable"
+    and hud:FindFirstChild("ReadyCard") ~= nil
 "#,
         )
         .unwrap();
 
-        let run_normal = || -> (f64, serde_json::Value) {
-            let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
-            let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
-            args.play = true;
-            let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
-            let _ = host.mount(&args).unwrap();
-            let mut last = serde_json::Value::Null;
-            for _ in 0..5 {
-                last = host.handle(&serde_json::json!({"cmd": "frame", "dt": 1.0 / 60.0, "events": []})).unwrap();
-            }
-            let work = host.engine.state.borrow().sched.work_total();
-            let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
-            assert_ne!(last, serde_json::Value::Null);
-            (work, full["scene"]["nodes"].clone())
-        };
+        let repo_dir = dir.join("repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
 
-        let run_fast = || -> (f64, serde_json::Value, u64) {
-            let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
-            let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
-            args.play = true;
-            let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
-            let _ = host.mount(&args).unwrap();
-            let pred = super::compile_boot_ready(&host.lua, &host.engine, &ready_file).unwrap();
-            let mut stepped = 0u64;
-            for i in 1..=20 {
-                host.step_no_export(1.0 / 60.0, None, None, &[], None).unwrap();
-                stepped = i;
-                if super::eval_boot_ready(&host.lua, &host.engine, &pred).unwrap() {
-                    break;
+        let run_pair = |player_scripts_off: bool| {
+            let configure = |args: &mut crate::engine::cli::Args| {
+                args.play = true;
+                args.engine.repo = Some(repo_dir.to_string_lossy().into_owned());
+                if player_scripts_off {
+                    args.engine.client_profiles.push(r#"{"playerScripts":false}"#.into());
                 }
-            }
-            let captured = host.capture_gui(1).unwrap();
-            assert_ne!(captured.get("unchanged").and_then(serde_json::Value::as_bool), Some(true));
-            let work = host.engine.state.borrow().sched.work_total();
-            let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
-            (work, full["scene"]["nodes"].clone(), stepped)
+            };
+            let run_normal = || -> (f64, serde_json::Value, Vec<u64>) {
+                let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
+                let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
+                configure(&mut args);
+                let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
+                let _ = host.mount(&args).unwrap();
+                let mut last = serde_json::Value::Null;
+                for _ in 0..5 {
+                    last = host.handle(&serde_json::json!({"cmd": "frame", "dt": 1.0 / 60.0, "events": []})).unwrap();
+                }
+                let st = host.engine.state.borrow();
+                let work = st.sched.work_total();
+                let words = st
+                    .sched
+                    .vm_counters
+                    .map(|ptr| unsafe { std::slice::from_raw_parts(ptr as *const u64, std::mem::size_of::<crate::engine::cost::VmCounters>() / 8) }.to_vec())
+                    .unwrap_or_default();
+                drop(st);
+                let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
+                assert_ne!(last, serde_json::Value::Null);
+                (work, full["scene"]["nodes"].clone(), words)
+            };
+
+            let run_fast = || -> (f64, serde_json::Value, u64, Vec<u64>) {
+                let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
+                let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
+                configure(&mut args);
+                let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
+                let _ = host.mount(&args).unwrap();
+                let pred = super::compile_boot_ready(&host.engine, &ready_file).unwrap();
+                let mut stepped = 0u64;
+                for i in 1..=20 {
+                    host.step_no_export(1.0 / 60.0, None, None, &[], None).unwrap();
+                    stepped = i;
+                    if super::eval_boot_ready(&pred).unwrap() {
+                        break;
+                    }
+                }
+                let captured = host.capture_gui(1).unwrap();
+                assert_ne!(captured.get("unchanged").and_then(serde_json::Value::as_bool), Some(true));
+                let st = host.engine.state.borrow();
+                let work = st.sched.work_total();
+                let words = st
+                    .sched
+                    .vm_counters
+                    .map(|ptr| unsafe { std::slice::from_raw_parts(ptr as *const u64, std::mem::size_of::<crate::engine::cost::VmCounters>() / 8) }.to_vec())
+                    .unwrap_or_default();
+                drop(st);
+                let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
+                (work, full["scene"]["nodes"].clone(), stepped, words)
+            };
+
+            let (work_normal, nodes_normal, words_normal) = run_normal();
+            let (work_fast, nodes_fast, stepped, words_fast) = run_fast();
+            assert_eq!(stepped, 5, "boot-ready predicate should stop right at frame 5 (player_scripts_off={player_scripts_off})");
+            assert_eq!(
+                work_normal.to_bits(),
+                work_fast.to_bits(),
+                "step_no_export + isolated boot-ready must not perturb work_total (player_scripts_off={player_scripts_off})"
+            );
+            assert_eq!(
+                words_normal, words_fast,
+                "isolated boot-ready must not perturb any game VM counter (player_scripts_off={player_scripts_off})"
+            );
+            assert_eq!(nodes_normal, nodes_fast, "final GUI scene must be identical");
         };
 
-        let (work_normal, nodes_normal) = run_normal();
-        let (work_fast, nodes_fast, stepped) = run_fast();
-        assert_eq!(stepped, 5, "boot-ready predicate should stop right at frame 5");
-        assert_eq!(work_normal.to_bits(), work_fast.to_bits(), "step_no_export + work-exempt boot-ready must not perturb work_total");
-        assert_eq!(nodes_normal, nodes_fast, "final GUI scene must be identical");
+        // Run both CI-like (no Studio default player scripts, empty repo) and default host mode.
+        run_pair(true);
+        run_pair(false);
+
+        // Verify the isolated predicate rejects mutations while supporting property & Enum reads.
+        let write_file = dir.join("boot-ready-write.luau");
+        std::fs::write(&write_file, r#"game:GetService("Players").Name = "Mutated"; return true"#).unwrap();
+        let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
+        let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
+        args.play = true;
+        args.engine.repo = Some(repo_dir.to_string_lossy().into_owned());
+        args.engine.client_profiles.push(r#"{"playerScripts":false}"#.into());
+        let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
+        let _ = host.mount(&args).unwrap();
+        let bad = super::compile_boot_ready(&host.engine, &write_file).unwrap();
+        let err = super::eval_boot_ready(&bad).unwrap_err().to_string();
+        assert!(err.contains("read-only"), "expected read-only error, got {err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
