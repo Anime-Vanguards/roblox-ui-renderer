@@ -395,6 +395,8 @@ pub struct Play {
     _frozen: FrozenBatchGuard,
     /// Keeps an activated single-file `.rurboot` pack registered for this play session's lifetime
     _boot_pack: Option<engine::boot_pack::ActiveGuard>,
+    /// Reusable typed delta buffer for zero-alloc steady-state bridge handoff to `ror::scene::live::Live`
+    delta_scratch: ror::scene::typed_delta::TypedDeltaFrame,
 }
 
 impl Drop for Play {
@@ -932,7 +934,7 @@ impl Play {
         let mut presentation = ScrollPresentation::default();
         presentation.update(&scene, None);
         let recorder = engine::record::Recorder::install(&host.engine, options.fps);
-        recorder.stream_with(engine::record::StreamOptions { skip_screen_gui: true });
+        recorder.stream_with(engine::record::StreamOptions { skip_screen_gui: typed_delta_active() });
         recorder.sample(&host.engine, 0);
         let mut frames: u32 = 1;
         let scene_assets_ms = ms(t_scene);
@@ -981,7 +983,7 @@ impl Play {
         let mut deferred_gpu = Some(parallel_gpu);
         if wants_fast_boot
             && warm_gpu_during_boot_enabled()
-            && let Some(taken0) = recorder.take()
+            && let Some(taken0) = take_recorder_sample(&recorder)
         {
             let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
             gpu_ready = Some((init.gpu, init.gui, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms));
@@ -992,20 +994,30 @@ impl Play {
             let quality = options.quality;
             warm_world_rx = Some(world_thread.run(move || -> Result<WarmWorld> {
                 let t_warm = Instant::now();
-                let frame0 = ror::scene::live::LiveFrame {
-                    scene: taken0.scene.as_deref(),
-                    parents: &taken0.parents,
-                    refs: &taken0.refs,
-                    playback: &taken0.playback,
-                    camera: &taken0.camera,
-                };
                 let mut live = ror::scene::live::Live::new().without_screen();
                 live.set_aspect(aspect);
-                live.push(frame0)?;
                 let mut warm_live = ror::scene::live::Live::new().without_screen();
                 warm_live.set_aspect(aspect);
+                let warm_ok = match taken0 {
+                    TakenSample::Typed(frame0) => {
+                        let (mut live_delta, mut warm_delta) = convert_typed_delta_pair(frame0);
+                        live.push_typed_reuse(&mut live_delta)?;
+                        warm_live.push_typed_reuse(&mut warm_delta).is_ok()
+                    }
+                    TakenSample::Serialized(taken0) => {
+                        let frame0 = ror::scene::live::LiveFrame {
+                            scene: taken0.scene.as_deref(),
+                            parents: &taken0.parents,
+                            refs: &taken0.refs,
+                            playback: &taken0.playback,
+                            camera: &taken0.camera,
+                        };
+                        live.push(frame0)?;
+                        warm_live.push(frame0).is_ok()
+                    }
+                };
                 let mut warmup_kept = None;
-                if warm_live.push(frame0).is_ok() {
+                if warm_ok {
                     let camera = warm_live.camera();
                     if let Ok(warm_scene) = warm_live.frame() {
                         let kept = ror::render::ClipKept::live();
@@ -1128,6 +1140,7 @@ impl Play {
             warmup_kept,
             _frozen,
             _boot_pack: boot_pack_guard,
+            delta_scratch: ror::scene::typed_delta::TypedDeltaFrame::default(),
         };
         let t_bridge = Instant::now();
         play.push_pending_sample()?;
@@ -1292,7 +1305,7 @@ impl Play {
         self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_reply(reply);
         self.screen_clean = reply.get("unchanged") == Some(&Value::Bool(true));
-        if std::env::var_os("ROR_PROFILE").is_some() {
+        if profile_enabled() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
             let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
             eprintln!("{line}");
@@ -1319,6 +1332,7 @@ impl Play {
         eprintln!("rur play: teleporting to {} (place {})", teleport.place, teleport.place_id);
         let mut carried = std::mem::take(&mut self.carried);
         carried.extend(self.output());
+        self._profile = None;
         let mut next = Play::open(&options, self.gpu.clone()).with_context(|| format!("the teleport to {} (place {})", teleport.place, teleport.place_id))?;
         next.carried = carried;
         *self = next;
@@ -1361,7 +1375,7 @@ impl Play {
         self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_typed(typed);
         self.screen_clean = true;
-        if std::env::var_os("ROR_PROFILE").is_some() {
+        if profile_enabled() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
             let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, typed.frames, self.times.gui, parts.join(", "));
             eprintln!("{line}");
@@ -1424,10 +1438,10 @@ impl Play {
     /// Hands any already-sampled recorder frames to the live scene without sampling a new frame.
     fn push_pending_sample(&mut self) -> Result<()> {
         let started = Instant::now();
-        let taken = self.recorder.take();
+        let taken = take_recorder_sample(&self.recorder);
         let took = ms(started);
         match taken {
-            Some(taken) => self.push_sample(&taken, [0.0, took]),
+            Some(taken) => self.push_sample(taken, [0.0, took]),
             None => Ok(()),
         }
     }
@@ -1435,28 +1449,43 @@ impl Play {
     /// The recorder's sample of the frame just stepped, handed to the live scene.
     fn sample(&mut self) -> Result<()> {
         match self.take_sample() {
-            (Some(taken), spent) => self.push_sample(&taken, spent),
+            (Some(taken), spent) => self.push_sample(taken, spent),
             (None, _) => Ok(()),
         }
     }
 
     /// The recorder's sample of the frame just stepped, taken ([`Play::push_sample`] hands it to the live scene), with
     /// the ms of its sample and of its take.
-    fn take_sample(&mut self) -> (Option<engine::record::Streamed>, [f64; 2]) {
+    fn take_sample(&mut self) -> (Option<TakenSample>, [f64; 2]) {
         let started = Instant::now();
         self.recorder.sample(&self.host.engine, self.frames);
         self.frames += 1;
         let sampled = ms(started);
-        let taken = self.recorder.take();
+        let taken = take_recorder_sample(&self.recorder);
         (taken, [sampled, ms(started) - sampled])
     }
 
     /// A sample taken ([`Play::take_sample`]) handed to the live scene.
-    fn push_sample(&mut self, taken: &engine::record::Streamed, [sampled, took]: [f64; 2]) -> Result<()> {
+    fn push_sample(&mut self, taken: TakenSample, [sampled, took]: [f64; 2]) -> Result<()> {
         let started = Instant::now();
-        let frame = ror::scene::live::LiveFrame { scene: taken.scene.as_deref(), parents: &taken.parents, refs: &taken.refs, playback: &taken.playback, camera: &taken.camera };
-        self.world.as_mut().expect(BACK).live.push(frame)?;
-        if std::env::var_os("ROR_PROFILE").is_some() {
+        let world = self.world.as_mut().expect(BACK);
+        match taken {
+            TakenSample::Typed(frame) => {
+                convert_typed_delta_into(frame, &mut self.delta_scratch);
+                world.live.push_typed_reuse(&mut self.delta_scratch)?;
+            }
+            TakenSample::Serialized(taken) => {
+                let frame = ror::scene::live::LiveFrame {
+                    scene: taken.scene.as_deref(),
+                    parents: &taken.parents,
+                    refs: &taken.refs,
+                    playback: &taken.playback,
+                    camera: &taken.camera,
+                };
+                world.live.push(frame)?;
+            }
+        }
+        if profile_enabled() {
             let pushed = ms(started);
             eprintln!("profile: bridge {:.3} ms: sample {sampled:.3}, take {took:.3}, push {pushed:.3}", sampled + took + pushed);
         }
@@ -1508,7 +1537,7 @@ impl Play {
         // the frame stepped taken in once its draw is done, as Play::step takes it in
         let stepped = stepped.and_then(|(mut reply, spent, taken, sampling)| {
             let started = Instant::now();
-            let pushed = taken.as_ref().map_or(Ok(()), |taken| self.push_sample(taken, sampling));
+            let pushed = taken.map_or(Ok(()), |taken| self.push_sample(taken, sampling));
             self.times.bridge = sampling[0] + sampling[1] + ms(started);
             if !beside {
                 self.take_typed(&mut reply, dt, spent)?;
@@ -1702,6 +1731,168 @@ impl Play {
         let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle);
         gui.draw(&presented)
     }
+}
+
+/// Whether `ROR_PROFILE` logging is active, cached once to avoid per-frame env lookups.
+fn profile_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("ROR_PROFILE").is_some())
+}
+
+/// Whether both sides of the typed delta bridge (`ree` and `ror`) are enabled.
+/// Kill switches: `REE_TYPED_DELTA=0` or `ROR_LIVE_TYPED_DELTA=0` fall back to serialized `.rbxm` + JSON takes.
+fn typed_delta_active() -> bool {
+    engine::record::typed_delta_enabled() && ror::scene::typed_delta::enabled()
+}
+
+/// One frame's recorder sample: typed delta by default, serialized fallback when a kill switch disables it.
+enum TakenSample {
+    Typed(engine::record::LiveDeltaFrame),
+    Serialized(engine::record::Streamed),
+}
+
+/// Takes the pending recorder sample using the active bridge mode.
+fn take_recorder_sample(recorder: &engine::record::Recorder) -> Option<TakenSample> {
+    if typed_delta_active() {
+        recorder.take_typed().map(TakenSample::Typed)
+    } else {
+        recorder.take().map(TakenSample::Serialized)
+    }
+}
+
+/// Converts a `ree` [`engine::record::LiveDeltaFrame`] into a reusable `ror` [`ror::scene::typed_delta::TypedDeltaFrame`],
+/// keeping vector allocations warm across steady-state frames.
+fn convert_typed_delta_into(frame: engine::record::LiveDeltaFrame, dst: &mut ror::scene::typed_delta::TypedDeltaFrame) {
+    use ror::scene::typed_delta as td;
+    dst.frame = frame.frame;
+    dst.time = frame.time;
+    dst.instances.clear();
+    if frame.instances.is_empty() && dst.instances.capacity() > 512 {
+        dst.instances = Vec::new();
+    } else {
+        dst.instances.extend(frame.instances.into_iter().map(|inst| td::TypedDeltaInstance {
+            record_id: inst.record_id,
+            parent_record: inst.parent_record,
+            parent_folder: inst.parent_folder,
+            create_folder: inst.create_folder.map(|f| td::TypedDeltaFolder { class_name: f.class_name, name: f.name }),
+            class_name: inst.class_name,
+            name: inst.name,
+            path: inst.path,
+            properties: inst.properties,
+            inline_refs: inst.inline_refs,
+        }));
+    }
+    dst.file_roots.clear();
+    dst.file_roots.extend(frame.file_roots);
+    dst.refs.clear();
+    dst.refs.extend(frame.refs.into_iter().map(|r| td::TypedDeltaRef {
+        source_record: r.source_record,
+        property: r.property,
+        target_record: r.target_record,
+    }));
+    dst.actions.clear();
+    dst.actions.extend(frame.actions.into_iter().map(|action| match action {
+        engine::record::DeltaAction::Set { at, target, property, value } => td::TypedDeltaAction::Set {
+            at,
+            target: match target {
+                engine::record::DeltaTarget::Record(id) => td::TypedDeltaTarget::Record(id),
+                engine::record::DeltaTarget::Lighting => td::TypedDeltaTarget::Lighting,
+                engine::record::DeltaTarget::Clouds => td::TypedDeltaTarget::Clouds,
+                engine::record::DeltaTarget::StarterGui => td::TypedDeltaTarget::StarterGui,
+            },
+            property,
+            value: match value {
+                engine::record::DeltaValue::Null => td::TypedDeltaValue::Null,
+                engine::record::DeltaValue::Bool(b) => td::TypedDeltaValue::Bool(b),
+                engine::record::DeltaValue::Int(i) => td::TypedDeltaValue::Int(i),
+                engine::record::DeltaValue::Uint(u) => td::TypedDeltaValue::Uint(u),
+                engine::record::DeltaValue::Float(f) => td::TypedDeltaValue::Float(f),
+                engine::record::DeltaValue::String(s) => td::TypedDeltaValue::String(s),
+                engine::record::DeltaValue::Json(v) => td::TypedDeltaValue::Json(v),
+            },
+        },
+        engine::record::DeltaAction::SetRef { at, record_id, property, target_record } => td::TypedDeltaAction::SetRef { at, record_id, property, target_record },
+        engine::record::DeltaAction::Enabled { at, record_id, class, enabled } => td::TypedDeltaAction::Enabled { at, record_id, class, enabled },
+        engine::record::DeltaAction::TimeScale { at, record_id, class, time_scale } => td::TypedDeltaAction::TimeScale { at, record_id, class, time_scale },
+        engine::record::DeltaAction::Emit { at, record_id, class, emit, cframe, part_size } => td::TypedDeltaAction::Emit { at, record_id, class, emit, cframe, part_size },
+        engine::record::DeltaAction::Clear { at, record_id, class } => td::TypedDeltaAction::Clear { at, record_id, class },
+        engine::record::DeltaAction::Parent { at, record_id, parent_record, parent_path } => td::TypedDeltaAction::Parent { at, record_id, parent_record, parent_path },
+        engine::record::DeltaAction::Stage { at, class, shown } => td::TypedDeltaAction::Stage { at, class, shown },
+    }));
+    dst.motion.clear();
+    dst.motion.extend(frame.motion.into_iter().map(|m| td::TypedDeltaMotion {
+        record_id: m.record_id,
+        physics_from: m.physics_from,
+        keys_start: m.keys_start,
+        keys_len: m.keys_len,
+    }));
+    dst.motion_keys.clear();
+    dst.motion_keys.extend(frame.motion_keys.into_iter().map(|k| td::TypedDeltaMotionKey { at: k.at, cframe: k.cframe }));
+    dst.camera.clear();
+    dst.camera.extend(frame.camera.into_iter().map(|c| td::TypedDeltaCameraKey { at: c.at, cframe: c.cframe, fov: c.fov }));
+    dst.frames.clear();
+    dst.frames.extend(frame.frames);
+}
+
+/// Duplicates an `InstanceBuilder` tree (preserving referents, properties, and child order) so
+/// fast-boot GPU warmup can feed Frame 0 into both `live` and `warm_live`.
+fn clone_instance_builder(builder: rbx_dom_weak::InstanceBuilder) -> (rbx_dom_weak::InstanceBuilder, rbx_dom_weak::InstanceBuilder) {
+    fn rebuild(dom: &rbx_dom_weak::WeakDom, referent: rbx_dom_weak::types::Ref) -> rbx_dom_weak::InstanceBuilder {
+        let inst = dom.get_by_ref(referent).expect("inserted builder");
+        let mut out = rbx_dom_weak::InstanceBuilder::new(inst.class)
+            .with_referent(inst.referent())
+            .with_name(inst.name.clone())
+            .with_properties(inst.properties.iter().map(|(&k, v)| (k, v.clone())));
+        for &child in inst.children() {
+            out = out.with_child(rebuild(dom, child));
+        }
+        out
+    }
+    let dom = rbx_dom_weak::WeakDom::new(builder);
+    let root = dom.root_ref();
+    (rebuild(&dom, root), rebuild(&dom, root))
+}
+
+/// Produces two identical `TypedDeltaFrame`s from Frame 0 for fast-boot parallel GPU warmup.
+fn convert_typed_delta_pair(frame: engine::record::LiveDeltaFrame) -> (ror::scene::typed_delta::TypedDeltaFrame, ror::scene::typed_delta::TypedDeltaFrame) {
+    use ror::scene::typed_delta as td;
+    let mut first = td::TypedDeltaFrame::default();
+    convert_typed_delta_into(frame, &mut first);
+    let mut first_roots = Vec::with_capacity(first.file_roots.len());
+    let mut second_roots = Vec::with_capacity(first.file_roots.len());
+    for root in first.file_roots.drain(..) {
+        let (a, b) = clone_instance_builder(root);
+        first_roots.push(a);
+        second_roots.push(b);
+    }
+    first.file_roots = first_roots;
+    let second = td::TypedDeltaFrame {
+        frame: first.frame,
+        time: first.time,
+        instances: first
+            .instances
+            .iter()
+            .map(|inst| td::TypedDeltaInstance {
+                record_id: inst.record_id,
+                parent_record: inst.parent_record,
+                parent_folder: inst.parent_folder,
+                create_folder: inst.create_folder,
+                class_name: inst.class_name.clone(),
+                name: inst.name.clone(),
+                path: inst.path.clone(),
+                properties: inst.properties.clone(),
+                inline_refs: inst.inline_refs.clone(),
+            })
+            .collect(),
+        file_roots: second_roots,
+        refs: first.refs.clone(),
+        actions: first.actions.clone(),
+        motion: first.motion.clone(),
+        motion_keys: first.motion_keys.clone(),
+        camera: first.camera.clone(),
+        frames: first.frames.clone(),
+    };
+    (first, second)
 }
 
 /// The engine's reply to a window's frame: its JSON, or a clean frame's fields ([`Play::step_typed`]).

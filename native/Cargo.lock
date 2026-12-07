@@ -3621,8 +3621,8 @@ dependencies = [
 
 [[package]]
 name = "ror"
-version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
+version = "0.22.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=d717386d3aae068e273e087d3ff4830abbc4d532#d717386d3aae068e273e087d3ff4830abbc4d532"
 dependencies = [
  "anyhow",
  "ash",
@@ -3645,10 +3645,10 @@ dependencies = [
  "rbx_reflection 7.0.0",
  "rbx_reflection_database 3.0.1+roblox-741",
  "rbx_xml 3.0.1",
- "ror-archive 0.21.0",
+ "ror-archive 0.22.0",
  "ror-assets",
  "ror-image",
- "ror-mesh 0.21.0",
+ "ror-mesh 0.22.0",
  "serde",
  "serde_json",
  "wgpu",
@@ -3672,8 +3672,8 @@ dependencies = [
 
 [[package]]
 name = "ror-archive"
-version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
+version = "0.22.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=d717386d3aae068e273e087d3ff4830abbc4d532#d717386d3aae068e273e087d3ff4830abbc4d532"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -3686,8 +3686,8 @@ dependencies = [
 
 [[package]]
 name = "ror-assets"
-version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
+version = "0.22.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=d717386d3aae068e273e087d3ff4830abbc4d532#d717386d3aae068e273e087d3ff4830abbc4d532"
 dependencies = [
  "blake3",
  "flate2",
@@ -3701,8 +3701,8 @@ dependencies = [
 
 [[package]]
 name = "ror-image"
-version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
+version = "0.22.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=d717386d3aae068e273e087d3ff4830abbc4d532#d717386d3aae068e273e087d3ff4830abbc4d532"
 dependencies = [
  "flate2",
  "image",
@@ -3724,8 +3724,8 @@ dependencies = [
 
 [[package]]
 name = "ror-mesh"
-version = "0.21.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=856430ffc28ce1c01b4a166e1942c49f4e0d1d5a#856430ffc28ce1c01b4a166e1942c49f4e0d1d5a"
+version = "0.22.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=d717386d3aae068e273e087d3ff4830abbc4d532#d717386d3aae068e273e087d3ff4830abbc4d532"
 dependencies = [
  "draco-core",
  "lz4_flex 0.13.2",
