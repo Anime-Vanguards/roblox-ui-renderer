@@ -215,8 +215,7 @@ pub fn window_command(play: &mut Play, command: &Value, out: &Path, stats: &Stat
 
 /// `rur play --headless`: the session's commands drive the frames, `1 / --fps` of the engine's clock each.
 pub fn run(options: &Options) -> Result<()> {
-    let gpu = std::sync::Arc::new(ror::render::gpu::Gpu::new()?);
-    let mut play = Play::open(options, gpu)?;
+    let mut play = Play::open_parallel(options)?;
     serve(&mut play, options, None)
 }
 

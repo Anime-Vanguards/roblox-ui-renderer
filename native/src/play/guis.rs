@@ -129,8 +129,17 @@ pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
         if std::env::var("RUR_PLAY_GUI_IMAGE_LIMIT").ok().as_deref() != Some("0") {
             renderer.limit_image_cache(IMAGE_CACHE_LIMIT);
         }
-        let (device, queue) = (Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()));
-        renderer.start_gpu(move || crate::render::gpu::GpuRenderer::new(device, queue), |_| {});
+        let (device, queue, cache, gpu_note) = (Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.clone(), gpu.clone());
+        renderer.start_gpu(
+            move || {
+                let made = crate::render::gpu::GpuRenderer::new_with_cache(device, queue, cache.as_ref());
+                if made.is_ok() && cache.is_some() {
+                    gpu_note.note_pipeline_made();
+                }
+                made
+            },
+            |_| {},
+        );
         for job in taken {
             match job {
                 Job::File(argv, out, offline, texture, answer) => {

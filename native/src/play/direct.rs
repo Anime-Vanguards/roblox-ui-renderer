@@ -235,6 +235,10 @@ impl Running {
         if !self.shown {
             self.shown = true;
             self.window.set_visible(true);
+            if super::boot_timings_enabled() {
+                let since_open_ms = self.started.elapsed().as_secs_f64() * 1000.0;
+                eprintln!("[boot] {{\"phase\":\"window_shown\",\"since_open_ms\":{since_open_ms:.2}}}");
+            }
         }
         let presented = Instant::now();
         // (eframe's order: what the last frame's commands asked, then this frame's commands, after the paint)
@@ -412,8 +416,11 @@ impl Screen {
                 targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview: None,
-            cache: None,
+            cache: gpu.pipeline_cache.as_ref(),
         });
+        if gpu.pipeline_cache.is_some() {
+            gpu.note_pipeline_made();
+        }
         // (egui-wgpu's sampler for a native texture registered with FilterMode::Linear)
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rur play frame"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         Ok(Self { gpu, surface, config, pipeline, layout, sampler, world: Vec::new(), gui: None, egui: None, empty })

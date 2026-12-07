@@ -704,6 +704,43 @@ impl Session {
         result
     }
 
+    /// Advances the simulation by one frame without building or serializing a GUI scene reply.
+    /// Leaves the session marked dirty so the next [`Session::frame`], [`Session::frame_typed`]
+    /// or [`Session::capture`] exports the full accumulated delta from the last exported frame.
+    pub fn step_no_export(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<u32, String> {
+        self.stepper.server = server;
+        let result = self.frame_stepped(lua, dt, cadence, events, presentation);
+        if result.is_err() {
+            profile::cancel();
+        }
+        self.with_clipboard(Json::Null);
+        self.trim_output();
+        match result {
+            Ok((frames, _, _)) => {
+                // Mirror `frame_reply`'s dirty-frame layout and owed-charge settlement without
+                // building or serializing the GUI scene cache until `capture_gui` runs.
+                let reading = self.dirty_reading();
+                if !self.clean("frame", reading) {
+                    self.story.find_layers(&self.engine);
+                    super::layout::update_all(&self.engine);
+                    for root in super::export::drawn_roots(&self.engine, &self.story.roots) {
+                        super::layout::ensure(&self.engine, root);
+                    }
+                    self.dirty.set(false);
+                    self.dirtied_by.set(None);
+                    self.dirty_all.set(false);
+                }
+                Ok(frames)
+            }
+            Err(error) => Err(scheduler::error_message(&error)),
+        }
+    }
+
+    /// Forces the next [`Session::capture`] / [`Session::frame`] to rebuild and emit the accumulated delta.
+    pub fn mark_dirty(&self) {
+        self.dirty.set(true);
+    }
+
     /// A frame's input and steps ([`Session::frame_with`]): the frames stepped, the reply's extra fields and the profile.
     fn frame_stepped(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, events: &[Json], presentation: Option<&Json>) -> LuaResult<(u32, Map<String, Json>, Profile)> {
         let stepped = Instant::now();

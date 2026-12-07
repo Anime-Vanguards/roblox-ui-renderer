@@ -1046,12 +1046,21 @@ impl Host {
     /// [`Host::start`], `setup` called with a loopback pair's server (its VM and engine) once it is linked, before its scripts
     /// start: a play run's request handler goes in there (play/teleport.rs)
     pub fn start_with(args: &Args, setup: Option<&ServerSetup<'_>>) -> Result<Host, String> {
+        Host::start_with_prefetch(args, setup, None)
+    }
+
+    /// [`Host::start_with`], also attaching a module [`super::lua::modules::Prefetch`] handle to the server and client
+    /// engines so cold boot reads and compiles overlap startup across background threads.
+    pub fn start_with_prefetch(args: &Args, setup: Option<&ServerSetup<'_>>, prefetch: Option<std::sync::Arc<super::lua::modules::Prefetch>>) -> Result<Host, String> {
         let _memory = crate::memtrace::scope(crate::memtrace::Tag::Project);
         let started = Instant::now();
         let prepared = prepare(args)?;
         let spec = project_spec(args, &prepared)?;
-        let server = loopback_server(args, &prepared, &spec)?;
+        let server = loopback_server_with_prefetch(args, &prepared, &spec, prefetch.clone())?;
         let engine = story_engine(&prepared, &server)?;
+        if let Some(prefetch) = prefetch {
+            super::lua::modules::use_prefetch(&engine, prefetch);
+        }
         // (a play run's client loads what a client loads, as the server above)
         if args.play && !args.offline {
             super::animation::enable(&engine, super::animation::Loading { directories: Vec::new(), download: true });
@@ -1101,6 +1110,27 @@ impl Host {
         let lua = &self.lua;
         match self.session.as_mut() {
             Some(session) => session.frame_typed(lua, dt, cadence, server, events, presentation),
+            None => Err("no mounted story".into()),
+        }
+    }
+
+    /// Advances the simulation by one frame without exporting a GUI scene reply ([`super::session::Session::step_no_export`]).
+    pub fn step_no_export(&mut self, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<u32, String> {
+        let lua = &self.lua;
+        match self.session.as_mut() {
+            Some(session) => session.step_no_export(lua, dt, cadence, server, events, presentation),
+            None => Err("no mounted story".into()),
+        }
+    }
+
+    /// Exports the accumulated GUI scene delta without advancing the simulation ([`super::session::Session::capture`]).
+    pub fn capture_gui(&mut self, frames: u32) -> Result<Json, String> {
+        let lua = &self.lua;
+        match self.session.as_mut() {
+            Some(session) => {
+                session.mark_dirty();
+                Ok(session.capture(lua, frames))
+            }
             None => Err("no mounted story".into()),
         }
     }
@@ -1552,6 +1582,15 @@ struct Loopback {
 /// engine, with the project mounted as a server run mounts it; none for any other run. `--server-harness` needs a
 /// loopback run, and `--render-client` and the actions' `client` a loopback client (checked before anything boots).
 fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) -> Result<Option<Loopback>, String> {
+    loopback_server_with_prefetch(args, prepared, spec, None)
+}
+
+fn loopback_server_with_prefetch(
+    args: &Args,
+    prepared: &Prepared,
+    spec: &story::ProjectSpec,
+    prefetch: Option<std::sync::Arc<super::lua::modules::Prefetch>>,
+) -> Result<Option<Loopback>, String> {
     check_clients(args, Some(&prepared.options))?;
     if prepared.options.run_context != super::RunContext::Loopback {
         if args.server_harness.is_some() || args.latency.is_some() {
@@ -1574,6 +1613,9 @@ fn loopback_server(args: &Args, prepared: &Prepared, spec: &story::ProjectSpec) 
     // record`'s engines download them)
     let downloads = args.play && !args.offline;
     let server = super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|engine| {
+        if let Some(prefetch) = &prefetch {
+            super::lua::modules::use_prefetch(engine, prefetch.clone());
+        }
         if downloads {
             super::animation::enable(engine, super::animation::Loading { directories: Vec::new(), download: true });
         }

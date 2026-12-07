@@ -18,7 +18,6 @@ use std::{
     collections::VecDeque,
     io::Write,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use anyhow::{Context, Result, bail};
@@ -296,8 +295,7 @@ pub fn replay(options: &Options) -> Result<()> {
     if moment > log.len() {
         bail!("the bundle's moment is frame {moment} and its input log has {} frames", log.len());
     }
-    let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
-    let mut play = Play::open(&replay_options, gpu)?;
+    let mut play = Play::open_parallel(&replay_options)?;
     let started = std::time::Instant::now();
     play_log(&mut play, &log[..moment], |done| {
         if done % 600 == 0 {

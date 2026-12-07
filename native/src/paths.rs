@@ -225,6 +225,9 @@ const PATH_OPTIONS: &[&str] = &[
     "--flags",
     "--replay",
     "--requests",
+    "--boot-ready",
+    "--boot-pack",
+    "--cook-boot-pack",
 ];
 
 /// Whether `value` can follow the path option `option`. Another flag cannot: it would be taken

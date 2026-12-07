@@ -82,6 +82,20 @@ pub struct Options {
     /// The client profile layer the run arrived with by a teleport (its JSON, the last `--client-profile`), which the next
     /// teleport's replaces
     pub arrived: Option<String>,
+    /// `--warm-assets`: pre-populate the asset and module caches across boot frames without opening a window, then exit
+    pub warm_assets: bool,
+    /// `--warm-frames <n>`: frames to step under `--warm-assets` (default 200)
+    pub warm_frames: u64,
+    /// `--boot-frames <n>`: fixed frames (`1 / fps`) stepped without drawing or VSync during `Play::open` before presenting
+    pub boot_frames: u64,
+    /// `--boot-ready <file.luau>`: optional read-only client readiness predicate; fast-boot stops once it returns truthy
+    pub boot_ready: Option<PathBuf>,
+    /// `--boot-max-frames <n>`: upper frame cap for `--boot-ready` fast-boot (default 300)
+    pub boot_max_frames: u64,
+    /// `--boot-pack <file.rurboot>`: single-file memory-mapped project boot pack (`RUR_BOOT_PACK=0` disables)
+    pub boot_pack: Option<PathBuf>,
+    /// `--cook-boot-pack <file.rurboot>`: cook a single-file `.rurboot` pack for this place and exit
+    pub cook_boot_pack: Option<PathBuf>,
 }
 
 /// The engine options a play run takes unless its command line gives them.
@@ -91,7 +105,7 @@ impl Options {
     /// `rur play [<place>] [options]`: `<place>` a Rojo project file, a folder with a `default.project.json`, or a place file
     /// (`.rbxl`, `.rbxlx`), and the engine's options.
     pub fn parse(argv: &[String]) -> Result<Options> {
-        let mut options = Options { fps: 60.0, out: PathBuf::from("play"), vsync: true, ..Default::default() };
+        let mut options = Options { fps: 60.0, out: PathBuf::from("play"), vsync: true, warm_frames: 200, boot_max_frames: 300, ..Default::default() };
         let mut engine: Vec<String> = Vec::new();
         let mut place: Option<String> = None;
         let mut words = argv.iter().peekable();
@@ -114,6 +128,29 @@ impl Options {
                 "--flags" => options.flags = Some(PathBuf::from(value("--flags")?)),
                 "--replay" => options.replay = Some(PathBuf::from(value("--replay")?)),
                 "--requests" => options.requests = Some(PathBuf::from(value("--requests")?)),
+                "--warm-assets" => options.warm_assets = true,
+                "--warm-frames" => {
+                    options.warm_frames = value("--warm-frames")?
+                        .parse()
+                        .ok()
+                        .filter(|frames: &u64| *frames > 0)
+                        .ok_or_else(|| anyhow!("--warm-frames is a positive frame count"))?;
+                }
+                "--boot-frames" => {
+                    options.boot_frames = value("--boot-frames")?
+                        .parse()
+                        .map_err(|_| anyhow!("--boot-frames is a non-negative frame count"))?;
+                }
+                "--boot-ready" => options.boot_ready = Some(PathBuf::from(value("--boot-ready")?)),
+                "--boot-max-frames" => {
+                    options.boot_max_frames = value("--boot-max-frames")?
+                        .parse()
+                        .ok()
+                        .filter(|frames: &u64| *frames > 0)
+                        .ok_or_else(|| anyhow!("--boot-max-frames is a positive frame count"))?;
+                }
+                "--boot-pack" => options.boot_pack = Some(PathBuf::from(value("--boot-pack")?)),
+                "--cook-boot-pack" => options.cook_boot_pack = Some(PathBuf::from(value("--cook-boot-pack")?)),
                 "--snapshot" => {
                     let file = value("--snapshot")?;
                     match teleport::place_snapshot(&file) {
@@ -175,7 +212,7 @@ pub(crate) fn validate_arguments(argv: &[String]) -> Result<(), String> {
 
 /// Whether an engine option takes a value (so a word after it is the value, not the place).
 fn takes_value(option: &str) -> bool {
-    !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session") && option.starts_with("--") && !option.contains('=')
+    !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session" | "--warm-assets") && option.starts_with("--") && !option.contains('=')
 }
 
 /// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts (`ree`,
@@ -348,6 +385,24 @@ pub struct Play {
     teleports: Rc<teleport::Teleports>,
     /// Output of the places the run left by a teleport, not reported yet
     carried: Vec<Value>,
+    /// World frames drawn so far (used to trigger background pipeline-cache saves on frames 1 and 10)
+    drawn_world_frames: u64,
+    /// Background thread saving the Vulkan pipeline cache without stalling render frames
+    pipeline_save: Option<std::thread::JoinHandle<()>>,
+    /// Keeps Frame-0 `MaterialBinding`s alive in `Renderer`'s weak material map across the first draw
+    warmup_kept: Option<ror::render::ClipKept>,
+    /// Keeps `modules::set_batch_frozen(true)` active for this play session's lifetime
+    _frozen: FrozenBatchGuard,
+    /// Keeps an activated single-file `.rurboot` pack registered for this play session's lifetime
+    _boot_pack: Option<engine::boot_pack::ActiveGuard>,
+}
+
+impl Drop for Play {
+    fn drop(&mut self) {
+        if let Some(handle) = self.pipeline_save.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 /// A frame whose deferred queue still held work after the engine's per-flush budget (a chain of scripts' signals that
@@ -492,24 +547,381 @@ fn joined<T>(result: &std::sync::mpsc::Receiver<std::thread::Result<T>>) -> T {
     }
 }
 
+/// Monotonic boot phase logs (`RUR_BOOT_TIMINGS=1`), zero overhead when unset.
+pub(crate) fn boot_timings_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_BOOT_TIMINGS").as_deref() == Ok("1"))
+}
+
+/// Overlaps `Gpu::new` + `Renderer::new` + `GpuRenderer::new` with `Host::start_with` (`RUR_PARALLEL_BOOT=0` disables).
+fn parallel_boot_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_PARALLEL_BOOT").as_deref() != Ok("0"))
+}
+
+/// Avoids blocking Frame 1 waiting for async asset downloads (`RUR_BOOT_NONBLOCKING_ASSETS=0` settles synchronously).
+fn boot_nonblocking_assets_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_BOOT_NONBLOCKING_ASSETS").as_deref() != Ok("0"))
+}
+
+/// Enables `KIND_SOURCE_STAT` stamp-only module loads and cross-side bytecode sharing in `rur play` (`RUR_PLAY_STAT_CACHE=0` disables).
+fn play_stat_cache_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_PLAY_STAT_CACHE").as_deref() != Ok("0"))
+}
+
+/// Overlaps boot module reads and compiles across worker threads in `rur play` (`RUR_PLAY_PREFETCH=0` disables).
+fn play_prefetch_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_PLAY_PREFETCH").as_deref() != Ok("0"))
+}
+
+/// Steps `--boot-frames` / `--boot-ready` silently without drawing intermediate frames (`RUR_FAST_BOOT=0` disables).
+fn fast_boot_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_FAST_BOOT").as_deref() != Ok("0"))
+}
+
+/// Pre-warms `ror::Renderer` (meshes, materials, textures, residency, Vulkan pipelines) from Frame 0 on
+/// `world_thread` in parallel with `fast_boot` (`RUR_WARM_GPU_DURING_BOOT=0` disables).
+fn warm_gpu_during_boot_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_WARM_GPU_DURING_BOOT").as_deref() != Ok("0"))
+}
+
+static PLAY_FROZEN_REFS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Reference-counted guard that keeps `engine::lua::modules::set_batch_frozen(true)` active while a `Play`
+/// session (or `--warm-assets`) runs, restoring `false` when the last guard drops so unit tests stay isolated.
+struct FrozenBatchGuard {
+    active: bool,
+}
+
+impl FrozenBatchGuard {
+    fn acquire() -> Self {
+        if !play_stat_cache_enabled() {
+            return Self { active: false };
+        }
+        if PLAY_FROZEN_REFS.fetch_add(1, std::sync::atomic::Ordering::AcqRel) == 0 {
+            engine::lua::modules::set_batch_frozen(true);
+        }
+        Self { active: true }
+    }
+}
+
+impl Drop for FrozenBatchGuard {
+    fn drop(&mut self) {
+        if self.active && PLAY_FROZEN_REFS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel) == 1 {
+            engine::lua::modules::set_batch_frozen(false);
+        }
+    }
+}
+
+/// Deterministic cache file path storing the `.luau`/`.lua`/`.json` files read during a place's boot.
+fn prefetch_list_path(repo: &Path, engine_args: &[String]) -> PathBuf {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |text: &str| {
+        for &byte in text.as_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    let mut idx = 0;
+    while idx < engine_args.len() {
+        let key = engine_args[idx].as_str();
+        if matches!(key, "--rojo" | "--project" | "--place" | "--snapshot" | "--roots") {
+            feed(key);
+            if let Some(val) = engine_args.get(idx + 1) {
+                feed(val);
+            }
+            idx += 2;
+        } else {
+            idx += 1;
+        }
+    }
+    engine::state_dir(repo).join(format!("play-prefetch-{hash:016x}.txt"))
+}
+
+fn load_prefetch_list(path: &Path) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let files: Vec<String> = text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect();
+    (!files.is_empty()).then_some(files)
+}
+
+fn collect_boot_sources(engine: &Rc<Engine>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut take = |eng: &Engine| {
+        for path in engine::lua::modules::read_files(eng) {
+            if (path.ends_with(".luau") || path.ends_with(".lua") || path.ends_with(".json")) && seen.insert(path.clone()) {
+                out.push(path);
+            }
+        }
+    };
+    if let Some((_, server)) = engine.peer_server() {
+        take(&server);
+    }
+    take(engine);
+    out
+}
+
+fn save_prefetch_list(path: &Path, files: &[String]) {
+    if files.is_empty() {
+        return;
+    }
+    if let Ok(existing) = std::fs::read_to_string(path) {
+        let existing_count = existing.lines().filter(|line| !line.trim().is_empty()).count();
+        if existing_count > files.len() {
+            return;
+        }
+        let body = files.join("\n");
+        if existing == body {
+            return;
+        }
+    }
+    let body = files.join("\n");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&tmp, body.as_bytes()).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::write(path, body.as_bytes());
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Compiles a `--boot-ready` Luau predicate as work-exempt so polling it adds zero work-clock drift.
+fn compile_boot_ready(lua: &mlua::Lua, engine: &Rc<Engine>, path: &Path) -> Result<mlua::Function> {
+    let source = std::fs::read_to_string(path).with_context(|| format!("reading --boot-ready {}", path.display()))?;
+    let environment = engine.lua.borrow().shared.clone().context("the engine's script environment")?;
+    let func = lua
+        .load(&source)
+        .set_name(format!("=rur.play.boot_ready:{}", path.display()))
+        .set_environment(environment)
+        .into_function()
+        .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
+    engine::cost::engine_luau(lua, func).map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))
+}
+
+/// Evaluates a compiled `--boot-ready` predicate without charging the engine's work clock or scheduler.
+fn eval_boot_ready(lua: &mlua::Lua, engine: &Rc<Engine>, pred: &mlua::Function) -> Result<bool> {
+    struct MuteHost<'a>(&'a mlua::Lua);
+    impl Drop for MuteHost<'_> {
+        fn drop(&mut self) {
+            engine::cost::mute_host_nanos(self.0, false);
+        }
+    }
+    let _muted = engine::scheduler::Muted::raise(&engine.state.borrow().sched.muted);
+    engine::cost::mute_host_nanos(lua, true);
+    let _host_guard = MuteHost(lua);
+    let value: mlua::Value = pred.call(()).map_err(|error| anyhow!("--boot-ready: {error}"))?;
+    Ok(!matches!(value, mlua::Value::Nil | mlua::Value::Boolean(false)))
+}
+
+fn watch_runaway_state(engine: &Rc<Engine>, overruns: &mut (u32, usize), halted: &mut Option<String>) {
+    let state = engine.state.borrow();
+    let entries = &state.output.entries;
+    let overran = entries.iter().skip(overruns.1).any(|entry| entry.message.contains(RUNAWAY));
+    *overruns = (if overran { overruns.0 + 1 } else { 0 }, entries.len());
+    if overruns.0 >= RUNAWAY_FRAMES {
+        *halted = Some(format!(
+            "the game's scripts ran away: {RUNAWAY_FRAMES} frames in a row ended with work still queued past the engine's budget (a chain of signals that never ends), so the engine steps no more and the frame stays as it is"
+        ));
+    }
+}
+
+/// Logs elapsed ms from `RUR_LAUNCH_QPC` (set by `rur-launch`) to `main()` entry when `RUR_BOOT_TIMINGS=1`.
+#[cfg(windows)]
+pub fn log_launch_to_main() {
+    if !boot_timings_enabled() {
+        return;
+    }
+    let Ok(raw) = std::env::var("RUR_LAUNCH_QPC") else { return };
+    let Ok(launch_qpc) = raw.trim().parse::<i64>() else { return };
+    unsafe extern "system" {
+        fn QueryPerformanceCounter(counter: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(freq: *mut i64) -> i32;
+    }
+    let mut now = 0i64;
+    let mut freq = 1i64;
+    // SAFETY: valid out-pointers to stack locals; Win32 QPC always succeeds on XP+.
+    unsafe {
+        QueryPerformanceCounter(&mut now);
+        QueryPerformanceFrequency(&mut freq);
+    }
+    let elapsed_ms = ((now - launch_qpc) as f64) * 1000.0 / (freq.max(1) as f64);
+    eprintln!("[boot] {{\"phase\":\"launcher_to_main\",\"ms\":{elapsed_ms:.3}}}");
+}
+
+#[cfg(not(windows))]
+pub fn log_launch_to_main() {}
+
+/// Configures `ror`'s state directory beside `repo`'s cache before `Gpu::new()` so Vulkan's
+/// `gpu.json` and `pipelines/` lookup see the right directory from the start.
+fn configure_ror_state_dir(repo: &Path) {
+    if std::env::var_os("ROR_STATE_DIR").is_none() {
+        ror::output::set_state_dir(engine::state_dir(repo).join("ror"));
+    }
+}
+
+enum GpuBoot {
+    Existing(Arc<ror::render::gpu::Gpu>),
+    Create,
+}
+
+struct GpuInit {
+    gpu: Arc<ror::render::gpu::Gpu>,
+    renderer: ror::render::Renderer,
+    gui: GpuRenderer,
+    gpu_new_ms: f64,
+    renderer_new_ms: f64,
+    gui_renderer_new_ms: f64,
+    gpu_join_wait_ms: f64,
+}
+
+struct WarmWorld {
+    live: ror::scene::live::Live,
+    renderer: ror::render::Renderer,
+    warmup_kept: Option<ror::render::ClipKept>,
+    warm_gpu_ms: f64,
+}
+
+/// Resolves the project directory for `--boot-pack` activation (`--project <dir>` or the parent of `--rojo <file>`).
+fn boot_pack_project_root(engine_args: &[String]) -> Option<PathBuf> {
+    engine_args
+        .windows(2)
+        .find(|pair| pair[0] == "--project")
+        .map(|pair| PathBuf::from(&pair[1]))
+        .or_else(|| engine_args.windows(2).find(|pair| pair[0] == "--rojo").and_then(|pair| Path::new(&pair[1]).parent().map(Path::to_path_buf)))
+}
+
+fn activate_boot_pack(options: &Options, boot_t: bool) -> Option<engine::boot_pack::ActiveGuard> {
+    let pack_path = options.boot_pack.as_deref()?;
+    let project_root = boot_pack_project_root(&options.engine)?;
+    match engine::boot_pack::activate(pack_path, &project_root) {
+        Ok((guard, stats)) => {
+            if boot_t {
+                eprintln!(
+                    "[boot] {{\"phase\":\"boot_pack\",\"open_ms\":{:.2},\"dirs\":{},\"luau\":{},\"bjson\":{},\"raw\":{},\"engine\":{},\"bytes\":{},\"mapped\":{}}}",
+                    stats.open_ms, stats.dirs, stats.luau, stats.bjson, stats.raw, stats.engine_chunks, stats.file_bytes, stats.mapped
+                );
+            }
+            Some(guard)
+        }
+        Err(reason) => {
+            if boot_t || !engine::boot_pack::disabled() {
+                eprintln!("rur play: boot pack skipped ({reason}), reading loose files");
+            }
+            None
+        }
+    }
+}
+
 impl Play {
+    /// Opens `options`' place, creating the GPU device in parallel with engine boot unless
+    /// `RUR_PARALLEL_BOOT=0`.
+    pub fn open_parallel(options: &Options) -> Result<Play> {
+        Self::open_inner(options, GpuBoot::Create)
+    }
+
     /// Opens `options`' place on `gpu` (the device the window draws on too): the engine starts, the server's scripts start,
     /// the player joins and the client's scripts start; the world's first frame is sampled.
     pub fn open(options: &Options, gpu: Arc<ror::render::gpu::Gpu>) -> Result<Play> {
+        Self::open_inner(options, GpuBoot::Existing(gpu))
+    }
+
+    fn open_inner(options: &Options, gpu_boot: GpuBoot) -> Result<Play> {
+        let boot_t = boot_timings_enabled();
+        let t_open = Instant::now();
+        let _frozen = FrozenBatchGuard::acquire();
+        let boot_pack_guard = activate_boot_pack(options, boot_t);
+        let stamp_loads_before = engine::lua::modules::stamp_loads();
+        let t_parse = Instant::now();
         let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
         args.play = true;
+        let parse_args_ms = ms(t_parse);
         let (width, height) = args.engine.viewport.context("a viewport")?;
         let scale = args.engine.scale.unwrap_or(1.0);
+        let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
+        // Set ror's state dir BEFORE Gpu::new() so gpu.json and pipeline cache lookup hit the right dir.
+        configure_ror_state_dir(&repo);
+
+        let prefetch_path = prefetch_list_path(&repo, &options.engine);
+        let (prefetch, prefetch_files) = if play_prefetch_enabled() && boot_pack_guard.is_none() {
+            match load_prefetch_list(&prefetch_path) {
+                Some(paths) => {
+                    let count = paths.len();
+                    (Some(engine::lua::modules::Prefetch::start_in(&repo, paths)), count)
+                }
+                None => (None, 0),
+            }
+        } else {
+            (None, 0)
+        };
+
+        let parallel_gpu = match gpu_boot {
+            GpuBoot::Create if parallel_boot_enabled() => {
+                let repo_bg = repo.clone();
+                let offline_bg = args.offline;
+                let handle = std::thread::Builder::new().name("rur-gpu-init".into()).spawn(move || -> Result<GpuInit> {
+                    let t_gpu = Instant::now();
+                    let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
+                    let gpu_new_ms = ms(t_gpu);
+                    if boot_timings_enabled() {
+                        let cache_present = gpu.pipeline_cache.is_some();
+                        eprintln!(
+                            "[boot] {{\"phase\":\"gpu_new\",\"ms\":{gpu_new_ms:.2},\"adapter\":{},\"pipeline_cache\":{cache_present}}}",
+                            serde_json::to_string(&gpu.adapter_info.name).unwrap_or_else(|_| "\"?\"".into())
+                        );
+                    }
+                    let t_ren = Instant::now();
+                    guis::install(&repo_bg, gpu.clone());
+                    let ror_assets = ror::ror_assets::Assets::new(ror::output::asset_config(ror::output::state_dir(), offline_bg));
+                    let renderer = ror::render::Renderer::new(gpu.clone(), ror_assets)?;
+                    let renderer_new_ms = ms(t_ren);
+                    let t_gui = Instant::now();
+                    let gui = GpuRenderer::new_with_cache(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.as_ref())?;
+                    if gpu.pipeline_cache.is_some() {
+                        gpu.note_pipeline_made();
+                    }
+                    let gui_renderer_new_ms = ms(t_gui);
+                    Ok(GpuInit { gpu, renderer, gui, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms: 0.0 })
+                })?;
+                Ok(handle)
+            }
+            GpuBoot::Create => {
+                let t_gpu = Instant::now();
+                let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
+                let gpu_ms = ms(t_gpu);
+                if boot_t {
+                    let cache_present = gpu.pipeline_cache.is_some();
+                    eprintln!(
+                        "[boot] {{\"phase\":\"gpu_new\",\"ms\":{gpu_ms:.2},\"adapter\":{},\"pipeline_cache\":{cache_present}}}",
+                        serde_json::to_string(&gpu.adapter_info.name).unwrap_or_else(|_| "\"?\"".into())
+                    );
+                }
+                Err(gpu)
+            }
+            GpuBoot::Existing(gpu) => Err(gpu),
+        };
+
         eprintln!("rur play: starting the place (its server, the player's join, its client)");
         let started = Instant::now();
         let profile = crate::luau_profile::begin();
         // (the server's request handler goes in before its scripts start: the launcher's --requests, then the teleports)
         let teleports = teleport::Teleports::new(options);
         let install: &engine::cli::ServerSetup = &|lua, server| teleports.install(lua, server);
-        let mut host = engine::cli::Host::start_with(&args, Some(install)).map_err(anyhow::Error::msg)?;
+        let t_host = Instant::now();
+        let mut host = engine::cli::Host::start_with_prefetch(&args, Some(install), prefetch).map_err(anyhow::Error::msg)?;
+        let host_start_ms = ms(t_host);
         crate::luau_profile::install(&host.lua);
+        let t_mount = Instant::now();
         let ready = host.mount(&args).map_err(anyhow::Error::msg)?;
-        let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
+        let host_mount_ms = ms(t_mount);
+        let t_scene = Instant::now();
         let mut assets = AssetStore::new(repo.clone(), args.offline);
         let mut scene = SceneStore::default();
         scene.apply(&ready).map_err(anyhow::Error::msg)?;
@@ -517,30 +929,179 @@ impl Play {
             assets.request_fonts(diagnostics);
         }
         assets.begin_scene(&scene);
+        let mut presentation = ScrollPresentation::default();
+        presentation.update(&scene, None);
         let recorder = engine::record::Recorder::install(&host.engine, options.fps);
-        recorder.stream();
-        // ror's caches (its GUIs, pipelines, textures) beside rur's: the content store all builds share holds the assets
-        if std::env::var_os("ROR_STATE_DIR").is_none() {
-            ror::output::set_state_dir(engine::state_dir(&repo).join("ror"));
+        recorder.stream_with(engine::record::StreamOptions { skip_screen_gui: true });
+        recorder.sample(&host.engine, 0);
+        let mut frames: u32 = 1;
+        let scene_assets_ms = ms(t_scene);
+
+        let mut log: Vec<LoggedFrame> = Vec::new();
+        let mut halted: Option<String> = None;
+        let mut overruns: (u32, usize) = (0, 0);
+        let mut fast_boot_ms = 0.0;
+        let mut fast_boot_frames: u64 = 0;
+
+        let wants_fast_boot = fast_boot_enabled() && options.replay.is_none() && (options.boot_frames > 0 || options.boot_ready.is_some());
+        let world_thread = Worker::new("ror world")?;
+        let gui_thread = Worker::new("rur GUI")?;
+
+        let join_gpu = |parallel_gpu: Result<std::thread::JoinHandle<Result<GpuInit>>, Arc<ror::render::gpu::Gpu>>| -> Result<GpuInit> {
+            let t_gpu_join = Instant::now();
+            let mut init = match parallel_gpu {
+                Ok(handle) => match handle.join() {
+                    Ok(res) => res?,
+                    Err(panic) => std::panic::resume_unwind(panic),
+                },
+                Err(gpu) => {
+                    let t_ren = Instant::now();
+                    guis::install(&repo, gpu.clone());
+                    let ror_assets = ror::ror_assets::Assets::new(ror::output::asset_config(ror::output::state_dir(), args.offline));
+                    let renderer = ror::render::Renderer::new(gpu.clone(), ror_assets)?;
+                    let renderer_new_ms = ms(t_ren);
+                    let t_gui = Instant::now();
+                    let gui = GpuRenderer::new_with_cache(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.as_ref())?;
+                    if gpu.pipeline_cache.is_some() {
+                        gpu.note_pipeline_made();
+                    }
+                    let gui_renderer_new_ms = ms(t_gui);
+                    GpuInit { gpu, renderer, gui, gpu_new_ms: 0.0, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms: 0.0 }
+                }
+            };
+            init.gpu_join_wait_ms = ms(t_gpu_join);
+            Ok(init)
+        };
+
+        // When fast-booting, hand Frame 0 (static place geometry) to `world_thread` right away so
+        // mesh/material/texture decode, residency, and Vulkan pipeline compilation overlap `fast_boot`
+        // while keeping `live` and `kept` untouched for bit-exact parity at `N_boot`.
+        let mut gpu_ready: Option<(Arc<ror::render::gpu::Gpu>, GpuRenderer, f64, f64, f64, f64)> = None;
+        let mut warm_world_rx = None;
+        let mut deferred_gpu = Some(parallel_gpu);
+        if wants_fast_boot
+            && warm_gpu_during_boot_enabled()
+            && let Some(taken0) = recorder.take()
+        {
+            let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
+            gpu_ready = Some((init.gpu, init.gui, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms));
+            let renderer = init.renderer;
+            let aspect = (width / height) as f32;
+            let px_w = (width * scale).round() as u32;
+            let px_h = (height * scale).round() as u32;
+            let quality = options.quality;
+            warm_world_rx = Some(world_thread.run(move || -> Result<WarmWorld> {
+                let t_warm = Instant::now();
+                let frame0 = ror::scene::live::LiveFrame {
+                    scene: taken0.scene.as_deref(),
+                    parents: &taken0.parents,
+                    refs: &taken0.refs,
+                    playback: &taken0.playback,
+                    camera: &taken0.camera,
+                };
+                let mut live = ror::scene::live::Live::new().without_screen();
+                live.set_aspect(aspect);
+                live.push(frame0)?;
+                let mut warm_live = ror::scene::live::Live::new().without_screen();
+                warm_live.set_aspect(aspect);
+                let mut warmup_kept = None;
+                if warm_live.push(frame0).is_ok() {
+                    let camera = warm_live.camera();
+                    if let Ok(warm_scene) = warm_live.frame() {
+                        let kept = ror::render::ClipKept::live();
+                        let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
+                        if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &kept) {
+                            if let Some(tex) = imgs.pop().and_then(|img| img.texture) {
+                                renderer.give_back(tex);
+                            }
+                            warmup_kept = Some(kept);
+                        }
+                    }
+                }
+                Ok(WarmWorld { live, renderer, warmup_kept, warm_gpu_ms: ms(t_warm) })
+            }));
         }
-        guis::install(&repo, gpu.clone());
-        let ror_assets = ror::ror_assets::Assets::new(ror::output::asset_config(ror::output::state_dir(), args.offline));
-        let renderer = ror::render::Renderer::new(gpu.clone(), ror_assets)?;
-        let gui = GpuRenderer::new(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()))?;
-        // (the ScreenGuis are rur's to draw: the live scene leaves them out)
-        let mut live = ror::scene::live::Live::new().without_screen();
-        live.set_aspect((width / height) as f32);
+
+        if wants_fast_boot {
+            let t_fast = Instant::now();
+            let dt = 1.0 / options.fps;
+            let max_frames = options.boot_max_frames.max(options.boot_frames);
+            let pred = options.boot_ready.as_deref().map(|path| compile_boot_ready(&host.lua, &host.engine, path)).transpose()?;
+            let mut ready_hit = false;
+            for step_idx in 1..=max_frames {
+                let pres = presentation.snapshot();
+                host.step_no_export(dt, None, None, &[], Some(&pres)).map_err(anyhow::Error::msg)?;
+                log.push(LoggedFrame { dt, display: false, server: None, events: Vec::new(), evals: Vec::new(), drawn: false });
+                recorder.sample(&host.engine, frames);
+                frames += 1;
+                fast_boot_frames = step_idx;
+                watch_runaway_state(&host.engine, &mut overruns, &mut halted);
+                if halted.is_some() || teleports.ready().is_some() {
+                    break;
+                }
+                if step_idx >= options.boot_frames {
+                    match &pred {
+                        None => break,
+                        Some(func) => {
+                            if eval_boot_ready(&host.lua, &host.engine, func)? {
+                                ready_hit = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let t_gui_cap = Instant::now();
+            if fast_boot_frames > 0 {
+                let mut reply = host.capture_gui(1).map_err(anyhow::Error::msg)?;
+                if reply.get("type").and_then(Value::as_str) == Some("error") {
+                    bail!("{}", reply["message"].as_str().unwrap_or("fast boot capture failed"));
+                }
+                scene.apply_owned(&mut reply).map_err(anyhow::Error::msg)?;
+                presentation.update(&scene, reply.get("presentation"));
+                assets.request_missing(&scene);
+                assets.poll();
+            }
+            let gui_capture_ms = ms(t_gui_cap);
+            fast_boot_ms = ms(t_fast);
+            if boot_t {
+                let stamp_loads = engine::lua::modules::stamp_loads().saturating_sub(stamp_loads_before);
+                eprintln!(
+                    "[boot] {{\"phase\":\"fast_boot\",\"frames\":{fast_boot_frames},\"ms\":{fast_boot_ms:.2},\"gui_capture_ms\":{gui_capture_ms:.2},\"ready_hit\":{ready_hit},\"stamp_loads\":{stamp_loads}}}"
+                );
+            }
+        }
+
+        if play_prefetch_enabled() && boot_pack_guard.is_none() {
+            let boot_sources = collect_boot_sources(&host.engine);
+            save_prefetch_list(&prefetch_path, &boot_sources);
+        }
+
+        let (gpu, live, renderer, gui, warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms, warm_gpu_ms) = if let Some(rx) = warm_world_rx {
+            let t_warm_join = Instant::now();
+            let warm = joined(&rx)?;
+            let warm_wait = ms(t_warm_join);
+            let (gpu, gui, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms) = gpu_ready.expect("gpu ready");
+            (gpu, warm.live, warm.renderer, gui, warm.warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms + warm_wait, warm.warm_gpu_ms)
+        } else {
+            let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
+            // (the ScreenGuis are rur's to draw: the live scene leaves them out)
+            let mut live = ror::scene::live::Live::new().without_screen();
+            live.set_aspect((width / height) as f32);
+            (init.gpu, live, init.renderer, init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
+        };
+
         let mut play = Play {
             host,
             recorder,
-            frames: 0,
+            frames,
             world: Some(WorldDraw { live, renderer, kept: ror::render::ClipKept::live(), texture: None }),
             gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui, last: None }),
-            world_thread: Worker::new("ror world")?,
-            gui_thread: Worker::new("rur GUI")?,
+            world_thread,
+            gui_thread,
             gpu,
             scene,
-            presentation: ScrollPresentation::default(),
+            presentation,
             pending: Vec::new(),
             viewport: [width, height],
             scale,
@@ -549,7 +1110,7 @@ impl Play {
             detail: FrameDetail::default(),
             screen_clean: false,
             gui_kept: false,
-            log: Vec::new(),
+            log,
             server_time: None,
             replayed_server: None,
             evals: Vec::new(),
@@ -558,15 +1119,67 @@ impl Play {
             reported: 0,
             recording: None,
             _profile: profile,
-            halted: None,
-            overruns: (0, 0),
+            halted,
+            overruns,
             teleports,
             carried: Vec::new(),
+            drawn_world_frames: 0,
+            pipeline_save: None,
+            warmup_kept,
+            _frozen,
+            _boot_pack: boot_pack_guard,
         };
-        play.presentation.update(&play.scene, None);
-        play.sample()?;
+        let t_bridge = Instant::now();
+        play.push_pending_sample()?;
+        let initial_bridge_ms = ms(t_bridge);
+        if boot_t {
+            let stamp_loads = engine::lua::modules::stamp_loads().saturating_sub(stamp_loads_before);
+            eprintln!(
+                "[boot] {{\"phase\":\"play_open\",\"total_ms\":{:.2},\"parse_args_ms\":{:.2},\"host_start_ms\":{:.2},\"host_mount_ms\":{:.2},\"scene_assets_ms\":{:.2},\"fast_boot_ms\":{:.2},\"fast_boot_frames\":{},\"gpu_new_ms\":{:.2},\"renderer_new_ms\":{:.2},\"gui_renderer_new_ms\":{:.2},\"gpu_join_wait_ms\":{:.2},\"warm_gpu_ms\":{:.2},\"initial_bridge_ms\":{:.2},\"prefetch_files\":{},\"stamp_loads\":{}}}",
+                ms(t_open),
+                parse_args_ms,
+                host_start_ms,
+                host_mount_ms,
+                scene_assets_ms,
+                fast_boot_ms,
+                fast_boot_frames,
+                gpu_new_ms,
+                renderer_new_ms,
+                gui_renderer_new_ms,
+                gpu_join_wait_ms,
+                warm_gpu_ms,
+                initial_bridge_ms,
+                prefetch_files,
+                stamp_loads,
+            );
+        }
         eprintln!("rur play: the place started in {:.1} s", started.elapsed().as_secs_f64());
         Ok(play)
+    }
+
+    /// Triggers an asynchronous pipeline-cache save right after Frame 1 and Frame 10 (after
+    /// background GUI shader variants finish), never blocking the render thread.
+    fn note_world_drawn(&mut self) {
+        self.drawn_world_frames += 1;
+        if self.drawn_world_frames == 1 {
+            self.warmup_kept = None;
+        }
+        if self.drawn_world_frames == 1 || self.drawn_world_frames == 10 {
+            if let Some(prev) = self.pipeline_save.take() {
+                if prev.is_finished() {
+                    let _ = prev.join();
+                } else {
+                    self.pipeline_save = Some(prev);
+                    return;
+                }
+            }
+            let gpu = self.gpu.clone();
+            if let Ok(handle) = std::thread::Builder::new().name("rur-pipeline-save".into()).spawn(move || {
+                let _ = gpu.save_pipeline_cache();
+            }) {
+                self.pipeline_save = Some(handle);
+            }
+        }
     }
 
     /// The GPU device everything is drawn on.
@@ -805,14 +1418,17 @@ impl Play {
 
     /// Stops the engine once its deferred queue overran [`RUNAWAY_FRAMES`] frames in a row.
     fn watch_runaway(&mut self) {
-        let state = self.host.engine.state.borrow();
-        let entries = &state.output.entries;
-        let overran = entries.iter().skip(self.overruns.1).any(|entry| entry.message.contains(RUNAWAY));
-        self.overruns = (if overran { self.overruns.0 + 1 } else { 0 }, entries.len());
-        if self.overruns.0 >= RUNAWAY_FRAMES {
-            self.halted = Some(format!(
-                "the game's scripts ran away: {RUNAWAY_FRAMES} frames in a row ended with work still queued past the engine's budget (a chain of signals that never ends), so the engine steps no more and the frame stays as it is"
-            ));
+        watch_runaway_state(&self.host.engine, &mut self.overruns, &mut self.halted);
+    }
+
+    /// Hands any already-sampled recorder frames to the live scene without sampling a new frame.
+    fn push_pending_sample(&mut self) -> Result<()> {
+        let started = Instant::now();
+        let taken = self.recorder.take();
+        let took = ms(started);
+        match taken {
+            Some(taken) => self.push_sample(&taken, [0.0, took]),
+            None => Ok(()),
         }
     }
 
@@ -929,7 +1545,8 @@ impl Play {
             (world, drawn)
         });
         let mut gui = self.gui.take().expect(BACK);
-        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, false);
+        let settle_boot = self.drawn_world_frames == 0 && !boot_nonblocking_assets_enabled();
+        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle_boot);
         // (a GUI with nothing to draw anew shows its last frame: no draw on its thread)
         let gui_drawn = match gui.unchanged(&presented) {
             Some(frame) => {
@@ -948,6 +1565,7 @@ impl Play {
         let waiting = Instant::now();
         let (world, (drawn, live, draw)) = joined(&world_drawn);
         self.world = Some(world);
+        self.note_world_drawn();
         self.times.ror = ms(waiting);
         let waiting = Instant::now();
         self.gui_kept = gui_drawn.is_err();
@@ -961,6 +1579,13 @@ impl Play {
         };
         self.times.rur = preparing + ms(waiting);
         (self.times.live, self.times.draw, self.times.gui_drawn) = (live, draw, gui_drawn);
+        if boot_timings_enabled() && self.drawn_world_frames == 1 {
+            eprintln!(
+                "[boot] {{\"phase\":\"first_frame\",\"ror_live_ms\":{live:.2},\"ror_draw_ms\":{draw:.2},\"rur_gui_ms\":{gui_drawn:.2},\"ror_wait_ms\":{:.2},\"rur_wait_ms\":{:.2}}}",
+                self.times.ror,
+                self.times.rur,
+            );
+        }
         (value, drawn.and(frame))
     }
 
@@ -980,6 +1605,7 @@ impl Play {
         let world = self.world.as_mut().expect(BACK);
         let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
         let world = images.pop().context("ror drew no image")?;
+        self.note_world_drawn();
         self.times.ror = ms(started);
         let started = Instant::now();
         self.draw_gui(true)?;
@@ -1022,6 +1648,7 @@ impl Play {
         let world = self.world.as_mut().expect(BACK);
         let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
         let world = images.pop().context("ror drew no image")?;
+        self.note_world_drawn();
         Ok((world.width, world.height, world.rgba))
     }
 
@@ -1142,9 +1769,104 @@ fn eval_on(lua: &mlua::Lua, engine: &Rc<Engine>, source: &str) -> Result<Value> 
     }
 }
 
+/// Pre-populates `repo/.cache` (module bytecode, animations, sounds, model bundles, fonts, GUI images)
+/// across boot frames without opening a window or initializing a GPU, for `Update.ps1` / CI warming.
+fn warm_assets(options: &Options) -> Result<()> {
+    let started = Instant::now();
+    let _frozen = FrozenBatchGuard::acquire();
+    let _boot_pack = activate_boot_pack(options, boot_timings_enabled());
+    let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
+    args.play = true;
+    let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
+    configure_ror_state_dir(&repo);
+    let prefetch_path = prefetch_list_path(&repo, &options.engine);
+    let prefetch = if play_prefetch_enabled() && _boot_pack.is_none() {
+        load_prefetch_list(&prefetch_path).map(|paths| engine::lua::modules::Prefetch::start_in(&repo, paths))
+    } else {
+        None
+    };
+    let teleports = teleport::Teleports::new(options);
+    let install: &engine::cli::ServerSetup = &|lua, server| teleports.install(lua, server);
+    let mut host = engine::cli::Host::start_with_prefetch(&args, Some(install), prefetch).map_err(anyhow::Error::msg)?;
+    let ready = host.mount(&args).map_err(anyhow::Error::msg)?;
+    let mut assets = AssetStore::new(repo, args.offline);
+    let mut scene = SceneStore::default();
+    scene.apply(&ready).map_err(anyhow::Error::msg)?;
+    if let Some(diagnostics) = ready.get("diagnostics") {
+        assets.request_fonts(diagnostics);
+    }
+    assets.begin_scene(&scene);
+    let mut presentation = ScrollPresentation::default();
+    presentation.update(&scene, None);
+    let dt = 1.0 / options.fps;
+    for step_idx in 1..=options.warm_frames {
+        let pres = presentation.snapshot();
+        host.step_no_export(dt, None, None, &[], Some(&pres)).map_err(anyhow::Error::msg)?;
+        if step_idx % 30 == 0 || step_idx == options.warm_frames {
+            let mut reply = host.capture_gui(1).map_err(anyhow::Error::msg)?;
+            if reply.get("unchanged").and_then(Value::as_bool) != Some(true) {
+                scene.apply_owned(&mut reply).map_err(anyhow::Error::msg)?;
+                assets.request_missing(&scene);
+            }
+            presentation.update(&scene, reply.get("presentation"));
+            assets.poll();
+        }
+    }
+    if play_prefetch_enabled() {
+        let boot_sources = collect_boot_sources(&host.engine);
+        save_prefetch_list(&prefetch_path, &boot_sources);
+    }
+    assets.request_missing(&scene);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while assets.pending_count() > 0 && Instant::now() < deadline {
+        assets.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    eprintln!("rur play: warmed assets across {} frames in {:.2} s", options.warm_frames, started.elapsed().as_secs_f64());
+    Ok(())
+}
+
+/// Cooks a single-file `.rurboot` pack for this place's project tree and exits without opening a window.
+fn cook_boot_pack(options: &Options) -> Result<()> {
+    let out_path = options.cook_boot_pack.clone().context("--cook-boot-pack needs a path")?;
+    let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
+    args.play = true;
+    let prepared = engine::cli::prepare(&args).map_err(anyhow::Error::msg)?;
+    let project_root = prepared
+        .options
+        .project
+        .clone()
+        .or_else(|| args.project.as_ref().map(PathBuf::from))
+        .or_else(|| prepared.roots.first().and_then(|root| Path::new(root).parent().map(Path::to_path_buf)))
+        .context("--cook-boot-pack requires a project directory (--project)")?;
+    let repo = args.repo.as_ref().map(PathBuf::from).or_else(|| Some(engine::default_repo()));
+    let stats = engine::boot_pack::cook(&engine::boot_pack::CookOptions {
+        project_root,
+        roots: prepared.roots,
+        repo,
+        out_path: out_path.clone(),
+    })
+    .map_err(anyhow::Error::msg)?;
+    eprintln!(
+        "rur play: cooked boot pack {} ({} dirs, {} luau [{} cached], {} bjson [{} cached], {} raw, {} engine, {:.1} MiB in {:.0} ms)",
+        out_path.display(),
+        stats.dirs,
+        stats.luau,
+        stats.luau_from_store,
+        stats.bjson,
+        stats.bjson_from_store,
+        stats.raw,
+        stats.engine_chunks,
+        stats.total_bytes as f64 / 1048576.0,
+        stats.elapsed_ms,
+    );
+    Ok(())
+}
+
 /// `rur-native play [<place>] [options]` (docs/play.md): the window, or with `--headless` a session on stdin and stdout;
 /// returns the exit code.
 pub fn cli(argv: &[String]) -> i32 {
+    log_launch_to_main();
     let mut options = match Options::parse(argv) {
         Ok(options) => options,
         Err(error) => {
@@ -1152,8 +1874,15 @@ pub fn cli(argv: &[String]) -> i32 {
             return 2;
         }
     };
+    if play_stat_cache_enabled() {
+        engine::lua::modules::share_compiled_modules();
+    }
     let result = if options.replay.is_some() {
         flag::replay(&options)
+    } else if options.cook_boot_pack.is_some() {
+        cook_boot_pack(&options)
+    } else if options.warm_assets {
+        warm_assets(&options)
     } else if options.headless {
         options.session = true;
         stdio::run(&options)
@@ -1237,5 +1966,130 @@ mod tests {
         let error = super::validate_arguments(&[String::new()]).unwrap_err();
         assert!(error.starts_with("rur play: "), "{error}");
         assert!(super::validate_arguments(&["game.project.json".to_string(), "--device".to_string(), "touch".to_string()]).is_ok());
+    }
+
+    #[test]
+    fn warm_assets_options_parse_cleanly() {
+        let options = parse(&["game.project.json", "--warm-assets", "--warm-frames", "120"]).unwrap();
+        assert!(options.warm_assets);
+        assert_eq!(options.warm_frames, 120);
+        assert!(parse(&["game.project.json", "--warm-frames", "0"]).is_err());
+    }
+
+    #[test]
+    fn boot_options_parse_cleanly() {
+        let options = parse(&["game.project.json", "--boot-frames", "184", "--boot-ready", "ready.luau", "--boot-max-frames", "400"]).unwrap();
+        assert_eq!(options.boot_frames, 184);
+        assert_eq!(options.boot_ready.as_deref(), Some(std::path::Path::new("ready.luau")));
+        assert_eq!(options.boot_max_frames, 400);
+        let zero = parse(&["game.project.json", "--boot-frames", "0"]).unwrap();
+        assert_eq!(zero.boot_frames, 0);
+        assert!(parse(&["game.project.json", "--boot-max-frames", "0"]).is_err());
+    }
+
+    #[test]
+    fn fast_boot_step_no_export_and_ready_predicate_preserve_work_clock_and_scene() {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let dir = std::env::temp_dir().join(format!("rur-fast-boot-test-{}-{nanos}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let client_dir = dir.join("src").join("StarterPlayer").join("StarterPlayerScripts");
+        std::fs::create_dir_all(&client_dir).unwrap();
+        std::fs::write(
+            dir.join("default.project.json"),
+            r#"{"name":"FastBootTest","tree":{"$className":"DataModel","StarterPlayer":{"$className":"StarterPlayer","StarterPlayerScripts":{"$className":"StarterPlayerScripts","$path":"src/StarterPlayer/StarterPlayerScripts"}}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            client_dir.join("Boot.client.luau"),
+            r#"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local gui = Instance.new("ScreenGui")
+gui.Name = "BootHud"
+gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+local label = Instance.new("TextLabel")
+label.Name = "Counter"
+label.Size = UDim2.fromOffset(120, 40)
+label.Text = "frame:0"
+label.Parent = gui
+local n = 0
+RunService.Heartbeat:Connect(function()
+    n += 1
+    label.Text = "frame:" .. tostring(n)
+    if n >= 5 then
+        local ready = Instance.new("Frame")
+        ready.Name = "ReadyCard"
+        ready.Size = UDim2.fromOffset(200, 100)
+        ready.Parent = gui
+    end
+end)
+"#,
+        )
+        .unwrap();
+        let ready_file = dir.join("boot-ready.luau");
+        std::fs::write(
+            &ready_file,
+            r#"
+local Players = game:GetService("Players")
+local lp = Players.LocalPlayer
+local pg = lp and lp:FindFirstChild("PlayerGui")
+local hud = pg and pg:FindFirstChild("BootHud")
+return hud ~= nil and hud:FindFirstChild("ReadyCard") ~= nil
+"#,
+        )
+        .unwrap();
+
+        let run_normal = || -> (f64, serde_json::Value) {
+            let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
+            let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
+            args.play = true;
+            let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
+            let _ = host.mount(&args).unwrap();
+            let mut last = serde_json::Value::Null;
+            for _ in 0..5 {
+                last = host.handle(&serde_json::json!({"cmd": "frame", "dt": 1.0 / 60.0, "events": []})).unwrap();
+            }
+            let work = host.engine.state.borrow().sched.work_total();
+            let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
+            assert_ne!(last, serde_json::Value::Null);
+            (work, full["scene"]["nodes"].clone())
+        };
+
+        let run_fast = || -> (f64, serde_json::Value, u64) {
+            let options = Options::parse(&[dir.to_string_lossy().into_owned(), "--offline".into()]).unwrap();
+            let mut args = crate::engine::cli::parse_command(&crate::engine::cli::with_rojo_project(&options.engine).unwrap()).unwrap();
+            args.play = true;
+            let mut host = crate::engine::cli::Host::start_with(&args, None).unwrap();
+            let _ = host.mount(&args).unwrap();
+            let pred = super::compile_boot_ready(&host.lua, &host.engine, &ready_file).unwrap();
+            let mut stepped = 0u64;
+            for i in 1..=20 {
+                host.step_no_export(1.0 / 60.0, None, None, &[], None).unwrap();
+                stepped = i;
+                if super::eval_boot_ready(&host.lua, &host.engine, &pred).unwrap() {
+                    break;
+                }
+            }
+            let captured = host.capture_gui(1).unwrap();
+            assert_ne!(captured.get("unchanged").and_then(serde_json::Value::as_bool), Some(true));
+            let work = host.engine.state.borrow().sched.work_total();
+            let full = host.handle(&serde_json::json!({"cmd": "scene"})).unwrap();
+            (work, full["scene"]["nodes"].clone(), stepped)
+        };
+
+        let (work_normal, nodes_normal) = run_normal();
+        let (work_fast, nodes_fast, stepped) = run_fast();
+        assert_eq!(stepped, 5, "boot-ready predicate should stop right at frame 5");
+        assert_eq!(work_normal.to_bits(), work_fast.to_bits(), "step_no_export + work-exempt boot-ready must not perturb work_total");
+        assert_eq!(nodes_normal, nodes_fast, "final GUI scene must be identical");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn boot_pack_options_parse_and_strip_from_engine_args() {
+        let opts = parse(&["--project", "game", "--place", "lobby", "--boot-pack", "boot.rurboot", "--cook-boot-pack", "out.rurboot"]).unwrap();
+        assert_eq!(opts.boot_pack.as_deref(), Some(std::path::Path::new("boot.rurboot")));
+        assert_eq!(opts.cook_boot_pack.as_deref(), Some(std::path::Path::new("out.rurboot")));
+        assert!(!opts.engine.iter().any(|arg| arg == "--boot-pack" || arg == "--cook-boot-pack"));
     }
 }

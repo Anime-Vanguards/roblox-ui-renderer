@@ -475,6 +475,8 @@ struct Pipelines {
     refused: [Option<String>; VARIANTS],
     /// Held from a validation error scope's push to its pop ([`validated`])
     scopes: Arc<std::sync::Mutex<()>>,
+    /// Shared Vulkan pipeline cache from the host device, if available (`ROR_PIPELINE_CACHE=0` disables)
+    pipeline_cache: Option<wgpu::PipelineCache>,
 }
 
 /// What `make` creates on `device`, when the device raised no validation error for it. A device has one stack of
@@ -524,7 +526,7 @@ fn fragment_module(device: &wgpu::Device, data_buffer: bool, variant: usize) -> 
 }
 
 /// The draw pipeline of a fragment shader and a blend (premultiplied, or a straight image's)
-fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &wgpu::ShaderModule, fragment: &wgpu::ShaderModule, image: bool) -> wgpu::RenderPipeline {
+fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &wgpu::ShaderModule, fragment: &wgpu::ShaderModule, image: bool, cache: Option<&wgpu::PipelineCache>) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(if image { "RUR straight image" } else { "RUR premultiplied" }),
         layout: Some(layout),
@@ -582,7 +584,7 @@ fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &
             })],
         }),
         multiview: None,
-        cache: None,
+        cache,
     })
 }
 
@@ -632,14 +634,14 @@ impl Pipelines {
     #[cfg(not(target_os = "emscripten"))]
     fn start_building(&mut self, device: &Arc<wgpu::Device>) {
         let (send, building) = std::sync::mpsc::channel();
-        let (device, layout, vertex, data_buffer, scopes) = (device.clone(), self.layout.clone(), self.vertex.clone(), self.data_buffer, self.scopes.clone());
+        let (device, layout, vertex, data_buffer, scopes, cache) = (device.clone(), self.layout.clone(), self.vertex.clone(), self.data_buffer, self.scopes.clone(), self.pipeline_cache.clone());
         let started = std::thread::Builder::new().name("rur-pipelines".into()).spawn(move || {
             for variant in 1..VARIANTS {
                 // (validated as [`Self::ensure`] validates: a family's two pipelines are given only when the device
                 // took its shader and both of them)
                 let made = validated(&device, &scopes, || {
                     let fragment = fragment_module(&device, data_buffer, variant);
-                    [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image))
+                    [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image, cache.as_ref()))
                 });
                 if send.send((variant, made)).is_err() {
                     break;
@@ -703,10 +705,10 @@ impl Pipelines {
         }
         let started = Instant::now();
         let data_buffer = self.data_buffer;
-        let (fragments, layout, vertex) = (&mut self.fragments, &self.layout, &self.vertex);
+        let (fragments, layout, vertex, cache) = (&mut self.fragments, &self.layout, &self.vertex, self.pipeline_cache.as_ref());
         let pipeline = validated(device, &self.scopes, || {
             let fragment = fragments[variant].get_or_insert_with(|| fragment_module(device, data_buffer, variant));
-            draw_pipeline(device, layout, vertex, fragment, image)
+            draw_pipeline(device, layout, vertex, fragment, image, cache)
         });
         let pipeline = match pipeline {
             Ok(pipeline) => pipeline,
@@ -826,6 +828,10 @@ impl GpuRenderer {
     }
 
     pub fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>) -> Result<Self> {
+        Self::new_with_cache(device, queue, None)
+    }
+
+    pub fn new_with_cache(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, pipeline_cache: Option<&wgpu::PipelineCache>) -> Result<Self> {
         if device.limits().max_sampled_textures_per_shader_stage < 12 {
             bail!("The adapter needs at least 12 sampled textures per shader stage");
         }
@@ -913,6 +919,7 @@ impl GpuRenderer {
                 building: None,
                 refused: Default::default(),
                 scopes: Default::default(),
+                pipeline_cache: pipeline_cache.cloned(),
             };
             // (the whole shader in both blends now: what every device draws with first)
             let made = pipelines.ensure(&device, 0, false).and_then(|_| pipelines.ensure(&device, 0, true));
@@ -974,7 +981,7 @@ impl GpuRenderer {
                 })],
             }),
             multiview: None,
-            cache: None,
+            cache: pipeline_cache,
         });
         let clear_uniforms = stream_buffer(&device, "RUR partial clear colour", 16, wgpu::BufferUsages::UNIFORM);
         let clear_binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2809,7 +2816,7 @@ mod tests {
             2,
             validated(&device, &scopes, || {
                 let fragment = fragment_module(&device, data_buffer, 2);
-                [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image))
+                [false, true].map(|image| draw_pipeline(&device, &layout, &vertex, &fragment, image, None))
             }),
         ))
         .unwrap();

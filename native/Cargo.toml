@@ -20,6 +20,11 @@ name = "rur-native"
 path = "src/main.rs"
 required-features = ["desktop"]
 
+# Generic zero-dependency Win32/native launcher for packaged `rur play` apps (reads launch.json + options.txt)
+[[bin]]
+name = "rur-launch"
+path = "src/bin/rur_launch.rs"
+
 # The browser module (src/web.rs, native/web): wasm32-unknown-emscripten with
 # `--no-default-features --features web --profile web`; `node tools/native-app/build.mjs --wasm`
 [[bin]]
@@ -64,14 +69,14 @@ image = { version = "0.25.8", default-features = false, features = ["png", "jpeg
 # 3D world, the recorder) with its patched Luau VM: roblox-engine-emulator at a pinned commit. Its
 # features follow ours (native: Luau native code, manifest bundles, meshes). Building against a local checkout
 # instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: roblox-engine-emulator").
-roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cb07ae2af4c81572ea16488523b089fc13606c52", default-features = false }
+roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "9fef4544cf9128198f0c9d59c37d3b5031e8f020", default-features = false }
 # The emulator's profile viewer (`rur-native profile view|render`, the native build): its crate in the same
 # repository, at the same commit (tools/emulator.mjs pins and links both)
-ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cb07ae2af4c81572ea16488523b089fc13606c52", optional = true }
+ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "9fef4544cf9128198f0c9d59c37d3b5031e8f020", optional = true }
 # `rur play`'s world (src/play/): roblox-object-renderer's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
-ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "c5068569f74ed11e4637ac3b9000e960b8736163", default-features = false, optional = true }
+ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "93b9152daed83276ad00fa6c4a4f24ca4878cad2", default-features = false, optional = true }
 # `rur play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
 gilrs = { version = "0.11.0", optional = true }
 rbx_binary = "2.0.1"
@@ -136,8 +141,8 @@ flate2 = "1.1.10"
 # (vendor/mlua-sys), at the same commit as the dependency above (only the workspace root's [patch] applies;
 # tools/emulator.mjs pin moves them all)
 [patch.crates-io]
-luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cb07ae2af4c81572ea16488523b089fc13606c52" }
-mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cb07ae2af4c81572ea16488523b089fc13606c52" }
+luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "9fef4544cf9128198f0c9d59c37d3b5031e8f020" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "9fef4544cf9128198f0c9d59c37d3b5031e8f020" }
 
 # `--release` is the everyday build (the app, agents, tests): full optimisation, incremental, many codegen
 # units, so an edit rebuilds in seconds. `lto = false` keeps cargo's ThinLTO across each crate's own codegen

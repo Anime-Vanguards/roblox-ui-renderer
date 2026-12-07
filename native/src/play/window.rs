@@ -12,7 +12,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, mpsc},
+    sync::mpsc,
     time::Instant,
 };
 
@@ -24,8 +24,8 @@ use super::{Options, Play, console, flag, keys, overlay, stdio};
 
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
-    let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
-    let mut play = Play::open(&options, gpu.clone())?;
+    let mut play = Play::open_parallel(&options)?;
+    let gpu = play.gpu().clone();
     // (the place's server keeps a live server's 60 Hz however fast the window draws; RUR_PLAY_FIXED_SERVER=0 steps it with
     // every frame, as a headless run, a proof and a replay of an older flag do)
     if std::env::var("RUR_PLAY_FIXED_SERVER").as_deref() != Ok("0") {

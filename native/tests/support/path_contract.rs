@@ -239,13 +239,15 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     // `rur-native play`: its one positional is the place (a Rojo project file, a folder with a
     // default.project.json, or a place file), read and never written, which startup checks
     // (`assert_startup_checks_the_play_place`); `--out`, `--flags` (where flags' bundles are written), `--replay` (a
-    // bundle, read), `--requests` (a Luau module, read) and `--snapshot` (a file, or a place's `<place>=<file>`, read) are
-    // in PATH_OPTIONS, `--quality` is a number
+    // bundle, read), `--requests` (a Luau module, read), `--boot-ready` (a Luau predicate, read), `--boot-pack` (a
+    // cooked `.rurboot` pack, read), `--cook-boot-pack` (a `.rurboot` pack, written) and `--snapshot` (a file, or a
+    // place's `<place>=<file>`, read) are in PATH_OPTIONS; `--quality`, `--warm-assets`, `--warm-frames`,
+    // `--boot-frames`, `--boot-max-frames` are non-path flags/counts
     (
         Crate::Native,
         "src/play/mod.rs",
         "pub fn parse(",
-        0xd4545043ba417a53,
+        0x4865aa6b51caa2d1,
     ),
     // `rur-native assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
@@ -655,6 +657,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--assets-at",
     "--background",
     "--benchmark",
+    "--boot-frames",
+    "--boot-max-frames",
     "--camera",
     "--client-hz",
     "--code",
@@ -763,6 +767,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--viewport",
     "--views",
     "--vsync",
+    "--warm-assets",
+    "--warm-frames",
     "--warmup",
     "--worker",
 ];
