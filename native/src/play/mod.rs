@@ -592,6 +592,13 @@ fn warm_gpu_during_boot_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("RUR_WARM_GPU_DURING_BOOT").as_deref() != Ok("0"))
 }
 
+/// Reuses Frame-0 warmup `ClipKept` (LightGrid, geometry buffers, residency) directly in `WorldDraw`
+/// instead of rebuilding from scratch on Frame `N_boot` (`RUR_WARM_GPU_REUSE_KEPT=0` disables).
+fn warm_gpu_reuse_kept_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_WARM_GPU_REUSE_KEPT").as_deref() != Ok("0"))
+}
+
 static PLAY_FROZEN_REFS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Reference-counted guard that keeps `engine::lua::modules::set_batch_frozen(true)` active while a `Play`
@@ -1197,6 +1204,7 @@ struct GpuInit {
 struct WarmWorld {
     live: ror::scene::live::Live,
     renderer: ror::render::Renderer,
+    kept: ror::render::ClipKept,
     warmup_kept: Option<ror::render::ClipKept>,
     warm_gpu_ms: f64,
 }
@@ -1248,6 +1256,9 @@ impl Play {
     fn open_inner(options: &Options, gpu_boot: GpuBoot) -> Result<Play> {
         let boot_t = boot_timings_enabled();
         let t_open = Instant::now();
+        if boot_t {
+            engine::timing::begin(t_open);
+        }
         let _frozen = FrozenBatchGuard::acquire();
         let boot_pack_guard = activate_boot_pack(options, boot_t);
         let stamp_loads_before = engine::lua::modules::stamp_loads();
@@ -1406,41 +1417,72 @@ impl Play {
                 let t_warm = Instant::now();
                 let mut live = ror::scene::live::Live::new().without_screen();
                 live.set_aspect(aspect);
-                let mut warm_live = ror::scene::live::Live::new().without_screen();
-                warm_live.set_aspect(aspect);
-                let warm_ok = match taken0 {
-                    TakenSample::Typed(frame0) => {
-                        let (mut live_delta, mut warm_delta) = convert_typed_delta_pair(frame0);
-                        live.push_typed_reuse(&mut live_delta)?;
-                        warm_live.push_typed_reuse(&mut warm_delta).is_ok()
-                    }
-                    TakenSample::Serialized(taken0) => {
-                        let frame0 = ror::scene::live::LiveFrame {
-                            scene: taken0.scene.as_deref(),
-                            parents: &taken0.parents,
-                            refs: &taken0.refs,
-                            playback: &taken0.playback,
-                            camera: &taken0.camera,
-                        };
-                        live.push(frame0)?;
-                        warm_live.push(frame0).is_ok()
-                    }
-                };
+                let mut kept = ror::render::ClipKept::live();
                 let mut warmup_kept = None;
-                if warm_ok {
-                    let camera = warm_live.camera();
-                    if let Ok(warm_scene) = warm_live.frame() {
-                        let kept = ror::render::ClipKept::live();
-                        let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
-                        if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &kept) {
-                            if let Some(tex) = imgs.pop().and_then(|img| img.texture) {
-                                renderer.give_back(tex);
-                            }
-                            warmup_kept = Some(kept);
+                if warm_gpu_reuse_kept_enabled() {
+                    match taken0 {
+                        TakenSample::Typed(frame0) => {
+                            let mut live_delta = ror::scene::typed_delta::TypedDeltaFrame::default();
+                            convert_typed_delta_into(frame0, &mut live_delta);
+                            live.push_typed_reuse(&mut live_delta)?;
+                        }
+                        TakenSample::Serialized(taken0) => {
+                            let frame0 = ror::scene::live::LiveFrame {
+                                scene: taken0.scene.as_deref(),
+                                parents: &taken0.parents,
+                                refs: &taken0.refs,
+                                playback: &taken0.playback,
+                                camera: &taken0.camera,
+                            };
+                            live.push(frame0)?;
                         }
                     }
+                    let camera = live.camera();
+                    if let Ok(warm_scene) = live.frame() {
+                        let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
+                        if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &kept)
+                            && let Some(tex) = imgs.pop().and_then(|img| img.texture)
+                        {
+                            renderer.give_back(tex);
+                        }
+                    }
+                } else {
+                    let mut warm_live = ror::scene::live::Live::new().without_screen();
+                    warm_live.set_aspect(aspect);
+                    let warm_ok = match taken0 {
+                        TakenSample::Typed(frame0) => {
+                            let (mut live_delta, mut warm_delta) = convert_typed_delta_pair(frame0);
+                            live.push_typed_reuse(&mut live_delta)?;
+                            warm_live.push_typed_reuse(&mut warm_delta).is_ok()
+                        }
+                        TakenSample::Serialized(taken0) => {
+                            let frame0 = ror::scene::live::LiveFrame {
+                                scene: taken0.scene.as_deref(),
+                                parents: &taken0.parents,
+                                refs: &taken0.refs,
+                                playback: &taken0.playback,
+                                camera: &taken0.camera,
+                            };
+                            live.push(frame0)?;
+                            warm_live.push(frame0).is_ok()
+                        }
+                    };
+                    if warm_ok {
+                        let camera = warm_live.camera();
+                        if let Ok(warm_scene) = warm_live.frame() {
+                            let temp_kept = ror::render::ClipKept::live();
+                            let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
+                            if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &temp_kept) {
+                                if let Some(tex) = imgs.pop().and_then(|img| img.texture) {
+                                    renderer.give_back(tex);
+                                }
+                                warmup_kept = Some(temp_kept);
+                            }
+                        }
+                    }
+                    kept = ror::render::ClipKept::live();
                 }
-                Ok(WarmWorld { live, renderer, warmup_kept, warm_gpu_ms: ms(t_warm) })
+                Ok(WarmWorld { live, renderer, kept, warmup_kept, warm_gpu_ms: ms(t_warm) })
             }));
         }
 
@@ -1454,7 +1496,7 @@ impl Play {
                 let pres = presentation.snapshot();
                 host.step_no_export(dt, None, None, &[], Some(&pres)).map_err(anyhow::Error::msg)?;
                 log.push(LoggedFrame { dt, display: false, server: None, events: Vec::new(), evals: Vec::new(), drawn: false });
-                recorder.sample(&host.engine, frames);
+                engine::timing::time("fast_boot: sample", || recorder.sample(&host.engine, frames));
                 frames += 1;
                 fast_boot_frames = step_idx;
                 watch_runaway_state(&host.engine, &mut overruns, &mut halted);
@@ -1465,7 +1507,7 @@ impl Play {
                     match &pred {
                         None => break,
                         Some(func) => {
-                            if eval_boot_ready(func)? {
+                            if engine::timing::time("fast_boot: ready_pred", || eval_boot_ready(func))? {
                                 ready_hit = true;
                                 break;
                             }
@@ -1494,30 +1536,34 @@ impl Play {
             }
         }
 
+        engine::project::model_assets::remember(&host.engine);
+        if let Some((_, server)) = host.engine.peer_server() {
+            engine::project::model_assets::remember(&server);
+        }
         if play_prefetch_enabled() && boot_pack_guard.is_none() {
             let boot_sources = collect_boot_sources(&host.engine);
             save_prefetch_list(&prefetch_path, &boot_sources);
         }
 
-        let (gpu, live, renderer, gui, warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms, warm_gpu_ms) = if let Some(rx) = warm_world_rx {
+        let (gpu, live, renderer, kept, gui, warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms, warm_gpu_ms) = if let Some(rx) = warm_world_rx {
             let t_warm_join = Instant::now();
             let warm = joined(&rx)?;
             let warm_wait = ms(t_warm_join);
             let (gpu, gui, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms) = gpu_ready.expect("gpu ready");
-            (gpu, warm.live, warm.renderer, gui, warm.warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms + warm_wait, warm.warm_gpu_ms)
+            (gpu, warm.live, warm.renderer, warm.kept, gui, warm.warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms + warm_wait, warm.warm_gpu_ms)
         } else {
             let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
             // (the ScreenGuis are rur's to draw: the live scene leaves them out)
             let mut live = ror::scene::live::Live::new().without_screen();
             live.set_aspect((width / height) as f32);
-            (init.gpu, live, init.renderer, init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
+            (init.gpu, live, init.renderer, ror::render::ClipKept::live(), init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
         };
 
         let mut play = Play {
             host,
             recorder,
             frames,
-            world: Some(WorldDraw { live, renderer, kept: ror::render::ClipKept::live(), texture: None }),
+            world: Some(WorldDraw { live, renderer, kept, texture: None }),
             gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui, last: None }),
             world_thread,
             gui_thread,
@@ -1575,6 +1621,9 @@ impl Play {
                 prefetch_files,
                 stamp_loads,
             );
+            if let Some(tree) = engine::timing::finish() {
+                eprintln!("{tree}");
+            }
         }
         eprintln!("rur play: the place started in {:.1} s", started.elapsed().as_secs_f64());
         Ok(play)
@@ -2413,7 +2462,11 @@ fn warm_assets(options: &Options) -> Result<()> {
             assets.poll();
         }
     }
-    if play_prefetch_enabled() {
+    engine::project::model_assets::remember(&host.engine);
+    if let Some((_, server)) = host.engine.peer_server() {
+        engine::project::model_assets::remember(&server);
+    }
+    if play_prefetch_enabled() && _boot_pack.is_none() {
         let boot_sources = collect_boot_sources(&host.engine);
         save_prefetch_list(&prefetch_path, &boot_sources);
     }

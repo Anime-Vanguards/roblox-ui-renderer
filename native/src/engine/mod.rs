@@ -168,6 +168,40 @@ fn manifest_path(av: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(feature = "native")]
+type ManifestDigestCache = rustc_hash::FxHashMap<PathBuf, (Option<files::Stamp>, String)>;
+
+#[cfg(feature = "native")]
+fn manifest_digest_for(manifest: Option<&Path>) -> Option<String> {
+    use std::sync::{Mutex, OnceLock};
+    static DIGESTS: OnceLock<Mutex<ManifestDigestCache>> = OnceLock::new();
+    let file = manifest?;
+    if let Some(raw) = file.to_str().and_then(boot_pack::lookup_raw_bytes) {
+        return Some(text::hinted::sha256_hex(&raw));
+    }
+    if !lua::modules::is_batch_frozen() {
+        let bytes = std::fs::read(file).ok()?;
+        return Some(text::hinted::sha256_hex(&bytes));
+    }
+    let stamp = files::stamp(file);
+    if let Some(st) = stamp {
+        let cache = DIGESTS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((Some(prev), digest)) = cache.get(file)
+            && *prev == st
+        {
+            return Some(digest.clone());
+        }
+    }
+    let bytes = std::fs::read(file).ok()?;
+    let digest = text::hinted::sha256_hex(&bytes);
+    DIGESTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(file.to_path_buf(), (stamp, digest.clone()));
+    Some(digest)
+}
+
+#[cfg(feature = "native")]
 impl WorkerBundles {
     fn shared(repo: &Path, offline: bool) -> Self {
         Self {
@@ -179,6 +213,12 @@ impl WorkerBundles {
     #[cfg(test)]
     fn with_worker(state: PathBuf, worker: crate::viewports::ViewportWorker) -> Self {
         Self { state, worker: std::sync::Arc::new(std::sync::Mutex::new(worker)) }
+    }
+
+    fn expected_with_manifest(&self, key: &str, manifest: Option<&Path>) -> Option<PathBuf> {
+        let manifest_digest = manifest_digest_for(manifest)?;
+        let bundle_digest = text::hinted::sha256_hex(format!("{manifest_digest}\0{key}").as_bytes());
+        Some(bundle_cache_path(&self.state, BUNDLE_SCHEMA_VERSION, &bundle_digest))
     }
 
     fn bundle_with_manifest(&mut self, av: &Path, key: &str, manifest: Option<&Path>) -> Result<PathBuf, String> {
@@ -198,7 +238,7 @@ impl WorkerBundles {
             }
         }
 
-        let manifest_digest = manifest.and_then(|file| std::fs::read(file).ok()).map(|text| text::hinted::sha256_hex(&text));
+        let manifest_digest = manifest_digest_for(manifest);
         let Some(manifest_digest) = manifest_digest else {
             let reply = self
                 .worker
@@ -270,7 +310,7 @@ impl WorkerBundles {
             }
         }
 
-        let digest = manifest.and_then(|file| std::fs::read(file).ok()).map(|text| text::hinted::sha256_hex(&text));
+        let digest = manifest_digest_for(manifest);
         let Some(digest) = digest else {
             let reply = self
                 .worker
@@ -424,6 +464,17 @@ impl project::model_assets::BundleSource for WorkerBundles {
     fn bundle(&mut self, av: &Path, key: &str) -> Result<PathBuf, String> {
         let manifest = manifest_path(av);
         self.bundle_with_manifest(av, key, manifest.as_deref())
+    }
+
+    fn cached(&mut self, av: &Path, key: &str) -> Option<PathBuf> {
+        let manifest = manifest_path(av);
+        let target = self.expected_with_manifest(key, manifest.as_deref())?;
+        is_valid_rbxm(&target).then_some(target)
+    }
+
+    fn expected(&mut self, av: &Path, key: &str) -> Option<PathBuf> {
+        let manifest = manifest_path(av);
+        self.expected_with_manifest(key, manifest.as_deref())
     }
 }
 
@@ -600,6 +651,34 @@ mod bundle_tests {
         assert_eq!(edited.catalog_with_manifest(&dir, Some(&manifest)).unwrap(), vec!["Models/Second".to_string()]);
         assert_eq!(call_count(&counter), 2);
         drop((first, cached, edited));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn worker_bundles_expected_and_cached_skip_worker_when_valid() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom};
+        let dir = temp_dir("cached-expected");
+        let state = dir.join("state");
+        let manifest = dir.join("manifest.luau");
+        let counter = dir.join("calls");
+        std::fs::write(&manifest, b"return { model = 'UnitA' }").unwrap();
+        let source = WorkerBundles::with_worker(state.clone(), counting_worker(&state, &counter, &[]));
+        let expected = source.expected_with_manifest("Models/UnitA", Some(&manifest)).expect("expected path");
+        assert!(!is_valid_rbxm(&expected), "missing file must not pass is_valid_rbxm");
+
+        // Corrupt bytes at expected path must be rejected
+        std::fs::create_dir_all(expected.parent().unwrap()).unwrap();
+        std::fs::write(&expected, b"not-a-roblox-binary").unwrap();
+        assert!(!is_valid_rbxm(&expected));
+
+        // Valid rbxm at expected path is accepted with zero worker calls
+        let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(InstanceBuilder::new("Folder").with_name("UnitA")));
+        let mut bytes = Vec::new();
+        rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
+        std::fs::write(&expected, bytes).unwrap();
+        assert!(is_valid_rbxm(&expected));
+        assert_eq!(call_count(&counter), 0);
+        drop(source);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
