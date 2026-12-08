@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use super::{Input, MANIFEST, Segment, VERSION, frame_line, full_checkpoint, read_lines};
-use crate::play::{Options, Play, flag};
+use crate::play::{Options, Play, clock_tape, flag};
 
 const USAGE: &str = "usage: rur profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <rur-native.exe>]
   a frame is a place's (0 the first, a teleport the next) and its number there; a bare number is in the place the profile started in";
@@ -243,6 +243,8 @@ struct Check {
     first_difference: Option<Value>,
     differing_checkpoints: Vec<Value>,
     differing_shots: Vec<Value>,
+    /// Screenshots the replay could not draw (a GPU out of memory: other programs' use), by frame and why
+    unshot: Vec<Value>,
 }
 
 /// Replays the profile `args` names; its summary (`replay.json` in the out folder).
@@ -270,6 +272,14 @@ fn replay(args: &Args) -> Result<Value> {
     }
     let bundle = json!({"options": first.options});
     let mut options = flag::options_from(&bundle, out.clone())?;
+    // the clocks the run's scripts read, given back where it read them (RUR_PROFILE_CLOCKS=0: the replay's own; a profile
+    // made before they were kept has none)
+    let feed = std::env::var("RUR_PROFILE_CLOCKS").as_deref() != Ok("0") && (profile.segments.iter().any(|segment| !clock_tape::is_empty(&segment.open_clocks)) || profile.inputs.iter().any(|input| !clock_tape::is_empty(&input.frame.clocks)));
+    if feed {
+        options.clocks = Some(first.open_clocks.clone());
+    }
+    // (the modules the run's opening prefetched, prefetched again; the app's own list left as it is)
+    options.prefetch = Some(first.prefetch.clone().unwrap_or_default());
     // the run's fast boot (its first frames stepped without the GUI's export, the GUI captured once at its end): the
     // replay opens the same way, or the GUI's layout events would come on other frames than the run's
     if first.boot_frames > 0 {
@@ -300,7 +310,7 @@ fn replay(args: &Args) -> Result<Value> {
     }
     let checkpoints: HashMap<At, &Value> = profile.checkpoints.iter().filter_map(|checkpoint| Some((at_of(checkpoint)?, checkpoint))).collect();
     let shots: HashMap<At, &Value> = profile.shots.iter().filter_map(|shot| Some((at_of(shot)?, shot))).collect();
-    let mut check = Check { checkpoints: 0, shots: 0, same_shots: 0, first_difference: None, differing_checkpoints: Vec::new(), differing_shots: Vec::new() };
+    let mut check = Check { checkpoints: 0, shots: 0, same_shots: 0, first_difference: None, differing_checkpoints: Vec::new(), differing_shots: Vec::new(), unshot: Vec::new() };
     let mut written = Vec::new();
     let mut timed = args.time.then(|| std::fs::File::create(out.join("frames.jsonl"))).transpose()?.map(std::io::BufWriter::new);
     let span_start = profile.start();
@@ -312,6 +322,10 @@ fn replay(args: &Args) -> Result<Value> {
     let mut replayed = 0usize;
     // the frames the opening stepped itself: the run's fast boot, checked to have stopped where the run's did
     warnings.extend(clock_differs(&play, first));
+    if let Some(what) = play.clock_difference() {
+        eprintln!("rur profile replay: the opening: {what}");
+        check.first_difference.get_or_insert(json!({"seg": 0, "frame": play.frame(), "what": what}));
+    }
     let booted = if first.boot_frames > 0 { play.frame() } else { 0 };
     if booted != first.boot_frames {
         let what = format!("the run's fast boot stepped {} frames and the replay's {booted}", first.boot_frames);
@@ -335,10 +349,22 @@ fn replay(args: &Args) -> Result<Value> {
             && let Some(next) = profile.segments.iter().find(|segment| segment.seg == input.seg + 1)
         {
             pin_clock(next);
+            // (the next place's opening reads its clocks as the run's did)
+            if feed {
+                play.options.clocks = Some(next.open_clocks.clone());
+            }
+            play.options.prefetch = Some(next.prefetch.clone().unwrap_or_default());
         }
         let frame_started = Instant::now();
         let seg_before = play.segment;
-        window_frame(&mut play, &input.frame, pipelined).with_context(|| format!("place {} frame {}", input.seg, play.frame() + 1))?;
+        window_frame(&mut play, &input.frame, pipelined, feed).with_context(|| format!("place {} frame {}", input.seg, play.frame() + 1))?;
+        if let Some(what) = play.clock_difference() {
+            let difference = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "clocks": what});
+            if check.first_difference.is_none() {
+                eprintln!("rur profile replay: place {} frame {}: {what}", play.segment, play.frame());
+            }
+            check.first_difference.get_or_insert(difference);
+        }
         replayed += 1;
         if play.segment != seg_before
             && let Some(segment) = profile.segments.iter().find(|segment| segment.seg == play.segment)
@@ -381,7 +407,8 @@ fn replay(args: &Args) -> Result<Value> {
         "end": {"seg": end.0, "frame": end.1, "time": play.time()},
         "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
         "checkpoints": {"checked": check.checkpoints, "recorded": profile.checkpoints.len(), "differing": check.differing_checkpoints.len(), "afterEnd": unreached},
-        "shots": {"checked": check.shots, "recorded": profile.shots.len(), "same": check.same_shots, "differing": check.differing_shots.len()},
+        "shots": {"checked": check.shots, "recorded": profile.shots.len(), "same": check.same_shots, "differing": check.differing_shots.len(), "notTaken": check.unshot.len()},
+        "shotsNotTaken": check.unshot.iter().take(20).collect::<Vec<_>>(),
         "firstDifference": check.first_difference,
         "differingCheckpoints": check.differing_checkpoints.iter().take(20).collect::<Vec<_>>(),
         "differingShots": check.differing_shots.iter().take(20).collect::<Vec<_>>(),
@@ -395,11 +422,14 @@ fn replay(args: &Args) -> Result<Value> {
     Ok(summary)
 }
 
-/// A logged frame played as the window played it: its Luau and input given in, the server stepped as it stepped, then
+/// A logged frame played as the window played it: the clocks its scripts read given back (`feed`), its Luau and input given in, the server stepped as it stepped, then
 /// (pipelined) the frame before drawn while this one steps, as [`Play::step_drawing`] does in the window once a place
 /// has a frame, or else stepped and drawn. The window's way matters: it takes the GUI's reply in another way than a
 /// plain step, and a draw lays the GUI out.
-fn window_frame(play: &mut Play, frame: &crate::play::LoggedFrame, pipelined: bool) -> Result<()> {
+fn window_frame(play: &mut Play, frame: &crate::play::LoggedFrame, pipelined: bool, feed: bool) -> Result<()> {
+    if feed {
+        play.give_clocks(&frame.clocks);
+    }
     for (side, source) in &frame.evals {
         play.eval(side, source)?;
     }
@@ -459,8 +489,16 @@ fn check_frame(
         }
     }
     if let Some(shot) = shots.get(&at) {
+        // (a screenshot the GPU cannot draw now is no difference of the run's: named, and the replay goes on)
+        let (width, height, rgba) = match play.screenshot() {
+            Ok(taken) => taken,
+            Err(error) => {
+                eprintln!("rur profile replay: place {} frame {}: no screenshot ({error:#})", at.0, at.1);
+                check.unshot.push(json!({"seg": at.0, "frame": at.1, "why": format!("{error:#}")}));
+                return Ok(());
+            }
+        };
         check.shots += 1;
-        let (width, height, rgba) = play.screenshot()?;
         let saved = image::open(profile_dir.join(shot["file"].as_str().unwrap_or_default())).ok().map(|image| image.to_rgba8());
         let (differing, max_delta, diff) = match &saved {
             Some(saved) if saved.dimensions() == (width, height) => flag::compare(saved.as_raw(), &rgba),
@@ -496,13 +534,14 @@ fn verdict(summary: &Value) -> String {
     let checkpoints = &summary["checkpoints"];
     let shots = &summary["shots"];
     let counts = format!(
-        "{} frames in {} s; checkpoints {}/{} matched, screenshots {}/{} pixel-identical",
+        "{} frames in {} s; checkpoints {}/{} matched, screenshots {}/{} pixel-identical{}",
         summary["frames"],
         summary["seconds"],
         checkpoints["checked"].as_u64().unwrap_or(0) - checkpoints["differing"].as_u64().unwrap_or(0),
         checkpoints["checked"],
         shots["same"],
         shots["checked"],
+        match shots["notTaken"].as_u64().unwrap_or(0) { 0 => String::new(), n => format!(" ({n} not taken: the GPU could not draw them)") },
     );
     let place = |value: &Value| format!("place {} frame {}", value["seg"], value["frame"]);
     match summary["firstDifference"].as_object() {

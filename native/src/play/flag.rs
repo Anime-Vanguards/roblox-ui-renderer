@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_logged_frame_keeps_its_input_and_leaves_out_what_it_lacks() {
-        let frame = LoggedFrame { dt: 0.016, display: true, server: None, events: vec![json!({"type": "key", "key": "W", "down": true})], evals: Vec::new(), drawn: false };
+        let frame = LoggedFrame { dt: 0.016, display: true, server: None, events: vec![json!({"type": "key", "key": "W", "down": true})], evals: Vec::new(), drawn: false, clocks: Default::default() };
         let text = serde_json::to_string(&frame).unwrap();
         assert!(!text.contains("evals") && !text.contains("drawn") && !text.contains("server"), "{text}");
         assert_eq!(serde_json::from_str::<LoggedFrame>(&text).unwrap(), frame);

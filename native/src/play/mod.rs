@@ -21,6 +21,7 @@
 //!
 //! [`Play`] is the library's way in: open a place, give it input, step it, draw it.
 
+pub mod clock_tape;
 pub mod console;
 mod direct;
 pub mod flag;
@@ -105,6 +106,12 @@ pub struct Options {
     /// `--play-profile-pc-status <file.json>`: a JSON file another program keeps current about the PC, copied into a
     /// profile's PC samples while it records
     pub play_profile_pc_status: Option<PathBuf>,
+    /// A profile's replay: the opening's clock reads given back to the place's engines ([`clock_tape`]); none, a run keeps
+    /// its own
+    pub clocks: Option<clock_tape::Sides>,
+    /// A profile's replay: the module files the run's opening prefetched (the list the run before it left), prefetched
+    /// again and no list saved; none, the list in the repo's state is read and the opening's own saved for the next run
+    pub prefetch: Option<Vec<String>>,
 }
 
 /// The engine options a play run takes unless its command line gives them.
@@ -338,6 +345,9 @@ pub struct LoggedFrame {
     /// takes up its history from the frame it last drew, so a replay draws where the run drew.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drawn: bool,
+    /// The work its clocks took in, the client's and the server's ([`clock_tape`]): what a profile's replay gives back
+    #[serde(default, skip_serializing_if = "clock_tape::is_empty")]
+    pub clocks: clock_tape::Sides,
 }
 
 /// A place played live (module docs).
@@ -420,6 +430,12 @@ pub struct Play {
     /// The places the run left by a teleport, the first first: their input logs, so a profile replays from the run's
     /// first frame ([`profile::Closed`])
     earlier: Vec<profile::Closed>,
+    /// The clocks the place's opening read (its mount and fast boot), both sides' ([`clock_tape`])
+    open_clocks: clock_tape::Sides,
+    /// A replay's first difference between the clocks given back and those read ([`Play::clock_difference`])
+    clock_difference: Option<String>,
+    /// The module files the opening prefetched ([`Options::prefetch`])
+    prefetched: Vec<String>,
 }
 
 impl Drop for Play {
@@ -1329,6 +1345,7 @@ impl Play {
         let t_parse = Instant::now();
         let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
         args.play = true;
+        args.clock_tape = clock_tape::start(options.clocks.as_ref());
         let parse_args_ms = ms(t_parse);
         let (width, height) = args.engine.viewport.context("a viewport")?;
         let scale = args.engine.scale.unwrap_or(1.0);
@@ -1337,8 +1354,15 @@ impl Play {
         configure_ror_state_dir(&repo);
 
         let prefetch_path = prefetch_list_path(&repo, &options.engine);
+        // (which modules a run prefetches moves what its VMs hold, and so when their collectors run: a replay takes the
+        // run's list, play::profile)
+        let prefetch_list = if play_prefetch_enabled() && boot_pack_guard.is_none() {
+            options.prefetch.clone().or_else(|| load_prefetch_list(&prefetch_path))
+        } else {
+            None
+        };
         let (prefetch, prefetch_files) = if play_prefetch_enabled() && boot_pack_guard.is_none() {
-            match load_prefetch_list(&prefetch_path) {
+            match prefetch_list.clone() {
                 Some(paths) => {
                     let count = paths.len();
                     (Some(engine::lua::modules::Prefetch::start_in(&repo, paths)), count)
@@ -1559,7 +1583,7 @@ impl Play {
             for step_idx in 1..=max_frames {
                 let pres = presentation.snapshot();
                 host.step_no_export(dt, None, None, &[], Some(&pres)).map_err(anyhow::Error::msg)?;
-                log.push(LoggedFrame { dt, display: false, server: None, events: Vec::new(), evals: Vec::new(), drawn: false });
+                log.push(LoggedFrame { dt, display: false, server: None, events: Vec::new(), evals: Vec::new(), drawn: false, clocks: Default::default() });
                 engine::timing::time("fast_boot: sample", || recorder.sample(&host.engine, frames));
                 frames += 1;
                 fast_boot_frames = step_idx;
@@ -1604,7 +1628,7 @@ impl Play {
         if let Some((_, server)) = host.engine.peer_server() {
             engine::project::model_assets::remember(&server);
         }
-        if play_prefetch_enabled() && boot_pack_guard.is_none() {
+        if play_prefetch_enabled() && boot_pack_guard.is_none() && options.prefetch.is_none() {
             let boot_sources = collect_boot_sources(&host.engine);
             save_prefetch_list(&prefetch_path, &boot_sources);
         }
@@ -1666,6 +1690,9 @@ impl Play {
             boot_frames: 0,
             open_ms: 0.0,
             earlier: Vec::new(),
+            open_clocks: clock_tape::Sides::default(),
+            clock_difference: None,
+            prefetched: prefetch_list.unwrap_or_default(),
         };
         play.boot_frames = play.log.len();
         let t_bridge = Instant::now();
@@ -1697,6 +1724,8 @@ impl Play {
         }
         eprintln!("rur play: the place started in {:.1} s", started.elapsed().as_secs_f64());
         play.open_ms = started.elapsed().as_secs_f64() * 1000.0;
+        // (the clocks the opening read, kept with the place; a replay's checked against the run's)
+        play.open_clocks = play.take_clocks();
         Ok(play)
     }
 
@@ -1776,6 +1805,7 @@ impl Play {
             self.sample()?;
         }
         self.times.bridge = ms(started);
+        self.log_clocks();
         self.follow_teleport(&mut reply)?;
         Ok(reply)
     }
@@ -1786,7 +1816,7 @@ impl Play {
         let _scope = crate::microprofile::scope("ree");
         let events = std::mem::take(&mut self.pending);
         let server = self.server_step(dt, display);
-        self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false });
+        self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
         let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": presentation});
         if display {
             command["cadence"] = json!("display");
@@ -1820,6 +1850,15 @@ impl Play {
         }
         let gathered = self.server_time.as_mut().filter(|_| display && dt > 0.0)?;
         Some(server_frame(gathered, dt))
+    }
+
+    /// The clocks the frame just stepped read, kept with its logged frame ([`clock_tape`]); taken before a teleport replaces
+    /// the place's engines
+    fn log_clocks(&mut self) {
+        let clocks = self.take_clocks();
+        if let Some(frame) = self.log.last_mut() {
+            frame.clocks = clocks;
+        }
     }
 
     /// Takes in the engine's reply to a frame of `dt` stepped in `spent` ms: the GUI's scene and its scrolling, the
@@ -1880,7 +1919,7 @@ impl Play {
         let _scope = crate::microprofile::scope("ree");
         let events = std::mem::take(&mut self.pending);
         let server = self.server_step(dt, true);
-        self.log.push(LoggedFrame { dt, display: true, server, events, evals: std::mem::take(&mut self.evals), drawn: false });
+        self.log.push(LoggedFrame { dt, display: true, server, events, evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
         let events = &self.log.last().expect("pushed above").events;
         let typed = self.host.frame_typed(dt, Some("display"), server, events, Some(&presentation)).map_err(|message| anyhow!("{message}"))?;
         Ok(match typed.reply {
@@ -2078,6 +2117,7 @@ impl Play {
                 self.take_typed(&mut reply, dt, spent)?;
             }
             pushed?;
+            self.log_clocks();
             Ok(match reply {
                 Reply::Json(reply) => reply,
                 Reply::Clean(_) => Value::Null,

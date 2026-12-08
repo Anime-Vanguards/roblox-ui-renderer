@@ -114,6 +114,9 @@ pub struct Args {
     /// A play run's client (`rur play`, play/): the place's own client scripts start too, as a loopback run without a harness
     /// starts them (the emulator's `begin_session`); not an option of the command line
     pub play: bool,
+    /// How the engines' clock tapes start (the emulator's `ClockTapeStart`: a play window keeps its clocks, a profile's replay
+    /// gives them back, play/clock_tape.rs); not an option of the command line
+    pub clock_tape: super::ClockTapeStart,
     /// The first argument [`parse`] did not know (a misspelt option, or a value with no option); the
     /// commands people type refuse it ([`parse_command`]), the service and batch requests the CLI
     /// builds skip it
@@ -863,6 +866,7 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     let prepared = launch::prepare(&engine, &super::default_repo())?;
     let mut options = prepared.options;
     options.verbose |= verbose;
+    options.clock_tape = args.clock_tape.clone();
     // What the engine tells apart of a variable and a command line's layer is as without the layer: the profile's
     // sources (a variable is none), and whether the command line names the player (it gives an edit run one)
     if let Some((profile, names_player)) = unlayered.and_then(|engine| launch::client_profile(&engine, &[]).ok()) {

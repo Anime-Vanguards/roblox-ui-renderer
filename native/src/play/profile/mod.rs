@@ -101,6 +101,12 @@ pub struct Segment {
     pub open_ms: f64,
     pub clock: Clock,
     pub options: Value,
+    /// The clocks its opening read, the client's and the server's ([`super::clock_tape`]): a replay gives them back
+    #[serde(skip_serializing_if = "super::clock_tape::is_empty")]
+    pub open_clocks: super::clock_tape::Sides,
+    /// The module files its opening prefetched: a replay prefetches the same ([`super::Options::prefetch`])
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefetch: Option<Vec<String>>,
 }
 
 /// A place the run left by a teleport: its input log and what it was ([`Play::follow`] keeps them, so a profile started
@@ -140,7 +146,7 @@ impl Play {
     /// This place as a profile's `segments.jsonl` names it.
     pub fn segment_info(&self) -> Segment {
         let place = self.options.engine.windows(2).rev().find(|pair| pair[0] == "--place").map(|pair| pair[1].clone());
-        Segment { seg: self.segment, place, boot_frames: self.boot_frames, open_ms: self.open_ms, clock: self.clock(), options: flag::options_json(&self.options) }
+        Segment { seg: self.segment, place, boot_frames: self.boot_frames, open_ms: self.open_ms, clock: self.clock(), options: flag::options_json(&self.options), open_clocks: self.open_clocks.clone(), prefetch: Some(self.prefetched.clone()) }
     }
 
     /// The places the run left by a teleport, the first first.
@@ -173,6 +179,11 @@ impl Play {
         let gauges = self.gauges();
         let output = self.host.engine.state.borrow().output.entries.len();
         let camera = format!("{:?}", self.world.as_ref().map(|world| world.live.camera()));
+        // (the Luau work each VM ran, at the collector's fixed prices: where it differs, the VMs ran other code, and their collectors
+        // step elsewhere)
+        // SAFETY: the counters are the VM's own, alive while its engine is
+        let luau_work = |engine: &crate::engine::Engine| engine.state.borrow().sched.vm_counters.map(|counters| crate::engine::cost::collector_work(unsafe { &*counters }));
+        let server_work = self.host.engine.peer_server().and_then(|(_, server)| luau_work(&server));
         json!({
             "seg": self.segment,
             "frame": self.frame(),
@@ -181,6 +192,8 @@ impl Play {
             "heap": self.host.lua.used_memory() as u64,
             "serverInstances": gauges.server_instances,
             "serverHeap": gauges.server_heap,
+            "luauWork": luau_work(&self.host.engine),
+            "serverLuauWork": server_work,
             "output": output,
             "camera": format!("{:016x}", fnv(camera.as_bytes())),
         })
@@ -791,9 +804,9 @@ mod tests {
 
     #[test]
     fn an_input_line_is_a_logged_frame_with_its_place() {
-        let input = Input { seg: 2, frame: LoggedFrame { dt: 0.25, display: true, server: Some(0.0), events: vec![json!({"type": "key"})], evals: Vec::new(), drawn: true } };
+        let input = Input { seg: 2, frame: LoggedFrame { dt: 0.25, display: true, server: Some(0.0), events: vec![json!({"type": "key"})], evals: Vec::new(), drawn: true, clocks: [vec![4_607_182_418_800_017_408], vec![]] } };
         let text = serde_json::to_string(&input).unwrap();
-        assert_eq!(text, r#"{"seg":2,"dt":0.25,"display":true,"server":0.0,"events":[{"type":"key"}],"drawn":true}"#);
+        assert_eq!(text, r#"{"seg":2,"dt":0.25,"display":true,"server":0.0,"events":[{"type":"key"}],"drawn":true,"clocks":[[4607182418800017408],[]]}"#);
         assert_eq!(serde_json::from_str::<Input>(&text).unwrap(), input);
     }
 

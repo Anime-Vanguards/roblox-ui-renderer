@@ -211,11 +211,11 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 | File | |
 |---|---|
 | `play-profile.json` | when and why it started (`key`, `launch`), how it ended (`key`, `closed`; none: cut short), the run's arguments, options, environment and build, the input files' identity, the window's size and scale |
-| `inputs.jsonl` | every frame from the run's first, in every place the run was in (`seg`), even when the profile started later: what a replay plays |
-| `segments.jsonl` | each place: its options, the wall clock, zone and random seed its engines started with, its fast-boot frames |
+| `inputs.jsonl` | every frame from the run's first, in every place the run was in (`seg`), even when the profile started later, with the work each side's clock took in (`clocks`): what a replay plays |
+| `segments.jsonl` | each place: its options, the wall clock, zone and random seed its engines started with, its fast-boot frames, the work its opening's clocks took in and the modules it prefetched |
 | `frames.jsonl` | every frame of the span: its time, its split (ree, step, ror, rur, present) and counts, and the profiler's own cost |
 | `output.jsonl` | every output line of the span, with its place |
-| `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts and heaps of both sides, the output count, the camera and the GUI scene's hash |
+| `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts, heaps and Luau work of both sides, the output count, the camera and the GUI scene's hash |
 | `scenes/` | the GUI's scene whole at the first two checkpoints: where a replay that differs usually differs first; the replay writes its own there into its `--out` (`scene-s<place>-f<frame>.json`) to compare node by node |
 | `shots.jsonl`, `shots/` | the frame as shown every 60 s (`RUR_PROFILE_SHOT_SECONDS`), after up to 10 hitches and at the end; each costs a frame drawn again (100-300 ms), so they are few, and a replay writes any frame's (`--frames`) |
 | `pc.jsonl` | the PC every 250 ms: CPU load, the heaviest other processes, free RAM, the GPU's clock, and `--play-profile-pc-status`'s file |
@@ -237,8 +237,18 @@ checkpoint and screenshot matched, 3 with the first frame that differs (`replay.
 the evaluator for a fix: replay the same profile with build A and build B (`--exe`, `--time`), `profile compare` the
 two by stage, and the pixels stay identical unless the fix should change them.
 
+The window's own engine calls between frames, and a warm cache, charge each engine's work clock differently from a
+replay's, so a replay reading its own clock would read `os.clock`, a step's dt and when a wait ends apart from the
+run's in their last bits. A play window keeps the work its clocks take in at each reading (the emulator's clock tape),
+each frame's in `inputs.jsonl` and the opening's in `segments.jsonl`, and a replay gives it back, so every clock and
+step follows the run's; a frame that reads its clocks more or fewer times than the run's is the first difference. The
+replay also prefetches the modules the run's opening prefetched, which move when the collectors run, and saves no list
+of its own. A screenshot the GPU cannot draw during a replay (out of memory: another program's use) is named, not
+counted as a difference.
+
 Kill switches: `RUR_PROFILE=0` (no profiles, and the places a run left keep no logs), `RUR_PROFILE_PC=0`,
-`RUR_PROFILE_SHOTS=0`; `RUR_PROFILE_RECORDING=1` adds the recording.
+`RUR_PROFILE_SHOTS=0`; `RUR_PROFILE_RECORDING=1` adds the recording. `RUR_PLAY_CLOCKS=0`: a window keeps no clock work;
+`RUR_PROFILE_CLOCKS=0`: a replay reads its own clocks.
 
 ## Programs: `--session`
 
