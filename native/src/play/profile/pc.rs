@@ -361,7 +361,11 @@ mod tests {
         let status = std::env::temp_dir().join(format!("rur-profile-pc-status-{}.json", std::process::id()));
         std::fs::write(&status, r#"{"mode":"active"}"#).unwrap();
         let sampler = Sampler::start(move |sample| kept.lock().unwrap().push(sample), Some(status.clone()), Instant::now()).unwrap();
-        std::thread::sleep(Duration::from_millis(700));
+        // (two samples, however long a busy machine takes to the first: its GPU query alone can take a third of a second)
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while samples.lock().unwrap().len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         sampler.stop();
         let samples = samples.lock().unwrap();
         assert!(samples.len() >= 2, "{samples:?}");
