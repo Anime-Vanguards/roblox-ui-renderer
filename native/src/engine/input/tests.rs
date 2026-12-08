@@ -9180,6 +9180,62 @@ assert(table.concat(Last, ",") == "Gamepad1", table.concat(Last, ","))
     );
 }
 
+/// `rur play`'s window held right and dragged, the events it sends ([`crate::play::window::locked_motion`]) taken as the client
+/// takes them: Roblox's camera (CameraInput) locks the mouse with LockCurrentPosition while right is held and turns by each
+/// MouseMovement InputChanged's Delta, so the window's motion has to come as Delta at the point the drag began, the mouse
+/// staying there. The window sent the held point moved by the motion, an absolute move, which a locked client turns into no
+/// Delta, so a right-drag in the window never orbited the camera.
+#[cfg(feature = "desktop")]
+#[test]
+fn the_play_windows_right_drag_turns_a_locked_camera() {
+    let (lua, engine) = start(1280.0, 720.0);
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+shared.Turned = Vector2.zero
+shared.Seen = {}
+UIS.InputBegan:Connect(function(Input)
+	if Input.UserInputType == Enum.UserInputType.MouseButton2 then
+		UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	end
+end)
+UIS.InputChanged:Connect(function(Input)
+	if Input.UserInputType == Enum.UserInputType.MouseMovement and UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
+		shared.Turned += Vector2.new(Input.Delta.X, Input.Delta.Y)
+		table.insert(shared.Seen, `{Input.Position.X},{Input.Position.Y}`)
+	end
+end)
+Dispatch({ type = "move", x = 900, y = 330 })
+TakeInput()
+Flush()
+Dispatch({ type = "down", x = 900, y = 330, button = 2 })
+TakeInput()
+Flush()
+assert(UIS.MouseBehavior == Enum.MouseBehavior.LockCurrentPosition, UIS.MouseBehavior.Name)
+"##,
+    );
+    // a window showing the 1280x720 view at 2560x1440 (a GUI pixel two of its): twelve frames of raw motion, 20 right and 8 up
+    let input = super::get(&engine).unwrap();
+    for _ in 0..12 {
+        let event = crate::play::window::locked_motion(egui::vec2(20.0, -8.0), 1280.0 / 2560.0);
+        input.dispatch(&lua, &engine, &event).unwrap();
+        run(&lua, &engine, "TakeInput() Flush()");
+    }
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+local Turned, Seen = shared.Turned, shared.Seen
+assert(Turned == Vector2.new(120, -48), `the camera turned by {Turned}`)
+assert(#Seen == 12 and Seen[1] == "900,330" and Seen[12] == "900,330", table.concat(Seen, "|"))
+assert(UIS:GetMouseLocation() == Vector2.new(900, 330), tostring(UIS:GetMouseLocation()))
+"##,
+    );
+}
+
 /// A playing client's wheel, measured on a 0.747 client (VirtualInputManager's wheel on the sim's frame clock, four takes alike;
 /// PLAY-2): its InputChanged runs at the frame's input step and its PointerAction after that frame's render-step bindings (one
 /// at RenderPriority.Last + 1 too), before PreRender, so Roblox's camera, which zooms by it in its binding, zooms a frame later.

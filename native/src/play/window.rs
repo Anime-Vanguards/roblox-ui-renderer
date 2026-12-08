@@ -89,6 +89,31 @@ pub(super) fn letterbox(available: egui::Rect, [width, height]: [f64; 2]) -> egu
     egui::Rect::from_center_size(available.center(), size)
 }
 
+/// A window point as a GUI pixel of the client's viewport (`[width, height]`), its frame shown at `shown`.
+fn gui_point(shown: egui::Rect, [width, height]: [f64; 2], pos: egui::Pos2) -> (f64, f64) {
+    if shown.width() <= 0.0 || shown.height() <= 0.0 {
+        return (f64::from(pos.x), f64::from(pos.y));
+    }
+    (f64::from((pos.x - shown.min.x) / shown.width()) * width, f64::from((pos.y - shown.min.y) / shown.height()) * height)
+}
+
+/// A GUI pixel of the client's viewport as a window point: [`gui_point`]'s inverse.
+fn window_point(shown: egui::Rect, [width, height]: [f64; 2], (x, y): (f64, f64)) -> egui::Pos2 {
+    if shown.width() <= 0.0 || shown.height() <= 0.0 {
+        return egui::pos2(x as f32, y as f32);
+    }
+    egui::pos2(shown.min.x + (x / width) as f32 * shown.width(), shown.min.y + (y / height) as f32 * shown.height())
+}
+
+/// A locked mouse's motion (winit's raw device motion, which goes on while the system cursor is held still) as the client
+/// takes it: a relative move, `scale` GUI pixels a unit. While UserInputService.MouseBehavior locks the mouse a client turns
+/// only relative motion into InputChanged's Delta and GetMouseDelta, and an absolute move into none (engine/input's
+/// `locked_motion`, measured on a 0.747 client), so a move to the held point moved by the motion turned no camera: a
+/// right-drag, which Roblox's camera locks with LockCurrentPosition, never orbited it in the window.
+pub(crate) fn locked_motion(delta: egui::Vec2, scale: f64) -> Value {
+    json!({"type": "move", "dx": f64::from(delta.x) * scale, "dy": f64::from(delta.y) * scale})
+}
+
 pub(super) struct PlayApp {
     pub(super) play: Play,
     last: Instant,
@@ -96,7 +121,8 @@ pub(super) struct PlayApp {
     pub(super) shown: egui::Rect,
     /// The modifier keys held (LeftShift, LeftControl, LeftAlt)
     modifiers: [bool; 3],
-    /// The mouse while the client locks it: where its moves go (the position the client last had, moved by the deltas)
+    /// The mouse while the client locks it: the point the client holds it at (the viewport's centre, or where it was), where
+    /// its presses and the wheel go; its motion goes to the client as relative moves ([`locked_motion`])
     locked: Option<(f64, f64)>,
     mouse: (f64, f64),
     /// Touches by the window's id, as fingers 0-9
@@ -167,12 +193,7 @@ impl PlayApp {
 
     /// A window point as a GUI pixel of the client's viewport.
     fn logical(&self, pos: egui::Pos2) -> (f64, f64) {
-        let [width, height] = self.play.viewport();
-        let rect = self.shown;
-        if rect.width() <= 0.0 || rect.height() <= 0.0 {
-            return (f64::from(pos.x), f64::from(pos.y));
-        }
-        (f64::from((pos.x - rect.min.x) / rect.width()) * width, f64::from((pos.y - rect.min.y) / rect.height()) * height)
+        gui_point(self.shown, self.play.viewport(), pos)
     }
 
     /// The window's input since the last frame, as the client's input events.
@@ -253,12 +274,9 @@ impl PlayApp {
                     }
                 }
                 egui::Event::MouseMoved(delta) => {
-                    if let Some((x, y)) = self.locked.as_mut() {
+                    if self.locked.is_some() {
                         let scale = self.play.viewport()[0] / f64::from(self.shown.width().max(1.0));
-                        *x += f64::from(delta.x) * scale;
-                        *y += f64::from(delta.y) * scale;
-                        let (x, y) = (*x, *y);
-                        self.play.input(json!({"type": "move", "x": x, "y": y}));
+                        self.play.input(locked_motion(delta, scale));
                     }
                 }
                 egui::Event::PointerButton { pos, button, pressed, .. } => {
@@ -439,9 +457,11 @@ impl PlayApp {
             self.locked = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
         }
-        if self.locked.is_some() {
-            // (the system cursor kept still at the middle of the view: the window has no locked mode on every platform)
-            ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(self.shown.center()));
+        if let Some(held) = self.locked {
+            // (the system cursor kept still where the client holds the mouse, as a client keeps it: the window has no locked
+            // mode on every platform. Where it was for LockCurrentPosition, not the view's middle: a right-drag's cursor
+            // stays where the drag began, and the first move after it starts there)
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(window_point(self.shown, self.play.viewport(), held)));
         }
         let window = ctx.input(|input| input.pointer.latest_pos()).is_some_and(|pos| self.windows(pos));
         let visible = free || window || (icon && self.locked.is_none());
@@ -784,5 +804,26 @@ impl eframe::App for EframeApp {
 
     fn on_exit(&mut self) {
         self.app.exit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The point a locked mouse is held at goes back to the window point it came from, letterboxed or not, so a
+    /// right-drag's system cursor stays where the drag began.
+    #[test]
+    fn a_held_point_is_the_window_point_it_came_from() {
+        let viewport = [1600.0, 900.0];
+        let whole = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 900.0));
+        let letterboxed = egui::Rect::from_min_size(egui::pos2(160.0, 0.0), egui::vec2(1280.0, 720.0));
+        for shown in [whole, letterboxed] {
+            for pos in [egui::pos2(500.0, 300.0), shown.center(), shown.min] {
+                let back = window_point(shown, viewport, gui_point(shown, viewport, pos));
+                assert!((back - pos).length() < 1e-3, "{pos:?} in {shown:?} came back at {back:?}");
+            }
+        }
+        assert_eq!(gui_point(egui::Rect::from_min_size(egui::pos2(160.0, 0.0), egui::vec2(800.0, 450.0)), viewport, egui::pos2(560.0, 225.0)), (800.0, 450.0));
     }
 }
