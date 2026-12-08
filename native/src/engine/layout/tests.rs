@@ -260,6 +260,39 @@ end
 /// A rect read pays the lazy layout a client runs for it (install.rs `ensure`): a canvas moved and read in the same Heartbeat
 /// handler pays the scroll's pass (123 us and 0.051 a record moved); moved in Heartbeat and read in the next frame's PreRender,
 /// after the frame's layout point, where a client has laid it out already, it pays nothing.
+/// A BillboardGui sized in pixels alone reads its Size's offsets as its AbsoluteSize (at device scale 1.5,
+/// round(1.5 x offset) / 1.5: ror's gui-billboard-basics probes of a 0.747 client), and its content is laid out in it: the
+/// game's 544 x 85 name tag read 800 x 600, its content centred 128 pixels right of where a client centres it. One sized in
+/// studs keeps the 800 x 600 it read before (its size follows its depth before the camera, which the layout does not).
+#[test]
+fn a_billboard_sized_in_pixels_reads_its_size() {
+    let script = r#"
+        return function(Target)
+        local Tag = Instance.new("BillboardGui")
+        Tag.Size = UDim2.fromOffset(544, 85)
+        Tag.Parent = game:GetService("CoreGui")
+        local Content = Instance.new("Frame")
+        Content.AnchorPoint = Vector2.new(0.5, 1)
+        Content.Position = UDim2.fromScale(0.5, 1)
+        Content.Size = UDim2.fromScale(0.5, 1)
+        Content.Parent = Tag
+        local Studs = Instance.new("BillboardGui")
+        Studs.Size = UDim2.new(4, 0, 1, 0)
+        Studs.Parent = game:GetService("CoreGui")
+        task.spawn(function()
+            task.wait()
+            print(`tag {Tag.AbsoluteSize.X} {Tag.AbsoluteSize.Y} content {Content.AbsolutePosition.X} {Content.AbsoluteSize.X} {Content.AbsoluteSize.Y}`)
+            print(`studs {Studs.AbsoluteSize.X} {Studs.AbsoluteSize.Y}`)
+        end)
+        end
+    "#;
+    let lines = run(script, 1.0, 0.1);
+    assert!(lines.iter().any(|line| line == "print: tag 544 85 content 136 272 85"), "{lines:#?}");
+    assert!(lines.iter().any(|line| line == "print: studs 800 600"), "{lines:#?}");
+    let lines = run(script, 1.5, 0.1);
+    assert!(lines.iter().any(|line| line.starts_with("print: tag 544 85.333")), "{lines:#?}");
+}
+
 #[test]
 fn a_rect_read_after_a_change_pays_the_lazy_layout_a_client_runs() {
     let output = run(

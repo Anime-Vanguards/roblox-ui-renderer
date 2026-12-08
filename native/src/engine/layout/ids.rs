@@ -301,6 +301,7 @@ classes!(
     UIComponent, UIBase, CanvasGroup, PlayerGui, CoreGui, StarterGui, PluginGui,
     DockWidgetPluginGui, Players, UICorner, UIDragDetector, UIGradient, UIStroke, ImageLabel,
     ImageButton, ViewportFrame, UIShadow, GuiButton, StyleQuery, Path2D,
+    BillboardGui,
 );
 
 /// Everything the layout resolves once per engine.

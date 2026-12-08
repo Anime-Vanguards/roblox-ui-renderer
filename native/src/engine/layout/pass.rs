@@ -3762,6 +3762,22 @@ impl<'a> Pass<'a> {
         }
     }
 
+    /// A BillboardGui root sized in pixels alone (no studs in its Size): its AbsoluteSize, its offsets as a client reads them
+    /// at this device scale, round(scale x offset) / scale (ror's gui-billboard-basics probes in a 0.747 client: a billboard
+    /// reads round(1.5 x (studs x pixels per stud + offset)) / 1.5 at device scale 1.5). One sized in studs takes its size
+    /// from its depth before the camera each frame, which this layout does not follow: None (it keeps 800 x 600).
+    fn billboard_pixels(&self, root: InstanceId, class: ClassId) -> Option<[f64; 2]> {
+        if class != self.l.ids.c.BillboardGui {
+            return None;
+        }
+        let [x_scale, x_offset, y_scale, y_offset] = self.udim2(root, self.l.ids.n.Size);
+        if x_scale != 0.0 || y_scale != 0.0 {
+            return None;
+        }
+        let dpi = self.l.pixel_scale.max(1e-6);
+        Some([x_offset, y_offset].map(|offset| ((offset * dpi).round() / dpi).max(0.0)))
+    }
+
     pub(crate) fn layout_root(&mut self, root: InstanceId) {
         let stamp = self.l.stamps.get(root).copied().unwrap_or(0);
         let class = self.class(root);
@@ -3803,6 +3819,11 @@ impl<'a> Pass<'a> {
                 y = 0.0;
                 width = canvas.0;
                 height = canvas.1;
+            } else if let Some([offset_width, offset_height]) = self.billboard_pixels(root, class) {
+                x = 0.0;
+                y = 0.0;
+                width = offset_width;
+                height = offset_height;
             } else {
                 x = 0.0;
                 y = 0.0;
