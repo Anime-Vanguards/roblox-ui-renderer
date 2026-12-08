@@ -26,6 +26,7 @@ mod direct;
 pub mod flag;
 pub mod guis;
 pub mod keys;
+pub mod left_out;
 pub mod overlay;
 pub mod profile;
 pub mod stdio;
@@ -349,6 +350,8 @@ pub struct Play {
     /// ([`Play::draw_beside`])
     world: Option<WorldDraw>,
     gui: Option<GuiDraw>,
+    /// What the frames left out so far, by reason ([`left_out`])
+    left_out: left_out::LeftOut,
     /// The threads the world and the GUI are drawn on, kept for the run (their thread-locals stay warm)
     world_thread: Worker,
     gui_thread: Worker,
@@ -455,13 +458,15 @@ struct WorldDraw {
     kept: ror::render::ClipKept,
     /// The world texture last drawn, given back to ror once the next one is drawn
     texture: Option<wgpu::Texture>,
+    /// What its last frame drew without: world GUIs skipped for a fault and assets that did not load ([`left_out`])
+    left: Vec<(left_out::Kind, String, Option<String>)>,
 }
 
 impl WorldDraw {
     /// The live scene's frame (the one last sampled) drawn into a texture kept on the GPU, the ms of its live scene and
     /// of its draw.
     fn draw(&mut self, view: ror::render::ViewRequest) -> (Result<()>, f64, f64) {
-        let Self { live, renderer, kept, texture } = self;
+        let Self { live, renderer, kept, texture, left } = self;
         let started = Instant::now();
         // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
         let live_scene = {
@@ -472,7 +477,8 @@ impl WorldDraw {
         let drawing = Instant::now();
         let drawn = live_scene.and_then(|live_scene| {
             let _scope = crate::microprofile::scope("ror draw");
-            let (mut images, _) = renderer.render_kept(live_scene, &[view], kept)?;
+            let (mut images, stats) = renderer.render_kept(live_scene, &[view], kept)?;
+            left_of(&stats, left);
             let drawn = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
             if let Some(old) = texture.replace(drawn) {
                 renderer.give_back(old);
@@ -480,6 +486,18 @@ impl WorldDraw {
             Ok(())
         });
         (drawn, live_ms, ms(drawing))
+    }
+}
+
+/// What a world frame `stats` drew without, into `left` (its reason, and the GUI it was): the world GUIs ror skipped for a
+/// fault, not for where the camera is ([`left_out::ordinary_gui_skip`]), and the assets that did not load.
+fn left_of(stats: &ror::render::RenderStats, left: &mut Vec<(left_out::Kind, String, Option<String>)>) {
+    left.clear();
+    for skip in stats.gui_report.skipped.iter().filter(|skip| !left_out::ordinary_gui_skip(&skip.reason)) {
+        left.push((left_out::Kind::WorldGui, skip.reason.clone(), Some(skip.path.clone())));
+    }
+    for missing in &stats.missing {
+        left.push((left_out::Kind::Asset, missing.clone(), None));
     }
 }
 
@@ -1609,10 +1627,11 @@ impl Play {
             host,
             recorder,
             frames,
-            world: Some(WorldDraw { live, renderer, kept, texture: None }),
+            world: Some(WorldDraw { live, renderer, kept, texture: None, left: Vec::new() }),
             gui: Some(GuiDraw { assets, preparer: DrawPreparer::new().skipping_failed_text(text_skip_enabled()), renderer: gui, last: None, text_error: None }),
             world_thread,
             gui_thread,
+            left_out: left_out::LeftOut::default(),
             gpu,
             scene,
             presentation,
@@ -2108,8 +2127,10 @@ impl Play {
         let preparing = ms(started);
         let value = beside(self);
         let waiting = Instant::now();
-        let (world, (drawn, live, draw)) = joined(&world_drawn);
+        let (mut world, (drawn, live, draw)) = joined(&world_drawn);
+        let left = std::mem::take(&mut world.left);
         self.world = Some(world);
+        self.note_left(&left);
         self.note_world_drawn();
         self.times.ror = ms(waiting);
         let waiting = Instant::now();
@@ -2131,7 +2152,29 @@ impl Play {
                 self.times.rur,
             );
         }
+        if let Some(reason) = left_out::frame_failure(drawn.as_ref().err(), frame.as_ref().err())
+            && let Some(line) = self.left_out.note(left_out::Kind::Frame, &reason, None)
+        {
+            eprintln!("{line}");
+        }
+        for line in self.left_out.due(Instant::now()) {
+            eprintln!("{line}");
+        }
         (value, drawn.and(frame))
+    }
+
+    /// What a world frame drew without ([`WorldDraw::left`]), counted.
+    fn note_left(&mut self, left: &[(left_out::Kind, String, Option<String>)]) {
+        for (kind, reason, about) in left {
+            if let Some(line) = self.left_out.note(*kind, reason, about.as_deref()) {
+                eprintln!("{line}");
+            }
+        }
+    }
+
+    /// What the frames left out so far, by reason ([`left_out`]).
+    pub fn left_out(&self) -> &left_out::LeftOut {
+        &self.left_out
     }
 
     /// The frame just drawn ([`Play::draw_beside`]) as the window shows it.
@@ -2148,7 +2191,10 @@ impl Play {
         self.mark_drawn();
         let view = self.view(false);
         let world = self.world.as_mut().expect(BACK);
-        let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
+        let (mut images, stats) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
+        let mut left = Vec::new();
+        left_of(&stats, &mut left);
+        self.note_left(&left);
         let world = images.pop().context("ror drew no image")?;
         self.note_world_drawn();
         self.times.ror = ms(started);
@@ -2191,7 +2237,10 @@ impl Play {
         self.mark_drawn();
         let view = self.view(false);
         let world = self.world.as_mut().expect(BACK);
-        let (mut images, _) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
+        let (mut images, stats) = world.renderer.render_kept(world.live.frame()?, &[view], &world.kept)?;
+        let mut left = Vec::new();
+        left_of(&stats, &mut left);
+        self.note_left(&left);
         let world = images.pop().context("ror drew no image")?;
         self.note_world_drawn();
         Ok((world.width, world.height, world.rgba))

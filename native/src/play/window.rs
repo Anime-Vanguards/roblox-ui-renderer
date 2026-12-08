@@ -549,7 +549,10 @@ impl PlayApp {
     /// The frame times of the run, once its window closed; a profile recording ends and is saved.
     pub(super) fn exit(&mut self) {
         self.stop_profile("closed");
-        if let Some(summary) = self.stats.summary() {
+        if let Some(mut summary) = self.stats.summary() {
+            if let (Some(object), Some(left)) = (summary.as_object_mut(), self.play.left_out().summary()) {
+                object.insert("notDrawn".into(), left);
+            }
             eprintln!("rur play: frame times {summary}");
         }
     }
@@ -802,7 +805,8 @@ impl PlayApp {
                 Some(textures)
             }
             Err(error) => {
-                if self.error.is_none() {
+                // (counted and said with its count by Play's left_out, unless RUR_PLAY_LEFT_OUT=0)
+                if self.error.is_none() && !self.play.left_out().on() {
                     eprintln!("rur play: {error:#}");
                 }
                 self.error = Some(format!("{error:#}"));
@@ -831,6 +835,7 @@ impl PlayApp {
         if self.overlay.wants_counts() {
             let counts = overlay::Counts {
                 gauges: self.play.gauges(),
+                not_drawn: self.play.left_out().top_frame_reason().map(|(reason, count)| (self.play.left_out().frames(), count, reason.to_string())),
                 halted: self.play.halted().map(str::to_string),
                 physics: !self.play.options().engine.windows(2).any(|pair| pair[0] == "--physics" && pair[1] == "off"),
             };

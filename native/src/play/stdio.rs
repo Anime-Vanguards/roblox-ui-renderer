@@ -11,7 +11,9 @@
 //!                                                 `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone
 //!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
 //!   {"cmd":"record","action":"start"|"stop","out":"<dir>"?}   a recording `ror video` draws
-//!   {"cmd":"stats","reset":true?}   the frame times so far (p50, p95, p99 of each part); `reset`: then from none
+//!   {"cmd":"stats","reset":true?}   the frame times so far (p50, p95, p99 of each part); `reset`: then from none.
+//!                                                 `notDrawn`: what the frames left out, by reason (play::left_out)
+//!   a `step`'s `"draw":true` draws each frame as a window's frame is drawn (a failed draw counted, as the window's)
 //!   {"cmd":"flag","note":"..."?,"dir":"<dir>"?}   a flag's bundle of this moment (flag.rs), into `dir` or `<flags>/<moment>`
 //!   {"cmd":"overlay","panes":[...]?,"micro":bool?,"hover":[x,y]|"spike"|null?}   the window's stats overlay (overlay.rs)
 //!   {"cmd":"scene"}   the full GUI scene, as a story session's
@@ -172,7 +174,11 @@ fn common(play: &mut Play, command: &Value, out: &Path, stats: &Stats) -> Option
             _ => anyhow::bail!("record's action is start or stop"),
         })(),
         "stats" => {
-            let times = stats.summary();
+            let mut times = stats.summary();
+            // (what the frames left out, by reason: play::left_out)
+            if let (Some(Value::Object(object)), Some(left)) = (times.as_mut(), play.left_out().summary()) {
+                object.insert("notDrawn".into(), left);
+            }
             if command.get("reset").and_then(Value::as_bool) == Some(true) {
                 stats.reset();
             }
@@ -258,12 +264,17 @@ pub fn serve(play: &mut Play, options: &Options, first: Option<Value>) -> Result
                     let display = command.get("display").and_then(Value::as_bool).unwrap_or(false);
                     let mut last = Value::Null;
                     let mut teleport = None;
+                    let draw = command.get("draw").and_then(Value::as_bool).unwrap_or(false);
                     for _ in 0..frames {
                         let started = std::time::Instant::now();
                         last = play.step(dt, display)?;
                         // (a teleport the frames followed: where the run went)
                         teleport = last.get("teleport").cloned().or(teleport);
-                        // (a headless frame draws only when asked to: a screenshot)
+                        // (a headless frame draws only when asked to: a screenshot, or `draw` as a window's frame is drawn,
+                        // a failed draw counted as the window's: play::left_out)
+                        if draw {
+                            let _ = play.draw();
+                        }
                         let record = play.finish_frame(started.elapsed().as_secs_f64() * 1000.0, false);
                         stats.push(record.times, record.interval);
                     }

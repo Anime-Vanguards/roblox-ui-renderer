@@ -85,6 +85,9 @@ impl Pane {
 #[derive(Clone, Debug, Default)]
 pub struct Counts {
     pub gauges: Gauges,
+    /// The frames not drawn so far (the window showed the one before), and the most frequent reason with its count
+    /// ([`super::left_out`])
+    pub not_drawn: Option<(u64, u64, String)>,
     /// Whether the engine steps no more (its scripts ran away)
     pub halted: Option<String>,
     pub physics: bool,
@@ -337,6 +340,9 @@ pub fn summary_lines(history: &VecDeque<FrameRecord>, counts: &Counts) -> Vec<Li
     lines.push(line("instances", format!("{} client  {server} server", gauges.client_instances)));
     let (_, _, deferred_max) = spread(recent.iter().map(|record| record.detail.deferred_jobs as f64));
     lines.push(line("deferred jobs", format!("{} this frame  {deferred_max:.0} max (10 s)", last.detail.deferred_jobs)));
+    if let Some((frames, count, reason)) = &counts.not_drawn {
+        lines.push(line("frames not drawn", format!("{frames}  ({count} {})", reason.chars().take(60).collect::<String>())));
+    }
     if let Some(reason) = &counts.halted {
         lines.push(line("engine stopped", reason.chars().take(60).collect::<String>()));
     }
