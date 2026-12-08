@@ -114,6 +114,12 @@ pub(crate) fn locked_motion(delta: egui::Vec2, scale: f64) -> Value {
     json!({"type": "move", "dx": f64::from(delta.x) * scale, "dy": f64::from(delta.y) * scale})
 }
 
+/// The grab that holds a locked mouse's system cursor on the pixel it is on. Never Confined on Windows: there winit (0.30,
+/// `refresh_os_cursor`) clips a confined cursor that is hidden, as a locked mouse's is, to the window's middle pixel, so a
+/// right-drag's cursor sat at the middle and came back there instead of where the drag began. Locked clips it to the pixel
+/// it is on. X11 has no Locked grab (winit: NotSupported), and keeps a confined cursor where it is, so Linux confines.
+const HELD_GRAB: egui::CursorGrab = if cfg!(target_os = "linux") { egui::CursorGrab::Confined } else { egui::CursorGrab::Locked };
+
 pub(super) struct PlayApp {
     pub(super) play: Play,
     last: Instant,
@@ -449,19 +455,22 @@ impl PlayApp {
         };
         let free = self.console.open || self.overlay.micro_open();
         let lock = !free && behavior != MouseLock::Free;
-        if lock && self.locked.is_none() {
+        let locking = lock && self.locked.is_none();
+        if locking {
             let [width, height] = self.play.viewport();
             self.locked = Some(if behavior == MouseLock::Center { (width / 2.0, height / 2.0) } else { self.mouse });
-            ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::Confined));
         } else if !lock && self.locked.is_some() {
             self.locked = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
         }
         if let Some(held) = self.locked {
-            // (the system cursor kept still where the client holds the mouse, as a client keeps it: the window has no locked
-            // mode on every platform. Where it was for LockCurrentPosition, not the view's middle: a right-drag's cursor
-            // stays where the drag began, and the first move after it starts there)
+            // (the system cursor kept still where the client holds the mouse, as a client keeps it: for LockCurrentPosition
+            // where it was, not the view's middle, so a right-drag's cursor stays where the drag began. Put there each frame
+            // for a platform whose grab doesn't hold it, and before the grab, which holds it on the pixel it is on: HELD_GRAB)
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(window_point(self.shown, self.play.viewport(), held)));
+            if locking {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(HELD_GRAB));
+            }
         }
         let window = ctx.input(|input| input.pointer.latest_pos()).is_some_and(|pos| self.windows(pos));
         let visible = free || window || (icon && self.locked.is_none());
