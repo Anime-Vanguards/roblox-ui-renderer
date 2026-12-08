@@ -1465,7 +1465,7 @@ impl Play {
                     }
                     let camera = live.camera();
                     if let Ok(warm_scene) = live.frame() {
-                        let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
+                        let view = world_view([px_w, px_h], camera, true, quality, scale);
                         if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &kept)
                             && let Some(tex) = imgs.pop().and_then(|img| img.texture)
                         {
@@ -1497,7 +1497,7 @@ impl Play {
                         let camera = warm_live.camera();
                         if let Ok(warm_scene) = warm_live.frame() {
                             let temp_kept = ror::render::ClipKept::live();
-                            let view = ror::render::ViewRequest { width: px_w, height: px_h, camera, texture: true, quality, ..Default::default() };
+                            let view = world_view([px_w, px_h], camera, true, quality, scale);
                             if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &temp_kept) {
                                 if let Some(tex) = imgs.pop().and_then(|img| img.texture) {
                                     renderer.give_back(tex);
@@ -1977,10 +1977,10 @@ impl Play {
         Ok(())
     }
 
-    /// The world's view of this frame: the client's CurrentCamera, at the frame's device pixels; `texture`: kept on the GPU.
+    /// The world's view of this frame: the client's CurrentCamera, at the frame's device pixels ([`world_view`]); `texture`:
+    /// kept on the GPU.
     fn view(&self, texture: bool) -> ror::render::ViewRequest {
-        let [width, height] = self.pixels();
-        ror::render::ViewRequest { width, height, camera: self.world.as_ref().expect(BACK).live.camera(), texture, quality: self.quality, ..Default::default() }
+        world_view(self.pixels(), self.world.as_ref().expect(BACK).live.camera(), texture, self.quality, self.scale)
     }
 
     /// The frame last stepped is drawn (its log's).
@@ -2582,6 +2582,15 @@ fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
 }
 
+/// The world drawn at `pixels` device pixels from `camera`, its world GUIs at `scale` device pixels per GUI pixel (the GUI's
+/// own, [`Play::scale`]), as a client draws a BillboardGui's offsets and name tags in its GUI pixels: ror's default, the
+/// view's height over its 744-pixel capture height, drew them 1.21 times too big in a 900-pixel view at scale 1 (1.45
+/// times full screen at 1080).
+fn world_view(pixels: [u32; 2], camera: ror::render::camera::CameraSpec, texture: bool, quality: Option<u32>, scale: f64) -> ror::render::ViewRequest {
+    let [width, height] = pixels;
+    ror::render::ViewRequest { width, height, camera, texture, quality, gui_scale: Some(scale as f32), ..Default::default() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Options;
@@ -2821,6 +2830,15 @@ return hud ~= nil
         let err = super::eval_boot_ready(&bad).unwrap_err().to_string();
         assert!(err.contains("read-only"), "expected read-only error, got {err}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn world_guis_are_drawn_at_the_guis_own_scale() {
+        // (a BillboardGui 544 GUI pixels wide is 544 device pixels at scale 1 and 816 at 1.5, whatever the view's height)
+        for (pixels, scale) in [([1600, 900], 1.0), ([1920, 1080], 1.0), ([2400, 1350], 1.5)] {
+            let view = super::world_view(pixels, ror::render::camera::CameraSpec::default(), true, None, scale);
+            assert_eq!((view.width, view.height, view.gui_scale), (pixels[0], pixels[1], Some(scale as f32)));
+        }
     }
 
     #[test]
