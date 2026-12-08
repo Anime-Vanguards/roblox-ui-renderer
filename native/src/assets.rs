@@ -935,9 +935,12 @@ impl AssetStore {
                         return;
                     }
                 }
+                // The pages glyphs of this page were bound to before it came (glyph_moved_drops_coverage)
+                let mut moved: HashSet<AssetId> = HashSet::new();
                 if let Some(rows) = atlas["glyphs"].as_array() {
                     for row in rows {
                         let Some(key) = row["key"].as_array() else {
+                            self.uncover_moved(&moved);
                             return;
                         };
                         let key = GlyphKey(
@@ -975,7 +978,7 @@ impl AssetStore {
                                     .collect()
                             })
                             .unwrap_or_default();
-                        self.glyphs.insert(
+                        let before = self.glyphs.insert(
                             key.clone(),
                             Glyph {
                                 key,
@@ -989,8 +992,14 @@ impl AssetStore {
                                 layers,
                             },
                         );
+                        if let Some(before) = before
+                            && before.page != id
+                        {
+                            moved.insert(before.page);
+                        }
                     }
                 }
+                self.uncover_moved(&moved);
                 self.atlases.insert(id, atlas);
             }
             Completion::Failed(id, message, generation) => {
@@ -1095,6 +1104,28 @@ impl AssetStore {
     }
     pub fn glyph(&self, key: &GlyphKey) -> Option<&Glyph> {
         self.glyphs.get(key)
+    }
+
+    /// A text's coverage (`signatures`) names the pages its glyphs were on when it was found covered; a page evicted
+    /// takes its coverage with it. A glyph that came again on another page (the worker rasterized it anew after it
+    /// dropped the page it was on) is no longer on the page that coverage names, so evicting its new page would leave the
+    /// text covered with the glyph gone, never asked for again, and every frame drawing it failing. The coverage naming
+    /// the pages glyphs moved off is dropped: the next request pass finds those texts' glyphs where they are now.
+    /// `RUR_GLYPH_MOVE_RECHECK=0` keeps it as before.
+    fn uncover_moved(&mut self, moved: &HashSet<AssetId>) {
+        static RECHECK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if moved.is_empty() || !*RECHECK.get_or_init(|| std::env::var("RUR_GLYPH_MOVE_RECHECK").map_or(true, |value| value != "0")) {
+            return;
+        }
+        self.signatures.retain(|_, pages| !pages.iter().any(|page| moved.contains(page)));
+        self.clean_at = None;
+    }
+
+    /// Drops every text's coverage, so the next request pass looks each text's glyphs up again and asks for the missing
+    /// ones: after a draw found a text's glyphs missing with nothing on the way (play's GUI draw)
+    pub fn recheck_text(&mut self) {
+        self.signatures.clear();
+        self.clean_at = None;
     }
     pub fn glyph_for(
         &self,
@@ -3046,5 +3077,72 @@ pub(crate) mod tests {
                 .iter()
                 .any(|message| message.contains("RUR_NATIVE_ASSET_MB"))
         );
+    }
+
+    /// "missing shaped glyph" on every frame of a text: a text found covered by page 1, its glyph rasterized again
+    /// on page 2 (the worker had dropped page 1), page 2 evicted once 128 pages are in: the text must still find its
+    /// glyph, or be asked for again. Before, it stayed covered by page 1 with the glyph gone: no request, and every
+    /// frame drawing it failed.
+    #[test]
+    fn glyph_moved_drops_coverage() {
+        let mut scene = SceneStore::default();
+        scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"nodes":[{"id":1,"text":{"weight":400,"lines":[{"glyphs":[[0,41,0,18]]}]}}],"layers":[]})).unwrap();
+        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        assets.begin_scene(&scene);
+        let (inject, completed) = mpsc::sync_channel(512);
+        assets.completed = completed;
+        let generation = assets.generation;
+        let page = |n: u64, glyph: u32| {
+            let id = AssetId(format!("glyph-page:0:{n}"));
+            let texture = TextureAsset { id: id.clone(), width: 1, height: 1, rgba: Arc::from([255u8]), coverage: true };
+            let atlas = json!({"width":1,"height":1,"glyphs":[{"key":[0,18,glyph,0],"x":0,"y":0,"w":1,"h":1,"left":0,"top":1}]});
+            (Completion::Texture(texture, PathBuf::from(&id.0), generation), Completion::Atlas(id, atlas, generation))
+        };
+        let send = |n: u64, glyph: u32| {
+            let (texture, atlas) = page(n, glyph);
+            inject.send(texture).unwrap();
+            inject.send(atlas).unwrap();
+        };
+        let drawable = |assets: &AssetStore| assets.glyph_for(0, 18.0, 41, 0.0, None).is_some_and(|glyph| assets.texture(&glyph.page).is_some());
+        // The text's glyph on page 1: covered, nothing to ask for
+        send(1, 41);
+        assets.poll();
+        assert_eq!(assets.request_missing(&scene), 0);
+        assert!(drawable(&assets));
+        // The same glyph again on page 2, then the request pass of the next frame
+        send(2, 41);
+        assets.poll();
+        assets.request_missing(&scene);
+        // Pages of other texts up to the limit, and one more: the oldest page no text in view names is evicted
+        for n in 3..=129 {
+            send(n, 1000 + n as u32);
+            assets.poll();
+        }
+        let asked = assets.request_missing(&scene);
+        assert!(drawable(&assets) || asked > 0, "the text's glyph is gone and nothing asks for it again");
+    }
+
+    /// Coverage that names a glyph the store no longer has (however it came to be) is healed by recheck_text: the next
+    /// request pass asks for the text's glyphs again (play's GUI draw calls it after a text drew without its glyphs)
+    #[test]
+    fn recheck_text_asks_again_for_a_covered_text_missing_its_glyph() {
+        let mut scene = SceneStore::default();
+        scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"nodes":[{"id":1,"text":{"weight":400,"lines":[{"glyphs":[[0,41,0,18]]}]}}],"layers":[]})).unwrap();
+        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        assets.begin_scene(&scene);
+        let (inject, completed) = mpsc::sync_channel(8);
+        assets.completed = completed;
+        let id = AssetId("glyph-page:0:1".into());
+        let texture = TextureAsset { id: id.clone(), width: 1, height: 1, rgba: Arc::from([255u8]), coverage: true };
+        inject.send(Completion::Texture(texture, PathBuf::from(&id.0), assets.generation)).unwrap();
+        let atlas = json!({"width":1,"height":1,"glyphs":[{"key":[0,18,41,0],"x":0,"y":0,"w":1,"h":1,"left":0,"top":1}]});
+        inject.send(Completion::Atlas(id, atlas, assets.generation)).unwrap();
+        assets.poll();
+        assert_eq!(assets.request_missing(&scene), 0);
+        // The stale state: covered, the glyph gone
+        assets.glyphs.remove(&GlyphKey::new(0, 18.0, 41, 0.0, None));
+        assert_eq!(assets.request_missing(&scene), 0, "stale coverage asks for nothing");
+        assets.recheck_text();
+        assert!(assets.request_missing(&scene) > 0, "rechecked, the text's glyph is asked for");
     }
 }

@@ -165,6 +165,10 @@ pub struct DrawStats {
     pub image_cache_bytes: usize,
     pub source_texture_bytes: usize,
     pub image_cache_stats: super::images::ImageCacheStats,
+    /// Texts drawn without their glyphs this frame, none on the way ([`DrawPreparer::skipping_failed_text`]), and the
+    /// first one's error
+    pub texts_failed: u64,
+    pub text_error: Option<String>,
 }
 impl DrawStats {
     pub(crate) fn category_ms(&self) -> f64 {
@@ -398,6 +402,23 @@ mod tests {
             assert!(!packet.textures.is_empty(), "{what}: drawn");
             assert!(uploads_fit_a_texture(&packet), "{what}: {:?}", packet.textures.iter().map(|t| (t.levels[0].width, t.levels[0].height)).collect::<Vec<_>>());
         }
+    }
+    /// A text whose glyphs were missing with none on the way failed the whole frame, and play's
+    /// window then showed its last frame, GUI and world, for as long as that text stayed on screen. Play's preparer draws
+    /// the frame without that text and counts it; a render's still fails.
+    #[test]
+    fn a_text_missing_its_glyphs_skips_itself_not_the_frame() {
+        let mut scene = SceneStore::default();
+        scene.apply(&json!({"viewport":{"width":100,"height":50,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"nodes":[{"id":1,"rect":[0,0,40,20],"bg":{"color":[1,0,0]}},{"id":2,"rect":[0,0,40,20],"text":{"weight":400,"color":[1,1,1],"lines":[{"glyphs":[[0,41,0,18]]}]}}],"layers":[{"draw":[1,2]}],"images":[]})).unwrap();
+        let assets = AssetStore::new(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(), true);
+        assert_eq!(assets.pending_count(), 0);
+        let error = DrawPreparer::new().prepare(&scene, &assets).expect_err("a render's frame fails on a text without its glyphs");
+        assert!(format!("{error:#}").contains("missing shaped glyph 0|18|41|0"), "{error:#}");
+        let mut preparer = DrawPreparer::new().skipping_failed_text(true);
+        let packet = preparer.prepare(&scene, &assets).expect("play's frame draws the rest");
+        assert!(!packet.texels.is_empty(), "the fill is drawn");
+        assert_eq!(preparer.last_stats().texts_failed, 1);
+        assert!(preparer.last_stats().text_error.as_deref().is_some_and(|error| error.contains("missing shaped glyph 0|18|41|0")));
     }
     #[test]
     fn the_texture_limit_is_the_devices() {
@@ -756,6 +777,9 @@ pub struct DrawPreparer {
     pub backdrop_error: Option<String>,
     /// crate::backdrop::revision() when the last frame looked its sky up
     backdrop_seen: u64,
+    /// A text that cannot be drawn (its glyphs missing, none on the way) draws nothing instead of failing the frame
+    /// ([`Self::skipping_failed_text`])
+    skip_failed_text: bool,
 }
 /// How long a render's frame waits for its Sky backdrop (ror starting, a place's sky textures downloading)
 pub const BACKDROP_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
@@ -904,6 +928,20 @@ impl DrawPreparer {
             backdrop_pending: false,
             backdrop_error: None,
             backdrop_seen: 0,
+            skip_failed_text: false,
+        }
+    }
+    /// A preparer that draws a text whose glyphs are missing with none on the way as nothing for the frame, counting it
+    /// (DrawStats::texts_failed), instead of failing the frame: play's, whose window would otherwise show its last
+    /// frame until that text left the screen
+    pub fn skipping_failed_text(mut self, skip: bool) -> Self {
+        self.skip_failed_text = skip;
+        self
+    }
+    fn text_failed(&mut self, error: &super::text::TextError) {
+        self.stats.texts_failed += 1;
+        if self.stats.text_error.is_none() {
+            self.stats.text_error = Some(error.to_string());
         }
     }
     /// A preparer whose frames never wait for their Sky backdrop (the storybook's preview): one drawn before the sky is
@@ -3231,6 +3269,10 @@ impl DrawPreparer {
         let plan = match self.text_cache.plan(node, scene.fonts(), assets, self.text_scale) {
             Ok(plan) => plan,
             Err(_) if assets.pending_count() > 0 => TextPlan::Layers(Vec::new()),
+            Err(e) if self.skip_failed_text => {
+                self.text_failed(&e);
+                TextPlan::Layers(Vec::new())
+            }
             Err(e) => return Err(e.into()),
         };
         self.stats.text_cache_hits += self.text_cache.hits - hits;
@@ -3337,6 +3379,10 @@ impl DrawPreparer {
             let quads = match super::text::text_shadow(node, scene.fonts(), assets, self.text_scale, rgb, opacity, width) {
                 Ok(quads) => quads,
                 Err(_) if assets.pending_count() > 0 => Vec::new(),
+                Err(e) if self.skip_failed_text => {
+                    self.text_failed(&e);
+                    Vec::new()
+                }
                 Err(e) => return Err(e.into()),
             };
             let by = [component(&shadow["offset"], 0, 0.).trunc(), component(&shadow["offset"], 1, 0.).trunc()];

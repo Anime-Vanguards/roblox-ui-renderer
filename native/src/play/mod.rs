@@ -471,6 +471,15 @@ struct GuiDraw {
     /// rur's frame texture as last drawn (its view, size and generation): what a frame with nothing to draw anew shows
     /// again ([`GuiDraw::unchanged`])
     last: Option<(wgpu::TextureView, u32, u32, u64)>,
+    /// The error of the text the last frame drew without its glyphs, if one did ([`GuiDraw::text_failed`])
+    text_error: Option<String>,
+}
+
+/// A text whose glyphs are missing with none on the way draws nothing for the frame, and its glyphs are asked for
+/// again, instead of failing the GUI's frame (the window then shows its last frame, GUI and world, for as long as the
+/// text is on screen). `RUR_PLAY_TEXT_SKIP=0`: such a text fails the frame, as before.
+fn text_skip_enabled() -> bool {
+    std::env::var("RUR_PLAY_TEXT_SKIP").map_or(true, |value| value != "0")
 }
 
 impl GuiDraw {
@@ -478,9 +487,26 @@ impl GuiDraw {
     fn draw(&mut self, presented: &SceneStore) -> Result<crate::render::gpu::RenderedFrame> {
         self.last = None;
         let packet = self.preparer.prepare(presented, &self.assets)?;
+        self.text_failed();
         let frame = self.renderer.render(&packet)?;
         self.last = Some((frame.view.clone(), frame.width, frame.height, frame.generation));
         Ok(frame)
+    }
+
+    /// After a frame that drew a text without its glyphs, none on the way: the store looks every text's glyphs up again
+    /// on the next frame and asks for the missing ones (AssetStore::recheck_text). Said once until a frame has none.
+    fn text_failed(&mut self) {
+        let stats = self.preparer.last_stats();
+        if stats.texts_failed == 0 {
+            self.text_error = None;
+            return;
+        }
+        let error = stats.text_error.clone().unwrap_or_default();
+        self.assets.recheck_text();
+        if self.text_error.as_ref() != Some(&error) {
+            eprintln!("rur play: {} text(s) drawn without their glyphs, asked for again: {error}", stats.texts_failed);
+            self.text_error = Some(error);
+        }
     }
 
     /// The frame last drawn when `presented` has nothing to draw anew (the preparer's packet would be `unchanged`, and
@@ -1564,7 +1590,7 @@ impl Play {
             recorder,
             frames,
             world: Some(WorldDraw { live, renderer, kept, texture: None }),
-            gui: Some(GuiDraw { assets, preparer: DrawPreparer::new(), renderer: gui, last: None }),
+            gui: Some(GuiDraw { assets, preparer: DrawPreparer::new().skipping_failed_text(text_skip_enabled()), renderer: gui, last: None, text_error: None }),
             world_thread,
             gui_thread,
             gpu,
