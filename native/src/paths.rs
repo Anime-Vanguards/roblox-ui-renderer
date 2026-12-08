@@ -228,6 +228,9 @@ const PATH_OPTIONS: &[&str] = &[
     "--boot-ready",
     "--boot-pack",
     "--cook-boot-pack",
+    "--play-profile-dir",
+    "--play-profile-pc-status",
+    "--exe",
 ];
 
 /// Whether `value` can follow the path option `option`. Another flag cannot: it would be taken

@@ -99,9 +99,14 @@ pub fn build_info() -> Value {
 /// A bundle's folder for a moment: `<flags>/<UTC date>-<time>-f<frame>`.
 pub fn bundle_dir(flags: &Path, frame: usize) -> PathBuf {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
-    let (days, rest) = (now / 86_400, now % 86_400);
+    flags.join(format!("{}-f{frame}", utc_stamp(now)))
+}
+
+/// A moment in Unix seconds as its UTC date and time, `yyyymmdd-hhmmss`.
+pub fn utc_stamp(seconds: u64) -> String {
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
     let (year, month, day) = civil_from_days(days as i64);
-    flags.join(format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}-f{frame}", rest / 3600, rest / 60 % 60, rest % 60))
+    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
 /// A day number since 1970-01-01 as (year, month, day) (Howard Hinnant's civil_from_days).
@@ -118,7 +123,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 }
 
 /// The run's options as a bundle keeps them (what [`options_from`] reads back).
-fn options_json(options: &Options) -> Value {
+pub(super) fn options_json(options: &Options) -> Value {
     json!({
         "engine": options.engine,
         "quality": options.quality,
@@ -131,8 +136,8 @@ fn options_json(options: &Options) -> Value {
     })
 }
 
-/// The options a replay of a bundle plays with: the run's own, headless.
-fn options_from(bundle: &Value, out: PathBuf) -> Result<Options> {
+/// The options a replay of a bundle (or a profile's `play-profile.json`) plays with: the run's own, headless.
+pub(super) fn options_from(bundle: &Value, out: PathBuf) -> Result<Options> {
     let saved = &bundle["options"];
     let engine: Vec<String> = serde_json::from_value(saved["engine"].clone()).context("bundle.json has no options.engine")?;
     Ok(Options {
@@ -256,21 +261,27 @@ pub fn read_log(bundle: &Path) -> Result<Vec<LoggedFrame>> {
 /// frame.
 pub fn play_log(play: &mut Play, log: &[LoggedFrame], mut progress: impl FnMut(usize)) -> Result<()> {
     for (index, frame) in log.iter().enumerate() {
-        for (side, source) in &frame.evals {
-            play.eval(side, source)?;
-        }
-        for event in &frame.events {
-            play.input(event.clone());
-        }
-        if play.halted().is_some() {
-            bail!("the engine stopped at frame {index} ({})", play.halted().unwrap_or_default());
-        }
-        play.replay_server(frame.server);
-        play.step(frame.dt, frame.display)?;
-        if frame.drawn {
-            play.draw()?;
-        }
+        play_frame(play, frame).with_context(|| format!("frame {index}"))?;
         progress(index + 1);
+    }
+    Ok(())
+}
+
+/// One logged frame played as it was ([`play_log`]).
+pub fn play_frame(play: &mut Play, frame: &LoggedFrame) -> Result<()> {
+    for (side, source) in &frame.evals {
+        play.eval(side, source)?;
+    }
+    for event in &frame.events {
+        play.input(event.clone());
+    }
+    if let Some(reason) = play.halted() {
+        bail!("the engine stopped ({reason})");
+    }
+    play.replay_server(frame.server);
+    play.step(frame.dt, frame.display)?;
+    if frame.drawn {
+        play.draw()?;
     }
     Ok(())
 }

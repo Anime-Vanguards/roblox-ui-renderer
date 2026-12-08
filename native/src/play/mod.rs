@@ -27,6 +27,7 @@ pub mod flag;
 pub mod guis;
 pub mod keys;
 pub mod overlay;
+pub mod profile;
 pub mod stdio;
 pub mod teleport;
 pub mod window;
@@ -96,6 +97,13 @@ pub struct Options {
     pub boot_pack: Option<PathBuf>,
     /// `--cook-boot-pack <file.rurboot>`: cook a single-file `.rurboot` pack for this place and exit
     pub cook_boot_pack: Option<PathBuf>,
+    /// `--play-profile`: a window records a profile from its first frame, as the profile key (F7) starts one ([`profile`])
+    pub play_profile: bool,
+    /// `--play-profile-dir <dir>`: where profiles go, each in a folder of its own (`<out>/profiles`)
+    pub play_profile_dir: Option<PathBuf>,
+    /// `--play-profile-pc-status <file.json>`: a JSON file another program keeps current about the PC, copied into a
+    /// profile's PC samples while it records
+    pub play_profile_pc_status: Option<PathBuf>,
 }
 
 /// The engine options a play run takes unless its command line gives them.
@@ -151,6 +159,9 @@ impl Options {
                 }
                 "--boot-pack" => options.boot_pack = Some(PathBuf::from(value("--boot-pack")?)),
                 "--cook-boot-pack" => options.cook_boot_pack = Some(PathBuf::from(value("--cook-boot-pack")?)),
+                "--play-profile" => options.play_profile = true,
+                "--play-profile-dir" => options.play_profile_dir = Some(PathBuf::from(value("--play-profile-dir")?)),
+                "--play-profile-pc-status" => options.play_profile_pc_status = Some(PathBuf::from(value("--play-profile-pc-status")?)),
                 "--snapshot" => {
                     let file = value("--snapshot")?;
                     match teleport::place_snapshot(&file) {
@@ -212,7 +223,7 @@ pub(crate) fn validate_arguments(argv: &[String]) -> Result<(), String> {
 
 /// Whether an engine option takes a value (so a word after it is the value, not the place).
 fn takes_value(option: &str) -> bool {
-    !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session" | "--warm-assets") && option.starts_with("--") && !option.contains('=')
+    !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session" | "--warm-assets" | "--play-profile") && option.starts_with("--") && !option.contains('=')
 }
 
 /// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts (`ree`,
@@ -397,6 +408,15 @@ pub struct Play {
     _boot_pack: Option<engine::boot_pack::ActiveGuard>,
     /// Reusable typed delta buffer for zero-alloc steady-state bridge handoff to `ror::scene::live::Live`
     delta_scratch: ror::scene::typed_delta::TypedDeltaFrame,
+    /// The places the run went to by a teleport before this one (0: the place it started in). A profile's segments
+    pub segment: u32,
+    /// The frames the place's opening stepped before its first window frame (its fast boot): the first of its log
+    boot_frames: usize,
+    /// How long the place took to open, ms
+    open_ms: f64,
+    /// The places the run left by a teleport, the first first: their input logs, so a profile replays from the run's
+    /// first frame ([`profile::Closed`])
+    earlier: Vec<profile::Closed>,
 }
 
 impl Drop for Play {
@@ -1623,7 +1643,12 @@ impl Play {
             _frozen,
             _boot_pack: boot_pack_guard,
             delta_scratch: ror::scene::typed_delta::TypedDeltaFrame::default(),
+            segment: 0,
+            boot_frames: 0,
+            open_ms: 0.0,
+            earlier: Vec::new(),
         };
+        play.boot_frames = play.log.len();
         let t_bridge = Instant::now();
         play.push_pending_sample()?;
         let initial_bridge_ms = ms(t_bridge);
@@ -1652,6 +1677,7 @@ impl Play {
             }
         }
         eprintln!("rur play: the place started in {:.1} s", started.elapsed().as_secs_f64());
+        play.open_ms = started.elapsed().as_secs_f64() * 1000.0;
         Ok(play)
     }
 
@@ -1820,6 +1846,11 @@ impl Play {
         self._profile = None;
         let mut next = Play::open(&options, self.gpu.clone()).with_context(|| format!("the teleport to {} (place {})", teleport.place, teleport.place_id))?;
         next.carried = carried;
+        next.segment = self.segment + 1;
+        next.earlier = std::mem::take(&mut self.earlier);
+        if profile::enabled() {
+            next.earlier.push(self.close());
+        }
         *self = next;
         Ok(())
     }
@@ -2060,7 +2091,7 @@ impl Play {
         });
         let mut gui = self.gui.take().expect(BACK);
         let settle_boot = self.drawn_world_frames == 0 && !boot_nonblocking_assets_enabled();
-        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle_boot);
+        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle_boot, false);
         // (a GUI with nothing to draw anew shows its last frame: no draw on its thread)
         let gui_drawn = match gui.unchanged(&presented) {
             Some(frame) => {
@@ -2213,7 +2244,7 @@ impl Play {
     /// The GUI drawn into rur's frame texture (waiting for its images and glyphs when `settle`).
     fn draw_gui(&mut self, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
         let gui = self.gui.as_mut().expect(BACK);
-        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle);
+        let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle, settle);
         gui.draw(&presented)
     }
 }
@@ -2399,14 +2430,20 @@ fn reply_beside() -> bool {
     *BESIDE.get_or_init(|| std::env::var("RUR_PLAY_JSON_REPLY").map_or(true, |value| value != "1"))
 }
 
-/// The GUI's scene as a frame shows it: its images and glyphs asked for (waited for when `settle`), its scrollers where
+/// The GUI's scene as a frame shows it: its images and glyphs asked for (waited for when `settle`; with `current_viewports`,
+/// a screenshot's, each moving ViewportFrame's snapshot of this frame too), its scrollers where
 /// they are drawn.
-fn present_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut ScrollPresentation, settle: bool) -> SceneStore {
+fn present_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut ScrollPresentation, settle: bool, current_viewports: bool) -> SceneStore {
     assets.request_missing(scene);
     if settle {
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             assets.poll();
+            // (a moving ViewportFrame's snapshot is asked for only once the one before it is drawn: asked again until
+            // none is missing, a settled frame shows this frame's snapshot, not whichever finished last)
+            if current_viewports {
+                assets.request_missing(scene);
+            }
             if assets.pending_count() == 0 || Instant::now() >= deadline {
                 break;
             }

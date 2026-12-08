@@ -84,6 +84,9 @@ And:
 | `--fullscreen` | The window covers the screen (F11 switches) |
 | `--flags <dir>` | Where F8 saves a flag's bundle (`<out>/flags`) |
 | `--replay <bundle>` | Play a flag's bundle again, headless, to its moment ([below](#flags-and-replays)) |
+| `--play-profile` | Record a profile from the window's first frame ([below](#profiles)) |
+| `--play-profile-dir <dir>` | Where profiles go (`<out>/profiles`) |
+| `--play-profile-pc-status <file>` | A JSON file another program keeps current about the PC, copied into a profile's PC samples |
 | `--snapshot <place>=<file>` | The snapshot of the project's place `<place>`: for the place the run starts in (`--place`) and a teleport's ([below](#teleports)) |
 | `--requests <module.luau>` | A Luau module that answers the server's requests first ([below](#teleports)) |
 
@@ -136,6 +139,7 @@ rur play --project <dir> --place lobby --snapshot lobby=lobby.rbxl --snapshot ga
 | Ctrl+Shift+F3 | Stats: network. The loopback's server and client, the world's stream to ror |
 | Ctrl+Shift+F4 | Stats: physics. Whether it runs, its step and the engine's buckets |
 | Ctrl+F6 | The MicroProfiler: every scope of each frame on one time axis (Ctrl+P pauses it) |
+| F7 | Start a profile, or end the one recording and save it ([below](#profiles)) |
 | F8 | Flag this moment: saves a bundle, then asks for a note (Enter keeps it, Esc leaves it empty) |
 | F9 | The Developer Console: the client's or the server's output, each kind in its colour and an error's stack under it, filtered by kind (Output, Info, Warnings, Errors; a member the engine does not emulate shows with the warnings) and by text |
 | F11 | Full screen on or off |
@@ -193,6 +197,48 @@ headless to the moment and writes the frame into `--out` (default `<bundle>/repl
 took in the window, so a replay is the run's frames, not a fixed rate's, and the server steps on the frames it stepped
 on in the window (`inputs.jsonl` logs each frame's server step; a bundle without them steps the server every frame).
 With `--session` the session's commands go on from the moment.
+
+## Profiles
+
+F7 starts a profile and F7 again ends it; closing the window ends it too. `--play-profile` starts one with the window, so
+it covers the opening. While it records, a red `REC` mark with the time shows at the top right of the frame. It saves
+with no prompt into `--play-profile-dir` (`<out>/profiles`), a folder named by its UTC time, and writes that folder's
+path into `latest.txt` there. A short line on screen says where.
+
+A profile is written as it goes: a crash or a killed process leaves a profile that replays up to its last written
+frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB on disk (half of it the screenshots).
+
+| File | |
+|---|---|
+| `play-profile.json` | when and why it started (`key`, `launch`), how it ended (`key`, `closed`; none: cut short), the run's arguments, options, environment and build, the input files' identity, the window's size and scale |
+| `inputs.jsonl` | every frame from the run's first, in every place the run was in (`seg`), even when the profile started later: what a replay plays |
+| `segments.jsonl` | each place: its options, the wall clock, zone and random seed its engines started with, its fast-boot frames |
+| `frames.jsonl` | every frame of the span: its time, its split (ree, step, ror, rur, present) and counts, and the profiler's own cost |
+| `output.jsonl` | every output line of the span, with its place |
+| `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts and heaps of both sides, the output count, the camera and the GUI scene's hash |
+| `scenes/` | the GUI's scene whole at the first two checkpoints: where a replay that differs usually differs first; the replay writes its own there into its `--out` (`scene-s<place>-f<frame>.json`) to compare node by node |
+| `shots.jsonl`, `shots/` | the frame as shown every 60 s (`RUR_PROFILE_SHOT_SECONDS`), after up to 10 hitches and at the end; each costs a frame drawn again (100-300 ms), so they are few, and a replay writes any frame's (`--frames`) |
+| `pc.jsonl` | the PC every 250 ms: CPU load, the heaviest other processes, free RAM, the GPU's clock, and `--play-profile-pc-status`'s file |
+| `unemulated.json` | the members the engine does not emulate that the run touched |
+| `recording/` | with `RUR_PROFILE_RECORDING=1`, the last place's recording ([Recordings](#recordings)): about 2 MB a second |
+| `README.txt` | these commands |
+
+```sh
+rur profile report <profile>                  # p50/p95/p99 by stage, the worst frames and the PC then, errors; report.txt, report.json
+rur profile replay <profile>                  # from boot through the span, headless; every checkpoint and screenshot checked
+rur profile replay <profile> --frames 0:900,1:120 --to 1:4000 --out <dir>   # PNGs of chosen frames, stop early
+rur profile replay <profile> --exe <other rur-native.exe> --time          # another build, timed per frame (frames.jsonl)
+rur profile compare <a> <b>                   # two profiles or replays, by stage
+```
+
+A replay opens the run's first place with its options and environment, pins each place's wall clock and random seed
+to the run's, and plays every logged frame as `--replay` does, the teleports included. It exits 0 when every
+checkpoint and screenshot matched, 3 with the first frame that differs (`replay.json`), 1 when it failed. A replay is
+the evaluator for a fix: replay the same profile with build A and build B (`--exe`, `--time`), `profile compare` the
+two by stage, and the pixels stay identical unless the fix should change them.
+
+Kill switches: `RUR_PROFILE=0` (no profiles, and the places a run left keep no logs), `RUR_PROFILE_PC=0`,
+`RUR_PROFILE_SHOTS=0`; `RUR_PROFILE_RECORDING=1` adds the recording.
 
 ## Programs: `--session`
 

@@ -219,7 +219,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/main.rs",
         "fn main()",
-        0x43218cbf371c47ad,
+        0x5aa353c60d945487,
     ),
     // `rur-native cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
     // startup checks (`cost::validate_arguments`); any other word is collected and never read. Its other
@@ -241,13 +241,15 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     // (`assert_startup_checks_the_play_place`); `--out`, `--flags` (where flags' bundles are written), `--replay` (a
     // bundle, read), `--requests` (a Luau module, read), `--boot-ready` (a Luau predicate, read), `--boot-pack` (a
     // cooked `.rurboot` pack, read), `--cook-boot-pack` (a `.rurboot` pack, written) and `--snapshot` (a file, or a
-    // place's `<place>=<file>`, read) are in PATH_OPTIONS; `--quality`, `--warm-assets`, `--warm-frames`,
-    // `--boot-frames`, `--boot-max-frames` are non-path flags/counts
+    // place's `<place>=<file>`, read), `--play-profile-dir` (a folder profiles are written into, made if missing) and
+    // `--play-profile-pc-status` (a JSON file, read) are in PATH_OPTIONS; `--quality`, `--warm-assets`, `--warm-frames`,
+    // `--boot-frames`, `--boot-max-frames`, `--play-profile` are non-path flags/counts. `rur-native profile replay`'s
+    // `--exe` (another build, run) is in PATH_OPTIONS too; its `--out` is the shared one
     (
         Crate::Native,
         "src/play/mod.rs",
         "pub fn parse(",
-        0x4865aa6b51caa2d1,
+        0xb6948abb10aaa8d6,
     ),
     // `rur-native assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
@@ -652,6 +654,7 @@ fn engine_flags(engine: &Path, options: &mut BTreeSet<String>) {
 /// file-or-JSON options (`--controls`, `--context`) are paths, so they are in the production table
 /// instead.
 const NON_PATH_OPTIONS: &[&str] = &[
+    "--play-profile",
     "--all-layers",
     "--app",
     "--assets",

@@ -131,7 +131,7 @@ impl ApplicationHandler for DirectWindow {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let Some(running) = self.running.take() {
+        if let Some(mut running) = self.running.take() {
             running.app.exit();
         }
     }

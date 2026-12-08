@@ -259,13 +259,22 @@ fn main() -> anyhow::Result<()> {
         }
         // `rur-native profile diff <before> <after> | report <dir> | view <dir> [<dir2>] | render ...`: the emulator's
         // `ree profile` on the profiles render, sequence and record write (`--profile`); view and render are its profile
-        // viewer (the terminal UI, and its screens as PNG, SVG or text)
+        // viewer (the terminal UI, and its screens as PNG, SVG or text). A play window's profiles (play/profile/):
+        // `report <dir>` of one, `replay <dir>` and `compare <a> <b>`
         Some("profile") => std::process::exit(match argv.get(2).map(String::as_str) {
             Some("diff") => rur_native::profile_cli::diff(&argv[3..]),
+            Some("report") if argv.get(3).is_some_and(|dir| rur_native::play::profile::is_play_profile(std::path::Path::new(dir))) => rur_native::play::profile::report_cli(&argv[3..]),
             Some("report") => rur_native::profile_cli::report(&argv[3..]),
+            Some("replay") => {
+                rur_native::process::watch_parent("profile replay");
+                rur_native::play::profile::replay_cli(&argv[3..])
+            }
+            Some("compare") => rur_native::play::profile::compare_cli(&argv[3..]),
             Some("view" | "render") => ree_profile_view::main("rur profile", &argv[2..]),
             _ => {
-                eprintln!("usage: rur-native profile diff <before dir> <after dir> [--out <dir>] [--top <n>] | report <profile dir>\n       rur-native profile view <dir> [<dir2>] | render <dir> [<dir2>] --view <name|all> --out <file|dir|->");
+                eprintln!(
+                    "usage: rur-native profile diff <before dir> <after dir> [--out <dir>] [--top <n>] | report <profile dir>\n       rur-native profile view <dir> [<dir2>] | render <dir> [<dir2>] --view <name|all> --out <file|dir|->\n       a play window's profile: rur-native profile report <dir> | replay <dir> [--frames ...] [--time] [--exe <exe>] | compare <a> <b>"
+                );
                 2
             }
         }),

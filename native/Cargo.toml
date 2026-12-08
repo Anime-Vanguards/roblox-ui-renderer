@@ -112,10 +112,10 @@ wgpu = { version = "27.0.1", default-features = false, features = ["std", "parki
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06"], optional = true }
 
 # The account signed in to Roblox Studio (src/download/studio_cookie.rs, ROR_STUDIO_COOKIE=1): the Credential Manager
-# and the registry of older Studio builds; and what identifies an open file (src/assets.rs FileIdentity). The version
-# Cargo.lock already holds for other crates: no new crate
+# and the registry of older Studio builds; what identifies an open file (src/assets.rs FileIdentity); and what a play
+# profile samples of the PC (src/play/profile/pc.rs). The version Cargo.lock already holds for other crates: no new crate
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Registry"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 # The web build's canvas surface (wgpu's GLES backend presents to Emscripten's WebGL2 canvas)
 [target.'cfg(target_os = "emscripten")'.dependencies]

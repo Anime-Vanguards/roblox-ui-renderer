@@ -20,7 +20,7 @@ use anyhow::Result;
 use eframe::egui;
 use serde_json::{Value, json};
 
-use super::{Options, Play, console, flag, keys, overlay, stdio};
+use super::{Options, Play, console, flag, keys, overlay, profile, stdio};
 
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
@@ -53,10 +53,18 @@ pub fn run(options: Options) -> Result<()> {
     let out = options.out.clone();
     let flags = stdio::flags_dir(&options, &options.out);
     let fullscreen = options.fullscreen;
+    let profiles = options.play_profile_dir.clone().unwrap_or_else(|| options.out.join("profiles"));
+    let profile_pc = options.play_profile_pc_status.clone();
+    let profile_at_launch = options.play_profile;
     let app = move |gamepads: Gamepads, cached: bool| {
         let mut app = PlayApp::new(play, session, out, gamepads, cached);
         app.flags = flags;
         app.fullscreen = fullscreen;
+        app.profiles = profiles;
+        app.profile_pc = profile_pc;
+        if profile_at_launch {
+            app.start_profile("launch");
+        }
         app
     };
     if std::env::var("RUR_PLAY_EFRAME").as_deref() != Ok("1") {
@@ -161,6 +169,10 @@ pub(super) struct PlayApp {
     /// The frame stepped last drawn while the engine steps the next ([`Play::step_drawing`]); `RUR_PLAY_PIPELINE=0`:
     /// each frame stepped, then drawn
     pipelined: bool,
+    /// The profile recording (F7, `--play-profile`), where profiles go and the PC status file copied into them
+    profile: Option<profile::Recorder>,
+    profiles: std::path::PathBuf,
+    profile_pc: Option<std::path::PathBuf>,
 }
 
 impl PlayApp {
@@ -194,6 +206,9 @@ impl PlayApp {
             notice: None,
             fullscreen: false,
             pipelined: std::env::var("RUR_PLAY_PIPELINE").as_deref() != Ok("0"),
+            profile: None,
+            profiles: std::path::PathBuf::from("play/profiles"),
+            profile_pc: None,
         }
     }
 
@@ -211,6 +226,7 @@ impl PlayApp {
         }
         let mut events = events;
         let mut flagged = false;
+        let mut profiled = false;
         let mut fullscreen = false;
         let mut console = false;
         events.retain(|event| {
@@ -219,6 +235,10 @@ impl PlayApp {
             let window_key = match key {
                 egui::Key::F8 if plain => {
                     flagged |= *pressed && !*repeat;
+                    true
+                }
+                egui::Key::F7 if plain => {
+                    profiled |= *pressed && !*repeat;
                     true
                 }
                 egui::Key::F11 if plain => {
@@ -241,6 +261,13 @@ impl PlayApp {
         }
         if flagged {
             self.flag();
+        }
+        if profiled {
+            if self.profile.is_some() {
+                self.stop_profile("key");
+            } else {
+                self.start_profile("key");
+            }
         }
         if console {
             self.console.toggle();
@@ -399,8 +426,50 @@ impl PlayApp {
         }
     }
 
-    /// The flag's note box (Enter saves the note, Esc leaves it empty), and the last notice.
+    /// F7 or `--play-profile` (`why`: `key`, `launch`): a profile starts recording ([`profile::Recorder`]).
+    pub(super) fn start_profile(&mut self, why: &str) {
+        if !profile::enabled() {
+            self.notice = Some(("Profiles are off (RUR_PROFILE=0)".into(), Instant::now()));
+            return;
+        }
+        match profile::Recorder::start(&mut self.play, &self.profiles, self.profile_pc.clone(), why) {
+            Ok(recorder) => {
+                self.notice = Some((format!("Profile recording: {} (F7 ends it)", recorder.dir().display()), Instant::now()));
+                self.profile = Some(recorder);
+            }
+            Err(error) => {
+                eprintln!("rur play: the profile failed to start: {error:#}");
+                self.notice = Some((format!("the profile failed to start: {error:#}"), Instant::now()));
+            }
+        }
+    }
+
+    /// F7 again or the window closing (`ended`: `key`, `closed`): the profile recording ends and is saved.
+    pub(super) fn stop_profile(&mut self, ended: &str) {
+        let Some(recorder) = self.profile.take() else { return };
+        match recorder.finish(&mut self.play, ended) {
+            Ok(dir) => self.notice = Some((format!("Profile saved: {}", dir.display()), Instant::now())),
+            Err(error) => {
+                eprintln!("rur play: the profile failed to save: {error:#}");
+                self.notice = Some((format!("the profile failed to save: {error:#}"), Instant::now()));
+            }
+        }
+    }
+
+    /// The flag's note box (Enter saves the note, Esc leaves it empty), the last notice, and the mark of a profile
+    /// recording.
     fn note(&mut self, ctx: &egui::Context) {
+        if let Some(recorder) = &self.profile {
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rur-play-profile")));
+            let seconds = recorder.elapsed().as_secs();
+            let text = format!("REC {}:{:02}", seconds / 60, seconds % 60);
+            let galley = painter.layout_no_wrap(text, egui::FontId::monospace(13.0), egui::Color32::WHITE);
+            let at = self.shown.right_top() + egui::vec2(-galley.size().x - 30.0, 8.0);
+            let rect = egui::Rect::from_min_size(at, galley.size() + egui::vec2(26.0, 8.0));
+            painter.rect_filled(rect, 4.0, egui::Color32::from_rgba_premultiplied(15, 15, 15, 200));
+            painter.circle_filled(rect.left_center() + egui::vec2(9.0, 0.0), 4.5, egui::Color32::from_rgb(230, 40, 40));
+            painter.galley(rect.min + egui::vec2(19.0, 4.0), galley, egui::Color32::WHITE);
+        }
         if let Some((text, since)) = &self.notice {
             if since.elapsed().as_secs_f64() > 6.0 {
                 self.notice = None;
@@ -477,8 +546,9 @@ impl PlayApp {
         ctx.set_cursor_icon(if visible { egui::CursorIcon::Default } else { egui::CursorIcon::None });
     }
 
-    /// The frame times of the run, once its window closed.
-    pub(super) fn exit(&self) {
+    /// The frame times of the run, once its window closed; a profile recording ends and is saved.
+    pub(super) fn exit(&mut self) {
+        self.stop_profile("closed");
         if let Some(summary) = self.stats.summary() {
             eprintln!("rur play: frame times {summary}");
         }
@@ -675,6 +745,10 @@ impl PlayApp {
         if let Some(started) = self.frame_started.replace(now) {
             let record = self.play.finish_frame(now.duration_since(started).as_secs_f64() * 1000.0, true);
             self.stats.push(record.times, record.interval);
+            if let Some(recorder) = self.profile.as_mut() {
+                let record = record.clone();
+                recorder.frame(&mut self.play, &record);
+            }
         }
         crate::microprofile::register_thread("Main");
         let micro_started = crate::microprofile::now();
@@ -747,6 +821,9 @@ impl PlayApp {
                 eprintln!("{kind}: {}", line["message"].as_str().unwrap_or(""));
             }
             self.console.push(&line);
+            if let Some(recorder) = self.profile.as_mut() {
+                recorder.output(self.play.segment, &line);
+            }
         }
         self.overlay.show_micro(ctx);
         paint(self, ctx, drawn);
