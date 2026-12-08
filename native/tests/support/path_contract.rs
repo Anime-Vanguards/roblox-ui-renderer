@@ -386,7 +386,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Engine,
         "src/record/run.rs",
         "pub fn parse(",
-        0x27923704e7977f00,
+        0x59d96041b14ac61d,
     ),
     (
         Crate::Engine,
@@ -657,6 +657,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--assets",
     "--assets-at",
     "--background",
+    // (`ree run --batch-stream`: a switch; `rur-native record` never reaches the recorder's batch commands)
+    "--batch-stream",
     "--benchmark",
     "--boot-frames",
     "--boot-max-frames",
@@ -773,6 +775,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--warm-frames",
     "--warmup",
     "--worker",
+    // (`ree run --batch-stream`'s worker count)
+    "--workers",
 ];
 
 #[test]
