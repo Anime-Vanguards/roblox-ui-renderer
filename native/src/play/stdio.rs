@@ -5,7 +5,8 @@
 //!                                                 `dt`; in the window the events go into its next frame)
 //!   {"cmd":"step","frames":n,"dt":0.0167?,"events":[...]?}   n whole frames at a fixed dt (the run's `1 / --fps`), the
 //!                                                 events in the first; a reply's `teleport` says where a teleport the frames
-//!                                                 followed went (play/teleport.rs)
+//!                                                 followed went (play/teleport.rs); `"display":true`: each frame steps by
+//!                                                 its dt as a window's does (the display's cadence), not by whole frames
 //!   {"cmd":"screenshot","file":"x.png"?}         the composited frame as a PNG (default `<out>/screenshot-<frame>.png`);
 //!                                                 `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone
 //!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
@@ -253,11 +254,13 @@ pub fn serve(play: &mut Play, options: &Options, first: Option<Value>) -> Result
                         _ => (command.get("dt").and_then(Value::as_f64).unwrap_or(step) / step).round().max(1.0) as u64,
                     };
                     let dt = command.get("dt").and_then(Value::as_f64).filter(|_| name == "step").unwrap_or(step);
+                    // (`display`: each frame steps as a window's does, by its dt at the display's cadence: Play::step)
+                    let display = command.get("display").and_then(Value::as_bool).unwrap_or(false);
                     let mut last = Value::Null;
                     let mut teleport = None;
                     for _ in 0..frames {
                         let started = std::time::Instant::now();
-                        last = play.step(dt, false)?;
+                        last = play.step(dt, display)?;
                         // (a teleport the frames followed: where the run went)
                         teleport = last.get("teleport").cloned().or(teleport);
                         // (a headless frame draws only when asked to: a screenshot)
