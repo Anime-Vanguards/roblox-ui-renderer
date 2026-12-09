@@ -33,9 +33,15 @@ pub fn run(options: Options) -> Result<()> {
     }
     let [width, height] = play.pixels();
     let mut viewport = egui::ViewportBuilder::default().with_title("rur play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]).with_fullscreen(options.fullscreen);
+    // (on a desktop of its own the window leaves the cursor and the gamepads, shared with the desktop on the monitors,
+    // alone: play/desktop.rs)
+    let own_desktop = super::desktop::OwnDesktop::of_this_thread();
+    if let Some(desktop) = &own_desktop {
+        eprintln!("rur play: on desktop {}, not the one on the monitors: the window opens inactive, reads no gamepads and never grabs or moves the cursor", desktop.name);
+    }
     // RUR_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);
     // RUR_PLAY_OFFSCREEN=1 also puts it off the screen and out of the taskbar (the window's own tests)
-    if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") {
+    if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") || own_desktop.is_some() {
         viewport = viewport.with_active(false);
     }
     if std::env::var("RUR_PLAY_OFFSCREEN").as_deref() == Ok("1") {
@@ -56,8 +62,11 @@ pub fn run(options: Options) -> Result<()> {
     let profiles = options.play_profile_dir.clone().unwrap_or_else(|| options.out.join("profiles"));
     let profile_pc = options.play_profile_pc_status.clone();
     let profile_at_launch = options.play_profile;
+    let own = own_desktop.is_some();
     let app = move |gamepads: Gamepads, cached: bool| {
+        let gamepads = if own { Gamepads::None } else { gamepads };
         let mut app = PlayApp::new(play, session, out, gamepads, cached);
+        app.own_desktop = own;
         app.flags = flags;
         app.fullscreen = fullscreen;
         app.profiles = profiles;
@@ -68,14 +77,14 @@ pub fn run(options: Options) -> Result<()> {
         app
     };
     if std::env::var("RUR_PLAY_EFRAME").as_deref() != Ok("1") {
-        return super::direct::run(gpu, native.viewport, options.vsync, move || app(Gamepads::threaded(), true));
+        return super::direct::run(gpu, native.viewport, options.vsync, own_desktop, move || app(if own { Gamepads::None } else { Gamepads::threaded() }, true));
     }
     eframe::run_native(
         "rur play",
         native,
         Box::new(move |context| {
             let render_state = context.wgpu_render_state.clone().ok_or_else(|| -> Box<dyn std::error::Error + Send + Sync> { "rur play needs a wgpu device".into() })?;
-            let app = app(Gamepads::polled(), false);
+            let app = app(if own { Gamepads::None } else { Gamepads::polled() }, false);
             Ok(Box::new(EframeApp { app, render_state, world: None, gui: None }))
         }),
     )
@@ -173,6 +182,9 @@ pub(super) struct PlayApp {
     profile: Option<profile::Recorder>,
     profiles: std::path::PathBuf,
     profile_pc: Option<std::path::PathBuf>,
+    /// The window runs on a desktop of its own (play/desktop.rs): it never grabs or moves the cursor, which the desktop
+    /// on the monitors shares
+    own_desktop: bool,
 }
 
 impl PlayApp {
@@ -209,6 +221,7 @@ impl PlayApp {
             profile: None,
             profiles: std::path::PathBuf::from("play/profiles"),
             profile_pc: None,
+            own_desktop: false,
         }
     }
 
@@ -530,9 +543,13 @@ impl PlayApp {
             self.locked = Some(if behavior == MouseLock::Center { (width / 2.0, height / 2.0) } else { self.mouse });
         } else if !lock && self.locked.is_some() {
             self.locked = None;
-            ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
+            if !self.own_desktop {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
+            }
         }
-        if let Some(held) = self.locked {
+        // (on a desktop of its own the system cursor and its clip are the monitors' desktop's: left alone, the locked
+        // point held as above all the same)
+        if let Some(held) = self.locked.filter(|_| !self.own_desktop) {
             // (the system cursor kept still where the client holds the mouse, as a client keeps it: for LockCurrentPosition
             // where it was, not the view's middle, so a right-drag's cursor stays where the drag began. Put there each frame
             // for a platform whose grab doesn't hold it, and before the grab, which holds it on the pixel it is on: HELD_GRAB)

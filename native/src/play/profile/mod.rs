@@ -525,6 +525,7 @@ impl Recorder {
                 },
                 pc_status,
                 started,
+                Some(play.gpu().clone()),
             )
         } else {
             None

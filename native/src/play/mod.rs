@@ -23,6 +23,7 @@
 
 pub mod clock_tape;
 pub mod console;
+pub mod desktop;
 mod direct;
 pub mod flag;
 pub mod guis;

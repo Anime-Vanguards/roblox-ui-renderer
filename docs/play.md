@@ -170,6 +170,24 @@ draw` rows are the world's whole times. The numbers are each frame's own; nothin
 the overlay costs nothing: it reads no counts and draws nothing, and the MicroProfiler records only while it is open.
 The engine steps the server and the client together, so the step is one number for both.
 
+### On a desktop of its own
+
+A check that must not disturb someone working at the PC can run the window on a Windows desktop of its own (made with
+`CreateDesktop`, the process started with `STARTUPINFO.lpDesktop`): nothing of it shows on a monitor, it can't take the
+keyboard focus, and only messages posted to its window reach it. `rur play` notices that its desktop isn't the one on
+the monitors and leaves alone what that desktop shares with it: the window opens inactive, reads no gamepads, and never
+grabs or moves the cursor (a locked mouse's point is held all the same). It draws and presents as on a monitor, and its
+screenshots, flags and profiles come from its own frames; as no display paces a present there, with vsync it waits out
+the monitor's rate itself. `RUR_PLAY_OWN_DESKTOP=0`: it behaves as on the monitors.
+
+Drive it with window messages posted to it (`WM_KEYDOWN`/`WM_KEYUP` with the key's scan code, `WM_CHAR`,
+`WM_MOUSEMOVE`, the buttons', `WM_MOUSEWHEEL`): winit translates them as it does real input. That desktop's mouse is
+never over the window, so each move that enters it is followed by a leave: post a press with a move to its point just
+before it, a click's press and release together. A locked mouse's raw motion has no window message:
+`RUR_PLAY_INPUT_SCRIPT=<file>` (for tests; off unless set) reads lines added to that file each frame, and a line
+`{"motion": [dx, dy]}` is that motion, given in where winit's device events come in. `tools/play/hidden_desktop.py`
+does both halves: `run` starts a command on a desktop of its own, and its `Window` posts the messages.
+
 ## Flags and replays
 
 F8 saves the moment as a bundle in `--flags` (`<out>/flags`), a folder named by its UTC time and frame
@@ -218,7 +236,7 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 | `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts, heaps and Luau work of both sides, the output count, the camera and the GUI scene's hash |
 | `scenes/` | the GUI's scene whole at the first two checkpoints: where a replay that differs usually differs first; the replay writes its own there into its `--out` (`scene-s<place>-f<frame>.json`) to compare node by node |
 | `shots.jsonl`, `shots/` | the frame as shown every 60 s (`RUR_PROFILE_SHOT_SECONDS`), after up to 10 hitches and at the end; each costs a frame drawn again (100-300 ms), so they are few, and a replay writes any frame's (`--frames`) |
-| `pc.jsonl` | the PC every 250 ms: CPU load, the heaviest other processes, free RAM, the GPU's clock, and `--play-profile-pc-status`'s file |
+| `pc.jsonl` | the PC every 250 ms: CPU load, the heaviest other processes, free RAM, the GPU's clock, the GPU memory the window uses and the budget the system gives it (`vram`: past 90 % of it the world's assets are left out), and `--play-profile-pc-status`'s file |
 | `unemulated.json` | the members the engine does not emulate that the run touched |
 | `recording/` | with `RUR_PROFILE_RECORDING=1`, the last place's recording ([Recordings](#recordings)): about 2 MB a second |
 | `README.txt` | these commands |

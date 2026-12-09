@@ -11,8 +11,16 @@
 //! mouse's moves (winit's device events) only while it has the focus. Its frames are drawn as the event loop goes, the
 //! first as the window opens, as eframe draws on Windows, never left to the system's paint messages: a hidden window
 //! gets none, and the window is hidden until its first frame.
+//!
+//! `RUR_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message carries, given in where winit's device
+//! events come in ([`InputScript`]).
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    io::{Read as _, Seek as _, SeekFrom},
+    path::PathBuf,
+    sync::Arc,
+    time::Instant,
+};
 
 use anyhow::{Context as _, Result};
 use eframe::egui;
@@ -23,13 +31,17 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::window::{FrameTextures, PlayApp, letterbox};
+use super::{
+    desktop::OwnDesktop,
+    window::{FrameTextures, PlayApp, letterbox},
+};
 
 /// Opens the window `viewport` describes and plays `app` (made once the window is open) in it until it closes.
-pub(super) fn run(gpu: Arc<ror::render::gpu::Gpu>, viewport: egui::ViewportBuilder, vsync: bool, app: impl FnOnce() -> PlayApp + 'static) -> Result<()> {
+/// `own_desktop`: the window runs on a desktop of its own (play/desktop.rs).
+pub(super) fn run(gpu: Arc<ror::render::gpu::Gpu>, viewport: egui::ViewportBuilder, vsync: bool, own_desktop: Option<OwnDesktop>, app: impl FnOnce() -> PlayApp + 'static) -> Result<()> {
     let event_loop = EventLoop::new().context("rur play's window")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut window = DirectWindow { start: Some(Start { gpu, viewport, vsync, app: Box::new(app) }), running: None, failed: None, ended: false };
+    let mut window = DirectWindow { start: Some(Start { gpu, viewport, vsync, own_desktop, app: Box::new(app) }), running: None, failed: None, ended: false };
     event_loop.run_app(&mut window).context("rur play's window")?;
     match window.failed {
         Some(error) => Err(error),
@@ -53,6 +65,7 @@ impl DirectWindow {
             return;
         }
         let Some(running) = self.running.as_mut() else { return };
+        running.script_input();
         match running.redraw() {
             Ok(true) => {}
             Ok(false) => {
@@ -72,6 +85,7 @@ struct Start {
     gpu: Arc<ror::render::gpu::Gpu>,
     viewport: egui::ViewportBuilder,
     vsync: bool,
+    own_desktop: Option<OwnDesktop>,
     app: Box<dyn FnOnce() -> PlayApp>,
 }
 
@@ -155,6 +169,12 @@ struct Running {
     screen: Screen,
     app: PlayApp,
     profile: bool,
+    /// `RUR_PLAY_INPUT_SCRIPT`'s input
+    script: Option<InputScript>,
+    /// On a desktop of its own with vsync, where no display paces a present (play/desktop.rs): a frame's time at the
+    /// monitor's rate, and when the last paced frame was due
+    pace: Option<std::time::Duration>,
+    paced: Option<Instant>,
 }
 
 impl Running {
@@ -171,6 +191,7 @@ impl Running {
         egui_winit::update_viewport_info(&mut info, &ctx, &window, true);
         let size = window.inner_size();
         let focused = window.has_focus();
+        let pace = (start.vsync && start.own_desktop.is_some()).then(|| super::desktop::frame_period(window.current_monitor().and_then(|monitor| monitor.refresh_rate_millihertz())));
         let screen = Screen::new(start.gpu, window.clone(), size.width, size.height, start.vsync)?;
         let app = (start.app)();
         Ok(Self {
@@ -187,7 +208,21 @@ impl Running {
             screen,
             app,
             profile: std::env::var_os("ROR_PROFILE").is_some(),
+            script: InputScript::from_env(),
+            pace,
+            paced: None,
         })
+    }
+
+    /// The input script's lines added since the last frame, given in as winit's device events are.
+    fn script_input(&mut self) {
+        let Some(script) = self.script.as_mut() else { return };
+        for line in script.take() {
+            match line.get("motion").and_then(serde_json::Value::as_array).map(|delta| delta.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<f64>>()) {
+                Some(delta) if delta.len() == 2 => self.input.on_mouse_motion((delta[0], delta[1])),
+                _ => eprintln!("rur play: RUR_PLAY_INPUT_SCRIPT: a line it doesn't take: {line}"),
+            }
+        }
     }
 
     /// One frame: egui's input taken, the frame run ([`PlayApp::frame`]), the frame copied to the swapchain and egui's
@@ -266,6 +301,15 @@ impl Running {
         if self.window.is_minimized() == Some(true) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        // (on a desktop of its own a present waits for no display: the frame waits out the monitor's rate as vsync would)
+        if let Some(period) = self.pace {
+            let now = Instant::now();
+            let due = self.paced.map_or(now, |last| last + period).max(now);
+            if due > now {
+                std::thread::sleep(due - now);
+            }
+            self.paced = Some(due);
+        }
         if self.profile {
             let ms = |from: Instant, to: Instant| to.duration_since(from).as_secs_f64() * 1000.0;
             let egui_ms = ms(taken, ran) - app_ms;
@@ -306,6 +350,50 @@ struct Screen {
     egui: Option<egui_wgpu::Renderer>,
     /// The window has no pixels (minimized): nothing is drawn until it has
     empty: bool,
+}
+
+/// `RUR_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message can carry, read from a file as lines
+/// are added to it and given in where winit's device events come in. A line `{"motion": [dx, dy]}` is a locked mouse's
+/// raw motion (winit's `DeviceEvent::MouseMotion`), taken whether or not the window has the focus: a driver that posts
+/// window messages to a window on a desktop of its own (play/desktop.rs) has no other way to move a locked mouse.
+struct InputScript {
+    file: PathBuf,
+    /// The file's bytes taken so far: its whole lines
+    taken: u64,
+}
+
+impl InputScript {
+    fn from_env() -> Option<Self> {
+        let file = std::env::var_os("RUR_PLAY_INPUT_SCRIPT").filter(|file| !file.is_empty())?;
+        let file = PathBuf::from(file);
+        eprintln!("rur play: input from {} too (RUR_PLAY_INPUT_SCRIPT)", file.display());
+        Some(Self { file, taken: 0 })
+    }
+
+    /// The lines added since the last call, each a JSON value; a line not ended yet waits for its end, and one that isn't
+    /// JSON is said and left out.
+    fn take(&mut self) -> Vec<serde_json::Value> {
+        let Ok(mut file) = std::fs::File::open(&self.file) else { return Vec::new() };
+        let mut added = Vec::new();
+        if file.seek(SeekFrom::Start(self.taken)).is_err() || file.read_to_end(&mut added).is_err() {
+            return Vec::new();
+        }
+        let Some(end) = added.iter().rposition(|&byte| byte == b'\n') else { return Vec::new() };
+        self.taken += end as u64 + 1;
+        let lines = String::from_utf8_lossy(&added[..end]).into_owned();
+        lines
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .filter_map(|line| match serde_json::from_str(line) {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    eprintln!("rur play: RUR_PLAY_INPUT_SCRIPT: {error}: {line}");
+                    None
+                }
+            })
+            .collect()
+    }
 }
 
 /// The world textures whose bind groups are kept: ror's pool hands the same two back in turn.
@@ -544,5 +632,34 @@ impl Screen {
         }
         let ms = |from: Instant, to: Instant| to.duration_since(from).as_secs_f64() * 1000.0;
         Ok([ms(started, acquired), ms(acquired, encoded), ms(encoded, submitted), ms(submitted, presented)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    /// A script's lines are taken once each, as they are added; a line still being written waits for its end, and a
+    /// line that isn't JSON is left out.
+    #[test]
+    fn an_input_script_gives_each_line_once_as_it_is_added() {
+        let dir = std::env::temp_dir().join(format!("rur-input-script-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("input.jsonl");
+        let mut script = InputScript { file: file.clone(), taken: 0 };
+        assert!(script.take().is_empty(), "no file yet");
+        let mut out = std::fs::File::create(&file).unwrap();
+        write!(out, "{{\"motion\": [3, -2]}}\n{{\"motion\": [1,").unwrap();
+        out.flush().unwrap();
+        assert_eq!(script.take(), vec![serde_json::json!({"motion": [3, -2]})]);
+        assert!(script.take().is_empty());
+        write!(out, " 1]}}\nnot json\n\n{{\"motion\": [0, 5]}}\n").unwrap();
+        out.flush().unwrap();
+        assert_eq!(script.take(), vec![serde_json::json!({"motion": [1, 1]}), serde_json::json!({"motion": [0, 5]})]);
+        assert!(script.take().is_empty());
+        drop(out);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

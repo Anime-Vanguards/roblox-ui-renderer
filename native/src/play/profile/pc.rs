@@ -1,7 +1,8 @@
 //! What the PC was doing while a profile recorded (`pc.jsonl`), so a hitch the app made reads apart from one the PC
 //! made: four times a second the machine's CPU load, this process's, free memory, this process's page faults and the
 //! GPU's clocks, load, temperature, power and why its clocks are held down (NVIDIA's `nvml.dll` where the driver has
-//! it); once a second the busiest other processes; and, when `--play-profile-pc-status` names one, a JSON file another
+//! it), and the GPU memory this process uses with the budget the system gives it (`vram`, Vulkan's
+//! VK_EXT_memory_budget: past it the world's assets are left out); once a second the busiest other processes; and, when `--play-profile-pc-status` names one, a JSON file another
 //! program keeps current about the PC, whenever it changed (at most every 2 s). A thread of its own; `RUR_PROFILE_PC=0`
 //! turns it off.
 
@@ -29,8 +30,9 @@ const TOP_EVERY: u32 = 4;
 const STATUS_EVERY: u32 = 8;
 
 impl Sampler {
-    /// Starts sampling; `epoch` is the profile's start (each sample's `w`: seconds since it).
-    pub fn start(send: impl Fn(Value) + Send + 'static, status: Option<PathBuf>, epoch: Instant) -> Option<Sampler> {
+    /// Starts sampling; `epoch` is the profile's start (each sample's `w`: seconds since it); `gpu`: the device whose
+    /// memory is read.
+    pub fn start(send: impl Fn(Value) + Send + 'static, status: Option<PathBuf>, epoch: Instant, gpu: Option<Arc<ror::render::gpu::Gpu>>) -> Option<Sampler> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()
@@ -42,6 +44,9 @@ impl Sampler {
                 while !stopping.load(Ordering::Relaxed) {
                     let mut sample = machine.sample();
                     sample.insert("w".into(), json!(round3(epoch.elapsed().as_secs_f64())));
+                    if let Some(vram) = gpu.as_ref().and_then(|gpu| gpu.vram()) {
+                        sample.insert("vram".into(), json!({"usedMB": vram.usage >> 20, "budgetMB": vram.budget >> 20}));
+                    }
                     if tick.is_multiple_of(TOP_EVERY) {
                         sample.insert("top".into(), machine.top(5));
                     }
@@ -360,7 +365,7 @@ mod tests {
         let kept = samples.clone();
         let status = std::env::temp_dir().join(format!("rur-profile-pc-status-{}.json", std::process::id()));
         std::fs::write(&status, r#"{"mode":"active"}"#).unwrap();
-        let sampler = Sampler::start(move |sample| kept.lock().unwrap().push(sample), Some(status.clone()), Instant::now()).unwrap();
+        let sampler = Sampler::start(move |sample| kept.lock().unwrap().push(sample), Some(status.clone()), Instant::now(), None).unwrap();
         // (two samples, however long a busy machine takes to the first: its GPU query alone can take a third of a second)
         let deadline = Instant::now() + Duration::from_secs(10);
         while samples.lock().unwrap().len() < 2 && Instant::now() < deadline {
