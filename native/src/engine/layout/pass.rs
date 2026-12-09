@@ -3830,18 +3830,33 @@ impl<'a> Pass<'a> {
                 width = 800.0;
                 height = 600.0;
             }
+            // Measured (a 0.747 client through the sim, screen-uiscale probe: a UIScale 1.5 in a ScreenGui at 1600 x 1000): a
+            // ScreenGui's UIScale scales its content about the ScreenGui's corner, which lays it out in a screen of its size
+            // over the scale in float32: a 200 x 100 frame at (20, 30) reads 300 x 150 at (30, 45), a (0.25, 10) one centred
+            // 415.00003 x 265 at 592.5, a wrapped AutomaticSize Y label's TextBounds 280 x 169.56 where unscaled it is
+            // 189 x 113.04; the ScreenGui keeps the screen's AbsoluteSize, and a new Scale fires the label's TextBounds
+            // Changed. RUR_SCREEN_UISCALE=0: ignored, as before.
+            let scale = if class == c.ScreenGui && self.l.screen_ui_scale { self.own_scale(root) } else { 1.0 };
             let mut record = Record {
                 x,
                 y,
                 w: width,
                 h: height,
                 rotation: 0.0,
-                scale: 1.0,
+                scale,
                 content: Rect { x, y, w: width, h: height },
                 visible: self.not_false(root, n.Enabled),
                 generation: self.l.generation,
                 ..Record::default()
             };
+            if scale != 1.0 {
+                // (a UIScale of 0 has no local units: its content collapses at the screen's own)
+                let local = |value: f64| if scale > 0.0 && scale.is_finite() { local_units(value, scale) } else { value };
+                record.local_w = Opt::some(local(width));
+                record.local_h = Opt::some(local(height));
+                record.local_space_w = Opt::some(local(width));
+                record.local_space_h = Opt::some(local(height));
+            }
             let old = self.l.records.take(root);
             self.set_absolute_position(root, x, y);
             self.set_absolute_size(root, width, height);

@@ -2385,3 +2385,214 @@ fn query_layout_cache_updates_across_calm_dirty_reparent_and_destroy_frames() {
     drop(lua);
 }
 
+/// A ScreenGui's UIScale scales its content about the ScreenGui's corner, laid out in a screen of its size over the scale,
+/// also a ScreenGui nested in another's frame (laid out over the whole screen): a 0.747 client through the sim at 1600 x 1000,
+/// device scale 1, UIScale 1.5 (both cases the same): a 200 x 100 frame at (20, 30) reads 300 x 150 at (30, 45), a centred
+/// (0.25, 10, 0.25, 10) frame 415.00003 x 265 at (592.5, 367.5), the ScreenGui itself the screen's 1600 x 1000. Sizes match
+/// to the float32 bit; the centred frame's x is a float32 step off (592.500061: the client places a scale position against the
+/// screen's own 1600 px, this layout against its local 1066.6667 scaled back).
+#[test]
+fn a_screen_guis_ui_scale_lays_its_content_out_as_a_client_does() {
+    let script = r#"
+        return function(Target)
+            local Container = Target:FindFirstAncestorOfClass("ScreenGui").Parent
+            local function Fill(Gui)
+                Gui.IgnoreGuiInset = true
+                local Scale = Instance.new("UIScale")
+                Scale.Scale = 1.5
+                Scale.Parent = Gui
+                local Box = Instance.new("Frame")
+                Box.Name = "Box"
+                Box.Size = UDim2.fromOffset(200, 100)
+                Box.Position = UDim2.fromOffset(20, 30)
+                Box.Parent = Gui
+                local Half = Instance.new("Frame")
+                Half.Name = "Half"
+                Half.AnchorPoint = Vector2.new(0.5, 0.5)
+                Half.Position = UDim2.fromScale(0.5, 0.5)
+                Half.Size = UDim2.new(0.25, 10, 0.25, 10)
+                Half.Parent = Gui
+                return Gui
+            end
+            local Direct = Fill(Instance.new("ScreenGui"))
+            Direct.Parent = Container
+            local Outer = Instance.new("ScreenGui")
+            Outer.IgnoreGuiInset = true
+            local Holder = Instance.new("Frame")
+            Holder.Position = UDim2.fromOffset(100, 50)
+            Holder.Size = UDim2.fromOffset(600, 400)
+            Holder.Parent = Outer
+            local Nested = Fill(Instance.new("ScreenGui"))
+            Nested.Parent = Holder
+            Outer.Parent = Container
+            task.spawn(function()
+                task.wait(0.05)
+                for Name, Gui in { direct = Direct, nested = Nested } do
+                    local function Rect(O)
+                        return string.format("%.9g %.9g %.9g %.9g", O.AbsolutePosition.X, O.AbsolutePosition.Y, O.AbsoluteSize.X, O.AbsoluteSize.Y)
+                    end
+                    print(string.format("%s gui %s box %s half %s", Name, Rect(Gui), Rect(Gui.Box), Rect(Gui.Half)))
+                end
+            end)
+        end
+    "#;
+    let lines = run_in(script, 1.0, 0.2, None, Some((1600.0, 1000.0)));
+    let mut printed: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    printed.sort();
+    let client = [0.0, 0.0, 1600.0, 1000.0, 30.0, 45.0, 300.0, 150.0, 592.5, 367.5, 415.000031, 265.0];
+    assert_eq!(printed.len(), 2, "{lines:#?}");
+    for (line, name) in printed.iter().zip(["direct", "nested"]) {
+        let values: Vec<f64> = line.split(' ').filter_map(|word| word.parse().ok()).collect();
+        assert!(line.starts_with(name) && values.len() == client.len(), "{lines:#?}");
+        for (now, want) in values.iter().zip(client) {
+            assert!((now - want).abs() < 1e-3, "{name}: {now} against the client's {want}: {lines:#?}");
+        }
+    }
+}
+
+/// A UIScale in a ScreenGui scales the ScreenGui's content, its texts' TextBounds included, as a client does (a 0.747 client
+/// through the sim: a 200 x 100 frame reads 300 x 150 under a ScreenGui's UIScale 1.5, a wrapped AutomaticSize Y label's
+/// TextBounds 280 x 169.56 where unscaled it is 189 x 113.04, pass.rs `layout_root`). A window whose UIScale follows the
+/// screen holds a UIListLayout column of wrapped AutomaticSize Y labels and of blocks sized as a game sizes its notes
+/// (TextBounds over the UIScale above, again on each TextBounds change): no text runs into the block below it, at the start
+/// and after the screen is resized (a window's resize, layout::resize_screen). rur ignored a ScreenGui's UIScale: TextBounds
+/// stayed unscaled, so those blocks came out shorter than their text by the scale and the text below drew over it.
+#[test]
+fn a_screen_guis_ui_scale_scales_its_text_and_wrapped_blocks_keep_their_height() {
+    let script = r#"
+        return function(Target)
+            local Gui = Instance.new("ScreenGui")
+            Gui.Name = "Notes"
+            Gui.IgnoreGuiInset = true
+            local Scale = Instance.new("UIScale")
+            Scale.Parent = Gui
+            local function Fit()
+                if Gui.AbsoluteSize.Y > 0 then
+                    Scale.Scale = Gui.AbsoluteSize.Y / 400
+                end
+            end
+            Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Fit)
+            local Column = Instance.new("Frame")
+            Column.Size = UDim2.new(0, 300, 1, 0)
+            Column.Parent = Gui
+            local List = Instance.new("UIListLayout")
+            List.SortOrder = Enum.SortOrder.LayoutOrder
+            List.Parent = Column
+            local Box = Instance.new("Frame")
+            Box.Name = "Box"
+            Box.Size = UDim2.fromOffset(100, 10)
+            Box.LayoutOrder = 0
+            Box.Parent = Column
+            local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
+            local function Label(Name, Words)
+                local L = Instance.new("TextLabel")
+                L.Name = Name
+                L.FontFace = Face
+                L.TextSize = 18
+                L.LineHeight = 1.32
+                L.TextWrapped = true
+                L.TextXAlignment = Enum.TextXAlignment.Left
+                L.TextYAlignment = Enum.TextYAlignment.Top
+                -- (a line break in each line: lines without a font too, which wrapping adds to where one measures)
+                L.Text = string.rep("words of a long paragraph\n", Words)
+                return L
+            end
+            local Items = { Box }
+            for Index = 1, 3 do
+                local L = Label("Auto" .. Index, Index * 5)
+                L.AutomaticSize = Enum.AutomaticSize.Y
+                L.Size = UDim2.new(1, 0, 0, 0)
+                L.LayoutOrder = Index
+                L.Parent = Column
+                table.insert(Items, L)
+            end
+            for Index = 4, 5 do
+                local Block = Instance.new("Frame")
+                Block.Name = "Block" .. Index
+                Block.LayoutOrder = Index
+                Block.Size = UDim2.new(1, 0, 0, 0)
+                Block.Parent = Column
+                -- (rich, as the game's notes: its TextBounds is the whole text's however short the box starts)
+                local L = Label("Text", Index * 4)
+                L.RichText = true
+                L.Size = UDim2.new(1, 0, 0, 0)
+                local function Resize()
+                    local Height = math.ceil(L.TextBounds.Y / Scale.Scale)
+                    L.Size = UDim2.new(1, 0, 0, Height)
+                    Block.Size = UDim2.new(1, 0, 0, Height)
+                end
+                L:GetPropertyChangedSignal("TextBounds"):Connect(Resize)
+                L.Parent = Block
+                Resize()
+                table.insert(Items, Block)
+            end
+            Fit()
+            Gui.Parent = Target:FindFirstAncestorOfClass("ScreenGui").Parent
+            local function Report(Phase)
+                local Overlaps, Short = 0, 0
+                for Index, Item in Items do
+                    local L = if Item:IsA("TextLabel") then Item else Item:FindFirstChild("Text")
+                    if L then
+                        if L.AbsoluteSize.Y < L.TextBounds.Y - 0.01 then
+                            Short += 1
+                        end
+                        local Next = Items[Index + 1]
+                        if Next and L.AbsolutePosition.Y + L.TextBounds.Y > Next.AbsolutePosition.Y + 0.01 then
+                            Overlaps += 1
+                        end
+                    end
+                end
+                local Last = Items[#Items]:FindFirstChild("Text")
+                print(string.format("%s scale %.2f box %.2f overlaps %d short %d", Phase, Scale.Scale, Box.AbsoluteSize.X, Overlaps, Short))
+                print(string.format("%s text %.2f", Phase, Last.TextBounds.Y / Scale.Scale))
+            end
+            task.spawn(function()
+                task.wait(0.1)
+                Report("start")
+                task.wait(0.2)
+                Report("resized")
+            end)
+        end
+    "#;
+    let directory = crate::test_dirs::unique("rur-screen-uiscale");
+    let fonts = (crate::engine::text::fonts::discover_content_root().is_none() && crate::assets::tests::test_font().is_some()).then(|| {
+        std::fs::create_dir_all(&directory).unwrap();
+        crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo())
+    });
+    let (lua, engine) = start_in(1.5, Some((800.0, 600.0)));
+    if let Some(fonts) = &fonts {
+        use crate::engine::GuiEngine;
+        *engine.text().borrow_mut() = Some(crate::engine::text::TextEngine::new(fonts.clone()));
+    }
+    let module = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::engine::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, module).expect("environment");
+    let wrapper = format!(
+        "local Story = (function() {script} end)()\n\
+         local Gui = Instance.new('ScreenGui') Gui.Name = 'Story' Gui.Parent = game:GetService('CoreGui')\n\
+         local Target = Instance.new('Frame') Target.Name = 'StoryTarget' Target.Size = UDim2.fromScale(1, 1)\n\
+         Target.BackgroundTransparency = 1 Target.Parent = Gui\n\
+         Story(Target)"
+    );
+    let function = lua.load(wrapper).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("test script failed: {message}");
+    }
+    scheduler::run_until(&lua, &engine, 0.2).expect("frames");
+    super::resize_screen(&engine, 1000.0, 500.0);
+    scheduler::run_until(&lua, &engine, 0.5).expect("frames");
+    let lines: Vec<String> = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&directory);
+    let printed: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    let checks: Vec<&str> = printed.iter().copied().filter(|line| !line.contains(" text ")).collect();
+    assert_eq!(checks, ["start scale 1.50 box 150.00 overlaps 0 short 0", "resized scale 1.25 box 125.00 overlaps 0 short 0"], "{lines:#?}");
+    // (the last block holds its 20 lines: TextBounds measured them, in local px 18 + 19 x 18 x 1.32 or more)
+    let text = |phase: &str| printed.iter().find_map(|line| line.strip_prefix(phase)?.strip_prefix(" text ")?.parse::<f64>().ok()).unwrap_or(0.0);
+    assert!(text("start") > 400.0 && text("resized") > 400.0, "{lines:#?}");
+}
+

@@ -534,6 +534,8 @@ pub struct Layout {
     /// Counters already flushed by `print_stats` so [`Self::total_stats`] stays monotonic
     cumulative: Stats,
     pub print_stats: bool,
+    /// A ScreenGui's own UIScale children scale its content (pass.rs `layout_root`); `RUR_SCREEN_UISCALE=0`: ignored, as before
+    pub screen_ui_scale: bool,
     /// The layout clock at the frame's layout point (`mark_frame_layout`): a tree whose last change is later has changed since a
     /// client laid it out, and the read that lays it out pays the pass (install.rs `ensure`)
     frame_layout_clock: u64,
@@ -624,6 +626,7 @@ impl Layout {
             frame_scroll_seq: 0,
             owed: FxHashMap::default(),
             print_stats: crate::engine::env::var("RUR_LAYOUT_STATS").as_deref() == Some("1"),
+            screen_ui_scale: crate::engine::env::var("RUR_SCREEN_UISCALE").as_deref() != Some("0"),
             pool: Vec::new(),
             scratch: Scratch::default(),
             list_scratch: Default::default(),
