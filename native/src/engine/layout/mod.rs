@@ -344,20 +344,6 @@ impl StickyProbe<'_> {
             && self.constraint == key.constraint
     }
 
-    /// Whether `key` is this key but for its scale (a UIScale above the label changed; none of its text properties did)
-    pub fn matches_but_scale(&self, key: &StickyKey) -> bool {
-        *self.text == *key.text
-            && *self.family == *key.family
-            && self.weight == key.weight
-            && self.italic == key.italic
-            && self.text_size == key.text_size
-            && self.rich == key.rich
-            && self.line_height == key.line_height
-            && self.x_alignment == key.x_alignment
-            && self.pixel_scale == key.pixel_scale
-            && self.constraint == key.constraint
-    }
-
     pub fn into_key(self) -> StickyKey {
         StickyKey {
             text: self.text.into(),
