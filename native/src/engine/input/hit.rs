@@ -578,6 +578,16 @@ impl Input {
                 layers.hit_of(a).cmp(&layers.hit_of(b)).then_with(|| state.dom.at(a).serial.cmp(&state.dom.at(b).serial))
             }
         });
+        // (the players' BillboardGuis below every ScreenGui, as the last frame placed them: world.rs)
+        if result.iter().any(|&id| Some(state.dom.at(id).class) == self.c.BillboardGui) {
+            let world = self.world.borrow();
+            let rank = |id: InstanceId| world.iter().position(|place| place.root == id).map_or(0, |at| at + 1);
+            let (mut below, screens): (Vec<InstanceId>, Vec<InstanceId>) =
+                result.into_iter().partition(|&id| Some(state.dom.at(id).class) == self.c.BillboardGui);
+            below.sort_by_key(|&id| rank(id));
+            result = below;
+            result.extend(screens);
+        }
         // (Roblox's own GUI over all of them, in the CoreGui pass, as it is drawn: chrome.rs)
         result.extend(chrome);
         result
@@ -700,6 +710,7 @@ impl Input {
     pub(crate) fn take_drawn(&self, engine: &Engine) {
         if self.hits_asked.get() {
             crate::engine::layout::update_all(engine);
+            self.place_world(engine);
             let order = self.draw_order(engine);
             let created = engine.state.borrow().dom.created();
             let made_changed = self.drawn_made.replace(created) != created;
@@ -766,23 +777,50 @@ impl Input {
         in_corners(&entry.rect, &corners, lx, ly)
     }
 
-    /// Hit.DrawOrder: all GuiObjects of the displayed ScreenGuis in draw order (bottom first).
+    /// Hit.DrawOrder: all GuiObjects of the displayed ScreenGuis in draw order (bottom first), below them those of the players'
+    /// BillboardGuis as the last frame placed them on the screen (world.rs).
     pub fn draw_order(&self, engine: &Engine) -> Rc<Vec<Entry>> {
         let layout_guard = engine.layout().borrow();
         let Some(layout) = layout_guard.as_ref() else { return Rc::new(Vec::new()) };
         let geometry_version = layout.geometry_version;
-        if !self.hit_dirty.get() && self.hit_geometry_version.get() == geometry_version {
-            if let Some(cached) = self.hit_order.borrow().as_ref() {
-                return cached.clone();
-            }
+        let world = self.world.borrow().clone();
+        let laid_out = !self.hit_dirty.get() && self.hit_geometry_version.get() == geometry_version;
+        if laid_out
+            && self.hit_world.borrow().as_ref().is_some_and(|made| Rc::ptr_eq(made, &world))
+            && let Some(cached) = self.hit_order.borrow().as_ref()
+        {
+            return cached.clone();
         }
         let state = engine.state.borrow();
-        let cap = self.hit_order.borrow().as_ref().map_or(0, |prev| prev.len());
-        let mut out = Vec::with_capacity(cap);
+        let screen = match self.hit_screen.borrow().clone().filter(|_| laid_out) {
+            Some(screen) => screen,
+            None => Rc::new(self.collect_roots(engine, &state, layout, &self.displayed_roots(engine, &state), None)),
+        };
+        let order = if world.is_empty() {
+            screen.clone()
+        } else {
+            let roots: Vec<InstanceId> = world.iter().map(|place| place.root).collect();
+            let mut out = self.collect_roots(engine, &state, layout, &roots, Some(world.as_slice()));
+            out.extend(screen.iter().cloned());
+            Rc::new(out)
+        };
+        *self.hit_screen.borrow_mut() = Some(screen);
+        *self.hit_world.borrow_mut() = Some(world);
+        *self.hit_order.borrow_mut() = Some(order.clone());
+        self.hit_geometry_version.set(geometry_version);
+        self.hit_dirty.set(false);
+        order
+    }
+
+    /// The GuiObjects of `roots` in draw order: the ScreenGuis among them, or with `world` those BillboardGuis where it places
+    /// them (in its order)
+    fn collect_roots(&self, engine: &Engine, state: &State, layout: &Layout, roots: &[InstanceId], world: Option<&[super::world::Place]>) -> Vec<Entry> {
+        let mut out = Vec::new();
         let mut pool = Vec::new();
-        for root in self.displayed_roots(engine, &state) {
+        for (index, &root) in roots.iter().enumerate() {
+            let place = world.map(|world| &world[index]);
             let class = state.dom.at(root).class;
-            if !self.class_is(class, self.c.ScreenGui) {
+            if place.is_none() && !self.class_is(class, self.c.ScreenGui) {
                 continue;
             }
             if layout.record(root).is_none() || matches!(state.dom.raw_get(root, self.n.Enabled), Some(Value::Bool(false))) {
@@ -793,7 +831,7 @@ impl Input {
             let mut collect = Collect {
                 input: self,
                 root,
-                state: &state,
+                state,
                 layout,
                 global,
                 rotation_clipping: engine.options.clips_descendants_supports_rotation,
@@ -802,18 +840,41 @@ impl Input {
                 corner: self.corner,
                 pool: std::mem::take(&mut pool),
             };
+            let start = out.len();
+            // (a BillboardGui that clips its content: to its own rect, in its layout's space)
+            let clip = place.filter(|place| place.clips).map(|place| [0.0, 0.0, place.laid_out[0], place.laid_out[1]]);
             let mut tree = Item { entry: None, z: 0.0, sequence: 0, group: false, children: Vec::new() };
-            collect.visit(root, &mut tree, &mut out, None, None, None, Inherit::default());
+            collect.visit(root, &mut tree, &mut out, None, clip, None, Inherit::default());
             pool = collect.pool;
             if global {
                 emit_global(tree, false, &mut out);
             }
+            if let Some(place) = place {
+                for entry in &mut out[start..] {
+                    place.apply(entry);
+                }
+            }
         }
-        let order = Rc::new(out);
-        *self.hit_order.borrow_mut() = Some(order.clone());
-        self.hit_geometry_version.set(geometry_version);
-        self.hit_dirty.set(false);
-        order
+        out
+    }
+
+    /// Whether `root` is one of the players' BillboardGuis (world.rs), not a ScreenGui
+    pub(crate) fn is_world_root(&self, state: &State, root: InstanceId) -> bool {
+        state.dom.get(root).is_some_and(|instance| Some(instance.class) == self.c.BillboardGui)
+    }
+
+    /// Where the players' BillboardGuis are on the screen this frame (world.rs): a new list when it changed
+    fn place_world(&self, engine: &Engine) {
+        let places = {
+            let layout_guard = engine.layout().borrow();
+            let Some(layout) = layout_guard.as_ref() else { return };
+            let state = engine.state.borrow();
+            let roots = self.displayed_roots(engine, &state);
+            super::world::places(self, engine, &state, layout, &roots)
+        };
+        if **self.world.borrow() != places {
+            *self.world.borrow_mut() = Rc::new(places);
+        }
     }
 
     /// Hit.Interactable: an Interactable = false object and all its descendants get no input.

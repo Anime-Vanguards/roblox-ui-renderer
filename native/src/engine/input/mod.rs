@@ -32,6 +32,7 @@ pub mod textbox;
 mod touch;
 pub mod touch_buttons;
 mod walk;
+pub mod world;
 
 #[cfg(test)]
 mod tests;
@@ -96,6 +97,8 @@ names!(
     SelectionChanged, GuiNavigationEnabled, AutoSelectGuiEnabled, ElasticBehavior, GetButton, TouchControlsEnabled,
     ModalEnabled, TouchTap, TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe, TouchDrag,
     PointerAction, MouseBehavior, MouseDeltaSensitivity,
+    Adornee, AlwaysOnTop, MaxDistance, StudsOffset, ExtentsOffset, StudsOffsetWorldSpace, ExtentsOffsetWorldSpace, SizeOffset,
+    Size, CFrame, FieldOfView, PrimaryPart, PivotOffset, WorldPivot,
 );
 
 macro_rules! classes {
@@ -115,6 +118,7 @@ classes!(
     UIDragDetector, InputObject, GuiBase2d, UIComponent, UIBase, CoreGui, StarterGui, Players, PlayerGui, PluginGui,
     DockWidgetPluginGui, UserInputService, GuiService, BasePlayerGui, ContextActionService, TextLabel, InputAction,
     TextButton, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIStroke, UIGradient, UIShadow,
+    BillboardGui, BasePart, Attachment, Model, Workspace,
 );
 
 /// The latest mouse position (GetMouseLocation); the hover state follows it once per frame
@@ -340,6 +344,12 @@ pub struct Input {
     hit_dirty: Cell<bool>,
     hit_geometry_version: Cell<u64>,
     hit_order: RefCell<Option<Rc<Vec<hit::Entry>>>>,
+    /// The ScreenGuis' part of `hit_order` (made anew when the layout or the order changed, not when a BillboardGui moved)
+    hit_screen: RefCell<Option<Rc<Vec<hit::Entry>>>>,
+    /// The players' BillboardGuis on the screen as the last frame drew them, bottom first (world.rs; a new list when one moved),
+    /// and the list `hit_order` was made with
+    world: RefCell<Rc<Vec<world::Place>>>,
+    hit_world: RefCell<Option<Rc<Vec<world::Place>>>>,
     /// The draw order as the last frame drew it, which pointer input and GetGuiObjectsAtPosition meet (`hit_order`); None until
     /// something asked for hits (`hits_asked`)
     drawn: RefCell<Option<Rc<Vec<hit::Entry>>>>,
@@ -680,6 +690,9 @@ impl Input {
             hit_dirty: Cell::new(true),
             hit_geometry_version: Cell::new(0),
             hit_order: RefCell::new(None),
+            hit_screen: RefCell::new(None),
+            world: RefCell::default(),
+            hit_world: RefCell::new(None),
             drawn: RefCell::new(None),
             drawn_index: RefCell::new(None),
             drawn_made: Cell::new(0),
@@ -4091,9 +4104,11 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
                         _ => roots.push((entry.root, index, index + 1)),
                     }
                 }
+                // (a BillboardGui's objects are not listed: unmeasured, as before they took input)
                 roots.retain(|&(root, _, _)| {
                     !matches!(state.dom.raw_get(root, i.n.Enabled), Some(Value::Bool(false)))
                         && (root == id || state.dom.is_descendant_of(root, id))
+                        && !i.is_world_root(&state, root)
                 });
                 if roots.len() > 1 {
                     let chrome = crate::engine::chrome::input_roots(engine);

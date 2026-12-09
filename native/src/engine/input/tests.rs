@@ -9273,3 +9273,148 @@ assert(Joined == "wheel 1,wheel -2,binding,pointer 1 0,0 0 false,pointer -2 0,0 
 "##,
     );
 }
+
+/// A BillboardGui in the PlayerGui, adorned to a part 20 studs before a scripted camera, gets the mouse as a client gives
+/// it (world.rs): its 200 x 100 rect centred on the screen at (300, 250); hovering its button enters and leaves it, a
+/// click activates it and is processed; an Active ScreenGui object over it keeps the click (an inactive one does not); a
+/// BillboardGui that is not Active, or whose adornee is out of the Workspace, gets nothing; an AlwaysOnTop one is above a
+/// nearer one that is not, which is above the farther once neither is.
+#[test]
+fn billboard_guis_get_the_mouse_where_they_are_drawn() {
+    let (lua, engine) = start_with(800.0, 600.0, "play", None);
+    run(
+        &lua,
+        &engine,
+        r##"
+local UIS = game:GetService("UserInputService")
+local PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+Camera.CameraType = Enum.CameraType.Scriptable
+Camera.FieldOfView = 70
+Camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, 20), Vector3.zero)
+local Log = {}
+local function Part(Z)
+	local P = Instance.new("Part")
+	P.Anchored = true
+	P.Size = Vector3.new(4, 1, 2)
+	P.Position = Vector3.new(0, 0, Z)
+	P.Parent = workspace
+	return P
+end
+local function Billboard(Name, Adornee, ButtonSize)
+	local B = Instance.new("BillboardGui")
+	B.Name = Name
+	B.Adornee = Adornee
+	B.Size = UDim2.fromOffset(200, 100)
+	B.AlwaysOnTop = true
+	B.Active = true
+	local Button = Instance.new("TextButton")
+	Button.Name = Name .. "Button"
+	Button.AutoButtonColor = false
+	Button.Position = UDim2.fromScale(1 - ButtonSize, 0)
+	Button.Size = UDim2.fromScale(ButtonSize, 1)
+	Button.Parent = B
+	Button.MouseEnter:Connect(function() table.insert(Log, Button.Name .. ".MouseEnter") end)
+	Button.MouseLeave:Connect(function() table.insert(Log, Button.Name .. ".MouseLeave") end)
+	Button.Activated:Connect(function() table.insert(Log, Button.Name .. ".Activated") end)
+	B.Parent = PlayerGui
+	return B, Button
+end
+UIS.InputBegan:Connect(function(Input, Processed)
+	if Input.UserInputType == Enum.UserInputType.MouseButton1 then table.insert(Log, `UIS.InputBegan {Processed}`) end
+end)
+local BB, Button = Billboard("A", Part(0), 0.5)
+local function Frame()
+	StepDisplay(1 / 60)
+	Flush()
+	UpdateAll()
+end
+local function Move(X, Y)
+	Dispatch({ type = "move", x = X, y = Y })
+	Frame()
+end
+local function Click(X, Y)
+	Move(X, Y)
+	Dispatch({ type = "down", x = X, y = Y, button = 1 })
+	Flush()
+	Dispatch({ type = "up", x = X, y = Y, button = 1 })
+	Flush()
+	Frame()
+end
+local function Taken()
+	local Joined = table.concat(Log, ",")
+	table.clear(Log)
+	return Joined
+end
+-- (a frame takes where the billboards are once a move asked for hits)
+Move(10, 10)
+Frame()
+-- its button is the right half of its rect: 400-500 across, 250-350 down
+Move(450, 300)
+local Joined = Taken()
+assert(Joined == "AButton.MouseEnter", Joined)
+Move(350, 300)
+Joined = Taken()
+assert(Joined == "AButton.MouseLeave", Joined)
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "AButton.MouseEnter,UIS.InputBegan true,AButton.Activated", Joined)
+-- a ScreenGui's Active frame over it keeps the click; an inactive one lets it through
+local Screen = Instance.new("ScreenGui")
+Screen.IgnoreGuiInset = true
+local Cover = Instance.new("Frame")
+Cover.Position = UDim2.fromOffset(420, 280)
+Cover.Size = UDim2.fromOffset(60, 40)
+Cover.Active = true
+Cover.Parent = Screen
+Screen.Parent = PlayerGui
+Move(10, 10)
+Taken()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "UIS.InputBegan true", Joined)
+Cover.Active = false
+Move(10, 10)
+Taken()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "AButton.MouseEnter,UIS.InputBegan true,AButton.Activated", Joined)
+Screen:Destroy()
+-- not Active: nothing
+Move(10, 10)
+Taken()
+BB.Active = false
+Frame()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "UIS.InputBegan false", Joined)
+BB.Active = true
+-- adorned to a part taken out of the Workspace: not drawn, nothing
+local AdorneeA = BB.Adornee
+AdorneeA.Parent = nil
+Move(10, 10)
+Frame()
+Taken()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "UIS.InputBegan false", Joined)
+AdorneeA.Parent = workspace
+-- a nearer billboard that is not AlwaysOnTop, its button the whole rect: below the AlwaysOnTop one, above it once neither is
+local Near, NearButton = Billboard("N", Part(10), 1)
+Near.AlwaysOnTop = false
+Move(10, 10)
+Frame()
+Taken()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "AButton.MouseEnter,UIS.InputBegan true,AButton.Activated", Joined)
+BB.AlwaysOnTop = false
+Move(10, 10)
+Frame()
+Taken()
+Click(450, 300)
+Joined = Taken()
+assert(Joined == "NButton.MouseEnter,UIS.InputBegan true,NButton.Activated", Joined)
+"##,
+    );
+}

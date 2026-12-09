@@ -305,7 +305,8 @@ impl Cx<'_> {
         let order = self.i.draw_order(self.engine);
         let mut best: Option<(f64, InstanceId)> = None;
         for entry in order.iter() {
-            if entry.culled || entry.id == except {
+            // (a BillboardGui's objects are not walked to: unmeasured, as before they took input)
+            if entry.culled || entry.id == except || self.i.is_world_root(&self.engine.state.borrow(), entry.root) {
                 continue;
             }
             let Some(rect) = self.selectable_at(entry.id) else { continue };
@@ -361,7 +362,7 @@ impl Cx<'_> {
         let state_interactable = |id| self.i.interactable(&self.engine.state.borrow(), id);
         let mut out = Vec::new();
         for (index, entry) in order.iter().enumerate() {
-            if entry.culled {
+            if entry.culled || self.i.is_world_root(&self.engine.state.borrow(), entry.root) {
                 continue;
             }
             let Some(rect) = self.selectable_at(entry.id) else { continue };
