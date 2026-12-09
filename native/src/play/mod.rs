@@ -537,14 +537,15 @@ fn text_skip_enabled() -> bool {
     std::env::var("RUR_PLAY_TEXT_SKIP").map_or(true, |value| value != "0")
 }
 
-/// The longest a GUI frame waits for the glyphs its texts asked for ([`frame_glyphs`]): the storybook's wait (app.rs).
-const GLYPH_WAIT: Duration = Duration::from_millis(50);
+/// The longest a GUI frame waits for glyphs still on the glyph worker ([`frame_glyphs`]): a last resort, 2 ms at most, as a
+/// wait trades a blank text for a missed frame.
+const GLYPH_WAIT: Duration = Duration::from_millis(2);
 
-/// The glyphs this frame's texts asked for ([`present_gui`]), waited for up to [`GLYPH_WAIT`] before the frame is drawn,
-/// as a client rasterizes a text's glyphs before it draws it. A text drew nothing while its glyphs were on the way, so a
-/// label whose TextSize a hover tween changes every frame, needing new glyph sizes each frame, was blank all through
-/// the tween. The glyph worker rasterizes a label's few glyphs in well under a millisecond. `RUR_PLAY_GLYPH_WAIT=0`:
-/// no wait, such a text draws nothing until its glyphs come, as before.
+/// The glyphs this frame's texts asked for ([`present_gui`]): a few are rasterized in the frame that asks
+/// (assets.rs `AssetStore::rasterize_now`), as a client rasterizes a text's glyphs before it draws it; a batch on the glyph
+/// worker is waited for up to [`GLYPH_WAIT`]. A text drew nothing while its glyphs were on the way, so a label whose TextSize
+/// a hover tween changes every frame, needing new glyph sizes each frame, was blank all through the tween.
+/// `RUR_PLAY_GLYPH_WAIT=0`: no wait.
 fn frame_glyphs(assets: &mut AssetStore, wait: bool) {
     if wait {
         let _scope = crate::microprofile::scope("glyph wait");
@@ -2748,39 +2749,61 @@ mod tests {
     }
 
     /// A hover tween that changes a label's TextSize needs new glyph sizes on every frame. Play drew each frame as soon as
-    /// it had asked for them, and a text whose glyphs were on the way drew nothing, so the label was blank all through
-    /// the tween. A frame now waits for the glyphs it asked for: the label is drawn on each of the tween's 30 frames.
+    /// it had asked the glyph worker for them, and a text whose glyphs were on the way drew nothing, so the label was blank
+    /// all through the tween. Its few glyphs are now rasterized in the frame that asks: the label is drawn on each of the
+    /// tween's 30 frames, and no frame waits (the glyph worker alone drew it on fewer; waiting 50 ms for the worker, as a
+    /// first fix did, drew it on every frame but held some frames for the worker). The frame path's times are printed
+    /// (`cargo test ... -- --nocapture`).
     #[test]
     fn a_label_whose_text_size_tweens_is_drawn_on_every_frame() {
         use serde_json::json;
+        use std::time::{Duration, Instant};
         let Some(font) = crate::assets::tests::test_font() else {
             return;
         };
-        let label = |size: f64| json!({"id":1,"rect":[0,0,200,60],"text":{"weight":400,"color":[1,1,1],"lines":[{"glyphs":[[0,41,0,size],[0,42,24,size]]}]}});
-        let frames_drawn = |wait: bool| {
+        let label = |size: f64| json!({"id":1,"rect":[0,0,200,60],"text":{"weight":400,"color":[1,1,1],"lines":[{"glyphs":[[0,41,0,size],[0,42,24,size],[0,43,48,size],[0,44,72,size]]}]}});
+        // (frames drawn, each frame's path in ms: asked, polled, waited, prepared)
+        let tween = |rasterize_now: bool, wait: Duration| {
             let mut scene = crate::scene::SceneStore::default();
             scene.apply(&json!({"viewport":{"width":200,"height":60,"scale":1.5},"fonts":[{"file":font,"weight":400}],"images":[],"nodes":[label(18.0)],"layers":[{"draw":[1]}]})).unwrap();
             let mut assets = crate::assets::AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+            assets.set_sync_glyphs(rasterize_now);
             assets.begin_scene(&scene);
             let mut preparer = crate::render::DrawPreparer::new().skipping_failed_text(true);
-            let mut drawn = 0;
+            let (mut drawn, mut times) = (0, Vec::new());
             for frame in 0..30 {
                 scene.apply(&json!({"delta":{"nodes":[label(18.0 + frame as f64 * 0.37)]}})).unwrap();
+                let started = Instant::now();
                 // (as a window's frame: present_gui asks for the frame's glyphs and polls, then GuiDraw::draw)
                 assets.request_missing(&scene);
                 assets.poll();
-                super::frame_glyphs(&mut assets, wait);
+                if !wait.is_zero() {
+                    assets.wait_for_glyphs(wait);
+                }
                 preparer.prepare(&scene, &assets).unwrap();
+                times.push(started.elapsed().as_secs_f64() * 1000.0);
                 let stats = preparer.last_stats();
                 // (a text cache lookup is counted only for a text whose glyphs were all there)
                 if stats.texts_failed == 0 && stats.text_cache_misses + stats.text_cache_hits + stats.text_node_hits > 0 {
                     drawn += 1;
                 }
             }
-            drawn
+            (drawn, times)
         };
-        assert_eq!(frames_drawn(true), 30, "the label is drawn on every frame of its tween");
-        assert!(frames_drawn(false) < 30, "without the wait the label is blank while its glyphs are on the way");
+        let summary = |times: &[f64]| {
+            let mut sorted = times.to_vec();
+            sorted.sort_by(f64::total_cmp);
+            let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
+            format!("p50 {:.2} ms, p99 {:.2} ms, worst {:.2} ms", at(0.5), at(0.99), sorted[sorted.len() - 1])
+        };
+        let (now, now_times) = tween(true, super::GLYPH_WAIT);
+        let (waited, waited_times) = tween(false, Duration::from_millis(50));
+        let (blank, blank_times) = tween(false, Duration::ZERO);
+        eprintln!("TextSize tween, 30 frames: rasterized in the frame: {now} drawn, {}", summary(&now_times));
+        eprintln!("TextSize tween, 30 frames: glyph worker, 50 ms wait: {waited} drawn, {}", summary(&waited_times));
+        eprintln!("TextSize tween, 30 frames: glyph worker, no wait: {blank} drawn, {}", summary(&blank_times));
+        assert_eq!(now, 30, "the label is drawn on every frame of its tween");
+        assert!(blank < 30, "the glyph worker alone leaves the label blank while its glyphs are on the way");
     }
 
     #[test]

@@ -115,6 +115,12 @@ enum Completion {
 pub struct AssetStore {
     /// `RUR_ASSET_TRACE=1`: when each image in flight was asked for ([`asset_trace`])
     asked: HashMap<String, Instant>,
+    /// The glyph pages rasterized in the frame that asked for them ([`AssetStore::rasterize_now`]), apart from the glyph worker's
+    sync_glyphs: Option<GlyphPages>,
+    /// Whether a few texts missing glyphs are rasterized in their frame (`RUR_GLYPH_SYNC=0`: never, the glyph worker alone)
+    sync_glyphs_on: bool,
+    /// What that rasterizing gave the store, for the next poll
+    deferred_events: Vec<AssetEvent>,
     requests: Option<mpsc::SyncSender<Job>>,
     /// The glyph worker's queue (glyph pages, reloads): apart from the image worker's downloads
     glyph_requests: Option<mpsc::SyncSender<Job>>,
@@ -278,6 +284,9 @@ impl AssetStore {
             #[cfg(feature = "web")]
             web,
             asked: HashMap::new(),
+            sync_glyphs: None,
+            sync_glyphs_on: std::env::var("RUR_GLYPH_SYNC").map_or(true, |value| value != "0"),
+            deferred_events: Vec::new(),
             requests: Some(send),
             glyph_requests: Some(glyph_send),
             glyph_jobs: HashSet::new(),
@@ -506,16 +515,41 @@ impl AssetStore {
         }
         reload.sort_by(|a, b| a.0.0.cmp(&b.0.0));
         reload.dedup_by(|a, b| a.0 == b.0);
+        // Pages rasterized in their frame come back from their own pages, as they went (the worker never held them)
+        if let Some(sync) = self.sync_glyphs.as_mut() {
+            let (own, worker): (Vec<_>, Vec<_>) = reload.into_iter().partition(|(id, _)| sync.pages.contains_key(id));
+            reload = worker;
+            let mut events = Vec::new();
+            for (id, file) in own {
+                let completion = match self.sync_glyphs.as_mut().map(|sync| sync.reload(&id)) {
+                    Some(Ok(texture)) => Completion::Texture(texture, file, self.generation),
+                    Some(Err(error)) => Completion::Failed(Some(id), error, self.generation),
+                    None => continue,
+                };
+                self.handle(completion, &mut events);
+            }
+            self.deferred_events.extend(events);
+        }
+        // A few texts whose glyphs are missing (a hover tween's new TextSize asks for new sizes every frame): rasterized
+        // here, in the frame that asks, as a client rasterizes a text's glyphs before it draws it, so they draw this frame.
+        // Sent to the glyph worker instead, the frame was drawn before they came and the text was blank for the whole tween.
+        // A larger batch (a window's first frame, a font arriving) still goes to the worker.
+        let mut rasterized = 0;
+        if !nodes.is_empty() && self.rasterize_now(&nodes, scene.fonts(), viewport.scale) {
+            rasterized = nodes.len();
+            nodes.clear();
+            signatures.clear();
+        }
         if images.is_empty() && nodes.is_empty() && reload.is_empty() {
             if uncovered == 0 {
                 self.clean_at = Some(state);
             }
-            return 0;
+            return rasterized;
         }
         // Glyphs (and reloads) go in a job of their own to the glyph worker, new images in a second one to
         // the image worker: text must not wait for an image download. Images draw nothing until they arrive,
         // as in Roblox.
-        let mut count = 0;
+        let mut count = rasterized;
         if (!nodes.is_empty() || !reload.is_empty()) && self.glyph_jobs.len() < 4 {
             let job = Job {
                 id: self.next_job,
@@ -561,6 +595,43 @@ impl AssetStore {
             }
         }
         count
+    }
+
+    /// Whether a few texts missing glyphs are rasterized in their frame ([`AssetStore::rasterize_now`]; `RUR_GLYPH_SYNC`)
+    pub fn set_sync_glyphs(&mut self, on: bool) {
+        self.sync_glyphs_on = on;
+    }
+
+    /// Rasterizes the glyphs of `nodes` (texts missing some) on this thread when they are few ([`SYNC_GLYPHS`]), and binds their
+    /// pages as the worker's would be: true when they are bound, false to leave them to the glyph worker (too many, a page
+    /// over the budget, a rasterizer error, `RUR_GLYPH_SYNC=0`).
+    fn rasterize_now(&mut self, nodes: &[Value], fonts: &Value, scale: f64) -> bool {
+        if !self.sync_glyphs_on {
+            return false;
+        }
+        let glyphs: usize = nodes
+            .iter()
+            .filter_map(|node| node["text"]["lines"].as_array())
+            .flatten()
+            .filter_map(|line| line["glyphs"].as_array())
+            .map(Vec::len)
+            .sum();
+        if glyphs > SYNC_GLYPHS {
+            return false;
+        }
+        let job = json!({"fonts": fonts, "viewport": {"scale": scale}, "nodes": nodes});
+        let (prepared, error) = self.sync_glyphs.get_or_insert_with(GlyphPages::new).prepare(&job);
+        if error.is_some() || prepared.iter().any(|page| page.texture.rgba.len() > self.byte_limit) {
+            return false;
+        }
+        let mut events = Vec::new();
+        for page in prepared {
+            let id = page.texture.id.clone();
+            self.handle(Completion::Texture(page.texture, PathBuf::from(&id.0), self.generation), &mut events);
+            self.handle(Completion::Atlas(id, page.atlas, self.generation), &mut events);
+        }
+        self.deferred_events.extend(events);
+        true
     }
 
     /// Glyph and reload jobs go to the glyph worker, image downloads to the image worker: a glyph job
@@ -787,7 +858,7 @@ impl AssetStore {
     }
 
     pub fn poll(&mut self) -> Vec<AssetEvent> {
-        let mut events = Vec::new();
+        let mut events = std::mem::take(&mut self.deferred_events);
         loop {
             let completion = match self.completed.try_recv() {
                 Ok(completion) => completion,
@@ -1367,6 +1438,9 @@ struct PreparedPage {
 }
 
 const PAGE_GLYPHS: usize = 512;
+/// The most glyphs a frame rasterizes itself ([`AssetStore::rasterize_now`]): a few labels' (a FreeType raster takes
+/// microseconds a glyph); more go to the glyph worker
+const SYNC_GLYPHS: usize = 160;
 const MAX_PAGES: usize = 128;
 
 impl GlyphPages {
@@ -2719,6 +2793,8 @@ pub(crate) mod tests {
         // A 3D worker that never answers (a ViewportFrame render that takes long)
         let registered = stand_in_worker(&directory, "require('readline').createInterface({input:process.stdin}).on('line',()=>{});".into());
         let mut assets = AssetStore::with_timeout(&directory, true, 1024 * 1024, Duration::from_secs(20));
+        // (the glyph worker's path: a few glyphs would be rasterized in the frame instead)
+        assets.set_sync_glyphs(false);
         let mut scene = SceneStore::default();
         scene.apply(&json!({"viewport":{"scale":1.5},"nodes":[{"id":1,"image":{"uri":VIEWPORT},"viewport":{"version":1}}],"fonts":[{"weight":400}],"images":[VIEWPORT],"layers":[]})).unwrap();
         assets.begin_scene(&scene);
