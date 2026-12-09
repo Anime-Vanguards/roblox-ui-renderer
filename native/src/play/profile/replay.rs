@@ -245,6 +245,9 @@ struct Check {
     differing_shots: Vec<Value>,
     /// Screenshots the replay could not draw (a GPU out of memory: other programs' use), by frame and why
     unshot: Vec<Value>,
+    /// Every checkpoint the replay took, as a profile keeps the run's (`checkpoints.jsonl` in the out folder): two replays
+    /// compare in full, not only where each differs from the run
+    taken: Vec<Value>,
 }
 
 /// Replays the profile `args` names; its summary (`replay.json` in the out folder).
@@ -310,7 +313,7 @@ fn replay(args: &Args) -> Result<Value> {
     }
     let checkpoints: HashMap<At, &Value> = profile.checkpoints.iter().filter_map(|checkpoint| Some((at_of(checkpoint)?, checkpoint))).collect();
     let shots: HashMap<At, &Value> = profile.shots.iter().filter_map(|shot| Some((at_of(shot)?, shot))).collect();
-    let mut check = Check { checkpoints: 0, shots: 0, same_shots: 0, first_difference: None, differing_checkpoints: Vec::new(), differing_shots: Vec::new(), unshot: Vec::new() };
+    let mut check = Check { checkpoints: 0, shots: 0, same_shots: 0, first_difference: None, differing_checkpoints: Vec::new(), differing_shots: Vec::new(), unshot: Vec::new(), taken: Vec::new() };
     let mut written = Vec::new();
     let mut timed = args.time.then(|| std::fs::File::create(out.join("frames.jsonl"))).transpose()?.map(std::io::BufWriter::new);
     let span_start = profile.start();
@@ -417,6 +420,8 @@ fn replay(args: &Args) -> Result<Value> {
         "warnings": warnings,
         "build": flag::build_info(),
     });
+    let taken: String = check.taken.iter().map(|checkpoint| format!("{checkpoint}\n")).collect();
+    std::fs::write(out.join("checkpoints.jsonl"), taken)?;
     std::fs::write(out.join("replay.json"), serde_json::to_string_pretty(&summary)?)?;
     println!("{}", verdict(&summary));
     Ok(summary)
@@ -474,6 +479,7 @@ fn check_frame(
         check.checkpoints += 1;
         let now = full_checkpoint(play);
         let fields = differences(recorded, &now);
+        check.taken.push(now.clone());
         if !fields.is_empty() {
             let difference = json!({"seg": at.0, "frame": at.1, "time": play.time(), "checkpoint": fields});
             // (the GUI's scene where it first differs, beside the profile's own from its first checkpoints: compared

@@ -233,8 +233,8 @@ rur profile compare <a> <b>                   # two profiles or replays, by stag
 
 A replay opens the run's first place with its options and environment, pins each place's wall clock and random seed
 to the run's, and plays every logged frame as `--replay` does, the teleports included. It exits 0 when every
-checkpoint and screenshot matched, 3 with the first frame that differs (`replay.json`), 1 when it failed. A replay is
-the evaluator for a fix: replay the same profile with build A and build B (`--exe`, `--time`), `profile compare` the
+checkpoint and screenshot matched, 3 with the first frame that differs (`replay.json`), 1 when it failed; every checkpoint
+it took is in its `checkpoints.jsonl`, so two replays compare in full. A replay is the evaluator for a fix: replay the same profile with build A and build B (`--exe`, `--time`), `profile compare` the
 two by stage, and the pixels stay identical unless the fix should change them.
 
 The window's own engine calls between frames, and a warm cache, charge each engine's work clock differently from a
