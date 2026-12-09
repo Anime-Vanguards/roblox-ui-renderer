@@ -127,6 +127,24 @@ impl Resolver {
         results
     }
 
+    /// [`Resolver::resolve_all`]'s first step alone: what local files and the asset cache answer at once, and the URIs left for
+    /// downloads and the ViewportFrames' 3D renders (in their order, each once)
+    pub fn resolve_local(&mut self, uris: &[String]) -> (BTreeMap<String, Resolution>, Vec<String>) {
+        let (mut results, mut left, mut seen) = (BTreeMap::new(), Vec::new(), HashSet::new());
+        for uri in uris {
+            if !seen.insert(uri.as_str()) {
+                continue;
+            }
+            match self.local(uri) {
+                Some(result) => {
+                    results.insert(uri.clone(), result);
+                }
+                None => left.push(uri.clone()),
+            }
+        }
+        (results, left)
+    }
+
     pub fn resolve_scene(&mut self, scene: &Value, uris: &[String]) -> BTreeMap<String, Resolution> {
         self.viewports = crate::assets::viewport_requests(scene["nodes"].as_array().into_iter().flatten(), uris);
         let result = self.resolve_all(uris);

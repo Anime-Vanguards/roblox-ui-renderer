@@ -113,6 +113,8 @@ enum Completion {
 }
 
 pub struct AssetStore {
+    /// `RUR_ASSET_TRACE=1`: when each image in flight was asked for ([`asset_trace`])
+    asked: HashMap<String, Instant>,
     requests: Option<mpsc::SyncSender<Job>>,
     /// The glyph worker's queue (glyph pages, reloads): apart from the image worker's downloads
     glyph_requests: Option<mpsc::SyncSender<Job>>,
@@ -275,6 +277,7 @@ impl AssetStore {
         Self {
             #[cfg(feature = "web")]
             web,
+            asked: HashMap::new(),
             requests: Some(send),
             glyph_requests: Some(glyph_send),
             glyph_jobs: HashSet::new(),
@@ -548,6 +551,12 @@ impl AssetStore {
             // Left unrequested when the queue is full: the next call asks again
             if self.send_job(job) {
                 count += images.len();
+                if asset_trace() {
+                    let now = Instant::now();
+                    for uri in &images {
+                        self.asked.entry(uri.clone()).or_insert(now);
+                    }
+                }
                 self.pending_images.extend(images);
             }
         }
@@ -828,6 +837,9 @@ impl AssetStore {
                 if generation != self.generation {
                     return;
                 }
+                if let Some(asked) = self.asked.remove(&texture.id.0) {
+                    eprintln!("asset trace: {} drawable after {:.1} ms", texture.id.0, asked.elapsed().as_secs_f64() * 1000.0);
+                }
                 self.pending_reloads.remove(&texture.id);
                 self.failed_images.remove(&texture.id.0);
                 if let Some(error) = self.image_errors.remove(&texture.id.0) {
@@ -1005,6 +1017,9 @@ impl AssetStore {
             Completion::Failed(id, message, generation) => {
                 if generation != self.generation {
                     return;
+                }
+                if let Some(asked) = id.as_ref().and_then(|id| self.asked.remove(&id.0)) {
+                    eprintln!("asset trace: {} failed after {:.1} ms: {message}", id.as_ref().map_or("", |id| id.0.as_str()), asked.elapsed().as_secs_f64() * 1000.0);
                 }
                 let mut visible = true;
                 if let Some(id) = id {
@@ -1668,31 +1683,72 @@ impl Worker {
             let bundled = web_images();
             #[cfg(not(feature = "web"))]
             let bundled = Value::Null;
-            let mut resolved = resolver.resolve_all(&images.iter().filter(|uri| bundled.get(uri.as_str()).is_none()).cloned().collect::<Vec<_>>());
-            resolver.set_viewport_snapshots(Value::Null);
+            let wanted: Vec<String> = images.iter().filter(|uri| bundled.get(uri.as_str()).is_none()).cloned().collect();
+            let mut bundled_answers = std::collections::BTreeMap::new();
             for uri in images {
                 match bundled.get(uri.as_str()) {
                     Some(Value::String(file)) => {
-                        resolved.insert(uri.clone(), Ok(PathBuf::from(file)));
+                        bundled_answers.insert(uri.clone(), Ok(PathBuf::from(file)));
                     }
                     Some(entry) => {
-                        resolved.insert(uri.clone(), Err(entry["error"].as_str().unwrap_or("unavailable").to_owned()));
+                        bundled_answers.insert(uri.clone(), Err(entry["error"].as_str().unwrap_or("unavailable").to_owned()));
                     }
                     None => {}
                 }
             }
-            for uri in images {
-                let id = AssetId(uri.clone());
-                let completion = match resolved.get(uri) {
-                    Some(Ok(file)) => match decode_texture(id.clone(), file, byte_limit) {
-                        Ok(texture) => Completion::Texture(texture, file.clone(), job.generation),
-                        Err(error) => Completion::Failed(Some(id), error, job.generation),
-                    },
-                    Some(Err(error)) => Completion::Failed(Some(id), missing_image(uri, error), job.generation),
-                    None => Completion::Failed(Some(id), missing_image(uri, "unresolved"), job.generation),
-                };
-                done.send(completion).map_err(|_| "Asset store closed")?;
+            // Each image decoded and sent once its stage has it: the store holds its texture from then on
+            let send = |uris: &[String], resolved: &std::collections::BTreeMap<String, crate::resolve::Resolution>| -> Result<(), String> {
+                for uri in uris {
+                    let id = AssetId(uri.clone());
+                    let completion = match resolved.get(uri) {
+                        Some(Ok(file)) => match decode_texture(id.clone(), file, byte_limit) {
+                            Ok(texture) => Completion::Texture(texture, file.clone(), job.generation),
+                            Err(error) => Completion::Failed(Some(id), error, job.generation),
+                        },
+                        Some(Err(error)) => Completion::Failed(Some(id), missing_image(uri, error), job.generation),
+                        None => Completion::Failed(Some(id), missing_image(uri, "unresolved"), job.generation),
+                    };
+                    done.send(completion).map_err(|_| "Asset store closed")?;
+                }
+                Ok(())
+            };
+            let started = Instant::now();
+            if staged_images() {
+                // In stages, each image sent as soon as it is had: what local files and the asset cache answer at once,
+                // then the downloads, then the ViewportFrames' 3D renders. Resolved as one batch, every image of a job
+                // waited for its slowest: a cached icon for a download, both for a ViewportFrame's render (an
+                // inventory's grid of units, a shop's previews).
+                let bundled_uris: Vec<String> = bundled_answers.keys().cloned().collect();
+                send(&bundled_uris, &bundled_answers)?;
+                let (local, left) = resolver.resolve_local(&wanted);
+                let local_uris: Vec<String> = local.keys().cloned().collect();
+                send(&local_uris, &local)?;
+                let local_ms = started.elapsed().as_secs_f64() * 1000.0;
+                let (viewports, remote): (Vec<String>, Vec<String>) = left.into_iter().partition(|uri| crate::resolve::is_viewport(uri));
+                let downloaded = resolver.resolve_all(&remote);
+                send(&remote, &downloaded)?;
+                let remote_ms = started.elapsed().as_secs_f64() * 1000.0 - local_ms;
+                let rendered = resolver.resolve_all(&viewports);
+                send(&viewports, &rendered)?;
+                if asset_trace() {
+                    let rendered_ms = started.elapsed().as_secs_f64() * 1000.0 - local_ms - remote_ms;
+                    eprintln!(
+                        "asset trace: job {}: {} local {local_ms:.1} ms, {} downloaded {remote_ms:.1} ms, {} ViewportFrames {rendered_ms:.1} ms",
+                        job.id,
+                        local_uris.len(),
+                        remote.len(),
+                        viewports.len()
+                    );
+                }
+            } else {
+                let mut resolved = resolver.resolve_all(&wanted);
+                resolved.extend(bundled_answers);
+                send(images, &resolved)?;
+                if asset_trace() {
+                    eprintln!("asset trace: job {}: {} images in one batch {:.1} ms", job.id, images.len(), started.elapsed().as_secs_f64() * 1000.0);
+                }
             }
+            resolver.set_viewport_snapshots(Value::Null);
             for warning in resolver.take_viewport_warnings() {
                 done.send(Completion::Failed(None, format!("ViewportFrame: {warning}"), job.generation)).map_err(|_| "Asset store closed")?;
             }
@@ -1722,6 +1778,19 @@ impl Worker {
         }
         true
     }
+}
+
+/// Whether an image job sends its images in stages, each as soon as it is had (Worker::run). `RUR_ASSET_STAGED=0`: one batch,
+/// every image of a job waiting for its slowest, as before.
+fn staged_images() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_ASSET_STAGED").map_or(true, |value| value != "0"))
+}
+
+/// `RUR_ASSET_TRACE=1`: each image job's stages, and each image's wait from its request to its texture, on stderr.
+pub(crate) fn asset_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_ASSET_TRACE").is_ok_and(|value| value == "1"))
 }
 
 /// The diagnostic for an image that could not be had. A ViewportFrame's says why without its URI, so
@@ -2667,6 +2736,37 @@ pub(crate) mod tests {
         // The hung 3D worker has a 20 s timeout; finishing well under 10 s while the render is still in flight
         // proves glyphs did not wait on it even under heavy parallel test load.
         assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(assets.image_jobs(), 1, "the render is still in flight");
+        drop(assets);
+        drop(registered);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// An image job sends each image as soon as it is had (Worker::run's stages): a local image asked for in the same job as a
+    /// ViewportFrame whose 3D render hangs is drawable while the render is still in flight. Resolved as one batch, it waited
+    /// for the render (a window opened with its icons blank behind its unit previews).
+    #[test]
+    fn an_image_does_not_wait_for_a_viewport_render_in_its_job() {
+        let directory = unique_directory("staged-images");
+        // A 3D worker that never answers (a ViewportFrame render that takes long)
+        let registered = stand_in_worker(&directory, "require('readline').createInterface({input:process.stdin}).on('line',()=>{});".into());
+        let png = directory.join("icon.png");
+        image::RgbaImage::from_raw(2, 1, vec![91, 43, 27, 255, 12, 24, 36, 255]).unwrap().save(&png).unwrap();
+        let icon = format!("file:///{}", png.to_string_lossy().replace('\\', "/").replace(' ', "%20"));
+        let mut assets = AssetStore::with_timeout(&directory, true, 1024 * 1024, Duration::from_secs(20));
+        let mut scene = SceneStore::default();
+        scene
+            .apply(&json!({"viewport":{"scale":1.5},"nodes":[{"id":1,"image":{"uri":VIEWPORT},"viewport":{"version":1}},{"id":2,"image":{"uri":icon}}],
+                "fonts":[],"images":[VIEWPORT, icon],"layers":[]}))
+            .unwrap();
+        assets.begin_scene(&scene);
+        assert_eq!(assets.request_missing(&scene), 2, "both in one job");
+        let started = Instant::now();
+        while assets.image(&icon).is_none() && started.elapsed() < Duration::from_secs(10) {
+            assets.poll();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(assets.image(&icon).is_some(), "the local image waited for the ViewportFrame's render");
         assert_eq!(assets.image_jobs(), 1, "the render is still in flight");
         drop(assets);
         drop(registered);
