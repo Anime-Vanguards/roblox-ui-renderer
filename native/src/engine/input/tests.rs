@@ -9418,3 +9418,117 @@ assert(Joined == "NButton.MouseEnter,UIS.InputBegan true,NButton.Activated", Joi
 "##,
     );
 }
+
+/// A dialog's speaker plate whose row takes its width from the name's AbsoluteSize (a shop's: `Row.Size =
+/// UDim2.fromOffset(X * 24 / Y, 24)`, truncated to a whole offset), under the shop's fit UIScale, while the speech box pops
+/// in (a UIScale ringing down to 1) and its line types out (MaxVisibleGraphemes): the name keeps its width through the pop
+/// and its place while the line types, as a client keeps an unwrapped AutomaticSize X label's measured width
+/// (layout/pass.rs `kept_scale`). Measured against the row it had at each new scale, the name dropped and regained its inner
+/// space on alternate frames (75 and 80 px), moving 3 px left and right every frame.
+#[test]
+fn a_typed_dialog_keeps_its_speaker_still() {
+    let (lua, engine) = start_with(1600.0, 900.0, "play", None);
+    run(
+        &lua,
+        &engine,
+        r##"
+local Root = Instance.new("ScreenGui")
+Root.IgnoreGuiInset = true
+local Shop = Instance.new("Frame")
+Shop.BackgroundTransparency = 1
+Shop.Size = UDim2.fromScale(1, 1)
+Shop.Parent = Root
+local Fit = Instance.new("UIScale")
+Fit.Scale = 1.044664979
+Fit.Parent = Shop
+local Speech = Instance.new("Frame")
+Speech.AnchorPoint = Vector2.new(0, 1)
+Speech.AutomaticSize = Enum.AutomaticSize.XY
+Speech.BackgroundTransparency = 1
+Speech.Position = UDim2.new(0, 24, 1, -24)
+Speech.Size = UDim2.fromOffset(0, 0)
+Speech.Parent = Shop
+local Pop = Instance.new("UIScale")
+Pop.Scale = 0.6
+Pop.Parent = Speech
+local Body = Instance.new("Frame")
+Body.AutomaticSize = Enum.AutomaticSize.XY
+Body.BackgroundTransparency = 1
+Body.Size = UDim2.fromOffset(0, 0)
+Body.Parent = Speech
+local Padding = Instance.new("UIPadding")
+Padding.PaddingBottom, Padding.PaddingLeft, Padding.PaddingRight, Padding.PaddingTop = UDim.new(0, 10), UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 8)
+Padding.Parent = Body
+local List = Instance.new("UIListLayout")
+List.HorizontalAlignment = Enum.HorizontalAlignment.Left
+List.Padding = UDim.new(0, 2)
+List.SortOrder = Enum.SortOrder.LayoutOrder
+List.Parent = Body
+local Row = Instance.new("Frame")
+Row.BackgroundTransparency = 1
+Row.LayoutOrder = 1
+Row.Size = UDim2.fromOffset(0, 24)
+Row.Parent = Body
+local Speaker = Instance.new("TextLabel")
+Speaker.AutomaticSize = Enum.AutomaticSize.X
+Speaker.BackgroundTransparency = 1
+Speaker.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+Speaker.Size = UDim2.fromOffset(0, 24)
+Speaker.Text = "St. Itchas"
+Speaker.TextSize = 21
+Speaker.Parent = Row
+local Stroke = Instance.new("UIStroke")
+Stroke.Thickness = 2
+Stroke.Parent = Speaker
+Speaker:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	local Size = Speaker.AbsoluteSize
+	if Size.Y > 0 then
+		Row.Size = UDim2.fromOffset(Size.X * 24 / Size.Y, 24)
+	end
+end)
+local Line = Instance.new("TextLabel")
+Line.AutomaticSize = Enum.AutomaticSize.XY
+Line.BackgroundTransparency = 1
+Line.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+Line.LayoutOrder = 2
+Line.MaxVisibleGraphemes = 0
+Line.Size = UDim2.fromOffset(0, 0)
+Line.Text = "One of these events should capture your heart..."
+Line.TextSize = 20
+Line.TextWrapped = true
+Line.TextXAlignment = Enum.TextXAlignment.Left
+Line.Parent = Body
+local Max = Instance.new("UISizeConstraint")
+Max.MaxSize = Vector2.new(330, math.huge)
+Max.Parent = Line
+Root.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local function Frame(Graphemes)
+	Line.MaxVisibleGraphemes = Graphemes
+	StepDisplay(1 / 60)
+	Flush()
+	UpdateAll()
+end
+-- the pop: a UIScale ringing down to 1 as the shop's spring does
+local Widths = {}
+for K = 0, 39 do
+	Pop.Scale = 1 + 0.4 * math.exp(-K / 6) * math.cos(K * 1.3) * (if K < 3 then -1 else 1) * 0.15
+	Frame(K)
+	table.insert(Widths, Speaker.AbsoluteSize.X / (Pop.Scale * Fit.Scale))
+end
+local Low, High = math.huge, -math.huge
+for K = 10, #Widths do
+	Low, High = math.min(Low, Widths[K]), math.max(High, Widths[K])
+end
+assert(High - Low <= 1.5, `the name's width moved {Low} to {High} through the pop: {table.concat(Widths, " ")}`)
+-- the line types on at a still scale: the name stays put
+Pop.Scale = 1
+Frame(40)
+local Place = `{Speaker.AbsolutePosition} {Speaker.AbsoluteSize}`
+for K = 41, 70 do
+	Frame(K)
+	local Now = `{Speaker.AbsolutePosition} {Speaker.AbsoluteSize}`
+	assert(Now == Place, `frame {K}: {Now} (was {Place})`)
+end
+"##,
+    );
+}

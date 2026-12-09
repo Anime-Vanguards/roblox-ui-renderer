@@ -1369,6 +1369,8 @@ impl<'a> Pass<'a> {
                     let probe = self.text_measure_key(id, scale);
                     match self.l.sticky.get(id) {
                         Some(sticky) if probe.matches(&sticky.key) => kept = Some((sticky.info.clone(), sticky.text_box)),
+                        // (nor a UIScale above it: its text properties are what a client's kept width waits for, kept_scale)
+                        Some(sticky) if kept_scale() && probe.matches_but_scale(&sticky.key) => kept = Some((sticky.info.clone(), sticky.text_box)),
                         _ => sticky_key = Some(probe.into_key()),
                     }
                 }
@@ -4136,6 +4138,18 @@ impl<'a> Pass<'a> {
     }
 }
 
+/// Whether an unwrapped AutomaticSize X label keeps its measured width when only a UIScale above it changes. A client keeps
+/// such a label's measured width until one of its text properties changes (a first measure taken while its room was short
+/// stays: notes/layout.md "StickyText"); rur measured it again at each new scale, against the room its parent gave it then
+/// and with the device-pixel advances of that scale. A dialog whose name row takes its width from the name's AbsoluteSize
+/// (a shop's speaker plate, its row truncated to a whole offset) under a popping UIScale had the name drop and regain its
+/// inner space on alternate frames, the name moving 3 px left and right each frame. `RUR_STICKY_SCALE=0`: measured again
+/// at each scale, as before.
+fn kept_scale() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_STICKY_SCALE").map_or(true, |value| value != "0"))
+}
+
 #[cfg(test)]
 mod holds_text_bounds_tests {
     use std::sync::Arc;
@@ -4267,4 +4281,3 @@ mod holds_text_bounds_tests {
         }
     }
 }
-
