@@ -709,6 +709,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--metric",
     "--mode",
     "--native",
+    // (rur-launch: an options.txt line that turns the app's update swaps off)
+    "--no-auto-update",
     "--no-parent-watch",
     "--no-png",
     "--no-service",
@@ -724,6 +726,8 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--placeholders",
     "--player",
     "--port",
+    // (rur-launch: start the app's previous\ version)
+    "--previous",
     "--prints",
     "--profile",
     "--profile-alloc-step",
