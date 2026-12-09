@@ -1833,6 +1833,21 @@ impl Play {
         self.pending.push(json!({"type": "resize", "width": size[0], "height": size[1]}));
     }
 
+    /// The input given since the last frame, for the engine's frame: every frame path takes it here, so a `resize` among it
+    /// sizes the frame drawn from this one on (the world at the new size, as the engine lays the GUI out at it). The
+    /// window's frame (step_typed) took the input on its own and kept the old size: the GUI was drawn at the new size and
+    /// the world at the first.
+    fn take_events(&mut self) -> Vec<Value> {
+        let events = std::mem::take(&mut self.pending);
+        for event in events.iter().filter(|event| event.get("type").and_then(Value::as_str) == Some("resize")) {
+            let size = [event["width"].as_f64().unwrap_or(0.0), event["height"].as_f64().unwrap_or(0.0)];
+            if size[0] >= 1.0 && size[1] >= 1.0 {
+                self.viewport = size;
+            }
+        }
+        events
+    }
+
     /// Steps a frame: the input given since the last, then `dt` seconds of the engine's clock; `display`: as a window
     /// presents, the Heartbeats the time holds and one render step (else whole frames of the engine's fixed step).
     pub fn step(&mut self, dt: f64, display: bool) -> Result<Value> {
@@ -1858,14 +1873,7 @@ impl Play {
     /// its reply, not taken in yet ([`Play::take_reply`]).
     fn step_engine(&mut self, dt: f64, display: bool, presentation: Value) -> Result<Value> {
         let _scope = crate::microprofile::scope("ree");
-        let events = std::mem::take(&mut self.pending);
-        // (a window resized: the frame is drawn at the new size from this one on, as the engine lays it out, Play::resize)
-        for event in events.iter().filter(|event| event.get("type").and_then(Value::as_str) == Some("resize")) {
-            let size = [event["width"].as_f64().unwrap_or(0.0), event["height"].as_f64().unwrap_or(0.0)];
-            if size[0] >= 1.0 && size[1] >= 1.0 {
-                self.viewport = size;
-            }
-        }
+        let events = self.take_events();
         let server = self.server_step(dt, display);
         self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
         let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": presentation});
@@ -1968,7 +1976,7 @@ impl Play {
     /// when the frame is not clean.
     fn step_typed(&mut self, dt: f64, presentation: Value) -> Result<Reply> {
         let _scope = crate::microprofile::scope("ree");
-        let events = std::mem::take(&mut self.pending);
+        let events = self.take_events();
         let server = self.server_step(dt, true);
         self.log.push(LoggedFrame { dt, display: true, server, events, evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
         let events = &self.log.last().expect("pushed above").events;
