@@ -1229,6 +1229,15 @@ impl AssetStore {
     pub fn diagnostics(&self) -> &[String] {
         &self.diagnostics
     }
+    /// Whether every image the scene shows is had (resident, or failed for good), its ViewportFrames' renders aside, and
+    /// no glyph or manifest job is in flight
+    pub fn images_settled(&self) -> bool {
+        self.manifest_job.is_none()
+            && self.glyph_jobs.is_empty()
+            && self.pending_signatures.is_empty()
+            && self.active_images.iter().all(|uri| viewport_slot(uri).is_some() || self.failed_images.contains(uri) || self.textures.contains_key(&AssetId(uri.clone())))
+    }
+
     pub fn pending_count(&self) -> usize {
         self.jobs
     }

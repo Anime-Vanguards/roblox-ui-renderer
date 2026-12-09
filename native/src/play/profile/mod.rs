@@ -74,6 +74,35 @@ const HITCH_MS: f64 = 50.0;
 const HITCH_COOLDOWN: Duration = Duration::from_secs(30);
 const HITCH_SHOTS: u32 = 10;
 
+/// How long a due screenshot waits for the GUI's images before it is dropped ([`deferred_shot`])
+const SHOT_WAIT: Duration = Duration::from_secs(10);
+
+/// What a frame does with a screenshot due for `waited` ([`Recorder::frame`])
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShotStep {
+    /// The GUI's images are in: taken now, with nothing to wait for
+    Take,
+    /// Not yet: asked again next frame
+    Wait,
+    /// Still loading after [`SHOT_WAIT`]: dropped, its line in shots.jsonl says so
+    Drop,
+}
+
+/// A due screenshot is taken in the first frame whose GUI images are all in, never by holding a frame until they are.
+/// The screenshot's draw waits for every image the GUI shows (`present_gui` with `settle`, up to 120 s), so a shot after
+/// a hitch, as the login rewards closed and the lobby asked for its images, held that frame until they had downloaded:
+/// 30.1 s in a window's recording (frame 3797), the process idle in the frame's present. A shot taken once they are in
+/// shows what a replay's settled shot of that frame shows.
+fn deferred_shot(settled: bool, waited: Duration) -> ShotStep {
+    if settled {
+        ShotStep::Take
+    } else if waited >= SHOT_WAIT {
+        ShotStep::Drop
+    } else {
+        ShotStep::Wait
+    }
+}
+
 /// The wall clock, zone and random seed a place's engines started with: what a replay gives them again.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -366,6 +395,9 @@ pub struct Recorder {
     shots: u32,
     hitch_shots: u32,
     last_shot: Instant,
+    /// A screenshot due but not taken yet, why and since when ([`deferred_shot`]; `RUR_PROFILE_SHOT_DEFER=0`: taken in
+    /// the frame it falls due, waiting for the GUI's images there, as before)
+    due_shot: Option<(&'static str, Instant)>,
     last_hitch: Option<Instant>,
     shot_seconds: f64,
     recent: VecDeque<f64>,
@@ -546,6 +578,7 @@ impl Recorder {
             shots: 0,
             hitch_shots: 0,
             last_shot: Instant::now(),
+            due_shot: None,
             last_hitch: None,
             shot_seconds: shot_seconds(),
             recent: VecDeque::new(),
@@ -669,14 +702,37 @@ impl Recorder {
             self.checkpoint(play);
         }
         let hitch = net >= HITCH_MS.max(HITCH_FACTOR * median) && self.hitch_shots < HITCH_SHOTS && self.last_hitch.is_none_or(|at| at.elapsed() >= HITCH_COOLDOWN);
-        if hitch {
+        let due = if hitch {
             self.hitch_shots += 1;
             self.last_hitch = Some(Instant::now());
+            Some("hitch")
+        } else if self.last_shot.elapsed().as_secs_f64() >= self.shot_seconds && self.due_shot.is_none() {
+            Some("every")
+        } else {
+            None
+        };
+        if let Some(why) = due {
             self.checkpoint(play);
-            self.shot(play, "hitch");
-        } else if self.last_shot.elapsed().as_secs_f64() >= self.shot_seconds {
-            self.checkpoint(play);
-            self.shot(play, "every");
+            if switch("RUR_PROFILE_SHOT_DEFER") {
+                self.due_shot.get_or_insert((why, Instant::now()));
+            } else {
+                self.shot(play, why);
+            }
+        }
+        if let Some((why, since)) = self.due_shot {
+            match deferred_shot(play.gui_images_settled(), since.elapsed()) {
+                ShotStep::Take => {
+                    self.due_shot = None;
+                    self.shot(play, why);
+                }
+                ShotStep::Wait => {}
+                ShotStep::Drop => {
+                    self.due_shot = None;
+                    self.last_shot = Instant::now();
+                    let line = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "why": why, "dropped": "the GUI's images were still loading", "w": round2(self.started.elapsed().as_secs_f64())});
+                    let _ = self.send.send(Message::Line(Stream::Shots, line.to_string()));
+                }
+            }
         }
         self.profiler_ms = started.elapsed().as_secs_f64() * 1000.0;
     }
@@ -771,6 +827,18 @@ pub fn read_lines<T: serde::de::DeserializeOwned>(file: &Path) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A due screenshot is taken in the first frame whose GUI images are in, never by holding a frame for them: it
+    /// waits while they load and is dropped after SHOT_WAIT (the login rewards' close held a recording's frame 30.1 s)
+    #[test]
+    fn a_due_screenshot_waits_for_the_guis_images_without_holding_a_frame() {
+        use std::time::Duration;
+        assert_eq!(deferred_shot(true, Duration::ZERO), ShotStep::Take);
+        assert_eq!(deferred_shot(false, Duration::ZERO), ShotStep::Wait);
+        assert_eq!(deferred_shot(false, SHOT_WAIT - Duration::from_millis(1)), ShotStep::Wait);
+        assert_eq!(deferred_shot(true, SHOT_WAIT * 2), ShotStep::Take);
+        assert_eq!(deferred_shot(false, SHOT_WAIT), ShotStep::Drop);
+    }
     use super::*;
 
     #[test]

@@ -2277,6 +2277,16 @@ impl Play {
 
     /// The frame as the window shows it, read back: straight-alpha RGBA rows of its device pixels, the GUI over the world
     /// (its images and glyphs waited for).
+    /// Whether the GUI's images are all in (drawn or failed), its ViewportFrames' renders aside, and no glyph job is in
+    /// flight: a screenshot drawn now waits for nothing to download (profile/mod.rs `deferred_shot`). Asks for what the
+    /// scene misses, as a frame does, and takes in what has come; waits for nothing.
+    pub fn gui_images_settled(&mut self) -> bool {
+        let Some(gui) = self.gui.as_mut() else { return false };
+        gui.assets.request_missing(&self.scene);
+        gui.assets.poll();
+        gui.assets.images_settled()
+    }
+
     pub fn screenshot(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         let started = Instant::now();
         self.mark_drawn();
