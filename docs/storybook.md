@@ -34,7 +34,7 @@ Every pane opens and closes from the strip, one icon each; hover an icon for its
 
 | Pane | Shortcut | What it shows | When the window opens |
 |---|---|---|---|
-| Stories | `Ctrl+1` | The project's stories, by folder | open |
+| Stories | `Ctrl+1` | The project's stories, [by storybook](#the-story-list) and folder | open |
 | Controls | `Ctrl+2` | The story's UI Labs or Flipbook controls | open, shown while the story has controls |
 | Inspector | `Ctrl+3` | The [element inspector](#inspecting-elements) | closed |
 | Output | `Ctrl+4` or `F9` | [What the story's scripts write](#script-output) | closed |
@@ -42,6 +42,14 @@ Every pane opens and closes from the strip, one icon each; hover an icon for its
 | MicroProfiler | `Ctrl+F6` | Roblox's MicroProfiler (its icon joins the strip while the profiler is open) | closed |
 
 The storybook remembers which panes are open, their sizes and Fit when you close it, and opens the same way next time (`storybook/layout.json` in rur's state folder).
+
+### The story list
+
+In a project with storybooks (UI Labs or Flipbook `*.storybook.luau` modules), the **Stories** pane lists stories by storybook. Each storybook is a group with the stories it holds, folder by folder, and the stories that no storybook holds come last under **Without a storybook**. A story belongs to the storybook it opens with: the first storybook, by path, whose `storyRoots` contain its module. Groups are named by the storybook's `name`, or else by its file's name (an `init.storybook.luau` by its folder's).
+
+Click a group's heading to close or open it. Groups stay closed while the storybook runs, also after **Look for stories again**, and the group of a story you open opens. A search shows its matches in closed groups too. A storybook that holds no story is listed with a count of 0; one that fails to load shows **failed**, with its error on hover.
+
+The storybook finds which storybook holds each story by mounting each place's project once in the background, which loads every storybook module the way opening a story does. If that takes longer than two seconds, the stories are listed by folder until it finishes. A project without storybook files lists its stories by folder, as before. Set `RUR_STORYBOOK_GROUPS=0` to list them by folder alone in every project.
 
 **More** holds the rarer options:
 

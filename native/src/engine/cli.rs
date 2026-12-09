@@ -1108,6 +1108,13 @@ impl Host {
         Ok(ready)
     }
 
+    /// The project's storybooks and the one that holds each of `stories` ([`story::storybook_index`]), before a story is
+    /// mounted: the desktop storybook's story list
+    pub fn storybooks(&self, stories: &[std::path::PathBuf]) -> Result<story::StorybookIndex, String> {
+        let project = self.project.as_ref().ok_or("the host already mounted a story")?;
+        story::storybook_index(&self.lua, &self.engine, project, stories)
+    }
+
     /// A frame read as fields ([`super::session::Session::frame_typed`]): `rur play`'s window. An error without a
     /// mounted story.
     pub fn frame_typed(&mut self, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<super::session::TypedFrame, String> {

@@ -1157,6 +1157,63 @@ fn middleware_root(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// The storybook list's index (story.rs storybook_index): every storybook of the roots in the order a story's mount tries
+/// them, and each story's storybook by the mount's rule (the first whose storyRoots hold it: Overlap also holds Alpha's
+/// stories, and an `init.storybook.luau` holds its folder), stories without one (outside every storyRoots, or outside
+/// the roots), a storybook that holds nothing and one that fails to load
+#[test]
+fn the_storybook_index_finds_each_storys_storybook_as_a_mount_does() {
+    use super::story;
+    let dir = std::env::temp_dir().join(format!("rur-storybook-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let storage = dir.join("ReplicatedStorage");
+    let files: &[(&str, &str)] = &[
+        ("Alpha.storybook.luau", r#"return { name = "Alpha", storyRoots = { script.Parent.Alpha } }"#),
+        ("Alpha/Button.story.luau", "return function() end"),
+        ("Alpha/Deep/Nested/Card.story.luau", "return function() end"),
+        ("Beta/init.storybook.luau", "return { storyRoots = { script.Parent } }"),
+        ("Beta/Thing.story.luau", "return function() end"),
+        ("Broken.storybook.luau", r#"error("this storybook fails to load")"#),
+        ("Empty.storybook.luau", r#"return { name = "Empty", storyRoots = {} }"#),
+        ("Overlap.storybook.luau", "return { storyRoots = { script.Parent.Alpha } }"),
+        ("Loose/Lonely.story.luau", "return function() end"),
+    ];
+    for (file, source) in files {
+        let path = storage.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let engine = crate::engine::new_engine(crate::engine::options()).expect("engine");
+    let lua = Lua::new();
+    let spec = story::ProjectSpec { roots: vec![dir.to_string_lossy().into_owned()], ..Default::default() };
+    let project = story::mount_project(&lua, &engine, &spec, std::time::Instant::now()).unwrap();
+    let mut stories: Vec<std::path::PathBuf> =
+        ["Alpha/Button.story.luau", "Alpha/Deep/Nested/Card.story.luau", "Beta/Thing.story.luau", "Loose/Lonely.story.luau"].iter().map(|file| storage.join(file)).collect();
+    stories.push(dir.join("Elsewhere.story.luau"));
+    let index = story::storybook_index(&lua, &engine, &project, &stories).unwrap();
+    let listed: Vec<(String, Option<String>, bool)> = index
+        .storybooks
+        .iter()
+        .map(|storybook| (storybook.file.file_name().unwrap().to_string_lossy().into_owned(), storybook.name.clone(), storybook.problem.is_some()))
+        .collect();
+    let expected: Vec<(String, Option<String>, bool)> = [
+        ("Alpha.storybook.luau", Some("Alpha"), false),
+        ("init.storybook.luau", None, false),
+        ("Broken.storybook.luau", None, true),
+        ("Empty.storybook.luau", Some("Empty"), false),
+        ("Overlap.storybook.luau", None, false),
+    ]
+    .iter()
+    .map(|(file, name, failed)| (file.to_string(), name.map(str::to_string), *failed))
+    .collect();
+    assert_eq!(listed, expected);
+    let problem = index.storybooks[2].problem.as_deref().unwrap_or_default();
+    assert!(problem.contains("this storybook fails to load"), "{problem}");
+    assert_eq!(index.owners, [Some(0), Some(0), Some(1), None, None]);
+    drop((project, lua, engine));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 const STORY_TARGET: &str = r#"game:GetService("CoreGui").RURStory.StoryTarget"#;
 
 /// Mounts one story of middleware_root (its own copy of the root) and checks that the storybook's mapDefinition and

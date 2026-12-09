@@ -167,6 +167,11 @@ fn run_window(
     .map_err(|error| anyhow::anyhow!(error.to_string()))
 }
 
+/// The project's story list, sorted into its storybooks in the places its stories open in (catalog.rs)
+fn load_catalog(options: &NativeOptions) -> Catalog {
+    Catalog::load(options.project.clone(), options.roots.clone(), Some(RuntimeOptions::from_native(options, PathBuf::new())))
+}
+
 pub struct NativeApp {
     options: NativeOptions,
     catalog: Catalog,
@@ -393,7 +398,7 @@ impl NativeApp {
         let layout_path = (!Capture::active() && !options.app).then(|| Layout::path(&options.repo));
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         // (app mode lists no stories)
-        let catalog = if options.app { Catalog::none() } else { Catalog::load(options.project.clone(), options.roots.clone()) };
+        let catalog = if options.app { Catalog::none() } else { load_catalog(&options) };
         let assets = AssetStore::new(options.repo.clone(), options.offline);
         let options_host = options.host;
         let mut app = Self {
@@ -970,6 +975,7 @@ impl NativeApp {
     /// script's fixed clock was played
     fn step_capture(&mut self, ctx: &egui::Context) -> bool {
         let settled = !self.catalog.loading
+            && !self.catalog.grouping
             && !self.loading
             && self.assets.pending_count() == 0
             && !self.preparer.backdrop_pending
@@ -1329,7 +1335,8 @@ impl NativeApp {
         {
             ctx.request_repaint();
         } else {
-            ctx.request_repaint_after(Duration::from_secs(1));
+            // (the stories' storybooks, sorted in the background, are shown soon after they come)
+            ctx.request_repaint_after(if self.catalog.grouping { Duration::from_millis(250) } else { Duration::from_secs(1) });
         }
         // A device lost since this update started (the lost callback runs from a poll): egui-wgpu
         // would panic allocating this pass's vertex / index buffers on it ("Failed to create staging

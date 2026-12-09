@@ -514,9 +514,21 @@ local function IsRoactElement(Value)
 	return type(Value) == "table" and Value.component ~= nil and Value.props ~= nil
 end
 
--- The storybook that holds a story module: the first `*.storybook` module whose storyRoots (or Roblox's `storyRoot`)
--- hold it, as Storyteller ties stories to storybooks. State.FindStorybooks (engine/story.rs) lists the storybook
--- ModuleScripts from the files of the run's roots and mounts, so finding them loads nothing else.
+-- Whether a loaded storybook holds a story module: one of its storyRoots (or Roblox's `storyRoot`) is an ancestor of
+-- it. The one rule for a story's mount (FindStorybook) and the storybook's story list (engine/story.rs storybook_index).
+function Host.StorybookHolds(Storybook, Module)
+	local Roots = Storybook.storyRoots or (Storybook.storyRoot and { Storybook.storyRoot }) or {}
+	for _, Root in Roots do
+		if typeof(Root) == "Instance" and Root:IsAncestorOf(Module) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The storybook that holds a story module: the first `*.storybook` module whose storyRoots hold it
+-- (StorybookHolds), as Storyteller ties stories to storybooks. State.FindStorybooks (engine/story.rs) lists the
+-- storybook ModuleScripts from the files of the run's roots and mounts, so finding them loads nothing else.
 function Host.FindStorybook(State)
 	local Module, Require = State and State.Module, State and State.Require
 	if typeof(Module) ~= "Instance" or type(Require) ~= "function" or type(State.FindStorybooks) ~= "function" then
@@ -526,13 +538,8 @@ function Host.FindStorybook(State)
 		local Loaded, Storybook = pcall(Require, Candidate)
 		if not Loaded then
 			warn(`storybook {Candidate:GetFullName()} failed to load: {Storybook}`)
-		elseif type(Storybook) == "table" then
-			local Roots = Storybook.storyRoots or (Storybook.storyRoot and { Storybook.storyRoot }) or {}
-			for _, Root in Roots do
-				if typeof(Root) == "Instance" and Root:IsAncestorOf(Module) then
-					return Storybook
-				end
-			end
+		elseif type(Storybook) == "table" and Host.StorybookHolds(Storybook, Module) then
+			return Storybook
 		end
 	end
 	return nil

@@ -8,7 +8,7 @@ use egui::{Layout, Margin, RichText, Vec2};
 use serde_json::{Value, json};
 
 use super::{NativeApp, icons::Icon, panes::{self, Edge, Pane, Place}, theme};
-use crate::catalog::{Catalog, CatalogRow, CatalogView};
+use crate::catalog::{CatalogRow, LOOSE_GROUP};
 
 impl NativeApp {
     /// Everything drawn around the preview: the top bar, the status bar and every pane. A mode that shows the story alone
@@ -213,8 +213,8 @@ impl NativeApp {
                     self.open_file_focus = self.open_file;
                 }
                 if theme::tip(theme::icon_button(ui, Icon::Reload, "Look for stories again", false), "Look for stories again", None, "").clicked() {
-                    self.catalog = Catalog::load(self.options.project.clone(), self.options.roots.clone());
-                    self.catalog_view = CatalogView::default();
+                    self.catalog = super::load_catalog(&self.options);
+                    self.catalog_view.reload();
                 }
             });
         });
@@ -271,6 +271,11 @@ impl NativeApp {
         if self.catalog.loading {
             let folders = self.catalog.folders.load(std::sync::atomic::Ordering::Relaxed);
             ui.label(theme::weak(format!("Looking for stories ({folders} folders)")));
+        } else if self.catalog.grouping {
+            ui.label(theme::weak("Sorting the stories into storybooks"));
+        }
+        for problem in self.catalog.groups.iter().flat_map(|groups| &groups.problems) {
+            ui.add(egui::Label::new(theme::weak(problem)).wrap());
         }
         for note in &self.options.notes {
             let note = note.strip_prefix("rur: ").unwrap_or(note);
@@ -292,7 +297,13 @@ impl NativeApp {
         if let Some(error) = &self.catalog.error {
             ui.add(egui::Label::new(RichText::new(error).color(theme::ERROR)).wrap());
         }
-        let refiltered = self.catalog_view.update(&self.catalog.entries, self.catalog.revision, &self.search, &self.place);
+        // (the story just opened is shown: its storybook's group opens)
+        if self.reveal_story > 0
+            && let Some(entry) = self.catalog.entries.iter().position(|entry| Some(&entry.file) == self.options.story.as_ref())
+        {
+            self.catalog_view.reveal(self.catalog.groups.as_ref(), entry);
+        }
+        let refiltered = self.catalog_view.update(&self.catalog.entries, self.catalog.groups.as_ref(), self.catalog.revision, &self.search, &self.place);
         if self.category_labels.as_ref().is_none_or(|(revision, _)| *revision != self.catalog.revision) {
             let labels = category_labels(self.catalog.entries.iter().map(|entry| entry.category.as_str()));
             self.category_labels = Some((self.catalog.revision, labels));
@@ -342,6 +353,9 @@ impl NativeApp {
             }
         }
         let list_id = ui.id().with("open-story");
+        // (by storybook, a group's folders and stories sit under its heading)
+        let inset = if self.catalog_view.groups.is_empty() { 0.0 } else { 14.0 };
+        let mut toggled = None;
         let list = area.show_rows(ui, row_height, self.catalog_view.rows.len(), |ui, visible| {
             ui.spacing_mut().item_spacing.y = 0.0;
             // The open story's fill slides to the row of the story just opened (it jumps when the list was filtered
@@ -358,14 +372,23 @@ impl NativeApp {
             }
             for row in &self.catalog_view.rows[visible] {
                 match *row {
+                    CatalogRow::Group(at) => {
+                        let group = &self.catalog_view.groups[at];
+                        let storybook = group.storybook.and_then(|storybook| self.catalog.groups.as_ref()?.storybooks.get(storybook));
+                        ui.push_id(("storybook", &group.key), |ui| {
+                            if group_row(ui, group, storybook, row_height).clicked() {
+                                toggled = Some(at);
+                            }
+                        });
+                    }
                     CatalogRow::Category(index) => {
                         let category = &self.catalog.entries[index].category;
                         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_height), egui::Sense::hover());
                         let label = self.category_labels.as_ref().and_then(|(_, labels)| labels.get(category)).unwrap_or(category);
                         let galley = egui::WidgetText::from(theme::weak(label).size(theme::SMALL))
-                            .into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width() - 8.0, egui::TextStyle::Small);
+                            .into_galley(ui, Some(egui::TextWrapMode::Truncate), rect.width() - 8.0 - inset, egui::TextStyle::Small);
                         // (set low in its row, nearer the stories it heads)
-                        ui.painter().galley(egui::pos2(rect.left() + 8.0, rect.bottom() - galley.size().y - 4.0), galley, theme::TEXT_WEAK);
+                        ui.painter().galley(egui::pos2(rect.left() + 8.0 + inset, rect.bottom() - galley.size().y - 4.0), galley, theme::TEXT_WEAK);
                         response.on_hover_text(category);
                     }
                     CatalogRow::Story(index) => {
@@ -373,7 +396,7 @@ impl NativeApp {
                         let current = self.options.story.as_ref() == Some(&entry.file);
                         let text = if current { theme::bold(&entry.name) } else { RichText::new(&entry.name) };
                         ui.push_id(&entry.file, |ui| {
-                            if theme::list_row(ui, current, text, 16.0, row_height).on_hover_text(&entry.key).clicked() {
+                            if theme::list_row(ui, current, text, 16.0 + inset, row_height).on_hover_text(&entry.key).clicked() {
                                 selected = Some(entry.file.clone());
                             }
                         });
@@ -383,6 +406,10 @@ impl NativeApp {
         });
         self.list_view = (list.state.offset.y, list.inner_rect.height());
         theme::fade_overflow(ui, &list);
+        if let Some(group) = toggled {
+            self.catalog_view.toggle(group);
+            ui.ctx().request_repaint();
+        }
         selected
     }
 
@@ -715,6 +742,42 @@ fn icon_sheet(ctx: &egui::Context) {
             });
         });
     });
+}
+
+/// A storybook's heading in the story list (or the heading of the stories without one): a chevron that turns as it opens
+/// and closes, its name, and how many stories it shows; the storybook's file on hover, and why it holds none when it
+/// failed to load
+fn group_row(ui: &mut egui::Ui, group: &crate::catalog::GroupRow, storybook: Option<&crate::catalog::Storybook>, height: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), egui::Sense::click());
+    let hover = theme::ease(ui, response.id.with("hover"), response.hovered(), theme::QUICK);
+    if hover > 0.0 {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::RAISED.gamma_multiply(hover));
+    }
+    let open = theme::ease(ui, response.id.with("open"), group.open, theme::QUICK);
+    // (the chevron points down when open, right when closed)
+    let turn = -(1.0 - open) * std::f32::consts::FRAC_PI_2;
+    let (sin, cos) = turn.sin_cos();
+    let center = egui::pos2(rect.left() + 12.0, rect.center().y);
+    let points: Vec<egui::Pos2> = [(-3.5_f32, -1.75_f32), (0.0, 1.75), (3.5, -1.75)].iter().map(|&(x, y)| center + Vec2::new(x * cos - y * sin, x * sin + y * cos)).collect();
+    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(1.5, theme::TEXT_WEAK)));
+    let failed = storybook.and_then(|storybook| storybook.problem.as_deref()).filter(|_| group.stories == 0);
+    let count = match failed {
+        Some(_) => RichText::new("failed").color(theme::ERROR).size(theme::SMALL),
+        None => theme::weak(group.stories.to_string()).size(theme::SMALL),
+    };
+    let count = egui::WidgetText::from(count).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Small);
+    let count_left = rect.right() - 8.0 - count.size().x;
+    let name = storybook.map_or(LOOSE_GROUP, |storybook| storybook.name.as_str());
+    let name = if storybook.is_some() { theme::bold(name) } else { RichText::new(name).color(theme::TEXT_WEAK) };
+    let name = egui::WidgetText::from(name).into_galley(ui, Some(egui::TextWrapMode::Truncate), (count_left - rect.left() - 32.0).max(0.0), egui::TextStyle::Body);
+    ui.painter().galley(egui::pos2(rect.left() + 24.0, rect.center().y - name.size().y / 2.0), name, theme::TEXT);
+    ui.painter().galley(egui::pos2(count_left, rect.center().y - count.size().y / 2.0), count, theme::TEXT_WEAK);
+    let hint = match (storybook, failed) {
+        (Some(storybook), Some(problem)) => format!("{}\n{problem}", storybook.key),
+        (Some(storybook), None) => storybook.key.clone(),
+        (None, _) => "The stories that no storybook's storyRoots hold".to_string(),
+    };
+    response.on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// What the list heads each story folder with (the whole path is on hover): its last two folders, more where two

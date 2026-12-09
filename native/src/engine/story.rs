@@ -884,13 +884,11 @@ fn all_real_dirs(root: &Path, parents: &[&str], cache: &mut rustc_hash::FxHashMa
     true
 }
 
-/// The storybook ModuleScripts (`*.storybook.luau` / `.lua`) among the files of the run's roots and mounted folders,
-/// listed when a Flipbook story asks (story/host.luau FindStorybook), by path; Wally's `_Index`, `node_modules` and
-/// dot folders are skipped. Walking the already-mounted DOM finds the exact same ModuleScripts without walking the
-/// filesystem or loading any instance the project imports lazily, while verifying parent directories of matched
-/// storybooks are not symlinks/junctions and sorting by exact on-disk segment case.
-fn storybook_finder(lua: &Lua, engine: &Rc<Engine>, project: &Project) -> LuaResult<LuaFunction> {
-    let mut dirs: Vec<(PathBuf, Vec<String>)> = Vec::with_capacity(project.sources.roots.len() + project.sources.mounts.len());
+/// The folders a storybook is looked for in: the run's roots and mounted folders, each with its path's segments
+type StorybookDirs = Vec<(PathBuf, Vec<String>)>;
+
+fn storybook_dirs(project: &Project) -> StorybookDirs {
+    let mut dirs: StorybookDirs = Vec::with_capacity(project.sources.roots.len() + project.sources.mounts.len());
     for dir in &project.sources.roots {
         let segs = path_segments(&dir.to_string_lossy()).into_iter().map(str::to_string).collect();
         dirs.push((dir.clone(), segs));
@@ -901,70 +899,188 @@ fn storybook_finder(lua: &Lua, engine: &Rc<Engine>, project: &Project) -> LuaRes
             dirs.push((path.clone(), segs));
         }
     }
-    let e = engine.clone();
-    lua.create_function(move |lua, ()| {
-        let candidates: Vec<(String, InstanceId)> = {
-            let state = e.state.borrow();
-            let mut seen: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
-            let mut found = Vec::new();
-            let mut stack = vec![e.world().game];
-            while let Some(node) = stack.pop() {
-                let instance = state.dom.at(node);
-                if let Some(source) = instance.source_path()
-                    && (source.ends_with(".storybook.luau") || source.ends_with(".storybook.lua"))
-                {
-                    let normalized = source.replace('\\', "/");
-                    #[cfg(windows)]
-                    let dedup_key = normalized.to_lowercase();
-                    #[cfg(not(windows))]
-                    let dedup_key = normalized.clone();
-                    if seen.insert(dedup_key) {
-                        found.push((normalized, node));
-                    }
-                }
-                for &child in instance.children.iter().rev() {
-                    stack.push(child);
+    dirs
+}
+
+/// The storybook ModuleScripts (`*.storybook.luau` / `.lua`) among the files of the run's roots and mounted folders,
+/// by path; Wally's `_Index`, `node_modules` and dot folders are skipped. Walking the already-mounted DOM finds the
+/// exact same ModuleScripts without walking the filesystem or loading any instance the project imports lazily, while
+/// verifying parent directories of matched storybooks are not symlinks/junctions and sorting by exact on-disk segment
+/// case.
+fn storybook_ids(engine: &Engine, dirs: &StorybookDirs) -> Vec<InstanceId> {
+    let candidates: Vec<(String, InstanceId)> = {
+        let state = engine.state.borrow();
+        let mut seen: rustc_hash::FxHashSet<String> = rustc_hash::FxHashSet::default();
+        let mut found = Vec::new();
+        let mut stack = vec![engine.world().game];
+        while let Some(node) = stack.pop() {
+            let instance = state.dom.at(node);
+            if let Some(source) = instance.source_path()
+                && (source.ends_with(".storybook.luau") || source.ends_with(".storybook.lua"))
+            {
+                let normalized = source.replace('\\', "/");
+                #[cfg(windows)]
+                let dedup_key = normalized.to_lowercase();
+                #[cfg(not(windows))]
+                let dedup_key = normalized.clone();
+                if seen.insert(dedup_key) {
+                    found.push((normalized, node));
                 }
             }
-            found
-        };
-        let mut dir_cache: rustc_hash::FxHashMap<PathBuf, bool> = rustc_hash::FxHashMap::default();
-        let mut ids: Vec<InstanceId> = Vec::new();
-        for (dir_root, dir_segs) in &dirs {
+            for &child in instance.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        found
+    };
+    let mut dir_cache: rustc_hash::FxHashMap<PathBuf, bool> = rustc_hash::FxHashMap::default();
+    let mut ids: Vec<InstanceId> = Vec::new();
+    for (dir_root, dir_segs) in dirs {
+        if ids.len() >= 256 {
+            break;
+        }
+        let mut in_dir: Vec<(Vec<&str>, InstanceId)> = Vec::new();
+        for (orig, id) in &candidates {
+            let orig_segs = path_segments(orig);
+            let Some(segments) = strip_dir_prefix(&orig_segs, dir_segs) else { continue };
+            let Some((_, parents)) = segments.split_last() else { continue };
+            if parents.len() > 16 {
+                continue;
+            }
+            if parents.iter().any(|&seg| seg.starts_with('.') || seg == "_Index" || seg == "node_modules") {
+                continue;
+            }
+            if !all_real_dirs(dir_root, parents, &mut dir_cache) {
+                continue;
+            }
+            in_dir.push((segments, *id));
+        }
+        // Match `find_storybooks` DFS sorted by exact on-disk `file_name()` case.
+        in_dir.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, id) in in_dir {
             if ids.len() >= 256 {
                 break;
             }
-            let mut in_dir: Vec<(Vec<&str>, InstanceId)> = Vec::new();
-            for (orig, id) in &candidates {
-                let orig_segs = path_segments(orig);
-                let Some(segments) = strip_dir_prefix(&orig_segs, dir_segs) else { continue };
-                let Some((_, parents)) = segments.split_last() else { continue };
-                if parents.len() > 16 {
-                    continue;
-                }
-                if parents.iter().any(|&seg| seg.starts_with('.') || seg == "_Index" || seg == "node_modules") {
-                    continue;
-                }
-                if !all_real_dirs(dir_root, parents, &mut dir_cache) {
-                    continue;
-                }
-                in_dir.push((segments, *id));
-            }
-            // Match `find_storybooks` DFS sorted by exact on-disk `file_name()` case.
-            in_dir.sort_by(|a, b| a.0.cmp(&b.0));
-            for (_, id) in in_dir {
-                if ids.len() >= 256 {
-                    break;
-                }
-                ids.push(id);
-            }
+            ids.push(id);
         }
+    }
+    ids
+}
+
+/// [`storybook_ids`] as a Luau function, called when a Flipbook story asks (story/host.luau FindStorybook)
+fn storybook_finder(lua: &Lua, engine: &Rc<Engine>, project: &Project) -> LuaResult<LuaFunction> {
+    let dirs = storybook_dirs(project);
+    let e = engine.clone();
+    lua.create_function(move |lua, ()| {
+        let ids = storybook_ids(&e, &dirs);
         let mut modules = Vec::with_capacity(ids.len());
         for id in ids {
             modules.push(instance_value(lua, &e, id)?);
         }
         lua.create_sequence_from(modules)
     })
+}
+
+/// A storybook of the project ([`storybook_index`])
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundStorybook {
+    /// Its file (its ModuleScript's source)
+    pub file: PathBuf,
+    /// Its `name`, when it gives one
+    pub name: Option<String>,
+    /// Why it holds no story: it failed to load, did not finish loading, or returned something other than a table
+    pub problem: Option<String>,
+}
+
+/// The project's storybooks and the one that holds each story ([`storybook_index`])
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StorybookIndex {
+    /// In the order a story's mount tries them
+    pub storybooks: Vec<FoundStorybook>,
+    /// For each story asked about, its storybook's index in `storybooks`
+    pub owners: Vec<Option<usize>>,
+}
+
+/// What a failed `require` raised, as a person needs to read it: Roblox raises a generic wrapper to require's caller and
+/// logs the module's own error (hints::failure_cause), so the first error logged since output entry `logged` that is not
+/// the wrapper stands in for it.
+fn require_cause(engine: &Engine, logged: usize, message: String) -> String {
+    if !crate::hints::is_require_wrapper(&message) {
+        return message;
+    }
+    let state = engine.state.borrow();
+    let cause = state.output.entries.iter().skip(logged).filter(|entry| entry.kind == "error").find(|entry| !crate::hints::is_require_wrapper(&entry.message));
+    cause.map_or(message, |entry| entry.message.clone())
+}
+
+/// Every storybook of the mounted project's roots and mounts, and the one that holds each story file, as the story's
+/// mount finds it (story/host.luau FindStorybook: the first storybook, in [`storybook_ids`]' order, whose storyRoots
+/// hold the story's module; the rule is host.luau StorybookHolds). Each storybook is required once, as a mount
+/// requires it. A story outside the mounted roots has none. For the desktop storybook's story list (catalog.rs), in a
+/// VM of its own.
+pub fn storybook_index(lua: &Lua, engine: &Rc<Engine>, project: &Project, stories: &[PathBuf]) -> Result<StorybookIndex, String> {
+    let require: LuaFunction = engine.prelude().exports.get("Require").map_err(lua_error)?;
+    let holds: LuaFunction = project.host.get("StorybookHolds").map_err(lua_error)?;
+    let mut storybooks = Vec::new();
+    // (the storybooks that loaded as tables, with their index in `storybooks`)
+    let mut loaded: Vec<(usize, LuaTable)> = Vec::new();
+    for id in storybook_ids(engine, &storybook_dirs(project)) {
+        let file = engine.state.borrow().dom.at(id).source_path().map(|source| PathBuf::from(&**source)).unwrap_or_default();
+        let module = instance_value(lua, engine, id).map_err(lua_error)?;
+        let logged = engine.state.borrow().output.entries.len();
+        let outcome = call(lua, engine, require.clone(), LuaMultiValue::from_iter([module])).and_then(|call| call.outcome()).map_err(lua_error)?;
+        let (name, problem) = match outcome {
+            CallOutcome::Finished(values) => match values.into_iter().next() {
+                Some(LuaValue::Table(table)) => {
+                    let name = match table.get::<LuaValue>("name") {
+                        Ok(LuaValue::String(name)) => Some(name.to_string_lossy()),
+                        _ => None,
+                    };
+                    loaded.push((storybooks.len(), table));
+                    (name, None)
+                }
+                Some(other) => (None, Some(format!("it returns a {}, not a table", other.type_name()))),
+                None => (None, Some("it returns nothing".to_string())),
+            },
+            CallOutcome::Failed(message, _) => (None, Some(require_cause(engine, logged, message))),
+            CallOutcome::Pending => (None, Some("it did not finish loading: it waits on something".to_string())),
+        };
+        storybooks.push(FoundStorybook { file, name, problem });
+    }
+    if loaded.is_empty() {
+        return Ok(StorybookIndex { owners: vec![None; stories.len()], storybooks });
+    }
+    // The story modules by path, in one walk (the first in depth-first child order, as project::find_module_by_path)
+    let key = |path: &str| path.replace('\\', "/").to_lowercase();
+    let mut wanted: rustc_hash::FxHashMap<String, Option<InstanceId>> = stories.iter().map(|story| (key(&story.to_string_lossy()), None)).collect();
+    {
+        let state = engine.state.borrow();
+        let mut stack = vec![engine.world().game];
+        while let Some(node) = stack.pop() {
+            let instance = state.dom.at(node);
+            if let Some(source) = instance.source_path()
+                && let Some(slot) = wanted.get_mut(&key(source))
+                && slot.is_none()
+            {
+                *slot = Some(node);
+            }
+            for &child in instance.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+    }
+    let mut owners = Vec::with_capacity(stories.len());
+    for story in stories {
+        let Some(id) = wanted.get(&key(&story.to_string_lossy())).copied().flatten() else {
+            owners.push(None);
+            continue;
+        };
+        let module = instance_value(lua, engine, id).map_err(lua_error)?;
+        // (a storybook whose roots can't be read holds nothing)
+        let owner = loaded.iter().find(|(_, storybook)| holds.call::<bool>((storybook.clone(), module.clone())).unwrap_or(false));
+        owners.push(owner.map(|(index, _)| *index));
+    }
+    Ok(StorybookIndex { storybooks, owners })
 }
 
 /// An input event handler (runtime/input Dispatch): the input port installs one; without it

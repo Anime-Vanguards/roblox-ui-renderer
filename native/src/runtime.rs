@@ -521,6 +521,26 @@ impl RuntimeOptions {
     }
 }
 
+/// The project's storybooks and the one that holds each of `stories` (engine/story.rs `storybook_index`), for the
+/// stories of one place: the engine and project that `options` (a story of that place) open with, in a VM of its own on
+/// this thread, dropped after. Scripts still running `limit` after the project mounted are stopped. The desktop
+/// storybook's story list (catalog.rs).
+pub fn storybook_index(options: &RuntimeOptions, stories: &[PathBuf], limit: Duration) -> Result<crate::engine::story::StorybookIndex, String> {
+    let args = options.launch().and_then(|launch| options.engine_args(&launch, false))?;
+    let host = crate::engine::cli::Host::start(&args)?;
+    let mounted = Instant::now();
+    host.lua.set_interrupt(move |_| {
+        if mounted.elapsed() > limit {
+            Err(LuaError::runtime("the storybooks took too long to load"))
+        } else {
+            Ok(mlua::VmState::Continue)
+        }
+    });
+    // (the paths the project mounts its files from)
+    let stories: Vec<PathBuf> = stories.iter().map(|story| canonical_path(story).unwrap_or_else(|_| story.clone())).collect();
+    host.storybooks(&stories)
+}
+
 /// Stops scripts at the Luau VM's safepoints when the story is stopped or switched (the error
 /// comes from mlua's interrupt), and samples the Luau stack for RUR_LUAU_PROFILE: the VM's raw
 /// interrupt callback becomes `cancellation_interrupt`, which only reads atomics on the common
