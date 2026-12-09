@@ -536,10 +536,31 @@ fn text_skip_enabled() -> bool {
     std::env::var("RUR_PLAY_TEXT_SKIP").map_or(true, |value| value != "0")
 }
 
+/// The longest a GUI frame waits for the glyphs its texts asked for ([`frame_glyphs`]): the storybook's wait (app.rs).
+const GLYPH_WAIT: Duration = Duration::from_millis(50);
+
+/// The glyphs this frame's texts asked for ([`present_gui`]), waited for up to [`GLYPH_WAIT`] before the frame is drawn,
+/// as a client rasterizes a text's glyphs before it draws it. A text drew nothing while its glyphs were on the way, so a
+/// label whose TextSize a hover tween changes every frame, needing new glyph sizes each frame, was blank all through
+/// the tween. The glyph worker rasterizes a label's few glyphs in well under a millisecond. `RUR_PLAY_GLYPH_WAIT=0`:
+/// no wait, such a text draws nothing until its glyphs come, as before.
+fn frame_glyphs(assets: &mut AssetStore, wait: bool) {
+    if wait {
+        let _scope = crate::microprofile::scope("glyph wait");
+        assets.wait_for_glyphs(GLYPH_WAIT);
+    }
+}
+
+fn glyph_wait_enabled() -> bool {
+    static WAIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WAIT.get_or_init(|| std::env::var("RUR_PLAY_GLYPH_WAIT").map_or(true, |value| value != "0"))
+}
+
 impl GuiDraw {
     /// The GUI's scene as the frame shows it ([`present_gui`]) drawn into rur's frame texture.
     fn draw(&mut self, presented: &SceneStore) -> Result<crate::render::gpu::RenderedFrame> {
         self.last = None;
+        frame_glyphs(&mut self.assets, glyph_wait_enabled());
         let packet = self.preparer.prepare(presented, &self.assets)?;
         self.text_failed();
         let frame = self.renderer.render(&packet)?;
@@ -2723,6 +2744,42 @@ mod tests {
 
     fn parse(words: &[&str]) -> anyhow::Result<Options> {
         Options::parse(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>())
+    }
+
+    /// A hover tween that changes a label's TextSize needs new glyph sizes on every frame. Play drew each frame as soon as
+    /// it had asked for them, and a text whose glyphs were on the way drew nothing, so the label was blank all through
+    /// the tween. A frame now waits for the glyphs it asked for: the label is drawn on each of the tween's 30 frames.
+    #[test]
+    fn a_label_whose_text_size_tweens_is_drawn_on_every_frame() {
+        use serde_json::json;
+        let Some(font) = crate::assets::tests::test_font() else {
+            return;
+        };
+        let label = |size: f64| json!({"id":1,"rect":[0,0,200,60],"text":{"weight":400,"color":[1,1,1],"lines":[{"glyphs":[[0,41,0,size],[0,42,24,size]]}]}});
+        let frames_drawn = |wait: bool| {
+            let mut scene = crate::scene::SceneStore::default();
+            scene.apply(&json!({"viewport":{"width":200,"height":60,"scale":1.5},"fonts":[{"file":font,"weight":400}],"images":[],"nodes":[label(18.0)],"layers":[{"draw":[1]}]})).unwrap();
+            let mut assets = crate::assets::AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+            assets.begin_scene(&scene);
+            let mut preparer = crate::render::DrawPreparer::new().skipping_failed_text(true);
+            let mut drawn = 0;
+            for frame in 0..30 {
+                scene.apply(&json!({"delta":{"nodes":[label(18.0 + frame as f64 * 0.37)]}})).unwrap();
+                // (as a window's frame: present_gui asks for the frame's glyphs and polls, then GuiDraw::draw)
+                assets.request_missing(&scene);
+                assets.poll();
+                super::frame_glyphs(&mut assets, wait);
+                preparer.prepare(&scene, &assets).unwrap();
+                let stats = preparer.last_stats();
+                // (a text cache lookup is counted only for a text whose glyphs were all there)
+                if stats.texts_failed == 0 && stats.text_cache_misses + stats.text_cache_hits + stats.text_node_hits > 0 {
+                    drawn += 1;
+                }
+            }
+            drawn
+        };
+        assert_eq!(frames_drawn(true), 30, "the label is drawn on every frame of its tween");
+        assert!(frames_drawn(false) < 30, "without the wait the label is blank while its glyphs are on the way");
     }
 
     #[test]
