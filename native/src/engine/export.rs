@@ -2967,7 +2967,8 @@ pub fn build(engine: &Rc<Engine>, roots: &[InstanceId], _records: &Records, extr
 /// (cli.rs `draw_scale`).
 pub(crate) fn viewport_json(engine: &Engine) -> Json {
     let options = &engine.options;
-    let (width, height) = options.profile.device.viewport();
+    // (the screen as it is now: a resized window's, layout/install.rs resize_screen)
+    let (width, height) = engine.profile().device.viewport();
     match engine.gui().draw_scale.get() {
         Some(scale) => json!({ "width": number(width), "height": number(height), "scale": number(scale), "glyphScale": number(options.pixel_scale) }),
         None => json!({ "width": number(width), "height": number(height), "scale": number(options.pixel_scale) }),

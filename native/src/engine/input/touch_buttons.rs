@@ -243,8 +243,8 @@ fn module(lua: &Lua, engine: &Rc<Engine>, input: &Input) -> LuaResult<LuaTable> 
     let weak = Rc::downgrade(engine);
     let small = lua.create_function(move |_, ()| {
         Ok(weak.upgrade().is_some_and(|engine| {
-            let device = &engine.options.profile.device;
-            device.viewport().1 - device.topbar_inset() <= 320.0
+            // (the screen as it is now: a resized window's, layout/install.rs resize_screen)
+            engine.profile().device.viewport().1 - engine.options.profile.device.topbar_inset() <= 320.0
         }))
     })?;
     let weak = Rc::downgrade(engine);

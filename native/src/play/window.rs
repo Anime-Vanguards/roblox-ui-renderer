@@ -774,6 +774,10 @@ impl PlayApp {
         let micro_started = crate::microprofile::now();
         let frame_scope = crate::microprofile::scope("Frame");
         self.input(ctx);
+        // (the window's size: the screen the client shows, in GUI pixels, the window's points over the GUI's scale as it opened)
+        let shape = ctx.available_rect();
+        let scale = self.play.scale().max(1e-6);
+        self.play.resize([(f64::from(shape.width()) / scale).round(), (f64::from(shape.height()) / scale).round()]);
         // a session's commands between frames (its frames' input goes into this frame)
         if let Some(session) = &self.session {
             let commands: Vec<Value> = session.try_iter().collect();

@@ -436,6 +436,26 @@ pub fn displayed_roots(engine: &Engine) -> Vec<InstanceId> {
     with_pass(engine, |pass| pass.displayed_roots(game, &nested)).unwrap_or_default()
 }
 
+/// The screen resized (a window's: a `resize` event, session.rs), GUI pixels: the engine's screen and the cameras that show it
+/// (ree's `world::camera::resize_screen`: ViewportSize and GuiService.TopbarInset with their Changed), and the layout's viewport,
+/// everything laid out again at the next update, as a client lays its GUI out again when its window is resized (the ScreenGuis'
+/// AbsoluteSize and their content's, with their Changed). The GUI's scene takes the new size in its header (export.rs
+/// `viewport_json`).
+pub fn resize_screen(engine: &Engine, width: f64, height: f64) {
+    if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
+        return;
+    }
+    roblox_engine_emulator::world::camera::resize_screen(engine, width, height);
+    if let Ok(mut guard) = engine.layout().try_borrow_mut()
+        && let Some(layout) = guard.as_mut()
+        && (layout.viewport_width, layout.viewport_height) != (width, height)
+    {
+        layout.viewport_width = width;
+        layout.viewport_height = height;
+        layout.invalidate();
+    }
+}
+
 /// `Layout.Invalidate()`: the next Ensure / UpdateAll lays everything out again.
 pub fn invalidate(engine: &Engine) {
     if let Ok(mut guard) = engine.layout().try_borrow_mut() {

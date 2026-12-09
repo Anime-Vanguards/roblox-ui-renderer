@@ -340,6 +340,66 @@ fn in_process_session_patches_rebuild_the_scene() {
     let _ = std::fs::remove_file(fixture);
 }
 
+/// A window resized (a `resize` event in a frame: layout/install.rs resize_screen) lays the GUI out at the new size, as a client
+/// lays its GUI out again when its window is resized: a Frame half the screen's size follows (its AbsoluteSize's Changed fired
+/// once), the camera's ViewportSize is the new size (its Changed fired), and the frame's reply gives the GUI's scene the new
+/// viewport. The same size again changes nothing.
+#[test]
+fn a_resize_event_lays_the_gui_out_at_the_new_size() {
+    use super::story;
+    let fixture = std::env::temp_dir().join(format!("rur-session-resize-{}.luau", std::process::id()));
+    std::fs::write(
+        &fixture,
+        r#"
+        return function(Target)
+            local Frame = Instance.new("Frame")
+            Frame.Size = UDim2.fromScale(0.5, 0.5)
+            Frame.Parent = Target
+            _G.Sizes = 0
+            Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                _G.Sizes += 1
+                _G.Width, _G.Height = Frame.AbsoluteSize.X, Frame.AbsoluteSize.Y
+            end)
+            workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+                _G.Viewport = workspace.CurrentCamera.ViewportSize.X
+            end)
+        end
+        "#,
+    )
+    .unwrap();
+    let engine = crate::engine::new_engine(crate::engine::options()).expect("engine");
+    let lua = Lua::new();
+    let project = story::mount_project(&lua, &engine, &story::ProjectSpec::default(), std::time::Instant::now()).unwrap();
+    let source = story::Source { kind: story::SourceKind::Fixture, path: fixture.to_string_lossy().into_owned() };
+    let mounted = story::mount(&lua, &engine, &project, Some(&source), 0.0, (800.0, 600.0), None).unwrap();
+    let mut session = super::session::Session::new(&engine, project, mounted, [0.2, 0.2, 0.2], true);
+    let mut store = crate::scene::SceneStore::default();
+    let mut ready = session.ready(&lua).unwrap();
+    store.apply_owned(&mut ready).unwrap();
+    let mut frame = |store: &mut crate::scene::SceneStore, events: &[serde_json::Value]| {
+        let mut reply = session.frame(&lua, 1.0 / 60.0, Some("display"), events);
+        assert_eq!(reply["type"], "frame", "{reply}");
+        store.apply_owned(&mut reply).unwrap();
+    };
+    frame(&mut store, &[]);
+    frame(&mut store, &[]);
+    let before = number(&engine, "Sizes");
+    let resize = json!({"type": "resize", "width": 1000, "height": 500});
+    frame(&mut store, std::slice::from_ref(&resize));
+    frame(&mut store, &[]);
+    assert_eq!((number(&engine, "Width"), number(&engine, "Height")), (500.0, 250.0));
+    assert_eq!(number(&engine, "Sizes"), before + 1.0);
+    assert_eq!(number(&engine, "Viewport"), 1000.0);
+    let viewport = store.to_value()["viewport"].clone();
+    assert_eq!((viewport["width"].as_f64(), viewport["height"].as_f64()), (Some(1000.0), Some(500.0)), "{viewport}");
+    frame(&mut store, &[resize]);
+    frame(&mut store, &[]);
+    assert_eq!(number(&engine, "Sizes"), before + 1.0, "the same size again changes nothing");
+    drop(session);
+    drop(lua);
+    let _ = std::fs::remove_file(fixture);
+}
+
 /// The StyleLinks that style nothing reach a live client as they change: the ready reply's `diagnostics.styleLinks` lists the
 /// ones the mount made, and a frame reply carries `styleLinks` once a later frame makes another (as a React root commits its tree
 /// after the mount) or gives one its sheet, and not again while they stay the same.

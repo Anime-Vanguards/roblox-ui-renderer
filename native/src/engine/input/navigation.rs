@@ -286,7 +286,7 @@ impl Cx<'_> {
     }
 
     fn screen(&self) -> (f64, f64) {
-        self.engine.options.profile.device.viewport()
+        self.engine.profile().device.viewport()
     }
 
     /// Whether a rect lies wholly off the screen (a selection that does is moved on when its check settles; one only partly off,

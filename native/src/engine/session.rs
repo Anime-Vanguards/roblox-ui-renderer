@@ -776,6 +776,10 @@ impl Session {
                 let path = event.get("path").cloned().unwrap_or(Json::Array(Vec::new()));
                 let value = event.get("value").cloned().unwrap_or(Json::Null);
                 self.set_control(lua, &path, &value, false)?;
+            } else if event.get("type").and_then(Json::as_str) == Some("resize") {
+                // (the window resized: the screen's new size in GUI pixels, layout/install.rs resize_screen)
+                let size = |key: &str| event.get(key).and_then(Json::as_f64).unwrap_or(0.0);
+                super::layout::resize_screen(&self.engine, size("width"), size("height"));
             } else if let Some(input) = self.input.as_mut() {
                 input(lua, &self.engine, event)?;
             }

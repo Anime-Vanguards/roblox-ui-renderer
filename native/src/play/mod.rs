@@ -373,6 +373,8 @@ pub struct Play {
     pending: Vec<Value>,
     /// The GUI's size in logical pixels and the device pixels per GUI pixel
     viewport: [f64; 2],
+    /// The size the window asked for last ([`Play::resize`]), until a later one
+    asked_size: Option<[f64; 2]>,
     scale: f64,
     quality: Option<u32>,
     /// The frame's times so far
@@ -556,6 +558,11 @@ fn frame_glyphs(assets: &mut AssetStore, wait: bool) {
 fn glyph_wait_enabled() -> bool {
     static WAIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *WAIT.get_or_init(|| std::env::var("RUR_PLAY_GLYPH_WAIT").map_or(true, |value| value != "0"))
+}
+
+fn resize_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUR_PLAY_RESIZE").map_or(true, |value| value != "0"))
 }
 
 impl GuiDraw {
@@ -1684,6 +1691,7 @@ impl Play {
             presentation,
             pending: Vec::new(),
             viewport: [width, height],
+            asked_size: None,
             scale,
             quality: options.quality,
             times: FrameTimes::default(),
@@ -1812,6 +1820,19 @@ impl Play {
         self.pending.push(event);
     }
 
+    /// The window's size changed: the screen it shows is `size` GUI pixels from the next frame on (a `resize` event, logged and
+    /// replayed with the frame's input: the engine takes the size in that frame, engine/session.rs, and the world and the GUI are
+    /// drawn at it). A client's window resized lays its GUI out again and fills the window at its new shape; before, the frame
+    /// kept its first size and the window showed it letterboxed. Nothing when the size is the one asked for last.
+    /// `RUR_PLAY_RESIZE=0`: the frame keeps its size, letterboxed, as before.
+    pub fn resize(&mut self, size: [f64; 2]) {
+        if !resize_enabled() || size[0] < 1.0 || size[1] < 1.0 || size == self.asked_size.unwrap_or(self.viewport) {
+            return;
+        }
+        self.asked_size = Some(size);
+        self.pending.push(json!({"type": "resize", "width": size[0], "height": size[1]}));
+    }
+
     /// Steps a frame: the input given since the last, then `dt` seconds of the engine's clock; `display`: as a window
     /// presents, the Heartbeats the time holds and one render step (else whole frames of the engine's fixed step).
     pub fn step(&mut self, dt: f64, display: bool) -> Result<Value> {
@@ -1838,6 +1859,13 @@ impl Play {
     fn step_engine(&mut self, dt: f64, display: bool, presentation: Value) -> Result<Value> {
         let _scope = crate::microprofile::scope("ree");
         let events = std::mem::take(&mut self.pending);
+        // (a window resized: the frame is drawn at the new size from this one on, as the engine lays it out, Play::resize)
+        for event in events.iter().filter(|event| event.get("type").and_then(Value::as_str) == Some("resize")) {
+            let size = [event["width"].as_f64().unwrap_or(0.0), event["height"].as_f64().unwrap_or(0.0)];
+            if size[0] >= 1.0 && size[1] >= 1.0 {
+                self.viewport = size;
+            }
+        }
         let server = self.server_step(dt, display);
         self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
         let mut command = json!({"cmd": "frame", "dt": dt, "events": events, "presentation": presentation});

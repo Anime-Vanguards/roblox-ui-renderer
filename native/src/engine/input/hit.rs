@@ -83,7 +83,7 @@ pub struct Cells {
 
 impl Cells {
     pub fn new(engine: &Engine) -> Cells {
-        let (width, height) = engine.options.profile.device.viewport();
+        let (width, height) = engine.profile().device.viewport();
         Cells { width: width / 4.0, height: height / 4.0 }
     }
 

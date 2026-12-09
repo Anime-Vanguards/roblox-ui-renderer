@@ -885,7 +885,7 @@ fn update(engine: &Engine, chrome: &Chrome, tree: &Tree) {
     let dismiss = chrome.late_layer(tree.dismiss, frame);
     w.set(tree.dismiss_hover, "BackgroundTransparency", Value::Number(if dismiss == "Hover" { 0.92 } else { 1.0 }));
     // (chat's glyph is bold while its window shows: closed from the start on a touch screen under 700 x 500)
-    let (width, height) = engine.options.profile.device.viewport();
+    let (width, height) = engine.profile().device.viewport();
     let closed = touch && (width < 700.0 || height < 500.0);
     w.set(tree.chat_icon, "FontFace", Builder { engine }.font(ICONS, if closed { "Regular" } else { "Bold" }));
     // The player list

@@ -1072,7 +1072,7 @@ impl Cx<'_> {
         // (whole px, floored: a touch at fractions reports them floored, measured P6d)
         legacy.raw_set("X", mouse.x.floor())?;
         legacy.raw_set("Y", (mouse.y - inset).floor())?;
-        let (width, height) = self.engine.options.profile.device.viewport();
+        let (width, height) = self.engine.profile().device.viewport();
         legacy.raw_set("ViewSizeX", width)?;
         legacy.raw_set("ViewSizeY", height - inset)?;
         Ok(())
@@ -1632,7 +1632,7 @@ fn locked_motion(cx: &Cx) -> LuaResult<bool> {
         return Ok(false);
     }
     let (x, y) = if centre {
-        let (width, height) = cx.engine.options.profile.device.viewport();
+        let (width, height) = cx.engine.profile().device.viewport();
         (width / 2.0, height / 2.0)
     } else {
         (mouse.processed_x, mouse.processed_y)
