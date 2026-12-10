@@ -14,7 +14,8 @@ pub mod fonts;
 pub mod hinted;
 pub mod layout;
 pub mod measure;
-pub mod num;
+/// Luau number semantics (the engine's, which its layout follows too)
+pub use roblox_engine_emulator::gui::num;
 pub mod opentype;
 pub mod reveal;
 pub mod richtext;
@@ -30,7 +31,7 @@ pub use layout::{
     rich_size_for, scales, size_for, snap_pixel,
 };
 pub use opentype::Font;
-pub use measure::{SizeConstraint, TextMeasure, TextObject};
+pub use measure::{SizeConstraint, TextMeasure, TextObject, drawn};
 pub use num::f32r;
 pub use richtext::{Mark, Run, Stroke, Style};
 

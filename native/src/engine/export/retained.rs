@@ -26,7 +26,6 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Map, Value as Json};
 
-use crate::engine::GuiEngine;
 use super::{Cached, Classes, Ctx, Export, Layer, LineCache, Registry, SELECTION_NODE, Subtree, Variants, ZInfo, layers_json, traverse};
 use crate::engine::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,

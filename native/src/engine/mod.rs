@@ -7,9 +7,11 @@
 //! notes/engine.md the core's.
 
 pub use roblox_engine_emulator::*;
+// The GUI's layout and what it reads (the engine's: its layout records, the LayerCollectors' order, where Path2Ds' parents
+// are, styled values, the world GUIs sent as ScreenGuis, the caches' counts), under the names this crate has always used
+pub use roblox_engine_emulator::gui::{cache_counts, layers, layout, path2d_layout, styled, world};
 
 pub mod batch;
-pub mod cache_counts;
 pub mod chrome;
 pub mod cli;
 pub mod env;
@@ -17,19 +19,16 @@ pub mod export;
 pub mod golden;
 pub mod input;
 pub mod inspect;
-pub mod layers;
-pub mod layout;
 pub mod order;
-pub mod path2d_layout;
 pub mod roster;
 pub mod session;
 pub mod sky;
 pub mod story;
-pub mod styled;
 pub mod text;
 pub mod text_service;
-pub mod world;
 
+#[cfg(test)]
+mod layout_tests;
 #[cfg(test)]
 mod roster_tests;
 #[cfg(test)]
@@ -56,17 +55,12 @@ pub fn options() -> Options {
 }
 
 /// The GUI layer's state in an engine (an emulator [`Extension`]): the text port's engine (fonts and
-/// layout caches, made on first use), the layout port's state (records, invalidation stamps,
-/// caches; set by `layout::install`), runtime/input's (`input::install`) and the LayerCollectors'
-/// draw order among equal DisplayOrders (`layers::install`), and the rectangles Path2Ds resolve against.
+/// layout caches, made on first use) and runtime/input's (`input::install`). The layout, the LayerCollectors' order and
+/// the rectangles Path2Ds resolve against are the engine's (`Engine::layout`, `engine.gui`).
 #[derive(Default)]
 pub struct Gui {
     pub text: RefCell<Option<text::TextEngine>>,
-    pub layout: RefCell<Option<layout::Layout>>,
     pub input: RefCell<Option<Rc<input::Input>>>,
-    pub layer_order: RefCell<layers::LayerOrder>,
-    /// Where the parents of Path2Ds were at the last frame's layout (`path2d_layout::install`)
-    pub path_frames: RefCell<path2d_layout::Frames>,
     /// With `--glyph-scale` (the engine then lays out at that scale): the device scale the picture is drawn at
     /// (`--scale`), the scene header's `viewport.scale` beside its `glyphScale` (export.rs viewport_json); None without
     pub draw_scale: std::cell::Cell<Option<f64>>,
@@ -77,27 +71,38 @@ pub struct Gui {
 impl Extension for Gui {
     fn teardown(&self) {
         drop(self.input.borrow_mut().take());
-        drop(self.layout.borrow_mut().take());
         drop(self.text.borrow_mut().take());
-        drop(std::mem::take(&mut *self.layer_order.borrow_mut()));
     }
 }
 
 /// What rur adds to every engine (Engine.Start installs it after the core's behaviours, derived
-/// views and world, before the DataModel): TextService's measurements and ContentText, the layout
-/// (Absolute* / TextBounds getters, CanvasPosition, pages, the Render-phase pass) and runtime/input
-/// (live UserInputService state, GuiState, scrolling, TextBox, drag), the LayerCollectors' tie
-/// order (`--all-layers`), and where a Path2D's parent is (the emulator's curve queries ask).
+/// views, world and GUI layout, before the DataModel): TextService's measurements and ContentText, the
+/// layout's text (laid out with this crate's fonts: `text_service::FontText`), runtime/input (live
+/// UserInputService state, GuiState, scrolling, TextBox, drag; a script's read of an object's rectangle
+/// reaches its hit tests) and Roblox's top bar as chrome.rs keeps it.
 pub struct GuiLayer;
 
 impl Layer for GuiLayer {
     fn install(&self, engine: &Rc<Engine>) {
         engine.extension_or_insert_with(Gui::default);
         text_service::install(engine, &mut engine.behaviors.borrow_mut());
-        layout::install(engine);
-        path2d_layout::install(engine);
+        // (the engine installs its layout before the layers; with REE_GUI_LAYOUT=0 it is installed here)
+        roblox_engine_emulator::gui::install(engine);
+        roblox_engine_emulator::gui::set_text_layouter(engine, Rc::new(text_service::FontText));
+        roblox_engine_emulator::gui::set_laid_out(engine, input::laid_out);
+        #[cfg(feature = "memtrace")]
+        let _ = roblox_engine_emulator::gui::MEMORY_SCOPE.set(|| Box::new(crate::memtrace::scope(crate::memtrace::Tag::Layout)));
+        if let Some(layout) = engine.layout().borrow_mut().as_mut() {
+            // (a threaded batch job's own variables: env.rs)
+            layout.print_stats = env::var("RUR_LAYOUT_STATS").as_deref() == Some("1");
+            layout.screen_ui_scale = env::var("RUR_SCREEN_UISCALE").as_deref() != Some("0");
+            // (Roblox's top bar is chrome.rs's: its Unibar moves the band, `chrome::band_start`)
+            layout.topbar_start = chrome::band_start(&engine.options, chrome::UNIBAR_EDGE);
+            layout.topbar_host = true;
+            // (Roblox's GUI chrome.rs draws is held by nothing, out of game scripts' sight: laid out as on the screen)
+            layout.unheld_on_screen = true;
+        }
         input::install(engine);
-        layers::install(engine);
         chrome::install(engine);
     }
 }
@@ -108,10 +113,6 @@ pub trait GuiEngine {
 
     fn text(&self) -> &RefCell<Option<text::TextEngine>> {
         &self.gui().text
-    }
-
-    fn layout(&self) -> &RefCell<Option<layout::Layout>> {
-        &self.gui().layout
     }
 
     fn input(&self) -> &RefCell<Option<Rc<input::Input>>> {

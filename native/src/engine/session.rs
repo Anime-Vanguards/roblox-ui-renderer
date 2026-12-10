@@ -44,7 +44,6 @@ use std::{
 use mlua::prelude::*;
 use serde_json::{Map, Value as Json, json};
 
-use crate::engine::GuiEngine;
 use super::{
     Engine, profile, scheduler,
     story::{self, Project, Story},

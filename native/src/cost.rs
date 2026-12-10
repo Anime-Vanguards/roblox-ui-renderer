@@ -30,7 +30,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     engine::{
-        self, Engine, GuiEngine, InstanceId, K, NameId,
+        self, Engine, InstanceId, K, NameId,
         layout::Stats as LayoutStats,
         services,
         value::Value as EngineValue,

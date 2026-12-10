@@ -6,7 +6,6 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::prelude::*;
 use serde_json::json;
 
-use crate::engine::GuiEngine;
 use super::{
     Engine,
     lua::{self as engine_lua, globals::CallOutcome},

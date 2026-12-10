@@ -59,7 +59,7 @@ use super::{
     textbox, vector2, vector3,
     walk::{self, Holder, Ranks},
 };
-use crate::engine::{GuiEngine, InstanceId, NameId, dom::flags, instance as core, lua::instance_value, value::{Str, Value}};
+use crate::engine::{InstanceId, NameId, dom::flags, instance as core, lua::instance_value, value::{Str, Value}};
 
 /// The highest finger number an event may name
 pub const MAX_FINGER: u32 = 9;

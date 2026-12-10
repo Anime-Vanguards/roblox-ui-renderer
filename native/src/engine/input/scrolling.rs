@@ -16,7 +16,6 @@ use mlua::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Map, Value as Json, json};
 
-use crate::engine::GuiEngine;
 use super::{Cx, Input, clamp, vector2};
 use crate::engine::{
     Engine, InstanceId, NameId, State,

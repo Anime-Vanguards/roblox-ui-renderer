@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use crate::engine::GuiEngine;
 use super::{
     Engine,
     lua::{self as engine_lua, globals::CallOutcome},

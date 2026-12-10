@@ -26,7 +26,6 @@
 
 use std::rc::Rc;
 
-use crate::engine::GuiEngine;
 use crate::engine::{
     ClassId, Engine, InstanceId, NameId, Reflection, State,
     layout::{Layout, Record, Transform, absolute_position, ids::F, record::{compose, rotation_about}},
@@ -569,7 +568,7 @@ impl Input {
         }
         let chrome = crate::engine::chrome::input_roots(engine);
         let order = |id: InstanceId| state.dom.raw_get(id, self.n.DisplayOrder).and_then(Value::as_number).unwrap_or(0.0);
-        let layers = engine.gui().layer_order.borrow();
+        let layers = engine.gui.layer_order.borrow();
         result.sort_by(|&a, &b| {
             let (oa, ob) = (order(a), order(b));
             if oa != ob {

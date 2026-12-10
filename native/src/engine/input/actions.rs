@@ -36,7 +36,6 @@
 
 use serde_json::{Map, Value as Json, json};
 
-use crate::engine::GuiEngine;
 use crate::engine::{Engine, InstanceId, dom::flags, layout::absolute_position};
 
 /// The event types of an action list

@@ -11,7 +11,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::engine::{
-    Engine, GuiEngine, InstanceId, State,
+    Engine, InstanceId, State,
     input::{
         self, Input,
         hit::{self, Entry},

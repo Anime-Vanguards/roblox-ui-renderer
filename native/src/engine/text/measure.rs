@@ -7,38 +7,54 @@ use std::sync::Arc;
 
 use super::TextEngine;
 use super::layout::{LayoutParams, TextLayout, Truncate, quad_size_for, rich_scaled_pixels, rich_scaled_unfloored, size_multiplier};
-use super::num::{clamp, f32r, lmax, lmin, next_f32};
+use super::num::{clamp, f32r, lmax, lmin};
+// (what the engine's layout reads of a text object, and its rounding of TextBounds: roblox-engine-emulator gui::text)
+pub use roblox_engine_emulator::gui::text::{SizeConstraint, TextObject, text_bounds};
+use roblox_engine_emulator::gui::text::{largest_fitting, local_bounds};
 
-/// A UITextSizeConstraint child's raw MinTextSize / MaxTextSize.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SizeConstraint {
-    pub min_text_size: f64,
-    pub max_text_size: f64,
+/// This text engine's [`TextMeasure`] of a text the engine's layout laid out (`TextService`'s [`FontText`] laid it out), from
+/// a layout record's text; None for text laid out without it.
+///
+/// [`FontText`]: crate::engine::text_service::FontText
+pub fn drawn(text: &roblox_engine_emulator::gui::text::TextMeasure) -> Option<&TextMeasure> {
+    text.drawn::<TextMeasure>()
 }
 
-/// The text properties of a TextLabel / TextButton / TextBox the layout reads.
-#[derive(Clone, Copy, Debug)]
-pub struct TextObject<'a> {
-    /// DisplayText: Text, or PlaceholderText for an empty TextBox.
-    pub text: &'a [u8],
-    pub rich: bool,
-    /// FontFace parts: family URI, weight (100-900), style ("normal" / "italic").
-    pub family: &'a str,
-    pub weight: f64,
-    pub style: &'a str,
-    pub wrapped: bool,
-    pub scaled: bool,
-    /// `TextSize` (14 when unset).
-    pub text_size: f64,
-    /// `LineHeight` (1 when unset).
-    pub line_height: f64,
-    pub truncate: Truncate,
-    pub constraint: Option<SizeConstraint>,
-    /// A TextBox laid out as plain text: wrap whitespace that does not fit starts the next line (`LayoutParams::box_wrap`).
-    pub box_wrap: bool,
-    /// Content of a BillboardGui (engine/world.rs): TextScaled text takes the billboard's rule
-    /// ([`TextEngine::billboard_scaled`]).
-    pub billboard: bool,
+/// What the engine's layout reads of `measured`, which rides along for drawing ([`drawn`]).
+pub fn for_layout(measured: TextMeasure) -> roblox_engine_emulator::gui::text::TextMeasure {
+    roblox_engine_emulator::gui::text::TextMeasure {
+        text_size: measured.text_size,
+        pixel_scale: measured.pixel_scale,
+        absolute_x: measured.absolute_x,
+        absolute_y: measured.absolute_y,
+        bounds_x: measured.bounds_x,
+        bounds_y: measured.bounds_y,
+        fit_x: measured.fit_x,
+        fit_y: measured.fit_y,
+        layout_fits: measured.layout_fits,
+        width: measured.layout.width,
+        rich: measured.layout.rich,
+        last_run: last_run(&measured.layout),
+        // (equal inputs give the identical layout while it is cached: the layout compares records' text by it)
+        key: Arc::as_ptr(&measured.layout) as usize,
+        drawn: Some(std::rc::Rc::new(measured)),
+    }
+}
+
+/// The advance in device px of the last run of spaces or tabs on `layout`'s last line (0 without one): the change of
+/// TextBounds a client's first read after a new layout can miss (the engine's layout, pass.rs `holds_text_bounds`).
+pub fn last_run(layout: &TextLayout) -> f64 {
+    let mut run = 0.0;
+    if let Some(line) = layout.lines.last() {
+        for glyph in line.glyphs.iter().rev() {
+            if glyph.code == 32 || glyph.code == 9 {
+                run += glyph.advance;
+            } else if run > 0.0 {
+                break;
+            }
+        }
+    }
+    run
 }
 
 /// `LayoutText`'s result.
@@ -80,35 +96,6 @@ pub struct TextMeasure {
     /// Whether the text as laid out fits its box, the half of TextFits the layout gives (`TextLayout::fits`): a
     /// BillboardGui's TextScaled text keeps the ScreenGui rule's ([`TextEngine::billboard_scaled`]).
     pub layout_fits: bool,
-}
-
-/// TextBounds (and TextService's sizes) from the laid-out text's logical size: rounded up to a whole logical px.
-/// Measured (a Roblox 0.747 client, FFlagTextBoundsRoundUpToLogicalPixels, on in production clients
-/// and Studio): with the flag every TextBounds is the unrounded value rounded up (1.5x: 480/480 labels at UIScale
-/// 0.625 .. 1.25, 2640/2640 Montserrat / FredokaOne values; 2x and 3x likewise; 1x is already whole), and AutomaticSize
-/// takes the rounded value; line breaks, TextScaled's size and TextFits still use the unrounded one.
-pub fn text_bounds(exact: f64) -> f64 {
-    exact.ceil()
-}
-
-/// Largest candidate in [low, high] that fits (low when none does), for fitting sizes that form a
-/// prefix of the range. A range without a finite end (high inf or NaN: a box or UIScale of 0 / NaN
-/// divided through) is not searched: low.
-fn largest_fitting(low: f64, high: f64, mut fits: impl FnMut(f64) -> bool) -> f64 {
-    if high <= low || fits(high) {
-        return lmax(high, low);
-    }
-    let mut good = low - 1.0;
-    let mut bad = high;
-    while bad - good > 1.0 && bad - good < f64::INFINITY {
-        let middle = ((good + bad) / 2.0).floor();
-        if fits(middle) {
-            good = middle;
-        } else {
-            bad = middle;
-        }
-    }
-    lmax(good, low)
 }
 
 struct Box {
@@ -339,16 +326,7 @@ impl TextEngine {
         // Local (unscaled) bounds for automatic sizes: float32(bounds / UIScale), except that a whole
         // number of px that would come back below itself (float32(local x UIScale) < bounds) rounds up
         // instead (layout-probe-autorich5: 54/54 such labels).
-        let local_bounds = |absolute: f64| -> f64 {
-            if scale == 1.0 {
-                return absolute;
-            }
-            let mut value = f32r(absolute / scale);
-            if absolute == absolute.floor() && f32r(value * scale) < absolute {
-                value = next_f32(value);
-            }
-            value
-        };
+        let local_bounds = |absolute: f64| local_bounds(absolute, scale);
 
         // For the renderer: glyphs are rasterized at the floored pixel size but every glyph
         // quad is drawn scaled by the unfloored size over it, about the glyph's pen point
@@ -578,5 +556,62 @@ impl TextEngine {
             }
         }
         Some(unscaled(low))
+    }
+}
+
+#[cfg(test)]
+mod last_run_tests {
+    use super::*;
+    use super::super::layout::{Glyph, Line};
+
+    /// The last line's last run of spaces and tabs, walked forward
+    fn reference(layout: &TextLayout) -> f64 {
+        let lines = &layout.lines;
+        let start = lines.len().saturating_sub(1);
+        let (mut last, mut run) = (0.0, 0.0);
+        for glyph in lines[start.min(lines.len())..].iter().flat_map(|line| &line.glyphs) {
+            if glyph.code == 32 || glyph.code == 9 {
+                run += glyph.advance;
+            } else if run > 0.0 {
+                (last, run) = (run, 0.0);
+            }
+        }
+        if run > 0.0 { run } else { last }
+    }
+
+    fn glyph(code: u32, advance: f64) -> Glyph {
+        Glyph { glyph: 1, face: 0, x: 0.0, x_offset: 0.0, advance, cluster: 1, code, size: 16.0, run: 0, pen: 0.0, end: advance, offset: 0.0 }
+    }
+
+    fn line(glyphs: Vec<Glyph>, paragraph_end: bool) -> Line {
+        let width: f64 = glyphs.iter().map(|g| g.advance).sum();
+        let last = glyphs.len();
+        Line { glyphs, width, first: 1, last, paragraph_end, split: false, truncated: false, top: 0.0, height: 16.0, default_size: 16.0 }
+    }
+
+    fn layout(lines: Vec<Line>) -> TextLayout {
+        TextLayout { lines, fits: true, natural_width: 0.0, fit_width: 0.0, broken: false, width: 0.0, height: 16.0, line_height: 16.0, size: 16.0, face: None, runs: None, rich: false, dropped: 0 }
+    }
+
+    #[test]
+    fn the_last_run_is_the_last_lines_last_run_of_spaces() {
+        let a = |advance| glyph(b'a' as u32, advance);
+        let line_sets: Vec<Vec<Line>> = vec![
+            vec![],
+            vec![line(vec![], true)],
+            vec![line(vec![a(8.0)], true)],
+            vec![line(vec![a(8.0), glyph(32, 4.0)], true)],
+            vec![line(vec![a(8.0), glyph(9, 16.0)], true)],
+            vec![line(vec![glyph(32, 4.0), a(8.0), glyph(32, 0.0)], true)],
+            vec![line(vec![glyph(32, 4.0), a(8.0), glyph(32, 0.0), a(8.0)], true)],
+            vec![line(vec![glyph(32, 4.0), glyph(32, 4.0), a(8.0), glyph(32, 3.0)], true)],
+            vec![line(vec![a(8.0), glyph(32, 4.0)], true), line(vec![a(8.0)], true)],
+            vec![line(vec![a(8.0), glyph(32, 4.0)], false), line(vec![a(8.0)], true)],
+            vec![line(vec![a(8.0), glyph(32, 4.0)], true), line(vec![a(8.0), glyph(32, 6.0)], false), line(vec![a(8.0)], false)],
+        ];
+        for lines in line_sets {
+            let layout = layout(lines);
+            assert_eq!(last_run(&layout), reference(&layout), "{:?}", layout.lines.iter().map(|line| line.glyphs.iter().map(|g| (g.code, g.advance)).collect::<Vec<_>>()).collect::<Vec<_>>());
+        }
     }
 }

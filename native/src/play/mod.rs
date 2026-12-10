@@ -1170,7 +1170,6 @@ impl mlua::UserData for ReadOnlyInstance {
             Err(mlua::Error::runtime("--boot-ready predicate is read-only"))
         });
         methods.add_meta_method(mlua::MetaMethod::Index, |lua, this, key: String| {
-            use crate::engine::GuiEngine;
             let state = this.engine.state.borrow();
             let Some(inst) = state.dom.get(this.id) else {
                 return Ok(mlua::Value::Nil);

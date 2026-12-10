@@ -1,6 +1,6 @@
 # Layout rules
 
-How `rur`'s layout engine (`native/src/engine/layout/`) computes `AbsolutePosition`, `AbsoluteSize`, `TextBounds`, and `ScrollingFrame` geometry. All rules are measured in Roblox Studio via probes in `tools/studio/` and validated by `tools/analysis/layout_probes.py`.
+How the layout engine `rur` runs (roblox-engine-emulator's `src/gui/layout/`, which `rur` reads and gives its own text layout) computes `AbsolutePosition`, `AbsoluteSize`, `TextBounds`, and `ScrollingFrame` geometry. All rules are measured in Roblox Studio via probes in `tools/studio/` and validated by `tools/analysis/layout_probes.py`.
 
 ## Single-precision arithmetic
 

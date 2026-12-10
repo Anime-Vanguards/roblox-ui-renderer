@@ -525,7 +525,7 @@ fn decorations(ctx: &Ctx, id: InstanceId, record: &Record, node: &mut Map<String
             let reference = if sizing != Some("ScaledSize") {
                 record.scale
             } else if on_text {
-                record.text.as_ref().unwrap().effective_size
+                record.text.as_deref().and_then(super::text::drawn).map_or(shortest, |info| info.effective_size)
             } else {
                 shortest
             };
@@ -1007,7 +1007,7 @@ fn text_lines(
     rotated: bool,
     cache: Option<&mut LineCache>,
 ) -> Option<(Json, Json)> {
-    let info = record.text.as_ref()?;
+    let info = super::text::drawn(record.text.as_ref()?)?;
     if let Some(k) = info.world_scale {
         return Some(world_text_lines(ctx, text, registry, id, record, pixel_scale, k));
     }
@@ -1268,7 +1268,7 @@ fn text_lines(
 /// renderer at quarter pixels (`subpixel`: 4), the line's start folded into them. No truncation, reveal or
 /// TextStroke copies: TextScaled text fits its box.
 fn world_text_lines(ctx: &Ctx, text: &TextEngine, registry: &mut Registry, id: InstanceId, record: &Record, pixel_scale: f64, k: f64) -> (Json, Json) {
-    let info = record.text.as_ref().expect("a text record");
+    let info = record.text.as_deref().and_then(super::text::drawn).expect("a text record");
     let result = &info.layout;
     let content = record.content;
     let (content_x, content_y) = (content.x * pixel_scale, content.y * pixel_scale);
@@ -1446,7 +1446,7 @@ fn reveal_line(line: &Line, cut: LineReveal, glyphs: Json, runs: Option<Json>, r
 
 /// ExportText's fields that do not move with the label (everything but `lines` / `content`).
 fn text_static(ctx: &Ctx, text: &mut TextEngine, id: InstanceId, record: &Record, pixel_scale: f64) -> Option<Map<String, Json>> {
-    let info = record.text.as_ref()?;
+    let info = super::text::drawn(record.text.as_ref()?)?;
     let result = &info.layout;
     let x_align = ctx.enum_name(ctx.get(id, K::TextXAlignment as NameId)).unwrap_or("Center").to_string();
     let y_align = ctx.enum_name(ctx.get(id, K::TextYAlignment as NameId)).unwrap_or("Center").to_string();
@@ -2259,22 +2259,21 @@ impl Walk<'_, '_, '_, '_> {
         inserted |= geometry(ctx, id, record, matrix, clip, !keep_placement, &mut node);
         let mut text_layout = None;
         if ctx.is(id, ctx.c.gui_object) {
-            if ctx.is_text_object(id) {
-                if let Some((lines, content)) =
+            if ctx.is_text_object(id)
+                && let Some((lines, content)) =
                     text_lines(ctx, self.out.text, self.out.registry, id, record, self.out.pixel_scale, matrix.is_some(), Some(&mut entry.lines))
-                {
-                    let layout = &record.text.as_ref().expect("text lines").layout;
-                    let reuse_text = reuse_style && entry.text_layout.as_ref().is_some_and(|l| Arc::ptr_eq(l, layout));
-                    if !reuse_text || entry.text_static.is_none() {
-                        entry.text_static = text_static(ctx, self.out.text, id, record, self.out.pixel_scale);
-                    }
-                    let mut text = entry.text_static.clone().unwrap_or_default();
-                    text.insert("lines".into(), lines);
-                    text.insert("content".into(), content);
-                    node.insert("text".into(), Json::Object(text));
-                    inserted |= KEY_TEXT;
-                    text_layout = Some(layout.clone());
+            {
+                let layout = &record.text.as_deref().and_then(super::text::drawn).expect("text lines").layout;
+                let reuse_text = reuse_style && entry.text_layout.as_ref().is_some_and(|l| Arc::ptr_eq(l, layout));
+                if !reuse_text || entry.text_static.is_none() {
+                    entry.text_static = text_static(ctx, self.out.text, id, record, self.out.pixel_scale);
                 }
+                let mut text = entry.text_static.clone().unwrap_or_default();
+                text.insert("lines".into(), lines);
+                text.insert("content".into(), content);
+                node.insert("text".into(), Json::Object(text));
+                inserted |= KEY_TEXT;
+                text_layout = Some(layout.clone());
             }
             if let Some(mut scroll) = scroll(ctx, id, record) {
                 if cache.presentation {
@@ -2838,7 +2837,7 @@ fn selection_highlight(ctx: &Ctx, out: &mut Export, layers: &[Layer]) -> Option<
             let h = size.y.scale as f64 * record.h + size.y.offset as f64;
             let x = record.x + position.x.scale as f64 * record.w + position.x.offset as f64;
             let y = record.y + position.y.scale as f64 * record.h + position.y.offset as f64;
-            let placed = Record { x, y, w, h, scale: 1.0, visible: true, ..Record::default() };
+            let placed = Record::rect(x, y, w, h);
             let mut node = appearance(ctx, out, image, &placed, Some("SelectionImageObject".into()));
             node.remove("props");
             node.insert("rect".into(), numbers(&[float32(x), float32(y), float32(w), float32(h)]));

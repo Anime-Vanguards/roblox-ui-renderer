@@ -95,24 +95,8 @@ pub struct TextLayout {
     pub dropped: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum Truncate {
-    #[default]
-    None,
-    AtEnd,
-    SplitWord,
-}
-
-impl Truncate {
-    /// Enum.TextTruncate item name ("AtEnd", "SplitWord"; anything else is none).
-    pub fn from_name(name: &str) -> Truncate {
-        match name {
-            "AtEnd" => Truncate::AtEnd,
-            "SplitWord" => Truncate::SplitWord,
-            _ => Truncate::None,
-        }
-    }
-}
+/// Enum.TextTruncate (the engine's: its layout passes it on)
+pub use roblox_engine_emulator::gui::text::Truncate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XAlign {

@@ -27,6 +27,17 @@ pub fn with_text<T>(engine: &Engine, f: impl FnOnce(&mut TextEngine) -> T) -> T 
     f(text)
 }
 
+/// The engine's layout's text, laid out by this crate's text engine with its fonts (GuiLayer gives it to the layout): what
+/// it laid out rides along in each layout record's text for the scene export to draw (`text::drawn`).
+pub struct FontText;
+
+impl roblox_engine_emulator::gui::text::TextLayouter for FontText {
+    fn layout_text(&self, engine: &Engine, object: &crate::engine::text::TextObject, width: f64, height: f64, scale: f64, dpi: f64, auto_width: bool) -> roblox_engine_emulator::gui::text::TextMeasure {
+        let measured = with_text(engine, |text| text.layout_text(object, width, height, scale, dpi, auto_width));
+        crate::engine::text::measure::for_layout(measured)
+    }
+}
+
 /// FontInternal.Parts: family URI, numeric weight and "normal" / "italic".
 pub fn font_parts(engine: &Engine, font: &FontValue) -> (String, f64, &'static str) {
     let weight = engine.reflection.enum_item_info(font.weight).value;

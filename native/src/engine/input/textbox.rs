@@ -30,7 +30,6 @@ use std::{
 use mlua::prelude::*;
 use serde_json::{Map, Value as Json, json};
 
-use crate::engine::GuiEngine;
 use super::{Cx, Input, Modifiers, clamp};
 use crate::engine::{
     ClassId, Engine, InstanceId, State,
@@ -452,7 +451,7 @@ struct Geometry {
 /// Line layout of the box's displayed text in physical px (the scene exporter's placement).
 fn geometry_of(input: &Input, engine: &Engine, state: &State, layout: &Layout, id: InstanceId) -> Option<Geometry> {
     let record = layout.record(id)?;
-    let info = record.text.as_ref()?;
+    let info = crate::engine::text::drawn(record.text.as_ref()?)?;
     let result = &info.layout;
     let pixel_scale = layout.pixel_scale;
     let content = record.content;
