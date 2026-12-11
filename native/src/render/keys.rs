@@ -4,8 +4,8 @@
 //! formatting a number and is shorter for the whole numbers most sizes and positions are.
 //!
 //! The bytes are kept in a `String` (each byte the char of that code), since the caches and their diagnostics
-//! name layers by `"<kind>:<key>"` strings. RUR_TEXT_LAYER_KEYS=1 writes the JSON text instead, for reading a key
-//! in a diagnostic (RUR_DEBUG_LAYER_MISSES).
+//! name layers by `"<kind>:<key>"` strings. R_INTERFACE_TEXT_LAYER_KEYS=1 writes the JSON text instead, for reading a key
+//! in a diagnostic (R_INTERFACE_DEBUG_LAYER_MISSES).
 
 use serde::ser::{self, Serialize};
 
@@ -43,7 +43,7 @@ impl ser::Error for KeyError {
 
 fn text_keys() -> bool {
     static TEXT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TEXT.get_or_init(|| std::env::var("RUR_TEXT_LAYER_KEYS").as_deref() == Ok("1"))
+    *TEXT.get_or_init(|| std::env::var("R_INTERFACE_TEXT_LAYER_KEYS").as_deref() == Ok("1"))
 }
 
 /// The key of `value`

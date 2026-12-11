@@ -12,7 +12,7 @@
 // - golden-all-*: `golden.mjs --all` cold and warm, which needs the frozen project in out/golden (`--freeze`), so it
 //   runs only on a machine that has one; with 12 job slots, as the check runs on a large machine.
 //
-// Options: --engine <r-interface> (default: RUR_NATIVE_ENGINE, else native/target/release/r-interface).
+// Options: --engine <r-interface> (default: R_INTERFACE_BIN, else native/target/release/r-interface).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -27,7 +27,7 @@ export const SUITES = {
 const EXE = process.platform === "win32" ? "r-interface.exe" : "r-interface";
 
 function engine(context) {
-	const given = context.args.engine || process.env.RUR_NATIVE_ENGINE;
+	const given = context.args.engine || process.env.R_INTERFACE_BIN;
 	const binary = path.resolve(given || path.join(context.repo, "native", "target", "release", EXE));
 	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no r-interface at ${binary} (node tools/native-app/build.mjs, or pass --engine <exe>)`);
 	return binary;
@@ -46,7 +46,7 @@ function folders(context, id, state, out) {
 function hermetic(context, state) {
 	const empty = path.join(context.work, "no-studio");
 	fs.mkdirSync(path.join(empty, "local"), { recursive: true });
-	return { RUR_STATE_DIR: state, RUR_NATIVE_ENGINE: engine(context), ROBLOX_STUDIO_PATH: empty, LOCALAPPDATA: path.join(empty, "local") };
+	return { R_INTERFACE_STATE_DIR: state, R_INTERFACE_BIN: engine(context), ROBLOX_STUDIO_PATH: empty, LOCALAPPDATA: path.join(empty, "local") };
 }
 
 const leftOutOfPublic = () => () => false;
@@ -124,7 +124,7 @@ function goldenAll({ id, title, about, fresh, requires }) {
 			const log = path.join(context.work, id, "golden.log");
 			return {
 				argv: [context.node, path.join(context.repo, "tools", "engine", "golden.mjs"), "--all", "--rerun", "--jobs", "12"],
-				cwd: context.repo, log, env: { RUR_STATE_DIR: state, RUR_NATIVE_ENGINE: engine(context) },
+				cwd: context.repo, log, env: { R_INTERFACE_STATE_DIR: state, R_INTERFACE_BIN: engine(context) },
 				folders: [
 					{ label: "State folder (module store, caches)", dir: state, kind: "state" },
 					{ label: "Temp folder", dir: path.join(context.work, id, "temp"), kind: "temp" },
@@ -239,7 +239,7 @@ export function workloads() {
 					const scene = path.join(out, `scene-${worker}.json`);
 					const lines = [];
 					for (let job = worker; job < STRESS.jobs; job += STRESS.workers) {
-						lines.push(JSON.stringify({ argv: ["engine", "--repo", copy, "--fixture", path.join(root, "fixtures", `Job${job}.luau`), "--roots", path.join(root, "roots"), "--no-snapshots", "--out", scene], env: { RUR_STATE_DIR: state } }));
+						lines.push(JSON.stringify({ argv: ["engine", "--repo", copy, "--fixture", path.join(root, "fixtures", `Job${job}.luau`), "--roots", path.join(root, "roots"), "--no-snapshots", "--out", scene], env: { R_INTERFACE_STATE_DIR: state } }));
 					}
 					const jobs = path.join(out, `jobs-${worker}.jsonl`);
 					fs.writeFileSync(jobs, `${lines.join("\n")}\n`);
@@ -249,7 +249,7 @@ export function workloads() {
 				fs.writeFileSync(plan, JSON.stringify({ steps: [{ parallel }] }));
 				return { argv: [context.node, context.fanout, plan], cwd: copy, env: hermetic(context, state), folders: folders(context, "batch-stress", state, out), out };
 			},
-			// every job answered with code 0 (a worker prints "@@RUR-BATCH {...}" per job). A job's env replaces every RUR_* variable,
+			// every job answered with code 0 (a worker prints "@@RUR-BATCH {...}" per job). A job's env replaces every R_INTERFACE_* variable,
 			// so each names the state folder, as the golden check's do
 			verify(prepared) {
 				let passed = 0, total = 0;

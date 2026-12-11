@@ -203,7 +203,7 @@ mod draw {
 
     fn renderer(repo: &Path, offline: bool) -> anyhow::Result<r_object::render::Renderer> {
         // ror's caches beside rur's (as `rur play`'s): the content store every build shares holds the assets
-        if std::env::var_os("ROR_STATE_DIR").is_none() {
+        if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
             r_object::output::set_state_dir(crate::engine::state_dir(repo).join("ror"));
         }
         let state_dir = r_object::output::state_dir();

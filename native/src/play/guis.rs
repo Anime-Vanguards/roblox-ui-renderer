@@ -121,12 +121,12 @@ pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
     let spawned = thread::Builder::new().name("rur-play-guis".into()).spawn(move || {
         let mut renderer = StoryRenderer::new(repo);
         // (every atlas a scene of its own, showing the same images again: decoded once, their pixels kept in one
-        // allocation, which the draw caches key on; not under RUR_PLAY_GUI_DECODED=0)
-        if std::env::var("RUR_PLAY_GUI_DECODED").ok().as_deref() != Some("0") {
+        // allocation, which the draw caches key on; not under R_INTERFACE_PLAY_GUI_DECODED=0)
+        if std::env::var("R_INTERFACE_PLAY_GUI_DECODED").ok().as_deref() != Some("0") {
             renderer.keep_decoded_images(DECODED_BUDGET);
         }
-        // (the screen drawer's budgets alone under RUR_PLAY_GUI_IMAGE_LIMIT=0)
-        if std::env::var("RUR_PLAY_GUI_IMAGE_LIMIT").ok().as_deref() != Some("0") {
+        // (the screen drawer's budgets alone under R_INTERFACE_PLAY_GUI_IMAGE_LIMIT=0)
+        if std::env::var("R_INTERFACE_PLAY_GUI_IMAGE_LIMIT").ok().as_deref() != Some("0") {
             renderer.limit_image_cache(IMAGE_CACHE_LIMIT);
         }
         let (device, queue, cache, gpu_note) = (Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.clone(), gpu.clone());

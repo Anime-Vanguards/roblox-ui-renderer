@@ -3,7 +3,7 @@
 //! - [`configure_rayon`]: caps the global rayon pool to the process's OS CPU affinity mask (at most
 //!   8 threads, matching `r-interface serve`), respecting `RAYON_NUM_THREADS`.
 //! - [`watch_parent`]: delegates to the emulator's parent-process watchdog so headless CLI children
-//!   exit promptly if their caller disappears (`RUR_PARENT_WATCH=0` / `REE_PARENT_WATCH=0` opts out).
+//!   exit promptly if their caller disappears (`R_INTERFACE_PARENT_WATCH=0` / `R_ENGINE_PARENT_WATCH=0` opts out).
 //! - [`attach_child`]: binds spawned helper children (viewport workers, batch children, ffmpeg) to a
 //!   Windows Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so no worker can linger after its
 //!   parent exits or is terminated.
@@ -53,12 +53,12 @@ pub fn configure_rayon() {
         .build_global();
 }
 
-/// Starts the parent-process watchdog for a CLI command unless `RUR_PARENT_WATCH=0` or
-/// `REE_PARENT_WATCH=0`. Long-lived background daemons (`serve`) and interactive apps do not call
+/// Starts the parent-process watchdog for a CLI command unless `R_INTERFACE_PARENT_WATCH=0` or
+/// `R_ENGINE_PARENT_WATCH=0`. Long-lived background daemons (`serve`) and interactive apps do not call
 /// this.
 pub fn watch_parent(command: &str) {
-    if std::env::var("RUR_PARENT_WATCH").is_ok_and(|value| value == "0")
-        || std::env::var("REE_PARENT_WATCH").is_ok_and(|value| value == "0")
+    if std::env::var("R_INTERFACE_PARENT_WATCH").is_ok_and(|value| value == "0")
+        || std::env::var("R_ENGINE_PARENT_WATCH").is_ok_and(|value| value == "0")
     {
         return;
     }
@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<win::JobObjectExtendedLimitInformation>(), 144);
 
         let job = win::ChildJob::new().expect("CreateJobObjectW");
-        let node = std::env::var_os("RUR_NODE")
+        let node = std::env::var_os("R_INTERFACE_NODE")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("node"));
         let mut child = Command::new(node)

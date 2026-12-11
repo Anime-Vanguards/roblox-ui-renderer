@@ -59,7 +59,7 @@ pub struct Stepper {
     frame: f64,
     pending: f64,
     /// The loopback server's step in the next display frame, when its frame command gives one (`server`: rur play's window
-    /// keeps a live server's 60 Hz, `RUR_PLAY_FIXED_SERVER`): 0 it stands, else it steps that many seconds; None, it steps
+    /// keeps a live server's 60 Hz, `R_INTERFACE_PLAY_FIXED_SERVER`): 0 it stands, else it steps that many seconds; None, it steps
     /// with the client, as before
     server: Option<f64>,
 }
@@ -196,11 +196,11 @@ pub struct Session {
     dirty: Rc<Cell<bool>>,
     /// The change that marked `dirty`: the instance and the property (none: it moved), for [`Session::built_because`]
     dirtied_by: Rc<Cell<Option<Change>>>,
-    /// Set by every change, as `dirty` was before the world's were left out: `RUR_SESSION_DIRTY_CHECK=1` builds every
+    /// Set by every change, as `dirty` was before the world's were left out: `R_INTERFACE_SESSION_DIRTY_CHECK=1` builds every
     /// frame it marks and reports a build that changed what the filter left clean
     dirty_all: Rc<Cell<bool>>,
     pub(crate) rule: DirtyRule,
-    /// `RUR_SESSION_DIRTY_CHECK=1`: frames the filter left clean whose build changed the export
+    /// `R_INTERFACE_SESSION_DIRTY_CHECK=1`: frames the filter left clean whose build changed the export
     pub dirty_mismatches: u64,
     /// The process's private bytes for the replies' `timings.processBytes`, measured at most every
     /// [`ProcessBytes::EVERY`] (a system call a frame otherwise)
@@ -246,7 +246,7 @@ impl Session {
     /// added, moved, enabled or reordered, a service's property, a StyleSheet's rule), or one the retained cache
     /// marked in the roots the export draws and not only inside a hidden GuiObject (a ViewportFrame whose camera moved is
     /// marked there too: [`super::export::retained::Retained::shown_changes`]). Every change counts under
-    /// `RUR_SESSION_DIRTY_ALL=1`.
+    /// `R_INTERFACE_SESSION_DIRTY_ALL=1`.
     fn screen_changed(&self) -> bool {
         if self.dirty.get() {
             return true;
@@ -259,7 +259,7 @@ impl Session {
         !self.cache.shown_changes(&self.engine, &super::export::drawn_roots(&self.engine, &self.story.roots), 1).is_empty()
     }
 
-    /// Why a frame's screen GUI is built ([`Session::screen_changed`]), for the line `RUR_SESSION_BUILT_WHY=1` prints
+    /// Why a frame's screen GUI is built ([`Session::screen_changed`]), for the line `R_INTERFACE_SESSION_BUILT_WHY=1` prints
     fn built_because(&self, (changed, checking): (bool, bool)) -> String {
         let name = |id: super::InstanceId| {
             let state = self.engine.state.borrow();
@@ -285,7 +285,7 @@ impl Session {
             return format!("a change of {}", names.join(", "));
         }
         if checking {
-            return "RUR_SESSION_DIRTY_CHECK".into();
+            return "R_INTERFACE_SESSION_DIRTY_CHECK".into();
         }
         "Roblox's own GUI moves".into()
     }
@@ -415,7 +415,7 @@ impl Session {
     }
 
     /// The dirty filter's reading for a reply: whether the screen changed, and whether a frame it leaves clean is built
-    /// anyway to check it (`RUR_SESSION_DIRTY_CHECK=1`).
+    /// anyway to check it (`R_INTERFACE_SESSION_DIRTY_CHECK=1`).
     fn dirty_reading(&self) -> (bool, bool) {
         let changed = self.screen_changed();
         (changed, self.rule == DirtyRule::Check && !changed && self.dirty_all.get())
@@ -492,7 +492,7 @@ impl Session {
             self.dirty_mismatches += 1;
             let frame = self.engine.state.borrow().sched.frame;
             eprintln!(
-                "rur: RUR_SESSION_DIRTY_CHECK: frame {frame}, left clean by the filter, changed the export ({} nodes, {} removed{}{}{})",
+                "rur: R_INTERFACE_SESSION_DIRTY_CHECK: frame {frame}, left clean by the filter, changed the export ({} nodes, {} removed{}{}{})",
                 update.nodes.len(),
                 update.removed.len(),
                 if update.layers.is_some() { ", layers" } else { "" },
@@ -672,7 +672,7 @@ impl Session {
 
     /// [`Session::frame_with`] for an in-process caller that reads the reply as fields (`rur play`'s window): the same
     /// frame as a `frame` command without `inspect` or `output` ([`Session::handle`]), its JSON reply built only when
-    /// the frame is not clean (or under `RUR_MEMTRACE`, whose replies carry more). `server`: the command's `server`, the
+    /// the frame is not clean (or under `R_INTERFACE_MEMTRACE`, whose replies carry more). `server`: the command's `server`, the
     /// loopback server's step. Errors as the error reply's message.
     pub fn frame_typed(&mut self, lua: &Lua, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<TypedFrame, String> {
         let _frame_scope = crate::microprofile::scope_detail("Engine frame", events.len() as u64);
@@ -1462,24 +1462,24 @@ pub enum DirtyRule {
     /// A change outside the 3D world, the LayerCollectors' contents, Lighting and what lies outside the DataModel, or one
     /// the retained cache marks in the roots the export draws, not only inside a hidden GuiObject
     World,
-    /// `RUR_SESSION_DIRTY_ALL=1`: every change, as before the world's changes were left out
+    /// `R_INTERFACE_SESSION_DIRTY_ALL=1`: every change, as before the world's changes were left out
     All,
-    /// `RUR_SESSION_DIRTY_CHECK=1`: as `World`, and a frame only `All` marks is built too and reported when it changed
+    /// `R_INTERFACE_SESSION_DIRTY_CHECK=1`: as `World`, and a frame only `All` marks is built too and reported when it changed
     /// the export ([`Session::dirty_mismatches`])
     Check,
 }
 
-/// Whether a built frame's reply prints why the screen GUI was built (`RUR_SESSION_BUILT_WHY=1`)
+/// Whether a built frame's reply prints why the screen GUI was built (`R_INTERFACE_SESSION_BUILT_WHY=1`)
 fn explaining() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_SESSION_BUILT_WHY").is_ok_and(|value| value == "1"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_SESSION_BUILT_WHY").is_ok_and(|value| value == "1"))
 }
 
 impl DirtyRule {
     fn from_env() -> DirtyRule {
-        if super::env::var("RUR_SESSION_DIRTY_ALL").as_deref() == Some("1") {
+        if super::env::var("R_INTERFACE_SESSION_DIRTY_ALL").as_deref() == Some("1") {
             DirtyRule::All
-        } else if super::env::var("RUR_SESSION_DIRTY_CHECK").as_deref() == Some("1") {
+        } else if super::env::var("R_INTERFACE_SESSION_DIRTY_CHECK").as_deref() == Some("1") {
             DirtyRule::Check
         } else {
             DirtyRule::World
@@ -1585,8 +1585,8 @@ impl WorldWatch {
 }
 
 /// The process's private bytes as a reply reports them: measured again once [`ProcessBytes::EVERY`] passed since the last
-/// measurement (every time under `RUR_MEMTRACE`, whose reports read them beside the live counts, and under
-/// `RUR_PROCESS_BYTES_EVERY_FRAME=1`, as every reply did before).
+/// measurement (every time under `R_INTERFACE_MEMTRACE`, whose reports read them beside the live counts, and under
+/// `R_INTERFACE_PROCESS_BYTES_EVERY_FRAME=1`, as every reply did before).
 #[derive(Default)]
 struct ProcessBytes(std::cell::Cell<Option<(Instant, Option<u64>)>>);
 
@@ -1595,7 +1595,7 @@ impl ProcessBytes {
 
     fn every_reply() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var("RUR_PROCESS_BYTES_EVERY_FRAME").is_ok_and(|value| value == "1"))
+        *ON.get_or_init(|| std::env::var("R_INTERFACE_PROCESS_BYTES_EVERY_FRAME").is_ok_and(|value| value == "1"))
     }
 
     fn get(&self) -> Option<u64> {

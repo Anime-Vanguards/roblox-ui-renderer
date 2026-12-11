@@ -43,10 +43,10 @@
 //! from this account's token ([`token`]), all told from the request's head before any of its body is
 //! read; a refusal for want of the proof names the service's nonce, which the proof is made for, and
 //! nothing else. A render whose engine environment
-//! (as `env`) differs from the service's only in [`REQUEST_SCOPED_ENV`] (RUR_CLOCK, RUR_ORDER, RUR_PLAYER...)
+//! (as `env`) differs from the service's only in [`REQUEST_SCOPED_ENV`] (R_INTERFACE_CLOCK, R_INTERFACE_ORDER, R_INTERFACE_PLAYER...)
 //! runs with its own values in a VM of its own; one that differs in any other variable, or a sequence that
-//! differs at all, is refused with 409 and runs in a process of its own instead. The files RUR_CLOCK and
-//! RUR_ORDER name are read, never written. The service exits --idle seconds after its last render: other requests
+//! differs at all, is refused with 409 and runs in a process of its own instead. The files R_INTERFACE_CLOCK and
+//! R_INTERFACE_ORDER name are read, never written. The service exits --idle seconds after its last render: other requests
 //! (health checks, ror's keep-alive pings) do not keep it up.
 pub mod token;
 
@@ -173,41 +173,41 @@ impl Standby {
 /// Environment variables the engine reads: a render with other values than the service's own runs
 /// elsewhere, unless only [`REQUEST_SCOPED_ENV`] differ (cli/client.mjs sends them)
 pub const ENGINE_ENV: [&str; 21] = [
-    "RUR_CAMERA",
-    "RUR_CLOCK",
-    "RUR_ENGINE_DUMP",
-    "RUR_ENGINE_TIMINGS",
-    "RUR_EPOCH",
-    "RUR_FONT_ROOT",
-    "RUR_HINTED_MAX_SIZE",
-    "RUR_LAYOUT_STATS",
-    "RUR_LUAU_PROFILE",
-    "RUR_NATIVE_ASSET_MB",
-    "RUR_ORDER",
-    "RUR_PLACE_ID",
-    "RUR_PLAYER",
-    "RUR_PLAYER_DISPLAY",
-    "RUR_PLAYER_ID",
-    "RUR_PROFILE_CALLBACKS",
-    "RUR_REAL_CLOCK",
-    "RUR_ROBLOX_CONTENT",
-    "RUR_ROTATION_CLIPPING",
-    "RUR_TEXT_SUBPIXEL",
-    "RUR_VERBOSE",
+    "R_INTERFACE_CAMERA",
+    "R_INTERFACE_CLOCK",
+    "R_INTERFACE_ENGINE_DUMP",
+    "R_INTERFACE_ENGINE_TIMINGS",
+    "R_INTERFACE_EPOCH",
+    "R_INTERFACE_FONT_ROOT",
+    "R_INTERFACE_HINTED_MAX_SIZE",
+    "R_INTERFACE_LAYOUT_STATS",
+    "R_INTERFACE_LUAU_PROFILE",
+    "R_INTERFACE_ASSET_MB",
+    "R_INTERFACE_ORDER",
+    "R_INTERFACE_PLACE_ID",
+    "R_INTERFACE_PLAYER",
+    "R_INTERFACE_PLAYER_DISPLAY",
+    "R_INTERFACE_PLAYER_ID",
+    "R_INTERFACE_PROFILE_CALLBACKS",
+    "R_INTERFACE_REAL_CLOCK",
+    "R_INTERFACE_ROBLOX_CONTENT",
+    "R_INTERFACE_ROTATION_CLIPPING",
+    "R_INTERFACE_TEXT_SUBPIXEL",
+    "R_INTERFACE_VERBOSE",
 ];
 
 /// Engine environment variables that only affect a single engine run (not the service's shared glyph
 /// or asset caches) and that `engine::env` can apply per-thread when unset in the service's process.
 /// None names a file that is written (tests/support/path_contract.rs lists them).
 const REQUEST_SCOPED_ENV: [&str; 8] = [
-    "RUR_CLOCK",
-    "RUR_LAYOUT_STATS",
-    "RUR_ORDER",
-    "RUR_PLAYER",
-    "RUR_PLAYER_DISPLAY",
-    "RUR_PLAYER_ID",
-    "RUR_ROTATION_CLIPPING",
-    "RUR_VERBOSE",
+    "R_INTERFACE_CLOCK",
+    "R_INTERFACE_LAYOUT_STATS",
+    "R_INTERFACE_ORDER",
+    "R_INTERFACE_PLAYER",
+    "R_INTERFACE_PLAYER_DISPLAY",
+    "R_INTERFACE_PLAYER_ID",
+    "R_INTERFACE_ROTATION_CLIPPING",
+    "R_INTERFACE_VERBOSE",
 ];
 
 /// Standby VMs kept (one per startup configuration, least recently used out): each holds an engine with
@@ -1310,7 +1310,7 @@ mod tests {
     }
 
     /// Static `--model` renders with `pixels: "rgba"` and `files: false` return byte-identical RGBA
-    /// pixels without writing anything into `out`, and request-scoped `RUR_PLAYER_DISPLAY` runs
+    /// pixels without writing anything into `out`, and request-scoped `R_INTERFACE_PLAYER_DISPLAY` runs
     /// cleanly without returning 409 or poisoning subsequent default-env renders.
     #[test]
     fn static_model_no_files_and_scoped_env_work_without_poisoning() {
@@ -1380,11 +1380,11 @@ mod tests {
         let log = std::fs::read_to_string(dir.join("state/serve.log")).unwrap();
         assert!(log.contains("(static model,"), "expected static model fast path in serve.log: {log}");
 
-        // Request-scoped RUR_PLAYER_DISPLAY must run without 409 (when unset in the service's env)
+        // Request-scoped R_INTERFACE_PLAYER_DISPLAY must run without 409 (when unset in the service's env)
         // and leave subsequent default-env requests working.
-        if !service.env.contains_key("RUR_PLAYER_DISPLAY") {
+        if !service.env.contains_key("R_INTERFACE_PLAYER_DISPLAY") {
             let mut scoped_env = service.env.clone();
-            scoped_env.insert("RUR_PLAYER_DISPLAY".into(), "ScopedDisplayName".into());
+            scoped_env.insert("R_INTERFACE_PLAYER_DISPLAY".into(), "ScopedDisplayName".into());
             let fixture = dir.join("player.luau");
             std::fs::write(
                 &fixture,
@@ -1397,17 +1397,17 @@ mod tests {
                     "out": dir.join("scoped"), "png": false, "offline": true, "env": scoped_env,
                 }))
                 .unwrap()
-                .expect("RUR_PLAYER_DISPLAY must be accepted as request-scoped without 409");
+                .expect("R_INTERFACE_PLAYER_DISPLAY must be accepted as request-scoped without 409");
             assert_eq!(scoped_res.0["status"], "ok");
             let scene_text = std::fs::read_to_string(dir.join("scoped/scene.json")).unwrap();
             assert!(scene_text.contains("ScopedDisplayName"), "expected scoped display name in scene");
-            // Non-scoped env variable (RUR_EPOCH) must still be refused with 409.
+            // Non-scoped env variable (R_INTERFACE_EPOCH) must still be refused with 409.
             let mut bad_env = service.env.clone();
-            bad_env.insert("RUR_EPOCH".into(), "999999".into());
+            bad_env.insert("R_INTERFACE_EPOCH".into(), "999999".into());
             let refused = service
                 .render(&json!({ "argv": argv, "out": dir.join("refused"), "png": false, "offline": true, "env": bad_env }))
                 .unwrap();
-            assert!(refused.is_err(), "non-scoped RUR_EPOCH must still return 409 env mismatch");
+            assert!(refused.is_err(), "non-scoped R_INTERFACE_EPOCH must still return 409 env mismatch");
         }
 
         let _ = std::fs::remove_dir_all(&dir);

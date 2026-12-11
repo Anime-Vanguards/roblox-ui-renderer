@@ -142,9 +142,9 @@ try {
 
 	// The engine mounts each file at the name above (and the unmounted ones nowhere): a story outside the project, run
 	// as a fixture, prints every script in the DataModel
-	const engine = process.env.RUR_NATIVE_ENGINE || await ensureEngine();
-	const env = { ...process.env, RUR_NATIVE_ENGINE: engine, RUR_STATE_DIR: at("state"), RUR_NO_SERVICE: "1" };
-	for (const key of ["RUR_PROJECT", "RUR_COMPARE_CAPTURE", "RUR_TEXT_SUBPIXEL", "RUR_STUDIO_CAPTURE", "RUR_STUDIO", "RUR_SIM_FLAGS"]) delete env[key];
+	const engine = process.env.R_INTERFACE_BIN || await ensureEngine();
+	const env = { ...process.env, R_INTERFACE_BIN: engine, R_INTERFACE_STATE_DIR: at("state"), R_INTERFACE_NO_SERVICE: "1" };
+	for (const key of ["R_INTERFACE_PROJECT", "R_INTERFACE_COMPARE_CAPTURE", "R_INTERFACE_TEXT_SUBPIXEL", "R_INTERFACE_STUDIO_CAPTURE", "R_INTERFACE_STUDIO", "R_INTERFACE_SIM_FLAGS"]) delete env[key];
 	// (run from the project's folder, as the story's path relative to it is what Studio used to be asked for)
 	const cli = (args, extraEnv = {}) => new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, [path.join(root, "cli", "r-interface.mjs"), ...args], { cwd: dir, windowsHide: true, env: { ...env, ...extraEnv } });
@@ -236,7 +236,7 @@ return function() end
 	const port = String(server.address().port);
 	const backend = [];
 	const studioEnv = {
-		RUR_STUDIO_MCP_PORT: port, RUR_STUDIO_LOCK: at("studio.lock"), RUR_STUDIO_CAPTURE: "engine",
+		R_INTERFACE_STUDIO_MCP_PORT: port, R_INTERFACE_STUDIO_LOCK: at("studio.lock"), R_INTERFACE_STUDIO_CAPTURE: "engine",
 	};
 	const compare = (out, ...args) => cli(["compare", ...args, ...backend, "--studio", "FakeStudio", "--viewport", "200x100", "--time", "0", "--no-calibrate", "--no-clock", "--no-snapshots", "--offline", "--json", "--out", at(`out/${out}`)], studioEnv);
 

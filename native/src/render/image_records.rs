@@ -813,8 +813,8 @@ mod tests {
                 .iter()
                 .map(|v| v.map(f32::to_bits))
                 .collect();
-            // RUR_RECORD_GOLDEN_FIELDS, as for the turned records below
-            if let Some(out) = std::env::var_os("RUR_RECORD_GOLDEN_FIELDS") {
+            // R_INTERFACE_RECORD_GOLDEN_FIELDS, as for the turned records below
+            if let Some(out) = std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS") {
                 use std::io::Write;
                 let mut file =
                     std::fs::OpenOptions::new().create(true).append(true).open(out).expect("the list");
@@ -900,7 +900,7 @@ mod tests {
         let hardware = gpu.adapter_info().is_some_and(|info| {
             matches!(info.device_type, wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu)
         });
-        if !hardware && std::env::var_os("RUR_RECORD_GOLDEN_FIELDS").is_none() {
+        if !hardware && std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS").is_none() {
             eprintln!("skipped: the snapped-image pixel hashes need a hardware GPU (they record its rasterizer's ties)");
             return Ok(());
         }
@@ -913,7 +913,7 @@ mod tests {
             // Eleven Pixelated cases have a pixel centre on a texel boundary, where the rasterizer picks the
             // texel: their hashes are this GPU's (notes/gpu.md, "The one hardware-sampled path")
             let pixels = hash(&gpu.readback_rgba()?);
-            if let Some(out) = std::env::var_os("RUR_RECORD_GOLDEN_FIELDS") {
+            if let Some(out) = std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS") {
                 use std::io::Write;
                 let mut file =
                     std::fs::OpenOptions::new().create(true).append(true).open(out).expect("the list");
@@ -1234,9 +1234,9 @@ mod tests {
                 .iter()
                 .map(|v| v.map(f32::to_bits))
                 .collect();
-            // RUR_RECORD_GOLDEN_FIELDS=<file> lists the records as they are now (case, then its texels' bits)
+            // R_INTERFACE_RECORD_GOLDEN_FIELDS=<file> lists the records as they are now (case, then its texels' bits)
             // instead of comparing: for re-recording them after the record's layout or its mip level changed
-            if let Some(out) = std::env::var_os("RUR_RECORD_GOLDEN_FIELDS") {
+            if let Some(out) = std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS") {
                 use std::io::Write;
                 let mut file =
                     std::fs::OpenOptions::new().create(true).append(true).open(out).expect("the list");

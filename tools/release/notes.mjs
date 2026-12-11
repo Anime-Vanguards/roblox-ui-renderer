@@ -53,7 +53,7 @@ Check the asset's SHA-256 against SHA256SUMS, then run:
 gh attestation verify <zip> -R Anime-Vanguards/roblox-ui-renderer
 
 To check how the executable behaves, prepare FreeType in a checkout of this tag, set
-RUR_TEST_STANDALONE_BINARY to the absolute path of the extracted executable, and run this from native/:
+R_INTERFACE_TEST_STANDALONE_BINARY to the absolute path of the extracted executable, and run this from native/:
 
 cargo test --release --locked --test standalone -- --ignored
 

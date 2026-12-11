@@ -8,9 +8,9 @@
 // runs under a temporary ScreenGui in CoreGui (destroyed afterwards) while holding the Studio lock;
 // offline it runs as a fixture (`--time` virtual seconds). Results go to
 // out/probe/<name>/studio[-k].json and ours.json; the per-probe analysis scripts
-// (tools/analysis/anim_*.py) compare them. --project mounts the project offline (RUR_PROJECT's default
+// (tools/analysis/anim_*.py) compare them. --project mounts the project offline (R_INTERFACE_PROJECT's default
 // place, cli/places.mjs) so a probe can require its modules (springs); --clock replays a recorded Studio
-// frame clock offline (RUR_CLOCK, see tools/analysis/anim_clock.py).
+// frame clock offline (R_INTERFACE_CLOCK, see tools/analysis/anim_clock.py).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -90,7 +90,7 @@ export async function runStudio(source, { studio = DEFAULT_STUDIO, owner = "anim
 	return JSON.parse(text);
 }
 
-const PROJECT = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, "examples", "project"));
+const PROJECT = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 
 export function runOffline(source, outDir, time, { project = false, clock = null } = {}) {
 	fs.mkdirSync(outDir, { recursive: true });
@@ -100,8 +100,8 @@ export function runOffline(source, outDir, time, { project = false, clock = null
 	const roots = project ? placeRoots(PROJECT).join(";") : path.join(ROOT, "tools", "tests", "oracle-root");
 	const args = [...engineBaseArgs(), "--no-snapshots", "--roots", roots, "--out", scenePath, "--fixture", fixture, "--viewport", "400x300", "--scale", "1.5", "--time", String(time)];
 	const env = { ...process.env };
-	if (clock) env.RUR_CLOCK = path.resolve(clock);
-	else delete env.RUR_CLOCK;
+	if (clock) env.R_INTERFACE_CLOCK = path.resolve(clock);
+	else delete env.R_INTERFACE_CLOCK;
 	const result = spawnSync(findEngine() || (() => { throw new Error("no engine build (node tools/native-app/build.mjs)"); })(), args, { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, env });
 	if (result.status !== 0 || !fs.existsSync(scenePath)) {
 		throw new Error(`offline probe failed: ${(result.stdout || "").slice(-3000)} ${(result.stderr || "").slice(-3000)}`);

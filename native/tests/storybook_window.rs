@@ -1,5 +1,5 @@
 //! The desktop storybook's window as a program that starts it sees it, run off the screen through the app's test captures
-//! (src/app/capture.rs: `RUR_TEST_WINDOW`, `RUR_TEST_UI`): the host channel's lines (`--host`), app mode's window with
+//! (src/app/capture.rs: `R_INTERFACE_TEST_WINDOW`, `R_INTERFACE_TEST_UI`): the host channel's lines (`--host`), app mode's window with
 //! nothing but the story (`--app`), and, beside them, the stdio session's replies, which stay as they were for a client
 //! that doesn't ask for output.
 //!
@@ -141,9 +141,9 @@ fn storybook(dir: &Path, story: &Path, args: &[&str], script: &Value, window: &s
         .arg(dir.join("out"))
         .args(["--offline", "--no-snapshots"])
         .args(args)
-        .env("RUR_TEST_UI", &script_file)
-        .env("RUR_TEST_WINDOW", window)
-        .env("RUR_NO_ACTIVATE", "1");
+        .env("R_INTERFACE_TEST_UI", &script_file)
+        .env("R_INTERFACE_TEST_WINDOW", window)
+        .env("R_INTERFACE_NO_ACTIVATE", "1");
     Running::spawn(command, dir)
 }
 

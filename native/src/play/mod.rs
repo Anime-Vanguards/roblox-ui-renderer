@@ -17,7 +17,7 @@
 //!
 //! The world and the GUI are drawn on threads of their own, beside each other. A window's frame draws the frame stepped
 //! last while the engine steps the next one ([`Play::step_drawing`]), so it shows the engine's frame before the one just
-//! stepped, and takes the longest of the three rather than their sum (`RUR_PLAY_PIPELINE=0`: steps, then draws).
+//! stepped, and takes the longest of the three rather than their sum (`R_INTERFACE_PLAY_PIPELINE=0`: steps, then draws).
 //!
 //! [`Play`] is the library's way in: open a place, give it input, step it, draw it.
 
@@ -96,7 +96,7 @@ pub struct Options {
     pub boot_ready: Option<PathBuf>,
     /// `--boot-max-frames <n>`: upper frame cap for `--boot-ready` fast-boot (default 300)
     pub boot_max_frames: u64,
-    /// `--boot-pack <file.rurboot>`: single-file memory-mapped project boot pack (`RUR_BOOT_PACK=0` disables)
+    /// `--boot-pack <file.rurboot>`: single-file memory-mapped project boot pack (`R_INTERFACE_BOOT_PACK=0` disables)
     pub boot_pack: Option<PathBuf>,
     /// `--cook-boot-pack <file.rurboot>`: cook a single-file `.rurboot` pack for this place and exit
     pub cook_boot_pack: Option<PathBuf>,
@@ -402,7 +402,7 @@ pub struct Play {
     reported: usize,
     /// A recording asked for (`record start`): its first frame's moment
     recording: Option<f64>,
-    /// `RUR_LUAU_PROFILE`: the client's Luau stacks sampled, written when the run ends
+    /// `R_INTERFACE_LUAU_PROFILE`: the client's Luau stacks sampled, written when the run ends
     _profile: Option<crate::luau_profile::ProfileGuard>,
     /// Why the engine steps no more (its scripts ran away), with the frames that overran in a row so far and where the
     /// output was looked at last
@@ -534,9 +534,9 @@ struct GuiDraw {
 
 /// A text whose glyphs are missing with none on the way draws nothing for the frame, and its glyphs are asked for
 /// again, instead of failing the GUI's frame (the window then shows its last frame, GUI and world, for as long as the
-/// text is on screen). `RUR_PLAY_TEXT_SKIP=0`: such a text fails the frame, as before.
+/// text is on screen). `R_INTERFACE_PLAY_TEXT_SKIP=0`: such a text fails the frame, as before.
 fn text_skip_enabled() -> bool {
-    std::env::var("RUR_PLAY_TEXT_SKIP").map_or(true, |value| value != "0")
+    std::env::var("R_INTERFACE_PLAY_TEXT_SKIP").map_or(true, |value| value != "0")
 }
 
 /// The longest a GUI frame waits for glyphs still on the glyph worker ([`frame_glyphs`]): a last resort, 2 ms at most, as a
@@ -547,7 +547,7 @@ const GLYPH_WAIT: Duration = Duration::from_millis(2);
 /// (assets.rs `AssetStore::rasterize_now`), as a client rasterizes a text's glyphs before it draws it; a batch on the glyph
 /// worker is waited for up to [`GLYPH_WAIT`]. A text drew nothing while its glyphs were on the way, so a label whose TextSize
 /// a hover tween changes every frame, needing new glyph sizes each frame, was blank all through the tween.
-/// `RUR_PLAY_GLYPH_WAIT=0`: no wait.
+/// `R_INTERFACE_PLAY_GLYPH_WAIT=0`: no wait.
 fn frame_glyphs(assets: &mut AssetStore, wait: bool) {
     if wait {
         let _scope = crate::microprofile::scope("glyph wait");
@@ -557,12 +557,12 @@ fn frame_glyphs(assets: &mut AssetStore, wait: bool) {
 
 fn glyph_wait_enabled() -> bool {
     static WAIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WAIT.get_or_init(|| std::env::var("RUR_PLAY_GLYPH_WAIT").map_or(true, |value| value != "0"))
+    *WAIT.get_or_init(|| std::env::var("R_INTERFACE_PLAY_GLYPH_WAIT").map_or(true, |value| value != "0"))
 }
 
 fn resize_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_PLAY_RESIZE").map_or(true, |value| value != "0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_RESIZE").map_or(true, |value| value != "0"))
 }
 
 impl GuiDraw {
@@ -595,10 +595,10 @@ impl GuiDraw {
 
     /// The frame last drawn when `presented` has nothing to draw anew (the preparer's packet would be `unchanged`, and
     /// the renderer would answer it with the frame it holds): the frame needs no draw on the GUI's thread. Never under
-    /// `RUR_PLAY_GUI_REUSE=0`.
+    /// `R_INTERFACE_PLAY_GUI_REUSE=0`.
     fn unchanged(&self, presented: &SceneStore) -> Option<crate::render::gpu::RenderedFrame> {
         static REUSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*REUSE.get_or_init(|| std::env::var("RUR_PLAY_GUI_REUSE").map_or(true, |value| value != "0")) {
+        if !*REUSE.get_or_init(|| std::env::var("R_INTERFACE_PLAY_GUI_REUSE").map_or(true, |value| value != "0")) {
             return None;
         }
         let (view, width, height, generation) = self.last.as_ref()?;
@@ -659,54 +659,54 @@ fn joined<T>(result: &std::sync::mpsc::Receiver<std::thread::Result<T>>) -> T {
     }
 }
 
-/// Monotonic boot phase logs (`RUR_BOOT_TIMINGS=1`), zero overhead when unset.
+/// Monotonic boot phase logs (`R_INTERFACE_BOOT_TIMINGS=1`), zero overhead when unset.
 pub(crate) fn boot_timings_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_BOOT_TIMINGS").as_deref() == Ok("1"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_BOOT_TIMINGS").as_deref() == Ok("1"))
 }
 
-/// Overlaps `Gpu::new` + `Renderer::new` + `GpuRenderer::new` with `Host::start_with` (`RUR_PARALLEL_BOOT=0` disables).
+/// Overlaps `Gpu::new` + `Renderer::new` + `GpuRenderer::new` with `Host::start_with` (`R_INTERFACE_PARALLEL_BOOT=0` disables).
 fn parallel_boot_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_PARALLEL_BOOT").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_PARALLEL_BOOT").as_deref() != Ok("0"))
 }
 
-/// Avoids blocking Frame 1 waiting for async asset downloads (`RUR_BOOT_NONBLOCKING_ASSETS=0` settles synchronously).
+/// Avoids blocking Frame 1 waiting for async asset downloads (`R_INTERFACE_BOOT_NONBLOCKING_ASSETS=0` settles synchronously).
 fn boot_nonblocking_assets_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_BOOT_NONBLOCKING_ASSETS").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_BOOT_NONBLOCKING_ASSETS").as_deref() != Ok("0"))
 }
 
-/// Enables `KIND_SOURCE_STAT` stamp-only module loads and cross-side bytecode sharing in `rur play` (`RUR_PLAY_STAT_CACHE=0` disables).
+/// Enables `KIND_SOURCE_STAT` stamp-only module loads and cross-side bytecode sharing in `rur play` (`R_INTERFACE_PLAY_STAT_CACHE=0` disables).
 fn play_stat_cache_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_PLAY_STAT_CACHE").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_STAT_CACHE").as_deref() != Ok("0"))
 }
 
-/// Overlaps boot module reads and compiles across worker threads in `rur play` (`RUR_PLAY_PREFETCH=0` disables).
+/// Overlaps boot module reads and compiles across worker threads in `rur play` (`R_INTERFACE_PLAY_PREFETCH=0` disables).
 fn play_prefetch_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_PLAY_PREFETCH").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_PREFETCH").as_deref() != Ok("0"))
 }
 
-/// Steps `--boot-frames` / `--boot-ready` silently without drawing intermediate frames (`RUR_FAST_BOOT=0` disables).
+/// Steps `--boot-frames` / `--boot-ready` silently without drawing intermediate frames (`R_INTERFACE_FAST_BOOT=0` disables).
 fn fast_boot_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_FAST_BOOT").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_FAST_BOOT").as_deref() != Ok("0"))
 }
 
 /// Pre-warms `r_object::Renderer` (meshes, materials, textures, residency, Vulkan pipelines) from Frame 0 on
-/// `world_thread` in parallel with `fast_boot` (`RUR_WARM_GPU_DURING_BOOT=0` disables).
+/// `world_thread` in parallel with `fast_boot` (`R_INTERFACE_WARM_GPU_DURING_BOOT=0` disables).
 fn warm_gpu_during_boot_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_WARM_GPU_DURING_BOOT").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_WARM_GPU_DURING_BOOT").as_deref() != Ok("0"))
 }
 
 /// Reuses Frame-0 warmup `ClipKept` (LightGrid, geometry buffers, residency) directly in `WorldDraw`
-/// instead of rebuilding from scratch on Frame `N_boot` (`RUR_WARM_GPU_REUSE_KEPT=0` disables).
+/// instead of rebuilding from scratch on Frame `N_boot` (`R_INTERFACE_WARM_GPU_REUSE_KEPT=0` disables).
 fn warm_gpu_reuse_kept_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_WARM_GPU_REUSE_KEPT").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_WARM_GPU_REUSE_KEPT").as_deref() != Ok("0"))
 }
 
 static PLAY_FROZEN_REFS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1261,13 +1261,13 @@ fn watch_runaway_state(engine: &Rc<Engine>, overruns: &mut (u32, usize), halted:
     }
 }
 
-/// Logs elapsed ms from `RUR_LAUNCH_QPC` (set by `r-interface-launch`) to `main()` entry when `RUR_BOOT_TIMINGS=1`.
+/// Logs elapsed ms from `R_INTERFACE_LAUNCH_QPC` (set by `r-interface-launch`) to `main()` entry when `R_INTERFACE_BOOT_TIMINGS=1`.
 #[cfg(windows)]
 pub fn log_launch_to_main() {
     if !boot_timings_enabled() {
         return;
     }
-    let Ok(raw) = std::env::var("RUR_LAUNCH_QPC") else { return };
+    let Ok(raw) = std::env::var("R_INTERFACE_LAUNCH_QPC") else { return };
     let Ok(launch_qpc) = raw.trim().parse::<i64>() else { return };
     unsafe extern "system" {
         fn QueryPerformanceCounter(counter: *mut i64) -> i32;
@@ -1290,7 +1290,7 @@ pub fn log_launch_to_main() {}
 /// Configures `ror`'s state directory beside `repo`'s cache before `Gpu::new()` so Vulkan's
 /// `gpu.json` and `pipelines/` lookup see the right directory from the start.
 fn configure_r_object_state_dir(repo: &Path) {
-    if std::env::var_os("ROR_STATE_DIR").is_none() {
+    if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
         r_object::output::set_state_dir(engine::state_dir(repo).join("ror"));
     }
 }
@@ -1351,7 +1351,7 @@ fn activate_boot_pack(options: &Options, boot_t: bool) -> Option<engine::boot_pa
 
 impl Play {
     /// Opens `options`' place, creating the GPU device in parallel with engine boot unless
-    /// `RUR_PARALLEL_BOOT=0`.
+    /// `R_INTERFACE_PARALLEL_BOOT=0`.
     pub fn open_parallel(options: &Options) -> Result<Play> {
         Self::open_inner(options, GpuBoot::Create)
     }
@@ -1823,7 +1823,7 @@ impl Play {
     /// replayed with the frame's input: the engine takes the size in that frame, engine/session.rs, and the world and the GUI are
     /// drawn at it). A client's window resized lays its GUI out again and fills the window at its new shape; before, the frame
     /// kept its first size and the window showed it letterboxed. Nothing when the size is the one asked for last.
-    /// `RUR_PLAY_RESIZE=0`: the frame keeps its size, letterboxed, as before.
+    /// `R_INTERFACE_PLAY_RESIZE=0`: the frame keeps its size, letterboxed, as before.
     pub fn resize(&mut self, size: [f64; 2]) {
         if !resize_enabled() || size[0] < 1.0 || size[1] < 1.0 || size == self.asked_size.unwrap_or(self.viewport) {
             return;
@@ -2152,7 +2152,7 @@ impl Play {
             return (Err(halted), self.draw());
         }
         // (the reply taken in beside the draws: neither reads the GUI's scene or scrolling, the GUI's thread draws the copy
-        // presented before; after them under RUR_PLAY_JSON_REPLY=1)
+        // presented before; after them under R_INTERFACE_PLAY_JSON_REPLY=1)
         let beside = reply_beside();
         // (the GUI's scrolling given in is as the drawn frame's projection left it, as in a frame stepped after its draw)
         let (stepped, gui) = self.draw_beside(|play| {
@@ -2406,14 +2406,14 @@ impl Play {
     }
 }
 
-/// Whether `ROR_PROFILE` logging is active, cached once to avoid per-frame env lookups.
+/// Whether `R_OBJECT_PROFILE` logging is active, cached once to avoid per-frame env lookups.
 fn profile_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("ROR_PROFILE").is_some())
+    *ENABLED.get_or_init(|| std::env::var_os("R_OBJECT_PROFILE").is_some())
 }
 
 /// Whether both sides of the typed delta bridge (`ree` and `ror`) are enabled.
-/// Kill switches: `REE_TYPED_DELTA=0` or `ROR_LIVE_TYPED_DELTA=0` fall back to serialized `.rbxm` + JSON takes.
+/// Kill switches: `R_ENGINE_TYPED_DELTA=0` or `R_OBJECT_LIVE_TYPED_DELTA=0` fall back to serialized `.rbxm` + JSON takes.
 fn typed_delta_active() -> bool {
     engine::record::typed_delta_enabled() && r_object::scene::typed_delta::enabled()
 }
@@ -2580,11 +2580,11 @@ fn json_seconds(seconds: f64) -> f64 {
 }
 
 /// Whether a pipelined frame's reply is read as fields ([`Play::step_typed`]) and taken in beside the draws
-/// ([`Play::step_drawing`]): unless `RUR_PLAY_JSON_REPLY=1`, which builds every frame's JSON reply and takes it in after
+/// ([`Play::step_drawing`]): unless `R_INTERFACE_PLAY_JSON_REPLY=1`, which builds every frame's JSON reply and takes it in after
 /// the draws, as before.
 fn reply_beside() -> bool {
     static BESIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *BESIDE.get_or_init(|| std::env::var("RUR_PLAY_JSON_REPLY").map_or(true, |value| value != "1"))
+    *BESIDE.get_or_init(|| std::env::var("R_INTERFACE_PLAY_JSON_REPLY").map_or(true, |value| value != "1"))
 }
 
 /// The GUI's scene as a frame shows it: its images and glyphs asked for (waited for when `settle`; with `current_viewports`,

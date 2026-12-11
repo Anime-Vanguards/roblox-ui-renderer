@@ -11,12 +11,12 @@
 //! The protocol is the serial runner's with every line naming its job, since lines of different jobs
 //! now come in any order:
 //!
-//! - a job is a line on stdin, `{"id": n, "argv": [...], "env": {"RUR_…": value}, "inline"?, "commands"?,
+//! - a job is a line on stdin, `{"id": n, "argv": [...], "env": {"R_INTERFACE_…": value}, "inline"?, "commands"?,
 //!   "dedupScenes"?, "digest"?, "timeout"?: seconds}`; `id` is required to tell the answers apart;
 //! - an inline scene is `@@RUR-SCENE <id> <scene JSON>`, a session reply `@@RUR#<id> <reply JSON>`
 //!   (the serial runner's `@@RUR <reply JSON>`), the answer `@@RUR-BATCH {"id": n, "code": ...}`.
 //!
-//! A job's `RUR_*` variables are its own (env.rs): the ones this crate reads are held for the job's
+//! A job's `R_INTERFACE_*` variables are its own (env.rs): the ones this crate reads are held for the job's
 //! thread, and the ones only the process environment can give must be this process's. A job that
 //! names another value for one of those is not run: its answer is code [`CODE_ENVIRONMENT`] with
 //! `"environment": [names]`, and the caller sends it to a runner started with those variables
@@ -56,7 +56,7 @@ use serde_json::{Value as Json, json};
 
 use super::{cli, env};
 
-/// The answer code of a job whose `RUR_*` variables this process cannot give it (see the module comment)
+/// The answer code of a job whose `R_INTERFACE_*` variables this process cannot give it (see the module comment)
 pub const CODE_ENVIRONMENT: i32 = 3;
 /// The answer code of a job stopped at its time limit
 pub const CODE_TIMEOUT: i32 = 124;
@@ -69,7 +69,7 @@ const STACK: usize = 64 * 1024 * 1024;
 pub const SESSION_TAG: &str = "@@RUR#";
 
 /// `r-interface engine-batch --describe`: what this runner offers, for a caller that sorts its jobs
-/// before it starts one. `jobScoped` and `given` are the `RUR_*` names a threaded job may set freely;
+/// before it starts one. `jobScoped` and `given` are the `R_INTERFACE_*` names a threaded job may set freely;
 /// any other must be the runner's own (env.rs). `digest`: an inline scene job may ask for the golden
 /// check's digest of its scene instead of the scene (golden.rs); `keep`: and for the scene to be kept;
 /// `sessionDigest`: a session job may ask for the digests of its scenes (session.rs `SceneDigests`).
@@ -200,7 +200,7 @@ fn run_job(job: &Json, id: Option<u64>, watchdog: &Watchdog) -> Json {
         // or as it started (a job need not repeat the two), as in a serial batch, and its `--repo`, if
         // it names one, is the runner's
         if !crate::paths::batch_repo_matches(&argv) {
-            vec!["RUR_REPO".to_string()]
+            vec!["R_INTERFACE_REPO".to_string()]
         } else {
             let unmet = variables.unmet();
             match crate::paths::batch_startup_variables() {

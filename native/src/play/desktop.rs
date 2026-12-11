@@ -7,7 +7,7 @@
 //! shared cursor for an active window), never grabs or moves the cursor (a locked mouse's), and reads no gamepads. And
 //! as no display paces a present there, it paces its own frames at the monitor's rate, as vsync does on the monitors.
 //!
-//! `RUR_PLAY_OWN_DESKTOP=0`: the window behaves as on the monitors wherever it runs.
+//! `R_INTERFACE_PLAY_OWN_DESKTOP=0`: the window behaves as on the monitors wherever it runs.
 
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ impl OwnDesktop {
     /// The calling thread's desktop, when it is a desktop of its own (the module's docs). The desktop the PC's user works
     /// on (`Default`) never is, even when the input desktop can't be read (a locked PC's).
     pub fn of_this_thread() -> Option<Self> {
-        if std::env::var("RUR_PLAY_OWN_DESKTOP").as_deref() == Ok("0") {
+        if std::env::var("R_INTERFACE_PLAY_OWN_DESKTOP").as_deref() == Ok("0") {
             return None;
         }
         let (mine, shown) = imp::desktops()?;

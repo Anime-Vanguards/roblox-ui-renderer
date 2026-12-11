@@ -30,7 +30,7 @@ const option = (name, fallback) => {
 	const index = args.indexOf(name);
 	return index >= 0 ? args[index + 1] : fallback;
 };
-const project = process.env.RUR_PROJECT ? path.resolve(process.env.RUR_PROJECT) : path.join(ROOT, "examples", "project");
+const project = process.env.R_INTERFACE_PROJECT ? path.resolve(process.env.R_INTERFACE_PROJECT) : path.join(ROOT, "examples", "project");
 if (!option("--story")) {
 	console.error("usage: node tools/native-app/leaks.mjs --story <file.story.luau> [--control <Group.Name>] [--flips 10] [--frames 9] [--json]");
 	process.exit(64);

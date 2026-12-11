@@ -5,7 +5,7 @@
 //! (`rur play: frame times`, the session's `stats`) and the overlay. A window whose frames fail on and off looks like a
 //! world animating at a few frames a second; without these counts nothing in the log says so.
 //!
-//! `RUR_PLAY_LEFT_OUT=0`: none of it (a failed frame is printed once when the frames start failing, as before).
+//! `R_INTERFACE_PLAY_LEFT_OUT=0`: none of it (a failed frame is printed once when the frames start failing, as before).
 
 use std::{
     collections::BTreeMap,
@@ -74,9 +74,9 @@ impl Default for LeftOut {
     }
 }
 
-/// `RUR_PLAY_LEFT_OUT=0` turns the counts off.
+/// `R_INTERFACE_PLAY_LEFT_OUT=0` turns the counts off.
 pub fn enabled() -> bool {
-    std::env::var("RUR_PLAY_LEFT_OUT").map_or(true, |value| value != "0")
+    std::env::var("R_INTERFACE_PLAY_LEFT_OUT").map_or(true, |value| value != "0")
 }
 
 /// A skipped world GUI's reason that only says where the camera is, or what the place asked for: Roblox leaves those out
@@ -94,7 +94,7 @@ pub fn ordinary_gui_skip(reason: &str) -> bool {
         "zero canvas size",
         "the local character's own",
         "ScreenGui outside PlayerGui",
-        "ROR_NO_GUIS set",
+        "R_OBJECT_NO_GUIS set",
         "adornee not in world",
         "adornee has no CFrame",
         "no BasePart adornee",
@@ -132,7 +132,7 @@ impl LeftOut {
         Self { tallies: BTreeMap::new(), said: None, said_slow: None, every: Duration::from_secs(5), every_slow: Duration::from_secs(60), on }
     }
 
-    /// Whether it counts anything (`RUR_PLAY_LEFT_OUT`).
+    /// Whether it counts anything (`R_INTERFACE_PLAY_LEFT_OUT`).
     pub fn on(&self) -> bool {
         self.on
     }
@@ -263,7 +263,7 @@ mod tests {
     }
 
     /// A frame whose GUI failed on a text whose glyph was stranded (as every such frame did before rur eedb11c, and does
-    /// under RUR_PLAY_TEXT_SKIP=0) is counted under that reason and said with its count: the window then showed its last
+    /// under R_INTERFACE_PLAY_TEXT_SKIP=0) is counted under that reason and said with its count: the window then showed its last
     /// frame, world included, and the log said only the glyph's key, never that its frames stood still.
     #[test]
     fn a_frame_failed_on_a_stranded_glyph_shows_in_the_counts() {

@@ -9,7 +9,7 @@
 //! patterns, the first from 0: exact, and mostly zeros. The place's opening (its mount and fast boot) keeps its own
 //! ([`super::profile::Segment::open_clocks`]).
 //!
-//! `RUR_PLAY_CLOCKS=0`: none kept. A replay that reads its clocks more or fewer times than the run in a frame names that
+//! `R_INTERFACE_PLAY_CLOCKS=0`: none kept. A replay that reads its clocks more or fewer times than the run in a frame names that
 //! frame ([`Play::clock_difference`]).
 
 use std::rc::Rc;
@@ -21,9 +21,9 @@ use super::Play;
 /// A frame's clock work, the client's then the server's, bit-delta encoded ([`encode`])
 pub type Sides = [Vec<i64>; 2];
 
-/// Whether a window keeps its clocks (`RUR_PLAY_CLOCKS=0`: no)
+/// Whether a window keeps its clocks (`R_INTERFACE_PLAY_CLOCKS=0`: no)
 pub fn enabled() -> bool {
-    std::env::var("RUR_PLAY_CLOCKS").as_deref() != Ok("0")
+    std::env::var("R_INTERFACE_PLAY_CLOCKS").as_deref() != Ok("0")
 }
 
 /// No reads on either side (a logged frame leaves its clocks out then)

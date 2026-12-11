@@ -17,7 +17,7 @@ import { compare } from "../../cli/compare.mjs";
 import { placeOf, placeRoots } from "../../cli/places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PROJECT = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, "examples", "project"));
+const PROJECT = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 
 function parseArgs(argv) {
 	const args = { _: [] };

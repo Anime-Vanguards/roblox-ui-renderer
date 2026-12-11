@@ -74,7 +74,7 @@ impl History {
 }
 
 /// The build that played the run: rur's version, the engine's and ror's commits (from the Cargo.lock it was built with),
-/// the executable, and `RUR_BUILD_COMMIT` when the launcher that started it names rur's commit.
+/// the executable, and `R_INTERFACE_BUILD_COMMIT` when the launcher that started it names rur's commit.
 pub fn build_info() -> Value {
     const LOCK: &str = include_str!("../../Cargo.lock");
     const MANIFEST: &str = include_str!("../../Cargo.toml");
@@ -93,7 +93,7 @@ pub fn build_info() -> Value {
     let modified = meta.as_ref().and_then(|meta| meta.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_secs());
     json!({
         "rur": env!("CARGO_PKG_VERSION"),
-        "rInterfaceCommit": std::env::var("RUR_BUILD_COMMIT").ok(),
+        "rInterfaceCommit": std::env::var("R_INTERFACE_BUILD_COMMIT").ok(),
         "engine": commit_of(&package_of("r-engine")),
         "ror": commit_of(&package_of("r-object")),
         "exe": exe.map(|exe| exe.to_string_lossy().into_owned()),

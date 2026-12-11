@@ -7,7 +7,7 @@
 //! that renders one story after another with its GPU device, fonts, glyphs, decoded images and draw caches kept: a
 //! story that runs away is killed with its worker and everything it started after `--timeout` seconds (90), and one
 //! that crashes its worker is recorded as a crash and, with `--retries` (1), run again at the end; the next story
-//! starts a new worker. `RUR_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `r-interface render` process
+//! starts a new worker. `R_INTERFACE_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `r-interface render` process
 //! of its own instead. A story's output directory is
 //! `<out>/stories/<story>/` (what `rur render` writes, summary.json included). `report.json` holds a record per story
 //! and the totals (failure causes grouped, unemulated members, missing images and fonts, Studio-only instances, the
@@ -868,7 +868,7 @@ pub fn sweep(context: &Context, args: &Args) -> Result<Json, Failure> {
 
     let git_ref = args.value("--git-ref").map(|reference| Mutex::new(crate::gitref::GitRef::new(&reference, &context.state)));
     // (a profile is one run's, of a process of its own)
-    let pooled = !std::env::var("RUR_SWEEP_ISOLATED").is_ok_and(|value| value == "1") && !args.present("--profile");
+    let pooled = !std::env::var("R_INTERFACE_SWEEP_ISOLATED").is_ok_and(|value| value == "1") && !args.present("--profile");
     let started = Instant::now();
     let run = |list: &[Entry], progress: bool| -> Vec<Json> {
         let next = AtomicUsize::new(0);

@@ -21,17 +21,17 @@ import { fileURLToPath } from "node:url";
 import { stateDir } from "./paths.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// The state dir (cli/paths.mjs: RUR_STATE_DIR, alias RUR_CACHE_DIR, default <renderer>/.cache)
+// The state dir (cli/paths.mjs: R_INTERFACE_STATE_DIR, alias R_INTERFACE_CACHE_DIR, default <renderer>/.cache)
 export const CACHE_DIR = stateDir();
 const ASSET_DIR = path.join(CACHE_DIR, "assets");
 
 // The environment without the asset cookie variables, the broker token, the Open Cloud API key and the switch
-// that reads Roblox Studio's account (ROR_STUDIO_COOKIE; any case), for child processes that never download
+// that reads Roblox Studio's account (R_OBJECT_STUDIO_COOKIE; any case), for child processes that never download
 // assets: cargo and its build scripts, git, rustc, PowerShell, browsers, the sim, the selftest's checks. The
 // render service and `r-interface assets` still inherit them, because they download.
 export function withoutCookie(env = process.env) {
 	const copy = { ...env };
-	for (const key of Object.keys(copy)) if (/^(?:ROBLOX_ASSET_DELIVERY_COOKIE|ROBLOSECURITY|ROBLOX_BROKER_TOKEN|ROBLOX_ASSET_DELIVERY_API_KEY|ROR_STUDIO_COOKIE)$/i.test(key)) delete copy[key];
+	for (const key of Object.keys(copy)) if (/^(?:ROBLOX_ASSET_DELIVERY_COOKIE|ROBLOSECURITY|ROBLOX_BROKER_TOKEN|ROBLOX_ASSET_DELIVERY_API_KEY|R_OBJECT_STUDIO_COOKIE)$/i.test(key)) delete copy[key];
 	return copy;
 }
 
@@ -181,7 +181,7 @@ function cachedFile(assetId) {
 export function studioContentRoots() {
 	const versions = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Roblox", "Versions");
 	const roots = [];
-	if (process.env.RUR_ROBLOX_CONTENT) roots.push(path.dirname(process.env.RUR_ROBLOX_CONTENT));
+	if (process.env.R_INTERFACE_ROBLOX_CONTENT) roots.push(path.dirname(process.env.R_INTERFACE_ROBLOX_CONTENT));
 	try {
 		const entries = fs.readdirSync(versions)
 			.map(name => path.join(versions, name))
@@ -335,10 +335,10 @@ export function cachedSource(assetId) {
 	}
 }
 
-// Whether refused images are read from Studio: a Studio MCP bridge is configured (RUR_STUDIO_MCP_URL, or the
-// TCP bridge's port) and RUR_STUDIO_IMAGES is not "0" (native/src/download.rs studio_images_enabled)
+// Whether refused images are read from Studio: a Studio MCP bridge is configured (R_INTERFACE_STUDIO_MCP_URL, or the
+// TCP bridge's port) and R_INTERFACE_STUDIO_IMAGES is not "0" (native/src/download.rs studio_images_enabled)
 export function studioImagesEnabled(env = process.env) {
-	return env.RUR_STUDIO_IMAGES !== "0" && Boolean(env.RUR_STUDIO_MCP_URL || Number(env.RUR_STUDIO_MCP_PORT));
+	return env.R_INTERFACE_STUDIO_IMAGES !== "0" && Boolean(env.R_INTERFACE_STUDIO_MCP_URL || Number(env.R_INTERFACE_STUDIO_MCP_PORT));
 }
 
 // Reads `ids` from an open Studio (cli/studio-images.mjs) and stores each image it gives in the cache:

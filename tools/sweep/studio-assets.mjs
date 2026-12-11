@@ -25,7 +25,7 @@ import os from "node:os";
 
 // Lune (rokit, rokit.toml) runs assemble-snapshot.luau: its @lune/roblox writes the .rbxm files
 function findLune() {
-	if (process.env.RUR_LUNE && fs.existsSync(process.env.RUR_LUNE)) return process.env.RUR_LUNE;
+	if (process.env.R_INTERFACE_LUNE && fs.existsSync(process.env.R_INTERFACE_LUNE)) return process.env.R_INTERFACE_LUNE;
 	const installed = path.join(os.homedir(), ".rokit", "tool-storage", "lune-org", "lune", "0.10.4", process.platform === "win32" ? "lune.exe" : "lune");
 	return fs.existsSync(installed) ? installed : "lune";
 }
@@ -50,7 +50,7 @@ if (args.place) {
 	process.stderr.write("studio-assets: --place: no place has an implicit snapshot; name the Studio (--studio) and the directory (--out)\n");
 	process.exit(2);
 }
-// The Studio is found by a part of its title (cli/studio.mjs: RUR_STUDIO, else the only one open); the
+// The Studio is found by a part of its title (cli/studio.mjs: R_INTERFACE_STUDIO, else the only one open); the
 // snapshot is named after it
 const studio = args.studio || DEFAULT_STUDIO;
 const outDir = path.resolve(args.out || path.join(stateDir(), "snapshots", studio || "default"));

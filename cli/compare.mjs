@@ -516,9 +516,9 @@ export function restoreColourKey(png) {
 }
 
 // Runs `fn` with Studio's LocalPlayer identity in the environment the offline runtime reads
-// (RUR_PLAYER / RUR_PLAYER_ID / RUR_PLAYER_DISPLAY, native/src/engine/cli.rs); `player` = { name, id, display }.
+// (R_INTERFACE_PLAYER / R_INTERFACE_PLAYER_ID / R_INTERFACE_PLAYER_DISPLAY, native/src/engine/cli.rs); `player` = { name, id, display }.
 export async function withStudioPlayer(player, fn) {
-	const keys = { RUR_PLAYER: player && player.name, RUR_PLAYER_ID: player && player.id, RUR_PLAYER_DISPLAY: player && player.display };
+	const keys = { R_INTERFACE_PLAYER: player && player.name, R_INTERFACE_PLAYER_ID: player && player.id, R_INTERFACE_PLAYER_DISPLAY: player && player.display };
 	const previous = {};
 	for (const [key, value] of Object.entries(keys)) {
 		previous[key] = process.env[key];
@@ -535,17 +535,17 @@ export async function withStudioPlayer(player, fn) {
 	}
 }
 
-// Studio's sibling order, replayed by the offline run (RUR_ORDER, native/src/engine/order.rs): lists built
+// Studio's sibling order, replayed by the offline run (R_INTERFACE_ORDER, native/src/engine/order.rs): lists built
 // from tables keyed by tables or instances come out in an address-dependent order on both sides
 export async function withStudioOrder(file, fn) {
-	const previous = process.env.RUR_ORDER;
-	if (file) process.env.RUR_ORDER = file;
-	else delete process.env.RUR_ORDER;
+	const previous = process.env.R_INTERFACE_ORDER;
+	if (file) process.env.R_INTERFACE_ORDER = file;
+	else delete process.env.R_INTERFACE_ORDER;
 	try {
 		return await fn();
 	} finally {
-		if (previous === undefined) delete process.env.RUR_ORDER;
-		else process.env.RUR_ORDER = previous;
+		if (previous === undefined) delete process.env.R_INTERFACE_ORDER;
+		else process.env.R_INTERFACE_ORDER = previous;
 	}
 }
 
@@ -1142,7 +1142,7 @@ export async function compare(args) {
 			await ensureWholeViewport({ studio, minimum: [width, height] });
 			let previousFocus = null;
 			if (args.focus) {
-				process.env.RUR_FOCUS = "1";
+				process.env.R_INTERFACE_FOCUS = "1";
 				const target = await runLuau("return 0", { studio });
 				previousFocus = focusStudio(target.studio.name);
 				if (previousFocus) await new Promise(resolve => setTimeout(resolve, 400));
@@ -1218,7 +1218,7 @@ export async function compare(args) {
 	// by tools/sweep/studio-assets.mjs: the offline run loads them instead of default-property placeholders
 	const defaultSnapshots = sharedStatePath(path.join("snapshots", studio));
 	const snapshotDir = args["snapshot-dir"] || (!args["no-snapshots"] && fs.existsSync(defaultSnapshots) ? defaultSnapshots : undefined);
-	const rotationClipping = args["rotation-clipping"] || process.env.RUR_ROTATION_CLIPPING || "enabled";
+	const rotationClipping = args["rotation-clipping"] || process.env.R_INTERFACE_ROTATION_CLIPPING || "enabled";
 	const renderArgs = { ...args, out: path.join(outDir, "rur"), viewport: `${width}x${height}`, scale: String(dpi), time: String(time), background: background.join(","), camera, "place-id": placeId, "snapshot-dir": snapshotDir, "rotation-clipping": rotationClipping };
 	// Players.LocalPlayer: the offline run gets Studio's (name, UserId, DisplayName); stories show it and
 	// Players:GetNameFromUserIdAsync answers it for its own id

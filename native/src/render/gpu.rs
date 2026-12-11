@@ -447,19 +447,19 @@ enum Damage {
 }
 
 /// The draw pipelines. One fragment source (uber.frag.glsl) gives five shaders: every record kind, and one per
-/// family of kinds (its RUR_KINDS_* define), which leaves the other families out of the shader. A draw whose
+/// family of kinds (its R_INTERFACE_KINDS_* define), which leaves the other families out of the shader. A draw whose
 /// records are all of one family is drawn with that family's pipeline, any other with the whole one; the order and
 /// the blending of the draws are as they were. The whole shader's pipelines are made with the device. The families'
 /// are made on a thread of their own from the second frame on (a process that draws one frame, `rur render`, makes
 /// none), and a draw takes its family's pipeline once it is there: no frame waits for a shader to compile.
 const VARIANTS: usize = 5;
 const VARIANT_DEFINES: [Option<&str>; VARIANTS] =
-    [None, Some("RUR_KINDS_CORE"), Some("RUR_KINDS_IMAGE"), Some("RUR_KINDS_EFFECTS"), Some("RUR_KINDS_COMPOSITE")];
+    [None, Some("R_INTERFACE_KINDS_CORE"), Some("R_INTERFACE_KINDS_IMAGE"), Some("R_INTERFACE_KINDS_EFFECTS"), Some("R_INTERFACE_KINDS_COMPOSITE")];
 
 struct Pipelines {
     vertex: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    /// The shaders read the records from a storage buffer (RUR_DATA_BUFFER), not the record texture
+    /// The shaders read the records from a storage buffer (R_INTERFACE_DATA_BUFFER), not the record texture
     data_buffer: bool,
     /// Draws of one family use its pipeline (false: every draw uses the whole shader)
     variants: bool,
@@ -475,7 +475,7 @@ struct Pipelines {
     refused: [Option<String>; VARIANTS],
     /// Held from a validation error scope's push to its pop ([`validated`])
     scopes: Arc<std::sync::Mutex<()>>,
-    /// Shared Vulkan pipeline cache from the host device, if available (`ROR_PIPELINE_CACHE=0` disables)
+    /// Shared Vulkan pipeline cache from the host device, if available (`R_OBJECT_PIPELINE_CACHE=0` disables)
     pipeline_cache: Option<wgpu::PipelineCache>,
 }
 
@@ -510,7 +510,7 @@ fn record_limit(device: &wgpu::Device) -> u64 {
 fn fragment_module(device: &wgpu::Device, data_buffer: bool, variant: usize) -> wgpu::ShaderModule {
     let mut defines: Vec<(&str, &str)> = Vec::new();
     if data_buffer {
-        defines.push(("RUR_DATA_BUFFER", "1"));
+        defines.push(("R_INTERFACE_DATA_BUFFER", "1"));
     }
     if let Some(define) = VARIANT_DEFINES[variant] {
         defines.push((define, "1"));
@@ -588,17 +588,17 @@ fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &
     })
 }
 
-/// RUR_SHADER_VARIANTS=0 draws everything with the whole shader, as the web build does (a WebGL2 program per
+/// R_INTERFACE_SHADER_VARIANTS=0 draws everything with the whole shader, as the web build does (a WebGL2 program per
 /// variant costs more to compile than it saves)
 fn shader_variants() -> bool {
-    cfg!(not(target_os = "emscripten")) && std::env::var("RUR_SHADER_VARIANTS").as_deref() != Ok("0")
+    cfg!(not(target_os = "emscripten")) && std::env::var("R_INTERFACE_SHADER_VARIANTS").as_deref() != Ok("0")
 }
 
-/// Whether to try the record storage buffer: not on the web (WebGL2 has none), nor with RUR_DATA_BUFFER=0
+/// Whether to try the record storage buffer: not on the web (WebGL2 has none), nor with R_INTERFACE_DATA_BUFFER=0
 fn data_buffer_wanted(device: &wgpu::Device) -> bool {
     let limits = device.limits();
     cfg!(not(target_os = "emscripten"))
-        && std::env::var("RUR_DATA_BUFFER").as_deref() != Ok("0")
+        && std::env::var("R_INTERFACE_DATA_BUFFER").as_deref() != Ok("0")
         && limits.max_storage_buffers_per_shader_stage >= 1
         && limits.max_storage_buffer_binding_size >= 1 << 24
 }
@@ -905,7 +905,7 @@ impl GpuRenderer {
                 source: wgpu::ShaderSource::Glsl {
                     shader: Cow::Borrowed(include_str!("shaders/uber.vert.glsl")),
                     stage: wgpu::naga::ShaderStage::Vertex,
-                    defines: if data_buffer { &[("RUR_DATA_BUFFER", "1")] } else { &[] },
+                    defines: if data_buffer { &[("R_INTERFACE_DATA_BUFFER", "1")] } else { &[] },
                 },
             });
             let mut pipelines = Pipelines {
@@ -2856,7 +2856,7 @@ mod tests {
         let buffers: &[bool] = if data_buffer { &[false, true] } else { &[false] };
         variants
             .into_iter()
-            .flat_map(|variant| buffers.iter().map(move |buffer| variant.into_iter().chain(buffer.then_some("RUR_DATA_BUFFER")).collect()))
+            .flat_map(|variant| buffers.iter().map(move |buffer| variant.into_iter().chain(buffer.then_some("R_INTERFACE_DATA_BUFFER")).collect()))
             .collect()
     }
 
@@ -2918,7 +2918,7 @@ mod tests {
     }
 
     /// The web build draws through the GLES backend, whose translation is stricter than Vulkan's: a texture
-    /// takes a single sampler there. RUR_WRITE_GLES=<file prefix> keeps the translated sources.
+    /// takes a single sampler there. R_INTERFACE_WRITE_GLES=<file prefix> keeps the translated sources.
     #[test]
     fn calibrated_glsl_translates_for_webgl2() {
         use wgpu::naga;
@@ -2959,7 +2959,7 @@ mod tests {
             // A bool vector cast to an integer vector becomes mix() of integer vectors, which GLSL ES 3.00
             // lacks: the browser rejected the whole shader for one
             assert!(!text.contains("mix(ivec") && !text.contains("mix(uvec"), "{name}: mix() of integer vectors");
-            if let (Some(prefix), true) = (std::env::var_os("RUR_WRITE_GLES"), defines.is_empty()) {
+            if let (Some(prefix), true) = (std::env::var_os("R_INTERFACE_WRITE_GLES"), defines.is_empty()) {
                 let mut path = prefix;
                 path.push(format!(".{name}.glsl"));
                 std::fs::write(path, &text).unwrap();

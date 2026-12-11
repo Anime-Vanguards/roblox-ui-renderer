@@ -80,9 +80,9 @@ pub fn run(options: NativeOptions) -> Result<()> {
                 capture.scene = Some(base.join(scene));
                 capture.out = base.join(out);
                 // The draw caches carry over from scene to scene (as in the render service): they are
-                // keyed by what shapes the pixels. RUR_BATCH_RESET=1 starts every scene cold instead
+                // keyed by what shapes the pixels. R_INTERFACE_BATCH_RESET=1 starts every scene cold instead
                 // (tools/regress/renderer.mjs --cold compares the two).
-                if std::env::var("RUR_BATCH_RESET").as_deref() == Ok("1") {
+                if std::env::var("R_INTERFACE_BATCH_RESET").as_deref() == Ok("1") {
                     preparer.reset_resources();
                     gpu.reset_scene_resources();
                 }
@@ -101,7 +101,7 @@ pub fn run(options: NativeOptions) -> Result<()> {
             options.out.join("batch.json"),
             serde_json::to_vec_pretty(&results)?,
         )?;
-        if std::env::var("RUR_VERIFY_LAYER_CACHE").as_deref() == Ok("1") {
+        if std::env::var("R_INTERFACE_VERIFY_LAYER_CACHE").as_deref() == Ok("1") {
             use std::sync::atomic::Ordering;
             eprintln!(
                 "Layer cache verification: {} hits checked, {} differed",

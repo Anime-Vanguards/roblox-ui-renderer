@@ -93,7 +93,7 @@ async function play(s, opts, probes) {
 	if (s.device === 'touch') argv.push('--device', 'touch');
 	if (!opts.online && s.needs !== 'studio') argv.push('--offline');
 	const env = { ...process.env };
-	if (opts.robloxContent) env.RUR_ROBLOX_CONTENT = opts.robloxContent;
+	if (opts.robloxContent) env.R_INTERFACE_ROBLOX_CONTENT = opts.robloxContent;
 	const lines = s.steps.map(() => null);
 	const game = session(opts.engine, argv, env);
 	try {
@@ -160,7 +160,7 @@ async function compareFrames(game, shots, s, lines, out, opts) {
 	mkdirSync(video, { recursive: true });
 	const result = spawnSync(opts.rObject, ['video', join(recording, 'scene.rbxm'), '--playback', join(recording, 'playback.json'), '--camera-track', join(recording, 'camera.json'),
 		'--keep-default-camera', '--times', shots.map((shot) => shot.time).join(','), '--size', viewport, '--format', 'png', '--no-service', '--out', video],
-	{ env: { ...process.env, ROR_NO_GUIS: 'screen' }, encoding: 'utf8', timeout: 600_000, windowsHide: true });
+	{ env: { ...process.env, R_OBJECT_NO_GUIS: 'screen' }, encoding: 'utf8', timeout: 600_000, windowsHide: true });
 	const frames = result.status === 0 ? listPngs(join(video, 'frames')) : [];
 	for (const [k, shot] of shots.entries()) {
 		const step = s.steps[shot.index];

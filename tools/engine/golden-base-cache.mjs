@@ -29,7 +29,7 @@ const GOLDEN_SCRIPT = path.join(HERE, "golden.mjs");
 const MAX_CACHE_ENTRIES = 16;
 
 export function defaultCacheDir(env = process.env) {
-	if (env.RUR_GOLDEN_CACHE_DIR) return path.resolve(env.RUR_GOLDEN_CACHE_DIR);
+	if (env.R_INTERFACE_GOLDEN_CACHE_DIR) return path.resolve(env.R_INTERFACE_GOLDEN_CACHE_DIR);
 	return path.join(stateDir(), "golden-cache");
 }
 
@@ -109,7 +109,7 @@ export function parseArgs(argv) {
 			opts[key] = val;
 		}
 	}
-	if (!opts.inputs) opts.inputs = process.env.RUR_GOLDEN_INPUTS || path.join(ROOT, "out", "golden");
+	if (!opts.inputs) opts.inputs = process.env.R_INTERFACE_GOLDEN_INPUTS || path.join(ROOT, "out", "golden");
 	if (!opts["base-id"]) throw new Error("--base-id <sha-or-id> is required");
 	opts.inputs = path.resolve(opts.inputs);
 	opts.cacheDir = opts["cache-dir"] ? path.resolve(opts["cache-dir"]) : defaultCacheDir();
@@ -153,7 +153,7 @@ function goldenModeArgs(opts) {
 
 function runGolden(args, { engine } = {}) {
 	const env = { ...process.env };
-	if (engine) env.RUR_NATIVE_ENGINE = path.resolve(engine);
+	if (engine) env.R_INTERFACE_BIN = path.resolve(engine);
 	const res = spawnSync(process.execPath, [GOLDEN_SCRIPT, ...args], { cwd: ROOT, env, stdio: "inherit", windowsHide: true });
 	if (res.error) throw res.error;
 	return res.status ?? 1;
@@ -171,7 +171,7 @@ export function prepareBase(opts) {
 		} catch {}
 		return { hit: true, dir: entryDir, manifest: manifestPath, key: key.slug };
 	}
-	const engine = opts.engine || opts["base-engine"] || process.env.RUR_NATIVE_ENGINE;
+	const engine = opts.engine || opts["base-engine"] || process.env.R_INTERFACE_BIN;
 	if (!engine) {
 		throw new Error(`golden base cache miss (${key.slug}) and no --engine / --base-engine was given to record it`);
 	}

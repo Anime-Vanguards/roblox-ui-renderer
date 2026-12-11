@@ -86,7 +86,7 @@ impl Layer for GuiLayer {
     fn install(&self, engine: &Rc<Engine>) {
         engine.extension_or_insert_with(Gui::default);
         text_service::install(engine, &mut engine.behaviors.borrow_mut());
-        // (the engine installs its layout before the layers; with REE_GUI_LAYOUT=0 it is installed here)
+        // (the engine installs its layout before the layers; with R_ENGINE_GUI_LAYOUT=0 it is installed here)
         r_engine::gui::install(engine);
         r_engine::gui::set_text_layouter(engine, Rc::new(text_service::FontText));
         r_engine::gui::set_laid_out(engine, input::laid_out);
@@ -94,8 +94,8 @@ impl Layer for GuiLayer {
         let _ = r_engine::gui::MEMORY_SCOPE.set(|| Box::new(crate::memtrace::scope(crate::memtrace::Tag::Layout)));
         if let Some(layout) = engine.layout().borrow_mut().as_mut() {
             // (a threaded batch job's own variables: env.rs)
-            layout.print_stats = env::var("RUR_LAYOUT_STATS").as_deref() == Some("1");
-            layout.screen_ui_scale = env::var("RUR_SCREEN_UISCALE").as_deref() != Some("0");
+            layout.print_stats = env::var("R_INTERFACE_LAYOUT_STATS").as_deref() == Some("1");
+            layout.screen_ui_scale = env::var("R_INTERFACE_SCREEN_UISCALE").as_deref() != Some("0");
             // (Roblox's top bar is chrome.rs's: its Unibar moves the band, `chrome::band_start`)
             layout.topbar_start = chrome::band_start(&engine.options, chrome::UNIBAR_EDGE);
             layout.topbar_host = true;
@@ -137,7 +137,7 @@ pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
         return Ok(engine);
     }
     let engine = Engine::with_layers(options, vec![Rc::new(GuiLayer)])?;
-    // (a threaded batch job's RUR_CLOCK, which the scheduler of any other run read from the environment)
+    // (a threaded batch job's R_INTERFACE_CLOCK, which the scheduler of any other run read from the environment)
     env::recorded_clock(&engine);
     #[cfg(feature = "native")]
     engine.set_bundle_source(Box::new(WorkerBundles::shared(&engine.options.repo, engine.options.offline)));
@@ -164,8 +164,8 @@ const BUNDLE_SCHEMA_VERSION: u32 = 1;
 
 #[cfg(feature = "native")]
 fn manifest_path(av: &Path) -> Option<PathBuf> {
-    // The manifest module RUR_BUNDLE_MANIFEST names (relative to the project); without it the catalog is asked every time
-    std::env::var_os("RUR_BUNDLE_MANIFEST").map(|file| av.join(file))
+    // The manifest module R_INTERFACE_BUNDLE_MANIFEST names (relative to the project); without it the catalog is asked every time
+    std::env::var_os("R_INTERFACE_BUNDLE_MANIFEST").map(|file| av.join(file))
 }
 
 #[cfg(feature = "native")]
@@ -502,7 +502,7 @@ mod bundle_tests {
             counter = serde_json::to_string(counter).unwrap(),
             bundles = serde_json::to_string(bundles).unwrap(),
         );
-        let node = std::env::var_os("RUR_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
+        let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         crate::viewports::ViewportWorker::with_command(state, node, vec!["-e".into(), script])
     }
 
@@ -523,7 +523,7 @@ mod bundle_tests {
         rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
         std::fs::write(&model_file, bytes).unwrap();
         let script = format!("const fs=require('fs');require('readline').createInterface({{input:process.stdin}}).on('line',line=>{{const request=JSON.parse(line);const reply=request.command==='catalog'?{{bundles:['Models/Thing']}}:(fs.copyFileSync({model},request.out),{{file:request.out}});process.stdout.write(JSON.stringify(reply)+'\\n');}});", model = serde_json::to_string(&model_file).unwrap());
-        let node = std::env::var_os("RUR_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
+        let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         let mut source = WorkerBundles::with_worker(directory.clone(), crate::viewports::ViewportWorker::with_command(&directory, node, vec!["-e".into(), script]));
         assert_eq!(source.catalog(&directory).unwrap(), vec!["Models/Thing".to_string()]);
         let bundle = source.bundle(&directory, "Models/Thing").unwrap();

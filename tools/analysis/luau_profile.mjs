@@ -1,4 +1,4 @@
-// Summarizes a folded Luau profile written with RUR_LUAU_PROFILE=<file>.
+// Summarizes a folded Luau profile written with R_INTERFACE_LUAU_PROFILE=<file>.
 //   node tools/analysis/luau_profile.mjs <file.folded> [--root frames|startup] [--top 40] [--lines] [--focus text]
 import fs from "node:fs";
 

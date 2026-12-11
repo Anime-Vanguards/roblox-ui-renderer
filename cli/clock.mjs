@@ -5,7 +5,7 @@
 // render step with Studio's os.clock() from the end of the build to the capture (`task.wait(time)`
 // after the build), and then freezes the target: a static clone replaces it, so the viewport capture
 // taken afterwards shows exactly the captured moment while the story's animations keep running on the
-// hidden original. The offline run replays that log (RUR_CLOCK, the emulator's src/scheduler.rs): the
+// hidden original. The offline run replays that log (R_INTERFACE_CLOCK, the emulator's src/scheduler.rs): the
 // same Heartbeat / render dts, os.clock() / tick() / DateTime values and random seed, ending at the
 // same resumption point.
 
@@ -174,15 +174,15 @@ export function clockSummary(file) {
 	};
 }
 
-// Runs `fn` with RUR_CLOCK set to `file` (the offline runtime replays it), or unset when file is null.
+// Runs `fn` with R_INTERFACE_CLOCK set to `file` (the offline runtime replays it), or unset when file is null.
 export async function withRecordedClock(file, fn) {
-	const previous = process.env.RUR_CLOCK;
-	if (file) process.env.RUR_CLOCK = path.resolve(file);
-	else delete process.env.RUR_CLOCK;
+	const previous = process.env.R_INTERFACE_CLOCK;
+	if (file) process.env.R_INTERFACE_CLOCK = path.resolve(file);
+	else delete process.env.R_INTERFACE_CLOCK;
 	try {
 		return await fn();
 	} finally {
-		if (previous === undefined) delete process.env.RUR_CLOCK;
-		else process.env.RUR_CLOCK = previous;
+		if (previous === undefined) delete process.env.R_INTERFACE_CLOCK;
+		else process.env.R_INTERFACE_CLOCK = previous;
 	}
 }

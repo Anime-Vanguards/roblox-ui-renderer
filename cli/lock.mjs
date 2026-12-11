@@ -1,7 +1,7 @@
 // Cross-process lock for the shared Roblox Studio session. Studio has one viewport, so anything that
 // mounts GUI into CoreGui and captures it must run exclusively; parallel agents queue here.
 
-// Studio is one per machine, so the lock is too: RUR_STUDIO_LOCK, else <temp>/rur/studio.lock, shared by
+// Studio is one per machine, so the lock is too: R_INTERFACE_STUDIO_LOCK, else <temp>/rur/studio.lock, shared by
 // every renderer checkout and state dir and written into none of them. A holder of the lock file
 // older versions kept in the checkout (.cache/studio.lock) is waited for as well (read only).
 
@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULT_STATE_DIR } from "./paths.mjs";
 
-export const LOCK_FILE = path.resolve(process.env.RUR_STUDIO_LOCK || path.join(os.tmpdir(), "rur", "studio.lock"));
+export const LOCK_FILE = path.resolve(process.env.R_INTERFACE_STUDIO_LOCK || path.join(os.tmpdir(), "rur", "studio.lock"));
 const LEGACY_LOCK_FILE = path.join(DEFAULT_STATE_DIR, "studio.lock");
 const STALE_MS = 10 * 60 * 1000;
 const WAIT_MS = 45 * 60 * 1000;

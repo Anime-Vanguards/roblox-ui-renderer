@@ -1755,10 +1755,10 @@ fn quads_key(quads: &[Quad]) -> (u64, Vec<u64>, [f64; 2], bool) {
     }
     (hasher.finish(), key, [ox, oy], relative)
 }
-/// Keeps text node entries across differing device scales (off with `RUR_TEXT_NODE_MULTI_SCALE=0`).
+/// Keeps text node entries across differing device scales (off with `R_INTERFACE_TEXT_NODE_MULTI_SCALE=0`).
 fn multi_scale_nodes() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_TEXT_NODE_MULTI_SCALE").as_deref() != Ok("0"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_TEXT_NODE_MULTI_SCALE").as_deref() != Ok("0"))
 }
 
 impl TextLayerCache {

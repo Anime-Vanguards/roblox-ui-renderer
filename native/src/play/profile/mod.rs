@@ -13,15 +13,15 @@
 //! | `shots.jsonl`, `shots/` | the frame as shown, every 60 s, after a few of the worst frames and at the end |
 //! | `pc.jsonl` | what the PC was doing ([`pc`]) |
 //! | `output.jsonl`, `unemulated.json` | the output lines and the engine members the run used that rur doesn't emulate |
-//! | `recording/` | with `RUR_PROFILE_RECORDING=1`, the last place's recording (`ror video`), at the end (about 2 MB a second) |
+//! | `recording/` | with `R_INTERFACE_PROFILE_RECORDING=1`, the last place's recording (`ror video`), at the end (about 2 MB a second) |
 //! | `README.txt` | the commands to read and replay it |
 //!
 //! `rur profile report <dir>` summarises one, `rur profile replay <dir>` plays it again headless from the run's first frame
 //! and checks every checkpoint and screenshot, `rur profile compare <a> <b>` sets two runs' times side by side.
 //!
-//! Switches: `RUR_PROFILE=0` (no profiles: the key and `--play-profile` do nothing), `RUR_PROFILE_PC=0` (no PC samples),
-//! `RUR_PROFILE_SHOTS=0` (no screenshots), `RUR_PROFILE_SHOT_SECONDS` (60), `RUR_PROFILE_RECORDING=1` (the recording too),
-//! `RUR_PROFILE_GPU=0` (no GPU samples).
+//! Switches: `R_INTERFACE_PROFILE=0` (no profiles: the key and `--play-profile` do nothing), `R_INTERFACE_PROFILE_PC=0` (no PC samples),
+//! `R_INTERFACE_PROFILE_SHOTS=0` (no screenshots), `R_INTERFACE_PROFILE_SHOT_SECONDS` (60), `R_INTERFACE_PROFILE_RECORDING=1` (the recording too),
+//! `R_INTERFACE_PROFILE_GPU=0` (no GPU samples).
 
 pub mod pc;
 mod replay;
@@ -52,19 +52,19 @@ const VERSION: u32 = 1;
 /// The file that makes a folder a play profile
 pub const MANIFEST: &str = "play-profile.json";
 
-/// Whether profiles can be recorded at all (`RUR_PROFILE=0`: no)
+/// Whether profiles can be recorded at all (`R_INTERFACE_PROFILE=0`: no)
 pub fn enabled() -> bool {
-    switch("RUR_PROFILE")
+    switch("R_INTERFACE_PROFILE")
 }
 
 fn switch(name: &str) -> bool {
     std::env::var(name).as_deref() != Ok("0")
 }
 
-/// Seconds between a profile's screenshots (`RUR_PROFILE_SHOT_SECONDS`, 60): each draws the frame again and reads it back,
+/// Seconds between a profile's screenshots (`R_INTERFACE_PROFILE_SHOT_SECONDS`, 60): each draws the frame again and reads it back,
 /// 100-300 ms on a busy GPU, so they are few; a replay writes any frame's (`--frames`)
 fn shot_seconds() -> f64 {
-    std::env::var("RUR_PROFILE_SHOT_SECONDS").ok().and_then(|text| text.trim().parse().ok()).filter(|seconds: &f64| *seconds > 0.0).unwrap_or(60.0)
+    std::env::var("R_INTERFACE_PROFILE_SHOT_SECONDS").ok().and_then(|text| text.trim().parse().ok()).filter(|seconds: &f64| *seconds > 0.0).unwrap_or(60.0)
 }
 
 /// A frame this much longer than the recent median (and at least [`HITCH_MS`]) is a hitch: the frame after it is
@@ -114,7 +114,7 @@ pub struct Clock {
     /// The zone's standard offset from UTC, and the smaller of January's and July's (os.date, DateTime's local time)
     pub zone_seconds: f64,
     pub zone_min_seconds: f64,
-    /// math.random's seed (`REE_RANDOM_SEED`)
+    /// math.random's seed (`R_ENGINE_RANDOM_SEED`)
     pub random_seed: f64,
 }
 
@@ -395,7 +395,7 @@ pub struct Recorder {
     shots: u32,
     hitch_shots: u32,
     last_shot: Instant,
-    /// A screenshot due but not taken yet, why and since when ([`deferred_shot`]; `RUR_PROFILE_SHOT_DEFER=0`: taken in
+    /// A screenshot due but not taken yet, why and since when ([`deferred_shot`]; `R_INTERFACE_PROFILE_SHOT_DEFER=0`: taken in
     /// the frame it falls due, waiting for the GUI's images there, as before)
     due_shot: Option<(&'static str, Instant)>,
     last_hitch: Option<Instant>,
@@ -406,7 +406,7 @@ pub struct Recorder {
     finished: bool,
 }
 
-/// Engine settings a replay needs as the run had them: every `RUR_*`, `REE_*` and `ROR_*` variable but the profile's own
+/// Engine settings a replay needs as the run had them: every `R_INTERFACE_*`, `R_ENGINE_*` and `R_OBJECT_*` variable but the profile's own
 /// and any that names a secret.
 fn engine_env() -> Map<String, Value> {
     let mut env: Vec<(String, String)> = std::env::vars().filter(|(name, _)| engine_var(name)).collect();
@@ -416,8 +416,8 @@ fn engine_env() -> Map<String, Value> {
 
 /// Whether a profile keeps an environment variable as an engine setting ([`engine_env`]), and a replay sets it.
 fn engine_var(name: &str) -> bool {
-    ["RUR_", "REE_", "ROR_"].iter().any(|prefix| name.starts_with(prefix))
-        && !name.starts_with("RUR_PROFILE")
+    ["R_INTERFACE_", "R_ENGINE_", "R_OBJECT_"].iter().any(|prefix| name.starts_with(prefix))
+        && !name.starts_with("R_INTERFACE_PROFILE")
         && !["KEY", "TOKEN", "SECRET", "PASSWORD", "COOKIE"].iter().any(|word| name.contains(word))
 }
 
@@ -535,7 +535,7 @@ impl Recorder {
             "env": engine_env(),
             "files": inputs_identity(&options.engine),
             "window": {
-                "pipelined": std::env::var("RUR_PLAY_PIPELINE").as_deref() != Ok("0"),
+                "pipelined": std::env::var("R_INTERFACE_PLAY_PIPELINE").as_deref() != Ok("0"),
                 "viewport": play.viewport(),
                 "pixels": play.pixels(),
                 "scale": play.scale(),
@@ -547,7 +547,7 @@ impl Recorder {
         let writer_dir = dir.clone();
         let writer = std::thread::Builder::new().name("rur-profile-writer".into()).spawn(move || write_loop(writer_dir, messages))?;
         let started = Instant::now();
-        let pc = if switch("RUR_PROFILE_PC") {
+        let pc = if switch("R_INTERFACE_PROFILE_PC") {
             let sender = std::sync::Mutex::new(send.clone());
             pc::Sampler::start(
                 move |sample| {
@@ -660,7 +660,7 @@ impl Recorder {
 
     /// The frame as shown, into `shots/`, named in `shots.jsonl` with why it was taken and what it cost.
     fn shot(&mut self, play: &mut Play, why: &str) {
-        if !switch("RUR_PROFILE_SHOTS") {
+        if !switch("R_INTERFACE_PROFILE_SHOTS") {
             return;
         }
         let started = Instant::now();
@@ -713,7 +713,7 @@ impl Recorder {
         };
         if let Some(why) = due {
             self.checkpoint(play);
-            if switch("RUR_PROFILE_SHOT_DEFER") {
+            if switch("R_INTERFACE_PROFILE_SHOT_DEFER") {
                 self.due_shot.get_or_insert((why, Instant::now()));
             } else {
                 self.shot(play, why);
@@ -756,7 +756,7 @@ impl Recorder {
         }
         unemulated.extend(play.unemulated().iter().map(|entry| with_seg(entry, play.segment)));
         std::fs::write(self.dir.join("unemulated.json"), serde_json::to_string_pretty(&unemulated)?)?;
-        if std::env::var("RUR_PROFILE_RECORDING").as_deref() == Ok("1") {
+        if std::env::var("R_INTERFACE_PROFILE_RECORDING").as_deref() == Ok("1") {
             let mut extra = Map::new();
             extra.insert("seg".into(), json!(play.segment));
             if let Err(error) = play.recorder.write(&play.host.engine, &self.dir.join("recording"), extra) {
@@ -904,13 +904,13 @@ mod tests {
     fn the_engine_env_leaves_out_the_profiles_own_and_secrets() {
         // SAFETY: the test's own variables, read back on this thread
         unsafe {
-            std::env::set_var("RUR_PROFILE_TEST_SWITCH", "0");
-            std::env::set_var("RUR_TEST_TOKEN", "x");
-            std::env::set_var("REE_TEST_SETTING", "1");
+            std::env::set_var("R_INTERFACE_PROFILE_TEST_SWITCH", "0");
+            std::env::set_var("R_INTERFACE_TEST_TOKEN", "x");
+            std::env::set_var("R_ENGINE_TEST_SETTING", "1");
         }
         let env = engine_env();
-        assert!(!env.contains_key("RUR_PROFILE_TEST_SWITCH"));
-        assert!(!env.contains_key("RUR_TEST_TOKEN"));
-        assert_eq!(env["REE_TEST_SETTING"], "1");
+        assert!(!env.contains_key("R_INTERFACE_PROFILE_TEST_SWITCH"));
+        assert!(!env.contains_key("R_INTERFACE_TEST_TOKEN"));
+        assert_eq!(env["R_ENGINE_TEST_SETTING"], "1");
     }
 }

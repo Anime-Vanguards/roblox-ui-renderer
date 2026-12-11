@@ -777,10 +777,10 @@ pub struct ScrollState {
 }
 
 /// Reuses cached draw-order ranks, extracted scroller metadata and unchanged ack updates
-/// across frames with the same scene revision (off with `RUR_PRESENTATION_UPDATE_CACHE=0`).
+/// across frames with the same scene revision (off with `R_INTERFACE_PRESENTATION_UPDATE_CACHE=0`).
 fn presentation_update_cache() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_PRESENTATION_UPDATE_CACHE").as_deref() != Ok("0"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_PRESENTATION_UPDATE_CACHE").as_deref() != Ok("0"))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

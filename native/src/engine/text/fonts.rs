@@ -40,9 +40,9 @@ pub struct Face {
 pub struct FontPaths {
     pub root: String,
     pub cache: String,
-    /// None: discover like Fonts.ContentRoot (RUR_ROBLOX_CONTENT, the Studio install, LOCALAPPDATA).
+    /// None: discover like Fonts.ContentRoot (R_INTERFACE_ROBLOX_CONTENT, the Studio install, LOCALAPPDATA).
     pub content_root: Option<String>,
-    /// A frozen font set (RUR_FONT_ROOT; tools/engine/golden.mjs --freeze-fonts) read instead of the Studio
+    /// A frozen font set (R_INTERFACE_FONT_ROOT; tools/engine/golden.mjs --freeze-fonts) read instead of the Studio
     /// install's fonts and the cache's cloud fonts: `studio/` laid out like the install (`content/fonts`,
     /// `ExtraContent/...`) and `assets/` like the cache. Studio updates and a cleared cache then leave
     /// golden output alone. The content root stays the install's (image variants).
@@ -55,11 +55,11 @@ impl FontPaths {
         let root = normalize(root);
         let root = root.trim_end_matches('/').to_string();
         FontPaths {
-            // The state dir (RUR_STATE_DIR / RUR_CACHE_DIR, default <root>/.cache; crate::state_dir)
+            // The state dir (R_INTERFACE_STATE_DIR / R_INTERFACE_CACHE_DIR, default <root>/.cache; crate::state_dir)
             cache: normalize(&crate::state_dir(std::path::Path::new(&root)).to_string_lossy()),
             root,
             content_root: None,
-            fonts: super::variable("RUR_FONT_ROOT").filter(|dir| !dir.is_empty()).map(|dir| normalize(&dir).trim_end_matches('/').to_string()),
+            fonts: super::variable("R_INTERFACE_FONT_ROOT").filter(|dir| !dir.is_empty()).map(|dir| normalize(&dir).trim_end_matches('/').to_string()),
         }
     }
 }
@@ -85,12 +85,12 @@ fn entry_kind(entry: &std::fs::DirEntry, path: &str) -> (bool, bool) {
     }
 }
 
-/// `Fonts.ContentRoot`: RUR_ROBLOX_CONTENT, then the Studio install (roblox_install, as Lune's
+/// `Fonts.ContentRoot`: R_INTERFACE_ROBLOX_CONTENT, then the Studio install (roblox_install, as Lune's
 /// `roblox.studioContentPath`), then the newest `%LOCALAPPDATA%/Roblox/Versions/*` with Studio fonts.
 /// Re-checks `is_dir` on the cached path so a Studio auto-update that removes an old `version-*`
 /// directory triggers rediscovery without restarting the process.
 pub fn discover_content_root() -> Option<String> {
-    if let Some(path) = super::variable("RUR_ROBLOX_CONTENT") {
+    if let Some(path) = super::variable("R_INTERFACE_ROBLOX_CONTENT") {
         if is_dir(&path) {
             return Some(normalize(&path));
         }
@@ -792,7 +792,7 @@ impl FontRegistry {
         if result.is_none() {
             // (in the place of load_family's "using Source Sans Pro metrics": there is no Source Sans Pro either)
             let reason = match &self.font_content {
-                None => "no Roblox Studio fonts were found (install Studio, or set RUR_ROBLOX_CONTENT to a Studio content folder)".to_string(),
+                None => "no Roblox Studio fonts were found (install Studio, or set R_INTERFACE_ROBLOX_CONTENT to a Studio content folder)".to_string(),
                 Some(content) => format!("{content}/fonts/SourceSansPro-Regular.ttf can't be read"),
             };
             self.diagnostics.insert(family.to_string(), format!("text in {family} is not drawn: no face of it and no Source Sans Pro fallback is available; {reason}"));

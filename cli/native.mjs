@@ -10,7 +10,7 @@ import { ROOT, describeNativeApp, nativeAppStatus } from "../tools/native-app/co
 const args = process.argv.slice(2);
 if (args[0] === "--") args.shift();
 const hasOption = name => args.some(arg => arg === name || arg.startsWith(`${name}=`));
-if (!hasOption("--project") && process.env.RUR_PROJECT) args.push("--project", path.resolve(process.env.RUR_PROJECT));
+if (!hasOption("--project") && process.env.R_INTERFACE_PROJECT) args.push("--project", path.resolve(process.env.R_INTERFACE_PROJECT));
 const status = nativeAppStatus({ profile: hasOption("--benchmark") ? "release" : undefined });
 if (status.state !== "current") console.error(`rur: ${describeNativeApp(status)}; building`);
 const executable = status.state === "current" ? status.executable : await buildNativeApp();

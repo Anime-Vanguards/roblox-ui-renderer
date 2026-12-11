@@ -115,7 +115,7 @@ fn replace_file(source: &str, destination: &str) -> std::io::Result<()> {
 impl Hinted {
     /// `root` (the checkout) is no longer needed: generation runs in process.
     pub fn new(_root: &str, cache: &str) -> Hinted {
-        let requested = env("RUR_HINTED_MAX_SIZE").and_then(|value| super::num::tonumber(value.as_bytes()));
+        let requested = env("R_INTERFACE_HINTED_MAX_SIZE").and_then(|value| super::num::tonumber(value.as_bytes()));
         let maximum = match requested {
             Some(value) if value >= 1.0 && value < f64::INFINITY => value.floor(),
             _ => 2048.0,
@@ -306,7 +306,7 @@ impl Hinted {
         };
         if size < 1.0 || size > self.maximum || size.fract() != 0.0 {
             return Err(format!(
-                "physical text size {} is outside hinted metric range 1..{} (RUR_HINTED_MAX_SIZE)",
+                "physical text size {} is outside hinted metric range 1..{} (R_INTERFACE_HINTED_MAX_SIZE)",
                 super::layout::luau_number(size),
                 luau_integer(self.maximum)
             ));
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn kept_metrics_go_by_the_bytes_of_the_font_given() {
         // (a TrueType font of the machine, as the glyph tests take one; none skips this)
-        let fonts = [std::env::var("RUR_TEST_FONT").ok(), Some("C:/Windows/Fonts/arial.ttf".into()), Some("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()), Some("/System/Library/Fonts/Supplemental/Arial.ttf".into())];
+        let fonts = [std::env::var("R_INTERFACE_TEST_FONT").ok(), Some("C:/Windows/Fonts/arial.ttf".into()), Some("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()), Some("/System/Library/Fonts/Supplemental/Arial.ttf".into())];
         let Some(file) = fonts.into_iter().flatten().find(|file: &String| Path::new(file).is_file()) else { return };
         let directory = crate::test_dirs::unique("rur-hinted-key");
         std::fs::create_dir_all(&directory).unwrap();

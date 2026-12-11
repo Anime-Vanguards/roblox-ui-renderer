@@ -216,7 +216,7 @@ const PROJECT_OPTIONS: [&str; 6] = ["--roots", "--mount", "--instance", "--proje
 /// The command line of a native story command (`render`, `sequence`, `engine`, `record`) with its Rojo project resolved:
 /// `--rojo <file>` [`--rojo-at Service/Name`], or `--project <file.project.json>` (then `--project` names the
 /// project's folder, for content paths relative to it). Without any project option (`--roots`, `--mount`,
-/// `--instance`, `--project`, `--place`) and without RUR_PROJECT, a run of a `--story` or `--module` mounts the
+/// `--instance`, `--project`, `--place`) and without R_INTERFACE_PROJECT, a run of a `--story` or `--module` mounts the
 /// project file nearest the source (its folder or a parent of it: [`project_file_in`]), else the current directory's, unless the
 /// folder rur would take as the project already describes the run: a checkout build's default project holding the
 /// source, or a `rur.json` that declares places in the current directory (a release build's project).
@@ -304,7 +304,7 @@ fn detect(argv: &[String]) -> Result<Option<(PathBuf, Option<String>)>, Vec<Path
     if PROJECT_OPTIONS.iter().any(|key| argv.iter().any(|arg| arg == key)) {
         return Ok(None);
     }
-    if std::env::var_os("RUR_PROJECT").is_some_and(|value| !value.is_empty()) {
+    if std::env::var_os("R_INTERFACE_PROJECT").is_some_and(|value| !value.is_empty()) {
         return Ok(None);
     }
     let Some(source) = option(argv, "--story").or_else(|| option(argv, "--module")) else { return Ok(None) };
@@ -415,7 +415,7 @@ mod tests {
         write(&dir.join("default.project.json"), r#"{"name":"g","tree":{"$className":"DataModel","ReplicatedStorage":{"Packages":{"$path":"Packages"}}}}"#);
         let story = dir.join("src/Stories/A.story.luau").to_string_lossy().into_owned();
         let strings = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-        if std::env::var_os("RUR_PROJECT").is_none() {
+        if std::env::var_os("R_INTERFACE_PROJECT").is_none() {
             let resolved = resolve_arguments(&strings(&["--story", &story])).unwrap();
             let (file, chosen, _) = resolved.project.as_ref().unwrap();
             assert_eq!((crate::paths::canonical_path(file).unwrap(), chosen), (crate::paths::canonical_path(&dir.join("default.project.json")).unwrap(), &Chosen::Found { why: None }));
@@ -426,7 +426,7 @@ mod tests {
             let resolved = resolve_arguments(&strings(&["--story", &story, option[0], option[1]])).unwrap();
             assert!(resolved.project.is_none(), "{option:?}");
         }
-        if std::env::var_os("RUR_PROJECT").is_none() {
+        if std::env::var_os("R_INTERFACE_PROJECT").is_none() {
             // A lone place.project.json is found too; with two, neither is mounted and the note names them
             std::fs::rename(dir.join("default.project.json"), dir.join("place.project.json")).unwrap();
             let resolved = resolve_arguments(&strings(&["--story", &story])).unwrap();
@@ -445,7 +445,7 @@ mod tests {
     /// mount the story, or a default.project.json that is a DataModel, changes nothing.
     #[test]
     fn a_package_tree_gives_way_to_the_data_model_project_beside_it() {
-        if std::env::var_os("RUR_PROJECT").is_some() {
+        if std::env::var_os("R_INTERFACE_PROJECT").is_some() {
             return;
         }
         let dir = temp_dir("package");

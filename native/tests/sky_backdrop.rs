@@ -105,9 +105,9 @@ fn the_sky_preview_is_the_sky_render() {
     storybook
         .arg("--out")
         .arg(dir.join("out"))
-        .env("RUR_TEST_UI", &script_file)
-        .env("RUR_TEST_WINDOW", "900x640@1")
-        .env("RUR_NO_ACTIVATE", "1");
+        .env("R_INTERFACE_TEST_UI", &script_file)
+        .env("R_INTERFACE_TEST_WINDOW", "900x640@1")
+        .env("R_INTERFACE_NO_ACTIVATE", "1");
     finish(storybook, &dir.join("storybook.txt"), "the storybook");
 
     let (drawn, shown) = (pixels(&out.join("render.png")), pixels(&preview));

@@ -335,8 +335,8 @@ impl NativeOptions {
     }
 }
 
-/// The engine's Luau profiler, MicroProfiler scopes and the state dir (cli/paths.mjs: RUR_STATE_DIR,
-/// else RUR_CACHE_DIR, else `<repo>/.cache`) are the emulator's
+/// The engine's Luau profiler, MicroProfiler scopes and the state dir (cli/paths.mjs: R_INTERFACE_STATE_DIR,
+/// else R_INTERFACE_CACHE_DIR, else `<repo>/.cache`) are the emulator's
 pub use engine::{luau_profile, microprofile, shared_state_path, state_dir};
 /// The layer's cache counters (a profile's `caches`), at the root as the text module reaches them (it is also compiled on
 /// its own, by native/tests/text_corpus.rs)
@@ -382,12 +382,12 @@ mod tests {
         assert_eq!(options.repo, Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap());
         assert!(!paths::is_standalone());
         let state_dir_is_redirected =
-            std::env::var_os("RUR_STATE_DIR").is_some() || std::env::var_os("RUR_CACHE_DIR").is_some();
+            std::env::var_os("R_INTERFACE_STATE_DIR").is_some() || std::env::var_os("R_INTERFACE_CACHE_DIR").is_some();
         if !state_dir_is_redirected {
             assert_eq!(state_dir(&options.repo), options.repo.join(".cache"));
         }
         assert_eq!(options.out, options.repo.join("out/native"));
-        if std::env::var_os("RUR_PROJECT").is_none() {
+        if std::env::var_os("R_INTERFACE_PROJECT").is_none() {
             assert_eq!(options.project, options.repo.join("examples/project"));
         }
     }

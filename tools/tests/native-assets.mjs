@@ -30,7 +30,7 @@ const noSecret = (text, what) => {
 	for (const secret of SECRETS) assert.ok(!text.includes(secret), `${what} must not contain a credential`);
 };
 
-// The engine for `r-interface assets` (RUR_NATIVE_ENGINE, as selftest sets it, else the current build)
+// The engine for `r-interface assets` (R_INTERFACE_BIN, as selftest sets it, else the current build)
 const engine = await ensureEngine();
 
 // `r-interface assets` with this environment only (no account variable or file of this machine's) over
@@ -41,10 +41,10 @@ fs.mkdirSync(home, { recursive: true });
 fs.mkdirSync(repo, { recursive: true });
 function assets(args, { env = {}, input = "" } = {}) {
 	const clean = withoutCookie(process.env);
-	for (const name of Object.keys(clean)) if (/^(?:ROBLOX_BROKER_|RUR_COOKIE_ENV$|RUR_PROJECT$|RUR_STATE_DIR$|RUR_CACHE_DIR$|RUR_STUDIO)/i.test(name)) delete clean[name];
+	for (const name of Object.keys(clean)) if (/^(?:ROBLOX_BROKER_|R_INTERFACE_COOKIE_ENV$|R_INTERFACE_PROJECT$|R_INTERFACE_STATE_DIR$|R_INTERFACE_CACHE_DIR$|R_INTERFACE_STUDIO)/i.test(name)) delete clean[name];
 	const result = spawnSync(engine, ["assets", ...args, "--repo", repo], {
 		cwd: directory, encoding: "utf8", windowsHide: true, input, timeout: 60000,
-		env: { ...clean, RUR_STATE_DIR: directory, USERPROFILE: home, HOME: home, ROBLOX_BROKER_CREDENTIALS: path.join(directory, "absent.json"), RUR_COOKIE_ENV: path.join(directory, "absent.env"), RUR_PROJECT: path.join(directory, "no-project"), RUR_STUDIO_IMAGES: "0", ...env },
+		env: { ...clean, R_INTERFACE_STATE_DIR: directory, USERPROFILE: home, HOME: home, ROBLOX_BROKER_CREDENTIALS: path.join(directory, "absent.json"), R_INTERFACE_COOKIE_ENV: path.join(directory, "absent.env"), R_INTERFACE_PROJECT: path.join(directory, "no-project"), R_INTERFACE_STUDIO_IMAGES: "0", ...env },
 	});
 	assert.ok(result.status === 0 || result.status === 1, `r-interface assets ${args.join(" ")}: exit ${result.status} ${result.stderr}`);
 	noSecret(result.stdout + result.stderr, "r-interface assets' output");
@@ -80,7 +80,7 @@ try {
 	assert.equal(access({ ...broker, ROBLOX_BROKER_URL: "http://broker.example", ROBLOX_ASSET_DELIVERY_COOKIE: "dummy-env-cookie" }), null, "a refused broker address does not fall back to the cookie");
 	assert.equal(assets(["account"], { env: broker }).stdout.trim(), "broker");
 
-	// The Open Cloud API key: from its variable or the RUR_COOKIE_ENV file, asked before the account, and
+	// The Open Cloud API key: from its variable or the R_INTERFACE_COOKIE_ENV file, asked before the account, and
 	// reported without its value; one that can't be a key is not used
 	const reply = env => JSON.parse(assets(["account", "--json"], { env }).stdout);
 	const account = env => {
@@ -92,16 +92,16 @@ try {
 	assert.deepEqual(account({ [API_KEY]: "dummy-env-api-key" }), { access: null, apiKey: true });
 	const cookieFile = path.join(directory, "cookie.env");
 	fs.writeFileSync(cookieFile, ["ROBLOX_ASSET_DELIVERY_COOKIE=dummy-file-cookie", `${API_KEY}="dummy-file-api-key" # the key`, ""].join("\n"));
-	assert.deepEqual(account({ RUR_COOKIE_ENV: cookieFile }), { access: "cookie", apiKey: true }, "the key beside the cookie in RUR_COOKIE_ENV's file");
-	assert.equal(assets(["account"], { env: { RUR_COOKIE_ENV: cookieFile } }).stdout.trim(), "api key, then cookie");
+	assert.deepEqual(account({ R_INTERFACE_COOKIE_ENV: cookieFile }), { access: "cookie", apiKey: true }, "the key beside the cookie in R_INTERFACE_COOKIE_ENV's file");
+	assert.equal(assets(["account"], { env: { R_INTERFACE_COOKIE_ENV: cookieFile } }).stdout.trim(), "api key, then cookie");
 	assert.equal(assets(["account"], { env: { [API_KEY]: "dummy-env-api-key" } }).stdout.trim(), "api key");
 	assert.deepEqual(account({ [API_KEY]: "dummy env api key" }), { access: null, apiKey: false }, "a key with spaces is not used");
 	assert.deepEqual(account({ ...broker, [API_KEY]: "dummy-env-api-key" }), { access: "broker", apiKey: true });
 
 	// Where the account comes from, and Roblox Studio's account, which is never read here: only its status while
-	// ROR_STUDIO_COOKIE is anything but 1 (and the selftest's environment never passes the switch on)
-	assert.deepEqual(reply({}), { access: null, apiKey: false, source: null, studio: "off (set ROR_STUDIO_COOKIE=1)" });
-	for (const value of ["0", "true", "yes"]) assert.equal(reply({ ROR_STUDIO_COOKIE: value }).studio, "off (set ROR_STUDIO_COOKIE=1)", value);
+	// R_OBJECT_STUDIO_COOKIE is anything but 1 (and the selftest's environment never passes the switch on)
+	assert.deepEqual(reply({}), { access: null, apiKey: false, source: null, studio: "off (set R_OBJECT_STUDIO_COOKIE=1)" });
+	for (const value of ["0", "true", "yes"]) assert.equal(reply({ R_OBJECT_STUDIO_COOKIE: value }).studio, "off (set R_OBJECT_STUDIO_COOKIE=1)", value);
 	assert.equal(reply({ ROBLOX_ASSET_DELIVERY_COOKIE: "dummy-env-cookie" }).source, "cookie");
 	assert.equal(reply(broker).source, "broker");
 	fs.rmSync(cookieFile);
@@ -136,7 +136,7 @@ try {
 	assert.ok(fs.readFileSync(pinned.get(versions[0]).file).equals(pinnedPng));
 
 	// Child processes that download nothing get neither the cookie, the token nor the API key
-	assert.deepEqual(withoutCookie({ ROBLOX_BROKER_TOKEN: "a", Roblox_Broker_Token: "b", ROBLOSECURITY: "c", ROBLOX_ASSET_DELIVERY_API_KEY: "d", roblox_asset_delivery_api_key: "e", ROR_STUDIO_COOKIE: "1", r_object_studio_cookie: "1", ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" }), { ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" });
+	assert.deepEqual(withoutCookie({ ROBLOX_BROKER_TOKEN: "a", Roblox_Broker_Token: "b", ROBLOSECURITY: "c", ROBLOX_ASSET_DELIVERY_API_KEY: "d", roblox_asset_delivery_api_key: "e", R_OBJECT_STUDIO_COOKIE: "1", r_object_studio_cookie: "1", ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" }), { ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" });
 	console.log("Native assets: content ids read alike in the CLI and the engine; r-interface assets reports the account and the API key without them and resolves offline (cache, pinned versions, thumbnails, files, decals, fonts) without a request; child environments carry no credential.");
 } finally {
 	assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));

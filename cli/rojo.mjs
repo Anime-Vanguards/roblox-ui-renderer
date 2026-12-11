@@ -493,14 +493,14 @@ function explicitMounts(args) {
 const PROJECT_OPTIONS = ["rojo", "project", "roots", "mount", "place", "rojo-at", "git-ref"];
 
 // The project file a run with no project options mounts (native/src/rojo.rs detect): with no --rojo,
-// --project, --roots, --mount, --place and no RUR_PROJECT, a --story or --module outside the default project
+// --project, --roots, --mount, --place and no R_INTERFACE_PROJECT, a --story or --module outside the default project
 // mounts the project file nearest it (its folder or a parent: projectFileIn), else the current directory's; a project
 // whose tree is not a DataModel gives way to the one DataModel project beside it that mounts the story
 // (native/src/rojo.rs project_for_source). Sets args.rojo and returns the line saying so; a nearest folder with several
 // project files is named instead; else null.
 export function detectRojoProject(args, defaultProject) {
 	if (PROJECT_OPTIONS.some(key => args[key] !== undefined && args[key] !== false)) return null;
-	if (process.env.RUR_PROJECT) return null;
+	if (process.env.R_INTERFACE_PROJECT) return null;
 	const source = ["story", "module"].map(key => args[key]).find(value => value && value !== true);
 	if (!source) return null;
 	let file = path.resolve(String(source));

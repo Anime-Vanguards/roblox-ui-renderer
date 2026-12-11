@@ -26,7 +26,7 @@ const before = option("before");
 const current = option("engine") ? path.resolve(option("engine")) : await ensureEngine();
 const out = path.join(ROOT, "out", "engine-bench");
 fs.mkdirSync(out, { recursive: true });
-const env = { ...process.env, RUR_REAL_CLOCK: "1" };
+const env = { ...process.env, R_INTERFACE_REAL_CLOCK: "1" };
 
 function rows(lines) {
 	const result = new Map();

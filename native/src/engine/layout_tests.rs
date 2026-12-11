@@ -203,7 +203,7 @@ fn text_bounds_round_up_to_whole_logical_pixels() {
         return;
     }
     if crate::assets::tests::test_font().is_none() {
-        eprintln!("skipped: no Studio content root and no test font (set RUR_TEST_FONT)");
+        eprintln!("skipped: no Studio content root and no test font (set R_INTERFACE_TEST_FONT)");
         return;
     }
     let directory = crate::test_dirs::unique("rur-text-bounds");

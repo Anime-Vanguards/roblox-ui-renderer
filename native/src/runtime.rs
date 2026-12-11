@@ -542,7 +542,7 @@ pub fn storybook_index(options: &RuntimeOptions, stories: &[PathBuf], limit: Dur
 }
 
 /// Stops scripts at the Luau VM's safepoints when the story is stopped or switched (the error
-/// comes from mlua's interrupt), and samples the Luau stack for RUR_LUAU_PROFILE: the VM's raw
+/// comes from mlua's interrupt), and samples the Luau stack for R_INTERFACE_LUAU_PROFILE: the VM's raw
 /// interrupt callback becomes `cancellation_interrupt`, which only reads atomics on the common
 /// path and calls mlua's callback when the story must stop. The gate's pointers stay valid while
 /// the worker owns `generation` / `stopped` / `mounted`; the worker runs one VM at a time.
@@ -882,17 +882,17 @@ mod tests {
         ));
     }
 
-    /// `RUR_STANDBY_STORY=<story> cargo test --release standby_open_timing -- --ignored --nocapture`
+    /// `R_INTERFACE_STANDBY_STORY=<story> cargo test --release standby_open_timing -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn standby_open_timing() {
-        let Some(story) = std::env::var_os("RUR_STANDBY_STORY") else {
+        let Some(story) = std::env::var_os("R_INTERFACE_STANDBY_STORY") else {
             return;
         };
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
         let options = RuntimeOptions {
             story: PathBuf::from(story),
-            project: std::env::var_os("RUR_PROJECT").map(PathBuf::from).unwrap_or_else(|| repo.join("examples/project")),
+            project: std::env::var_os("R_INTERFACE_PROJECT").map(PathBuf::from).unwrap_or_else(|| repo.join("examples/project")),
             repo,
             roots: None,
             rojo: None,

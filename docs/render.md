@@ -23,7 +23,7 @@ CLI reference for `node cli/r-interface.mjs` (or `npm run rur -- <command>`), st
 
 `rur sweep`, `rur diff`, and `rur cost` delegate directly to `r-interface sweep`, `r-interface diff`, and `r-interface cost`, so release binaries support them identically without Node.
 
-**Global flags & environment:** `--state-dir <dir>` (`RUR_STATE_DIR`), `RUR_OUT_DIR`, `--json` (JSON-only stdout), `--isolated`, and `--no-service` ([live-preview.md](live-preview.md#how-a-render-runs)).
+**Global flags & environment:** `--state-dir <dir>` (`R_INTERFACE_STATE_DIR`), `R_INTERFACE_OUT_DIR`, `--json` (JSON-only stdout), `--isolated`, and `--no-service` ([live-preview.md](live-preview.md#how-a-render-runs)).
 
 ## Render
 
@@ -36,7 +36,7 @@ node cli/r-interface.mjs render --story path/to/Button.story.luau --viewport 120
 | Option | Description |
 |---|---|
 | `--story`, `--module`, `--model`, `--fixture`, `--scene` | Input source ([stories.md](stories.md)). `--scene` renders a saved `scene.json` without running Luau. |
-| `--project`, `--place`, `--roots`, `--rojo`, `--mount` | Project mounting ([projects.md](projects.md)). Defaults to `RUR_PROJECT` or `examples/project`; stories outside mounted roots mount under `ReplicatedStorage.RInterfaceFixtures`. |
+| `--project`, `--place`, `--roots`, `--rojo`, `--mount` | Project mounting ([projects.md](projects.md)). Defaults to `R_INTERFACE_PROJECT` or `examples/project`; stories outside mounted roots mount under `ReplicatedStorage.RInterfaceFixtures`. |
 | `--viewport WxH`, `--scale N` | Logical viewport size (default `1920x1080`) and DPI scale (default `1.5`). Append `@physical` (e.g., `1800x1350@physical`) or use `--viewport-from <ref.png>` to divide physical pixels by `--scale`. |
 | `--glyph-scale R` | Lay the UI out and rasterize its text at `R` device pixels per GUI pixel, and draw the picture at `--scale` with the text magnified from those rasters (bilinear), the way a Roblox client draws a `SurfaceGui` (`R = 1`: one texel per canvas pixel). Frames, images and strokes stay sharp at `--scale`. Use it for an image of a `SurfaceGui` seen magnified, e.g. `--scale 12 --glyph-scale 1` ([text.md](text.md#text-on-a-surfacegui)). `scene.json` then holds `viewport.glyphScale` beside `scale`. Off by default. |
 | `--time S` | Virtual seconds to simulate scripts and tweens before capturing (snaps to nearest 60 Hz frame). |
@@ -75,7 +75,7 @@ node cli/r-interface.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop
 
 - **Range:** `--from` plus `--to` (exclusive), `--frames N`, or `--duration S` (default 1 s); `--fps` (default 60).
 - **Cropping & options:** `--crop <node>` (bounding box on frame 0, rounded to even dimensions for video) or `--crop x,y,w,h`; `--pad px`; `--actions`; `--cursor` (draw the platform's default cursor at scripted pointer positions with hover, text, drag and click states at the device scale; off by default); `--no-png`; `--no-video`; `--scenes` (save every frame's `scene.json`); `--cost` (write per-frame deterministic `cost.json`, [cost.md](cost.md)).
-- **Output (`out/<name>-sequence`):** `frames/00000.png`..., `trace.json` (per-frame position/size/rotation changes), `video.mp4` (H.264 BT.709 via `ffmpeg` from `PATH` or `RUR_FFMPEG`), `video-quarter.mp4` (0.25x slow-motion), `cost.json` (with `--cost`), and `summary.json`.
+- **Output (`out/<name>-sequence`):** `frames/00000.png`..., `trace.json` (per-frame position/size/rotation changes), `video.mp4` (H.264 BT.709 via `ffmpeg` from `PATH` or `R_INTERFACE_FFMPEG`), `video-quarter.mp4` (0.25x slow-motion), `cost.json` (with `--cost`), and `summary.json`.
 
 ## Rojo projects and explicit mounts
 
@@ -211,7 +211,7 @@ the preview and a render with the same options are the same picture, pixel for p
   same picture is used under every frame with them. `scene.json`'s header holds what it drew from under `sky`: the
   camera and the instances with every property Studio saves.
 - **Textures:** Roblox's default sky, sun and moon textures are read from your Roblox Studio install at run time, as its
-  fonts are (`RUR_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `rur` ships none
+  fonts are (`R_INTERFACE_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `rur` ships none
   of them. A place's own `Sky` textures download unless `--offline`.
 - **When it fails** (no Studio install for the default sky, a texture that did not download): the frame keeps the
   default fill, and `summary.json` lists the sky under `missingImages` as `rur-sky://<digest>` with the reason.
@@ -222,7 +222,7 @@ the preview and a render with the same options are the same picture, pixel for p
 node cli/r-interface.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 ```
 
-`rur sweep` renders every story in the project in `--jobs` worker processes (`r-interface render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `r-interface render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
+`rur sweep` renders every story in the project in `--jobs` worker processes (`r-interface render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `R_INTERFACE_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `r-interface render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
 
 **Sweep options:**
 - `--filter a|b`: render only stories whose path matches any pipe-separated substring.

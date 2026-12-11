@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // rur's parity data for the parity page (README.md here), from the records CI's Rust tests wrote with
-// RUR_PARITY_RECORDS set (native/src/parity_record.rs: one <id>.json per group, every case compared and the ones that
+// R_INTERFACE_PARITY_RECORDS set (native/src/parity_record.rs: one <id>.json per group, every case compared and the ones that
 // differ from the client, known differences included), and the Play scenarios' record tools/play/run.mjs wrote there as
 // play.json (tools/play/README.md).
 //
@@ -56,7 +56,7 @@ function recordedCategories(records) {
 		const clients = new Set();
 		const groups = cat.groups.map(([recordId, name, capture]) => {
 			const file = join(records, `${recordId}.json`);
-			if (!existsSync(file)) throw new Error(`collect: no ${file}: run the Rust tests with RUR_PARITY_RECORDS set`);
+			if (!existsSync(file)) throw new Error(`collect: no ${file}: run the Rust tests with R_INTERFACE_PARITY_RECORDS set`);
 			const record = readJson(file);
 			const client = CLIENT.exec(readJson(join(ROOT, capture)).studio ?? '')?.[1];
 			if (!client) throw new Error(`collect: ${capture} does not name the Roblox client it was captured in`);

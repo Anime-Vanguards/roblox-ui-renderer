@@ -2,22 +2,22 @@
 //! src/glyphs/r_interface_glyph.c, the C port of tools/glyphs/rasterize.py, into the crate (src/glyphs.rs).
 //! The source is the pinned official archive tools/native-host/source.mjs extracts to
 //! `.cache/native-app/source/freetype-2.14.2` (next to the Lune and Luau sources Cargo.toml uses),
-//! or RUR_FREETYPE_SRC.
+//! or R_INTERFACE_FREETYPE_SRC.
 use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/glyphs/r_interface_glyph.c");
-    println!("cargo:rerun-if-env-changed=RUR_FREETYPE_SRC");
-    // src/paths.rs reads RUR_RELEASE_BUILD at compile time; rebuild when it changes
-    println!("cargo:rerun-if-env-changed=RUR_RELEASE_BUILD");
+    println!("cargo:rerun-if-env-changed=R_INTERFACE_FREETYPE_SRC");
+    // src/paths.rs reads R_INTERFACE_RELEASE_BUILD at compile time; rebuild when it changes
+    println!("cargo:rerun-if-env-changed=R_INTERFACE_RELEASE_BUILD");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let source = std::env::var_os("RUR_FREETYPE_SRC")
+    let source = std::env::var_os("R_INTERFACE_FREETYPE_SRC")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("../.cache/native-app/source/freetype-2.14.2"));
     if !source.join("include/ft2build.h").is_file() {
         panic!(
-            "FreeType source not found at {} (run `node tools/native-app/build.mjs --prepare` or set RUR_FREETYPE_SRC)",
+            "FreeType source not found at {} (run `node tools/native-app/build.mjs --prepare` or set R_INTERFACE_FREETYPE_SRC)",
             source.display()
         );
     }

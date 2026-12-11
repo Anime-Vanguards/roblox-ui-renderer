@@ -44,7 +44,7 @@ native = ["dep:tokio", "dep:r-engine-profile-view", "dep:ureq", "dep:flate2", "d
 # The engine and renderer in a browser: WebGL2 through wgpu's GLES backend, single-threaded, files
 # from the page's bundle (src/web.rs)
 web = []
-# Live heap bytes by the phase that allocated them (src/memtrace.rs; RUR_MEMTRACE=1 reports them)
+# Live heap bytes by the phase that allocated them (src/memtrace.rs; R_INTERFACE_MEMTRACE=1 reports them)
 memtrace = []
 
 # Compatible versions (Cargo's ordinary requirements), so a program that embeds rur can take newer
@@ -111,7 +111,7 @@ md-5 = { version = "0.10.6", optional = true }
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "gles", "wgsl", "glsl"] }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06"], optional = true }
 
-# The account signed in to Roblox Studio (src/download/studio_cookie.rs, ROR_STUDIO_COOKIE=1): the Credential Manager
+# The account signed in to Roblox Studio (src/download/studio_cookie.rs, R_OBJECT_STUDIO_COOKIE=1): the Credential Manager
 # and the registry of older Studio builds; what identifies an open file (src/assets.rs FileIdentity); and what a play
 # profile samples of the PC (src/play/profile/pc.rs). The version Cargo.lock already holds for other crates: no new crate
 [target.'cfg(windows)'.dependencies]

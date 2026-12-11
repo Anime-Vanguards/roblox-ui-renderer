@@ -369,7 +369,7 @@ struct Video {
 const PNG_WRITERS: usize = 3;
 
 fn ffmpeg_program() -> PathBuf {
-    std::env::var_os("RUR_FFMPEG").filter(|value| !value.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("ffmpeg"))
+    std::env::var_os("R_INTERFACE_FFMPEG").filter(|value| !value.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("ffmpeg"))
 }
 
 fn hide_console(command: &mut Command) {
@@ -521,7 +521,7 @@ impl Video {
         // ffmpeg downloads nothing: it gets no asset cookie, broker token or API key (cli/assets.mjs withoutCookie)
         crate::download::without_account(&mut command);
         hide_console(&mut command);
-        let mut child = command.spawn().map_err(|error| format!("no video: could not start {} ({error}); set RUR_FFMPEG to an ffmpeg", ffmpeg.display()))?;
+        let mut child = command.spawn().map_err(|error| format!("no video: could not start {} ({error}); set R_INTERFACE_FFMPEG to an ffmpeg", ffmpeg.display()))?;
         crate::process::attach_child(&child);
         let stdin: ChildStdin = child.stdin.take().ok_or("ffmpeg's stdin")?;
         let mut stderr = child.stderr.take().ok_or("ffmpeg's stderr")?;

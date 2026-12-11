@@ -125,15 +125,15 @@ pub struct TextEngine {
     pub(crate) subpixel: bool,
 }
 
-/// The text mode an engine starts in: `RUR_TEXT_SUBPIXEL` (`on` / `off`), by default what production
+/// The text mode an engine starts in: `R_INTERFACE_TEXT_SUBPIXEL` (`on` / `off`), by default what production
 /// Roblox serves, FFlagLegacyTextSubpixelRendering off since 2026-11-12 (notes/text.md "Whole-pixel
 /// text").
 /// (Read when an engine is made: a batch job has its own, [`variable`].)
 pub fn subpixel_setting() -> bool {
-    subpixel_value(variable("RUR_TEXT_SUBPIXEL").as_deref())
+    subpixel_value(variable("R_INTERFACE_TEXT_SUBPIXEL").as_deref())
 }
 
-/// How this module reads a `RUR_*` variable when it is not the process environment's to answer: the
+/// How this module reads a `R_INTERFACE_*` variable when it is not the process environment's to answer: the
 /// engine's lookup (engine/env.rs, which installs it when a batch job first runs on a thread: such a
 /// job's variables are its own). Unset where this module is built on its own (tests/text_corpus.rs).
 pub static VARIABLE: std::sync::OnceLock<fn(&str) -> Option<String>> = std::sync::OnceLock::new();
@@ -146,7 +146,7 @@ pub(crate) fn variable(name: &str) -> Option<String> {
     }
 }
 
-/// `RUR_TEXT_SUBPIXEL`'s meaning: on for `on`, `enabled`, `true` and `1`, off otherwise.
+/// `R_INTERFACE_TEXT_SUBPIXEL`'s meaning: on for `on`, `enabled`, `true` and `1`, off otherwise.
 pub fn subpixel_value(value: Option<&str>) -> bool {
     matches!(value.map(|value| value.trim().to_ascii_lowercase()).as_deref(), Some("on" | "enabled" | "true" | "1"))
 }

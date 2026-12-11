@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "rur-asset-studio-test-"));
 const repo = path.join(temporary, "renderer");
 const state = path.join(temporary, "state");
-const names = ["ROBLOX_ASSET_DELIVERY_COOKIE", "ROBLOSECURITY", "RUR_COOKIE_ENV", "RUR_PROJECT", "RUR_CACHE_DIR", "RUR_STATE_DIR", "RUR_STUDIO_MCP_URL", "RUR_STUDIO_MCP_PORT", "RUR_STUDIO_IMAGES", "RUR_STUDIO"];
+const names = ["ROBLOX_ASSET_DELIVERY_COOKIE", "ROBLOSECURITY", "R_INTERFACE_COOKIE_ENV", "R_INTERFACE_PROJECT", "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR", "R_INTERFACE_STUDIO_MCP_URL", "R_INTERFACE_STUDIO_MCP_PORT", "R_INTERFACE_STUDIO_IMAGES", "R_INTERFACE_STUDIO"];
 const previousEnv = new Map(names.map(name => [name, process.env[name]]));
 const REFUSAL = "asset unavailable from asset delivery (401: Authentication required to access Asset.; private asset, no asset cookie is configured)";
 
@@ -86,12 +86,12 @@ try {
 	fs.symlinkSync(path.join(root, "node_modules"), path.join(repo, "node_modules"), "junction");
 	await new Promise(resolve => bridge.listen(0, "127.0.0.1", resolve));
 	for (const name of names) delete process.env[name];
-	process.env.RUR_STATE_DIR = state;
-	process.env.RUR_COOKIE_ENV = path.join(temporary, "absent.env");
+	process.env.R_INTERFACE_STATE_DIR = state;
+	process.env.R_INTERFACE_COOKIE_ENV = path.join(temporary, "absent.env");
 	// No account broker either, whatever this machine has configured
 	delete process.env.ROBLOX_BROKER_TOKEN;
 	process.env.ROBLOX_BROKER_CREDENTIALS = path.join(temporary, "absent.json");
-	process.env.RUR_PROJECT = path.join(temporary, "no-project");
+	process.env.R_INTERFACE_PROJECT = path.join(temporary, "no-project");
 	const { assetKeyFromUri, cachedSource, readRefusedFromStudio } = await import(pathToFileURL(path.join(repo, "cli", "assets.mjs")).href);
 	// What the engine answers when asset delivery refuses every id it has not cached
 	const refused = uris => new Map(uris.map(uri => [uri, { error: REFUSAL }]));
@@ -110,7 +110,7 @@ try {
 
 	// A bridge: 31 and 32 come from Studio, 33 keeps the refusal and gains Studio's reason
 	const address = `http://127.0.0.1:${bridge.address().port}`;
-	process.env.RUR_STUDIO_MCP_URL = address;
+	process.env.R_INTERFACE_STUDIO_MCP_URL = address;
 	results = refused(uris);
 	await readRefusedFromStudio(results);
 	for (const uri of uris.slice(0, 2)) {
@@ -137,25 +137,25 @@ try {
 	assert.equal(cachedSource("31-v2"), "studio");
 	assert.ok(fs.readFileSync(path.join(state, "assets", "31.png")).equals(Buffer.concat([latestPng, Buffer.from("latest")])), "the latest version's file is left alone");
 
-	// A model without a texture is not Studio's to read; RUR_STUDIO_IMAGES=0 turns reading off
+	// A model without a texture is not Studio's to read; R_INTERFACE_STUDIO_IMAGES=0 turns reading off
 	luauCalls = [];
 	results = new Map([["rbxassetid://34", { error: "asset 34 is a model without an image texture" }]]);
 	await readRefusedFromStudio(results);
-	process.env.RUR_STUDIO_IMAGES = "0";
+	process.env.R_INTERFACE_STUDIO_IMAGES = "0";
 	await readRefusedFromStudio(refused(["rbxassetid://35"]));
 	assert.equal(luauCalls.length, 0);
-	delete process.env.RUR_STUDIO_IMAGES;
+	delete process.env.R_INTERFACE_STUDIO_IMAGES;
 	// A bridge that is not there
-	process.env.RUR_STUDIO_MCP_URL = "http://127.0.0.1:9";
+	process.env.R_INTERFACE_STUDIO_MCP_URL = "http://127.0.0.1:9";
 	results = refused(["rbxassetid://36"]);
 	await readRefusedFromStudio(results);
 	assert.match(results.get("rbxassetid://36").error, /no Studio to read it from/);
-	process.env.RUR_STUDIO_MCP_URL = address;
+	process.env.R_INTERFACE_STUDIO_MCP_URL = address;
 
 	// The one-shot command the engine runs for a render's refused images (native/src/download.rs studio_node):
 	// what it stored is in the cache with its record, and each other id has Studio's reason
 	luauCalls = [];
-	const stored = await storeCommand(["31", "33", "31"], { ...process.env, RUR_STATE_DIR: state, RUR_STUDIO_MCP_URL: address });
+	const stored = await storeCommand(["31", "33", "31"], { ...process.env, R_INTERFACE_STATE_DIR: state, R_INTERFACE_STUDIO_MCP_URL: address });
 	assert.deepEqual(stored.stored, ["31"]);
 	assert.deepEqual(Object.keys(stored.errors), ["33"]);
 	assert.match(stored.errors["33"], /^Studio \(Test Place\) could not read it: .*no permission/);
@@ -165,7 +165,7 @@ try {
 	// rur assets warm: needs a bridge; reads what the place names, then finds it cached; --refresh reads the
 	// Studio images again
 	const { warmAssets } = await import(pathToFileURL(path.join(repo, "cli", "asset-warm.mjs")).href);
-	await assert.rejects(warmAssets({ env: {}, resolve: refuseUncached }), /set RUR_STUDIO_MCP_URL or \w+ to a Studio MCP bridge/);
+	await assert.rejects(warmAssets({ env: {}, resolve: refuseUncached }), /set R_INTERFACE_STUDIO_MCP_URL or \w+ to a Studio MCP bridge/);
 	const pick = ({ images, cached, downloaded, fromStudio, refreshed, missing }) => ({ images, cached, downloaded, fromStudio, refreshed, missing: missing.map(entry => entry.id) });
 	assert.deepEqual(pick(await warmAssets({ resolve: refuseUncached })), { images: 4, cached: 0, downloaded: 0, fromStudio: 3, refreshed: 0, missing: ["43"] });
 	assert.equal(cachedSource("41-v3"), "studio", "the pinned version is read as its own image");

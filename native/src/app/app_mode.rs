@@ -87,7 +87,7 @@ impl NativeApp {
         let now = Instant::now();
         if !self.app_mode.opened {
             // The room `--viewport` asks for at `--scale`, in the display's points; a maximized window keeps its size, and
-            // a test capture's window (RUR_TEST_WINDOW) is the size and density the capture gives it
+            // a test capture's window (R_INTERFACE_TEST_WINDOW) is the size and density the capture gives it
             let ppp = ctx.pixels_per_point();
             let (wanted, density) = match super::capture::Capture::window() {
                 Some((size, density)) => (Some(size), density),

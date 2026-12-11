@@ -5,7 +5,7 @@
 Requires Windows, Roblox Studio, and a local Studio MCP bridge.
 
 ```powershell
-$env:RUR_STUDIO_MCP_PORT = "<port>"
+$env:R_INTERFACE_STUDIO_MCP_PORT = "<port>"
 node cli/r-interface.mjs compare --story <file> --viewport 1200x900 --time 1
 node cli/r-interface.mjs compare --fixture fixtures/corners.luau --viewport 800x480 --time 0.2 --background 20,20,26
 ```
@@ -47,9 +47,9 @@ node tools/studio/launch.mjs --close <pid>            # Shut down when done
 The launcher reuses an existing launcher Studio with matching build, place, and scale unless `--new` is passed. Options: `--version` (default `0.747.0.7471481`), `--exe`, `--scale 1` (default: primary monitor scale).
 
 **Engine capture vs. PrintWindow:**
-- Because Windows does not composite hidden desktops, `rur compare` captures hidden Studios via `CaptureService:CaptureScreenshot` read back losslessly through an `EditableImage` (mounting under `StarterGui` since `CaptureScreenshot` omits `CoreGui`). Verified on Studio 0.747.0.7471481 (24/24 captures at 1.5x and 10/10 at 1x identical to on-screen captures; 0.2–0.3 s/frame). Override with `RUR_STUDIO_CAPTURE=engine|window`.
+- Because Windows does not composite hidden desktops, `rur compare` captures hidden Studios via `CaptureService:CaptureScreenshot` read back losslessly through an `EditableImage` (mounting under `StarterGui` since `CaptureScreenshot` omits `CoreGui`). Verified on Studio 0.747.0.7471481 (24/24 captures at 1.5x and 10/10 at 1x identical to on-screen captures; 0.2–0.3 s/frame). Override with `R_INTERFACE_STUDIO_CAPTURE=engine|window`.
 - Hidden Studios cannot capture play sessions (play clients reject screenshot readback) and render uncapped (~3.5 GB RAM, ~0.65 CPU core idle).
-- Pass `--user-desktop` to launch on your normal desktop for PrintWindow / play-mode captures (minimized, parked off-screen with a 4 px visible strip so Windows keeps compositing; Studio's splash still appears for ~10 s while booting). `rur` never foregrounds Studio (`--focus` and `RUR_FOCUS` are ignored).
+- Pass `--user-desktop` to launch on your normal desktop for PrintWindow / play-mode captures (minimized, parked off-screen with a 4 px visible strip so Windows keeps compositing; Studio's splash still appears for ~10 s while booting). `rur` never foregrounds Studio (`--focus` and `R_INTERFACE_FOCUS` are ignored).
 
 
 ## Studio MCP bridge
@@ -63,9 +63,9 @@ The launcher reuses an existing launcher Studio with matching build, place, and 
 
 | Variable | Description |
 |---|---|
-| `RUR_STUDIO_MCP_PORT` | Localhost (`127.0.0.1`) TCP port of the MCP bridge (required) |
-| `RUR_STUDIO` | Target Studio ID or window title substring (default: the only open Studio; `--studio` overrides) |
-| `RUR_STUDIO_LOCK` | Mutual-exclusion lock file path (default `<temp>/rur/studio.lock`) |
+| `R_INTERFACE_STUDIO_MCP_PORT` | Localhost (`127.0.0.1`) TCP port of the MCP bridge (required) |
+| `R_INTERFACE_STUDIO` | Target Studio ID or window title substring (default: the only open Studio; `--studio` overrides) |
+| `R_INTERFACE_STUDIO_LOCK` | Mutual-exclusion lock file path (default `<temp>/rur/studio.lock`) |
 
 Helper CLI: `node tools/studio-mcp.cjs list` and `node tools/studio-mcp.cjs luau <file.luau>`.
 

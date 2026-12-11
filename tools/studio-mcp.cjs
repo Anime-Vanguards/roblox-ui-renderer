@@ -2,7 +2,7 @@
 "use strict";
 
 // Minimal MCP client for a Roblox Studio MCP bridge on a local TCP port (newline-delimited JSON-RPC; docs/studio.md).
-// RUR_STUDIO_MCP_PORT names the port; runs use the Studio --studio, STUDIO_MCP_STUDIO or RUR_STUDIO
+// R_INTERFACE_STUDIO_MCP_PORT names the port; runs use the Studio --studio, STUDIO_MCP_STUDIO or R_INTERFACE_STUDIO
 // names (an id or part of its window title), else the only Studio open.
 //
 //   node tools/studio-mcp.cjs list
@@ -15,13 +15,13 @@
 const net = require("net");
 const fs = require("fs");
 
-const PORT = Number(process.env.RUR_STUDIO_MCP_PORT || 0);
-const DEFAULT_STUDIO = process.env.STUDIO_MCP_STUDIO || process.env.RUR_STUDIO || "";
+const PORT = Number(process.env.R_INTERFACE_STUDIO_MCP_PORT || 0);
+const DEFAULT_STUDIO = process.env.STUDIO_MCP_STUDIO || process.env.R_INTERFACE_STUDIO || "";
 const HOST = "127.0.0.1";
 const TIMEOUT_MS = Number(process.env.STUDIO_MCP_TIMEOUT_MS || 120000);
 
 function connect() {
-	if (!PORT) return Promise.reject(new Error("set RUR_STUDIO_MCP_PORT to the local port of your Studio MCP bridge (docs/studio.md)"));
+	if (!PORT) return Promise.reject(new Error("set R_INTERFACE_STUDIO_MCP_PORT to the local port of your Studio MCP bridge (docs/studio.md)"));
 	return new Promise((resolve, reject) => {
 		const socket = net.connect(PORT, HOST);
 		socket.once("connect", () => resolve(socket));
@@ -108,7 +108,7 @@ async function resolveStudio(request, query) {
 	const result = await request("tools/call", { name: "list_roblox_studios", arguments: {} });
 	const text = (result.content || []).map(item => item.text || "").join("");
 	const studios = JSON.parse(text).studios || [];
-	if (!query && studios.length !== 1) throw new Error(`name a Studio with --studio or RUR_STUDIO: ${text}`);
+	if (!query && studios.length !== 1) throw new Error(`name a Studio with --studio or R_INTERFACE_STUDIO: ${text}`);
 	const match = studios.find(studio => studio.id === query) || studios.find(studio => studio.name.includes(query));
 	if (!match) throw new Error(`no Studio matches ${query}: ${text}`);
 	return match.id;

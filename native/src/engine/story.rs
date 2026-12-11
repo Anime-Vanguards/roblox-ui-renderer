@@ -5,7 +5,7 @@
 //! (UI Labs formats: `story` tables with controls and vide, `render` tables, functions), a module
 //! or fixture (`function(target)` / an Instance) or a model into the story gui; requires that
 //! yield mount when they finish (pending mounts), `--controls`, `--actions` timelines, the
-//! RUR_ORDER sibling order replay and the scene diagnostics.
+//! R_INTERFACE_ORDER sibling order replay and the scene diagnostics.
 
 use std::{
     path::{Path, PathBuf},
@@ -188,8 +188,8 @@ fn through<T>(template: Option<&mount::DomTemplate>, f: impl FnOnce() -> T) -> T
 /// Engine.Start plus the project mount of main.luau (the emulator's mount::begin_project /
 /// Mounting::finish: snapshots, roots, data roots, stand-ins, JoinLocalPlayer, UseStudioHierarchy,
 /// manifest bundles) with rur's part between the player joining and the Studio hierarchy: the story
-/// host (story/host.luau), `--plugin` and rur.json clientGui. RUR_ENGINE_TIMINGS=1 prints phase
-/// timings; RUR_ENGINE_DUMP=<file> writes every instance after the mount. In a batch on unchanging
+/// host (story/host.luau), `--plugin` and rur.json clientGui. R_INTERFACE_ENGINE_TIMINGS=1 prints phase
+/// timings; R_INTERFACE_ENGINE_DUMP=<file> writes every instance after the mount. In a batch on unchanging
 /// files the project's files come from its template ([`TEMPLATES`]).
 pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started: Instant) -> Result<Project, String> {
     let core = mount::ProjectSpec {
@@ -324,7 +324,7 @@ pub struct Story {
     pub state: LuaTable,
     /// Seconds spent in the story require + mount
     pub story_time: f64,
-    /// Engine.Order.Summary of the RUR_ORDER replay
+    /// Engine.Order.Summary of the R_INTERFACE_ORDER replay
     pub order: Option<Json>,
     /// The story's file (a `--story` or `--module`), for a failure's hint
     pub source: Option<std::path::PathBuf>,
@@ -1250,9 +1250,9 @@ impl Timeline {
 }
 
 /// rur compare: Studio's sibling order for lists built in an address-dependent order
-/// (RUR_ORDER, services/order.rs), applied to the story target after the run.
+/// (R_INTERFACE_ORDER, services/order.rs), applied to the story target after the run.
 pub fn apply_order(lua: &Lua, engine: &Rc<Engine>, story: &mut Story) {
-    let Some(file) = super::env::var("RUR_ORDER") else { return };
+    let Some(file) = super::env::var("R_INTERFACE_ORDER") else { return };
     if file.is_empty() {
         return;
     }
@@ -1569,7 +1569,7 @@ mod template_tests {
     /// mount is in the next one. In a process of its own: the batch's flags are the process's.
     #[test]
     fn only_a_batch_on_unchanging_files_mounts_from_a_template() {
-        let Some(dir) = std::env::var_os("RUR_TEST_TEMPLATE_DIR").map(PathBuf::from) else {
+        let Some(dir) = std::env::var_os("R_INTERFACE_TEST_TEMPLATE_DIR").map(PathBuf::from) else {
             let dir = crate::test_dirs::unique("rur-template-test");
             let shared = dir.join("root/ReplicatedStorage");
             std::fs::create_dir_all(shared.join("Deep")).unwrap();
@@ -1579,7 +1579,7 @@ mod template_tests {
             std::fs::write(shared.join("Notes.txt"), "first").unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["engine::story::template_tests::only_a_batch_on_unchanging_files_mounts_from_a_template", "--exact", "--nocapture", "--test-threads=1"])
-                .env("RUR_TEST_TEMPLATE_DIR", &dir)
+                .env("R_INTERFACE_TEST_TEMPLATE_DIR", &dir)
                 .output()
                 .unwrap();
             let _ = std::fs::remove_dir_all(&dir);

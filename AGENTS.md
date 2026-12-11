@@ -86,7 +86,7 @@ on a figure over its budget; the job summary explains each figure in plain words
   node tools/resources/measure.mjs --suite full --compare ..\before.json   # with the change's
   ```
 
-  `--engine <r-interface>` picks the binary (default: `RUR_NATIVE_ENGINE`, else native/target), `--workload <id,...>`
+  `--engine <r-interface>` picks the binary (default: `R_INTERFACE_BIN`, else native/target), `--workload <id,...>`
   some workloads (`--list` names them), `--repeat 3` checks medians. The `ci` workloads are held to 4 CPUs, as on a
   runner.
 - Over budget: find what made the run do more work and fix it. Only an increase the change means to make goes into the

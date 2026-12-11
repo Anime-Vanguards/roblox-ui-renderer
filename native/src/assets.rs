@@ -113,11 +113,11 @@ enum Completion {
 }
 
 pub struct AssetStore {
-    /// `RUR_ASSET_TRACE=1`: when each image in flight was asked for ([`asset_trace`])
+    /// `R_INTERFACE_ASSET_TRACE=1`: when each image in flight was asked for ([`asset_trace`])
     asked: HashMap<String, Instant>,
     /// The glyph pages rasterized in the frame that asked for them ([`AssetStore::rasterize_now`]), apart from the glyph worker's
     sync_glyphs: Option<GlyphPages>,
-    /// Whether a few texts missing glyphs are rasterized in their frame (`RUR_GLYPH_SYNC=0`: never, the glyph worker alone)
+    /// Whether a few texts missing glyphs are rasterized in their frame (`R_INTERFACE_GLYPH_SYNC=0`: never, the glyph worker alone)
     sync_glyphs_on: bool,
     /// What that rasterizing gave the store, for the next poll
     deferred_events: Vec<AssetEvent>,
@@ -186,7 +186,7 @@ struct NodeNeeds {
 
 impl AssetStore {
     pub fn new(repo: impl Into<PathBuf>, offline: bool) -> Self {
-        let megabytes = std::env::var("RUR_NATIVE_ASSET_MB")
+        let megabytes = std::env::var("R_INTERFACE_ASSET_MB")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .filter(|value| *value > 0)
@@ -285,7 +285,7 @@ impl AssetStore {
             web,
             asked: HashMap::new(),
             sync_glyphs: None,
-            sync_glyphs_on: std::env::var("RUR_GLYPH_SYNC").map_or(true, |value| value != "0"),
+            sync_glyphs_on: std::env::var("R_INTERFACE_GLYPH_SYNC").map_or(true, |value| value != "0"),
             deferred_events: Vec::new(),
             requests: Some(send),
             glyph_requests: Some(glyph_send),
@@ -597,14 +597,14 @@ impl AssetStore {
         count
     }
 
-    /// Whether a few texts missing glyphs are rasterized in their frame ([`AssetStore::rasterize_now`]; `RUR_GLYPH_SYNC`)
+    /// Whether a few texts missing glyphs are rasterized in their frame ([`AssetStore::rasterize_now`]; `R_INTERFACE_GLYPH_SYNC`)
     pub fn set_sync_glyphs(&mut self, on: bool) {
         self.sync_glyphs_on = on;
     }
 
     /// Rasterizes the glyphs of `nodes` (texts missing some) on this thread when they are few ([`SYNC_GLYPHS`]), and binds their
     /// pages as the worker's would be: true when they are bound, false to leave them to the glyph worker (too many, a page
-    /// over the budget, a rasterizer error, `RUR_GLYPH_SYNC=0`).
+    /// over the budget, a rasterizer error, `R_INTERFACE_GLYPH_SYNC=0`).
     fn rasterize_now(&mut self, nodes: &[Value], fonts: &Value, scale: f64) -> bool {
         if !self.sync_glyphs_on {
             return false;
@@ -970,7 +970,7 @@ impl AssetStore {
                 }
                 if self.bytes + size > self.byte_limit {
                     self.budget_blocked.insert(texture.id);
-                    self.report(format!("Active scene assets exceed the native decoded texture budget ({} MiB); increase RUR_NATIVE_ASSET_MB", self.byte_limit / (1024 * 1024)), events);
+                    self.report(format!("Active scene assets exceed the native decoded texture budget ({} MiB); increase R_INTERFACE_ASSET_MB", self.byte_limit / (1024 * 1024)), events);
                     return;
                 }
                 self.bytes += size;
@@ -1197,10 +1197,10 @@ impl AssetStore {
     /// dropped the page it was on) is no longer on the page that coverage names, so evicting its new page would leave the
     /// text covered with the glyph gone, never asked for again, and every frame drawing it failing. The coverage naming
     /// the pages glyphs moved off is dropped: the next request pass finds those texts' glyphs where they are now.
-    /// `RUR_GLYPH_MOVE_RECHECK=0` keeps it as before.
+    /// `R_INTERFACE_GLYPH_MOVE_RECHECK=0` keeps it as before.
     fn uncover_moved(&mut self, moved: &HashSet<AssetId>) {
         static RECHECK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if moved.is_empty() || !*RECHECK.get_or_init(|| std::env::var("RUR_GLYPH_MOVE_RECHECK").map_or(true, |value| value != "0")) {
+        if moved.is_empty() || !*RECHECK.get_or_init(|| std::env::var("R_INTERFACE_GLYPH_MOVE_RECHECK").map_or(true, |value| value != "0")) {
             return;
         }
         self.signatures.retain(|_, pages| !pages.iter().any(|page| moved.contains(page)));
@@ -1630,13 +1630,13 @@ fn glyph_key_string(key: &Value) -> String {
         .join("|")
 }
 
-/// The web build's image map: RUR_WEB_IMAGES names a JSON file of {uri: file | {"error": text}}
+/// The web build's image map: R_INTERFACE_WEB_IMAGES names a JSON file of {uri: file | {"error": text}}
 /// (tools/web/bundle.mjs writes `r-interface assets fetch --offline`'s answers for every image the page can show)
 #[cfg(feature = "web")]
 fn web_images() -> &'static serde_json::Map<String, Value> {
     static IMAGES: std::sync::OnceLock<serde_json::Map<String, Value>> = std::sync::OnceLock::new();
     IMAGES.get_or_init(|| {
-        std::env::var("RUR_WEB_IMAGES")
+        std::env::var("R_INTERFACE_WEB_IMAGES")
             .ok()
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -1760,7 +1760,7 @@ impl Worker {
                 resolver.retain_viewports(&slots.iter().filter_map(|slot| slot.as_str().and_then(|slot| slot.parse().ok()).or_else(|| slot.as_u64())).collect::<Vec<u64>>());
             }
             let images = &job.images;
-            // The web build: the bundle's answers (RUR_WEB_IMAGES: {uri: file | {error}}, what the asset
+            // The web build: the bundle's answers (R_INTERFACE_WEB_IMAGES: {uri: file | {error}}, what the asset
             // resolver answered when the page was bundled), else the local rules
             #[cfg(feature = "web")]
             let bundled = web_images();
@@ -1863,17 +1863,17 @@ impl Worker {
     }
 }
 
-/// Whether an image job sends its images in stages, each as soon as it is had (Worker::run). `RUR_ASSET_STAGED=0`: one batch,
+/// Whether an image job sends its images in stages, each as soon as it is had (Worker::run). `R_INTERFACE_ASSET_STAGED=0`: one batch,
 /// every image of a job waiting for its slowest, as before.
 fn staged_images() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_ASSET_STAGED").map_or(true, |value| value != "0"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_ASSET_STAGED").map_or(true, |value| value != "0"))
 }
 
-/// `RUR_ASSET_TRACE=1`: each image job's stages, and each image's wait from its request to its texture, on stderr.
+/// `R_INTERFACE_ASSET_TRACE=1`: each image job's stages, and each image's wait from its request to its texture, on stderr.
 pub(crate) fn asset_trace() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUR_ASSET_TRACE").is_ok_and(|value| value == "1"))
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_ASSET_TRACE").is_ok_and(|value| value == "1"))
 }
 
 /// The diagnostic for an image that could not be had. A ViewportFrame's says why without its URI, so
@@ -2304,10 +2304,10 @@ pub(crate) mod tests {
         );
     }
 
-    /// A TrueType font for the glyph tests (RUR_TEST_FONT, else a system font); None skips them.
+    /// A TrueType font for the glyph tests (R_INTERFACE_TEST_FONT, else a system font); None skips them.
     pub(crate) fn test_font() -> Option<String> {
         [
-            std::env::var("RUR_TEST_FONT").ok(),
+            std::env::var("R_INTERFACE_TEST_FONT").ok(),
             Some("C:/Windows/Fonts/arial.ttf".into()),
             Some("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()),
             Some("/System/Library/Fonts/Supplemental/Arial.ttf".into()),
@@ -2336,7 +2336,7 @@ pub(crate) mod tests {
         assert!(missing.is_empty());
         assert!(error.unwrap_or_default().contains("missing-font.ttf"));
         let Some(font) = test_font() else {
-            eprintln!("glyph page checks skipped (set RUR_TEST_FONT)");
+            eprintln!("glyph page checks skipped (set R_INTERFACE_TEST_FONT)");
             return;
         };
         let mut pages = GlyphPages::new();
@@ -2727,7 +2727,7 @@ pub(crate) mod tests {
             }
         }
         let state = crate::state_dir(directory);
-        let node = std::env::var_os("RUR_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
+        let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         // `--` ends Node's options: what follows (the worker's `--offline`) goes to the script
         crate::viewports::STAND_INS.lock().unwrap().push((state.clone(), node, vec!["-e".into(), script, "--".into()]));
         Registered(state)
@@ -3011,7 +3011,7 @@ pub(crate) mod tests {
             assets
                 .diagnostics()
                 .iter()
-                .any(|message| message.contains("RUR_NATIVE_ASSET_MB"))
+                .any(|message| message.contains("R_INTERFACE_ASSET_MB"))
         );
         for _ in 0..3 {
             assert_eq!(
@@ -3260,7 +3260,7 @@ pub(crate) mod tests {
             assets
                 .diagnostics()
                 .iter()
-                .any(|message| message.contains("RUR_NATIVE_ASSET_MB"))
+                .any(|message| message.contains("R_INTERFACE_ASSET_MB"))
         );
     }
 

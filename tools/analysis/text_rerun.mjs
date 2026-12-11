@@ -41,8 +41,8 @@ for (const dir of dirs) {
 	if (options.place) args.place = options.place;
 	if (options.controls) args.controls = typeof options.controls === "string" ? options.controls : JSON.stringify(options.controls);
 	if (kind === "story") {
-		// Story roots: the project's place that holds the story (RUR_PROJECT, else the example project)
-		const project = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, "examples", "project"));
+		// Story roots: the project's place that holds the story (R_INTERFACE_PROJECT, else the example project)
+		const project = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 		args.roots = placeRoots(project, options.place || placeOf(project, source)).join(";");
 	}
 	const clock = options.clock && fs.existsSync(options.clock) ? options.clock : null;

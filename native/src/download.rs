@@ -15,7 +15,7 @@
 //!   ids once and stores them in the cache (docs/assets.md "Images from Studio").
 //!
 //! The account is an account broker or a cookie ([`Account`]), the cookie's last source the account signed in to
-//! Roblox Studio when `ROR_STUDIO_COOKIE` is `1` ([`studio_cookie`]); an Open Cloud API key ([`ApiKey`]) can come
+//! Roblox Studio when `R_OBJECT_STUDIO_COOKIE` is `1` ([`studio_cookie`]); an Open Cloud API key ([`ApiKey`]) can come
 //! before either. The cookie is only ever placed in the Cookie header of requests to
 //! `https://assetdelivery.roblox.com`, the broker's token only in the Authorization header of requests to
 //! that broker, the API key only in the `x-api-key` header of requests to
@@ -55,8 +55,8 @@ const OPEN_CLOUD_HOST: &str = "apis.roblox.com";
 /// Open Cloud's asset delivery route, the only one the API key is sent to; the asset id follows it, and
 /// `/version/<version>` for a pinned version. rur asks for no other representation on the public route either.
 const OPEN_CLOUD_ROUTE: &str = "/asset-delivery-api/v1/assetId/";
-/// The variable (and RUR_COOKIE_ENV file entry) that holds an Open Cloud API key for private assets. Not a
-/// `RUR_*` name: those are a batch job's settings (engine/cli.rs), which the key must never travel in.
+/// The variable (and R_INTERFACE_COOKIE_ENV file entry) that holds an Open Cloud API key for private assets. Not a
+/// `R_INTERFACE_*` name: those are a batch job's settings (engine/cli.rs), which the key must never travel in.
 pub const API_KEY_VARIABLE: &str = "ROBLOX_ASSET_DELIVERY_API_KEY";
 /// The variables that hold a credential or open one (any case): the cookie, the broker's token, the API key, and the
 /// switch that reads Roblox Studio's account (it holds none itself, and a process that downloads nothing needs none)
@@ -250,8 +250,8 @@ fn is_https(url: &str) -> bool {
 /// - The broker: `ROBLOX_BROKER_URL` with `ROBLOX_BROKER_TOKEN`, else the JSON file
 ///   `ROBLOX_BROKER_CREDENTIALS` names, else `~/.config/roblox-broker/credentials.json` (`{ "url", "token" }`).
 /// - The cookie (`ROBLOX_ASSET_DELIVERY_COOKIE` or `ROBLOSECURITY`, a `.ROBLOSECURITY` value): a checkout
-///   build's `.env`, then the environment, then the file `RUR_COOKIE_ENV` names.
-/// - Last, only when `ROR_STUDIO_COOKIE` is `1`: the cookie of the account signed in to Roblox Studio on this
+///   build's `.env`, then the environment, then the file `R_INTERFACE_COOKIE_ENV` names.
+/// - Last, only when `R_OBJECT_STUDIO_COOKIE` is `1`: the cookie of the account signed in to Roblox Studio on this
 ///   machine, read from where Studio keeps it ([`studio_cookie`]).
 #[derive(Clone, PartialEq, Eq)]
 pub enum Account {
@@ -285,7 +285,7 @@ impl Account {
     }
 
     /// [`Account::load`] with Roblox Studio's account from `studio` ([`studio_cookie::lookup`]: Off unless
-    /// `ROR_STUDIO_COOKIE` is `1`), asked only when neither a broker nor a cookie is configured
+    /// `R_OBJECT_STUDIO_COOKIE` is `1`), asked only when neither a broker nor a cookie is configured
     fn load_with(env: &dyn Fn(&str) -> Option<String>, checkout: Option<&Path>, studio: &dyn Fn() -> StudioCookie) -> Account {
         match load_broker(env) {
             Some(Ok((url, token))) => Account::Broker { url, token },
@@ -386,7 +386,7 @@ fn load_cookie(env: &dyn Fn(&str) -> Option<String>, checkout: Option<&Path>) ->
         }
     }
     let candidates = [
-        nonempty(env, "RUR_COOKIE_ENV").map(PathBuf::from),
+        nonempty(env, "R_INTERFACE_COOKIE_ENV").map(PathBuf::from),
     ];
     candidates.into_iter().flatten().find_map(|file| cookie_from_file(&file))
 }
@@ -483,10 +483,10 @@ impl std::fmt::Debug for ApiKey {
 
 impl ApiKey {
     /// The key `env` configures: `ROBLOX_ASSET_DELIVERY_API_KEY`, else the same entry in the file
-    /// `RUR_COOKIE_ENV` names (as the cookie is written there). None when neither sets one; an error, which
+    /// `R_INTERFACE_COOKIE_ENV` names (as the cookie is written there). None when neither sets one; an error, which
     /// never holds the value, for one that can't be a key.
     pub fn load(env: &dyn Fn(&str) -> Option<String>) -> Option<Result<ApiKey, String>> {
-        let from_file = || nonempty(env, "RUR_COOKIE_ENV").and_then(|file| value_from_file(Path::new(&file), &[API_KEY_VARIABLE], env_value));
+        let from_file = || nonempty(env, "R_INTERFACE_COOKIE_ENV").and_then(|file| value_from_file(Path::new(&file), &[API_KEY_VARIABLE], env_value));
         let key = env(API_KEY_VARIABLE).and_then(|raw| env_value(&raw)).or_else(from_file)?;
         // It goes into a header as it is: printable ASCII, no spaces
         Some(match key.bytes().all(|byte| byte.is_ascii_graphic()) {
@@ -537,7 +537,7 @@ pub(crate) fn configured_api_key() -> Option<Result<ApiKey, String>> {
 }
 
 /// Gives a child that is r-interface rendering (a batch job, a story's render) the API key's variable as this
-/// process started with it; the key in a RUR_COOKIE_ENV file the child reads itself
+/// process started with it; the key in a R_INTERFACE_COOKIE_ENV file the child reads itself
 pub fn with_api_key(command: &mut Command) -> &mut Command {
     if let Some(Some(key)) = TAKEN_API_KEY.get() {
         command.env(API_KEY_VARIABLE, key);
@@ -587,12 +587,12 @@ fn rate_limit_wait(response: &Response, attempt: u32) -> Option<Duration> {
     Some(Duration::from_secs_f64(wait.clamp(0.0, limit)))
 }
 
-/// Whether refused images are read from Studio: a Studio MCP bridge is configured (RUR_STUDIO_MCP_URL,
-/// or the TCP bridge's port) and RUR_STUDIO_IMAGES is not "0" (cli/assets.mjs studioImagesEnabled)
+/// Whether refused images are read from Studio: a Studio MCP bridge is configured (R_INTERFACE_STUDIO_MCP_URL,
+/// or the TCP bridge's port) and R_INTERFACE_STUDIO_IMAGES is not "0" (cli/assets.mjs studioImagesEnabled)
 pub fn studio_images_enabled(env: &dyn Fn(&str) -> Option<String>) -> bool {
     let port = |name: &str| env(name).and_then(|value| value.trim().parse::<f64>().ok()).is_some_and(|port| port != 0.0);
-    let bridge = nonempty(env, "RUR_STUDIO_MCP_URL").is_some() || port("RUR_STUDIO_MCP_PORT");
-    env("RUR_STUDIO_IMAGES").as_deref() != Some("0") && bridge
+    let bridge = nonempty(env, "R_INTERFACE_STUDIO_MCP_URL").is_some() || port("R_INTERFACE_STUDIO_MCP_PORT");
+    env("R_INTERFACE_STUDIO_IMAGES").as_deref() != Some("0") && bridge
 }
 
 /// The environment variables that hold the account or the API key (any case): kept from child processes
@@ -1529,13 +1529,13 @@ impl Downloader {
     fn studio_node(&self, repo: &Path, ids: &[String]) -> Result<StudioReads, String> {
         let script = crate::paths::checkout_script(repo, "cli/studio-images.mjs")?;
         let state = self.assets.parent().unwrap_or(&self.assets);
-        let mut command = Command::new(std::env::var_os("RUR_NODE").unwrap_or_else(|| "node".into()));
+        let mut command = Command::new(std::env::var_os("R_INTERFACE_NODE").unwrap_or_else(|| "node".into()));
         command
             .arg(&script)
             .arg("store")
             .current_dir(script.parent().and_then(Path::parent).unwrap_or(repo))
-            .env("RUR_STATE_DIR", state)
-            .env_remove("RUR_CACHE_DIR")
+            .env("R_INTERFACE_STATE_DIR", state)
+            .env_remove("R_INTERFACE_CACHE_DIR")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1574,9 +1574,9 @@ const USAGE: &str = "usage: r-interface assets fetch [--repo <dir>] [--offline] 
 /// `--json`: an array of `{uri, file, kind, mime}` / `{uri, error}`. Exits 1 when any failed.
 ///
 /// `r-interface assets account`: how private assets are asked for: "broker", "cookie", "studio (<store>)" (the cookie
-/// of Roblox Studio's signed-in account, `ROR_STUDIO_COOKIE=1`) or "none", after "api key, then " when an Open Cloud
+/// of Roblox Studio's signed-in account, `R_OBJECT_STUDIO_COOKIE=1`) or "none", after "api key, then " when an Open Cloud
 /// API key comes first. `--json`: `{"access": "broker" | "cookie" | null, "apiKey": true | false, "source": "broker" |
-/// "cookie" | "studio (<store>)" | null, "studio": <Studio's account: "off (set ROR_STUDIO_COOKIE=1)", "not found",
+/// "cookie" | "studio (<store>)" | null, "studio": <Studio's account: "off (set R_OBJECT_STUDIO_COOKIE=1)", "not found",
 /// "found (<store>)" or "unreadable: <why>">}`. Neither the cookie, the token nor the key is printed.
 pub fn cli(args: &[String]) -> i32 {
     let (mut repo, mut offline, mut fonts, mut studio, mut json_output, mut stdin) = (None, false, false, true, false, false);
@@ -1874,26 +1874,26 @@ pub(crate) mod tests {
             }
         };
         let cookie = |value: &str| Some(value.to_string());
-        let env_both = [("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited"), ("ROBLOSECURITY", "dummy-inherited-alias"), ("RUR_COOKIE_ENV", override_file.as_str())];
+        let env_both = [("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited"), ("ROBLOSECURITY", "dummy-inherited-alias"), ("R_INTERFACE_COOKIE_ENV", override_file.as_str())];
         // The checkout's .env: comments, quotes, export, the alias and literal text
         assert_eq!(case(&[], Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local # comment\n"), None), cookie("dummy-local"));
         assert_eq!(case(&[], Some("export ROBLOX_ASSET_DELIVERY_COOKIE=\".ROBLOSECURITY=dummy-quoted\" # comment\r\n"), None), cookie("dummy-quoted"));
         assert_eq!(case(&[], Some("ROBLOSECURITY='dummy-alias'\n"), None), cookie("dummy-alias"));
         assert_eq!(case(&[], Some("ROBLOX_ASSET_DELIVERY_COOKIE=\"dummy-$(literal)-${UNEXPANDED}\"\n"), None), cookie("dummy-$(literal)-${UNEXPANDED}"));
-        // The checkout's .env comes first, then the environment, then RUR_COOKIE_ENV's file
+        // The checkout's .env comes first, then the environment, then R_INTERFACE_COOKIE_ENV's file
         assert_eq!(case(&env_both, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local"), Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-local"));
         assert_eq!(case(&[("ROBLOSECURITY", ".ROBLOSECURITY=dummy-inherited-alias")], Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local\r\n"), None), cookie("dummy-local"));
         assert_eq!(case(&[("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited")], Some("ROBLOSECURITY='dummy-local-alias'\n"), None), cookie("dummy-local-alias"));
-        assert_eq!(case(&[("RUR_COOKIE_ENV", override_file.as_str())], Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local"), Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-local"));
+        assert_eq!(case(&[("R_INTERFACE_COOKIE_ENV", override_file.as_str())], Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local"), Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-local"));
         assert_eq!(case(&env_both, None, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-inherited"));
         assert_eq!(case(&[("ROBLOSECURITY", ".ROBLOSECURITY=dummy-inherited-alias")], None, None), cookie("dummy-inherited-alias"));
         // Empty, unrelated and unterminated entries are skipped
         assert_eq!(case(&[("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited")], Some("ROBLOX_ASSET_DELIVERY_COOKIE=\r\nROBLOSECURITY=''\r\n"), None), cookie("dummy-inherited"));
         assert_eq!(case(&[("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited")], Some("# cookie not configured\nOTHER_OPTION=dummy-unrelated\n"), None), cookie("dummy-inherited"));
         assert_eq!(case(&[("ROBLOX_ASSET_DELIVERY_COOKIE", "dummy-inherited")], Some("ROBLOX_ASSET_DELIVERY_COOKIE=\"unterminated\n"), None), cookie("dummy-inherited"));
-        let alias_over_file = [("ROBLOX_ASSET_DELIVERY_COOKIE", ""), ("ROBLOSECURITY", "dummy-inherited-alias"), ("RUR_COOKIE_ENV", override_file.as_str())];
+        let alias_over_file = [("ROBLOX_ASSET_DELIVERY_COOKIE", ""), ("ROBLOSECURITY", "dummy-inherited-alias"), ("R_INTERFACE_COOKIE_ENV", override_file.as_str())];
         assert_eq!(case(&alias_over_file, None, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-inherited-alias"));
-        assert_eq!(case(&[("RUR_COOKIE_ENV", override_file.as_str())], None, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-override"));
+        assert_eq!(case(&[("R_INTERFACE_COOKIE_ENV", override_file.as_str())], None, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-override")), cookie("dummy-override"));
         assert_eq!(case(&[], None, None), None);
         // A release build reads no checkout .env
         set(&local, Some("ROBLOX_ASSET_DELIVERY_COOKIE=dummy-local"));
@@ -1933,7 +1933,7 @@ pub(crate) mod tests {
         assert_eq!(fake.seen().len(), 1);
     }
 
-    /// Roblox Studio's account (ROR_STUDIO_COOKIE=1): the cookie's last source, asked only when nothing else is
+    /// Roblox Studio's account (R_OBJECT_STUDIO_COOKIE=1): the cookie's last source, asked only when nothing else is
     /// configured, and sent where the cookie goes. Synthetic values only: the real store is never read here.
     #[test]
     fn studios_account_is_the_cookies_last_source() {
@@ -2163,7 +2163,7 @@ pub(crate) mod tests {
         assert!(silent.contains("the account broker did not answer (ECONNREFUSED)"), "{silent}");
     }
 
-    /// The Open Cloud API key: its variable, else the RUR_COOKIE_ENV file (written as the cookie is); one that
+    /// The Open Cloud API key: its variable, else the R_INTERFACE_COOKIE_ENV file (written as the cookie is); one that
     /// can't be a key is refused without being repeated; a file that is absent or unreadable says nothing
     #[test]
     fn the_api_key_comes_from_its_variable_or_the_cookie_file() {
@@ -2178,7 +2178,7 @@ pub(crate) mod tests {
                 }
             }
             let mut env = env.to_vec();
-            env.push(("RUR_COOKIE_ENV", file_text.as_str()));
+            env.push(("R_INTERFACE_COOKIE_ENV", file_text.as_str()));
             ApiKey::load(&env_of(&env))
         };
         let found = |value: &str| Some(Ok(ApiKey(value.to_string())));
@@ -2198,7 +2198,7 @@ pub(crate) mod tests {
         assert_eq!(key(&[], Some(&[0xff, 0xfe, 0, 0x80, b'=', 0x9f])), None);
         assert_eq!(key(&[], None), None);
         let folder = temp.0.to_string_lossy().into_owned();
-        assert_eq!(ApiKey::load(&env_of(&[("RUR_COOKIE_ENV", folder.as_str())])), None);
+        assert_eq!(ApiKey::load(&env_of(&[("R_INTERFACE_COOKIE_ENV", folder.as_str())])), None);
         assert_eq!(cookie_from_file(&file), None);
         // Refused: what can't go into a header as it is; the reason never repeats the value
         for (env, text) in [
@@ -2400,7 +2400,7 @@ pub(crate) mod tests {
     /// render processes get it back. Run in a child test process, since it changes the environment.
     #[test]
     fn the_api_key_leaves_the_environment_at_startup() {
-        const CHILD: &str = "RUR_TEST_API_KEY_STARTUP";
+        const CHILD: &str = "R_INTERFACE_TEST_API_KEY_STARTUP";
         if std::env::var_os(CHILD).is_none() {
             let output = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "download::tests::the_api_key_leaves_the_environment_at_startup", "--test-threads", "1"])
@@ -2913,12 +2913,12 @@ pub(crate) mod tests {
         downloader.studio = Studio::Fake(Box::new(|_| Err("cli/studio-images.mjs exited with 1".into())));
         let failed = downloader.resolve_all(&["rbxassetid://35".into()], false);
         assert!(failed["rbxassetid://35"].as_ref().unwrap_err().ends_with("; not read from Studio: cli/studio-images.mjs exited with 1"));
-        // When it is enabled: a bridge, unless RUR_STUDIO_IMAGES=0
+        // When it is enabled: a bridge, unless R_INTERFACE_STUDIO_IMAGES=0
         assert!(!studio_images_enabled(&env_of(&[])));
-        assert!(studio_images_enabled(&env_of(&[("RUR_STUDIO_MCP_URL", "http://127.0.0.1:58741")])));
-        assert!(!studio_images_enabled(&env_of(&[("RUR_STUDIO_MCP_URL", "http://127.0.0.1:58741"), ("RUR_STUDIO_IMAGES", "0")])));
-        assert!(studio_images_enabled(&env_of(&[("RUR_STUDIO_MCP_PORT", "44755")])));
-        assert!(!studio_images_enabled(&env_of(&[("RUR_STUDIO_MCP_PORT", "0")])));
+        assert!(studio_images_enabled(&env_of(&[("R_INTERFACE_STUDIO_MCP_URL", "http://127.0.0.1:58741")])));
+        assert!(!studio_images_enabled(&env_of(&[("R_INTERFACE_STUDIO_MCP_URL", "http://127.0.0.1:58741"), ("R_INTERFACE_STUDIO_IMAGES", "0")])));
+        assert!(studio_images_enabled(&env_of(&[("R_INTERFACE_STUDIO_MCP_PORT", "44755")])));
+        assert!(!studio_images_enabled(&env_of(&[("R_INTERFACE_STUDIO_MCP_PORT", "0")])));
     }
 
     #[test]

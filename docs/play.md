@@ -21,12 +21,12 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   step per frame shown. A frame that runs long is one long frame for the client, as on a Roblox client.
 - **Roblox's default player scripts** come with the place, as with a Roblox client: the PlayerModule (its camera and
   controls), PlayerScriptsLoader, RbxCharacterSounds and a character's Animate, each where the place has none of its own.
-  The engine reads them from your Roblox Studio install (`RUR_ROBLOX_CONTENT` names its `content` folder) and says once
+  The engine reads them from your Roblox Studio install (`R_INTERFACE_ROBLOX_CONTENT` names its `content` folder) and says once
   when it finds none. A client profile with `"playerScripts": false` leaves them out.
 - **Physics** is on (`--physics off` turns it off). The client moves its own character, as a Roblox client does: the
   PlayerModule's controls walk it through `Player:Move` (WASD, a stick, the touch thumbstick) and the camera follows.
 - **Unemulated members:** what a script uses and the engine does not emulate answers a stand-in value and is reported once;
-  `--unemulated error` (or `REE_UNEMULATED=error`) makes every use raise `<Class.Member> is not emulated` in the script
+  `--unemulated error` (or `R_ENGINE_UNEMULATED=error`) makes every use raise `<Class.Member> is not emulated` in the script
   instead, each with a `missing` line of its own
   ([the engine's options](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md#engine-options)).
 - **The world:** each frame the engine's recorder hands what changed in the world to `ror`'s live scene, which draws it as
@@ -42,14 +42,14 @@ rur play --project <dir> --place <name>      # a project's place (rur.json), as 
   loading screen. A `--server-harness` answers them instead.
 - **A frame behind:** the world and the GUI of the frame the engine stepped last are drawn, each on a thread of its own,
   while the engine steps the next one. The window shows the engine's frame before the one it just stepped, and a frame
-  takes about as long as the slowest of the three instead of their sum. `RUR_PLAY_PIPELINE=0` steps each frame, then
+  takes about as long as the slowest of the three instead of their sum. `R_INTERFACE_PLAY_PIPELINE=0` steps each frame, then
   draws it.
 - **Hot script functions run as native code** on x86-64, the client's and the server's: a function called 16 times, or
   a loop past 64 turns, compiles while the engine counts the same work as when it interprets it. rur's own chunks and
-  the engine's Luau stay interpreted. `REE_DISABLE_WORK_JIT=1` interprets everything.
+  the engine's Luau stay interpreted. `R_ENGINE_DISABLE_WORK_JIT=1` interprets everything.
 - **The server steps at 60 Hz:** the window steps the place's server once 1/60 s has gathered, by the time gathered,
   and the client every frame. A frame of 16.7 ms or longer steps both, as `--headless`, `--replay` and record runs
-  always do. `RUR_PLAY_FIXED_SERVER=0` steps the server with every frame.
+  always do. `R_INTERFACE_PLAY_FIXED_SERVER=0` steps the server with every frame.
 - **Input** goes through rur's input layer, the rules measured against Studio and a 0.747 client
   ([interaction.md](interaction.md)):
   - keys and text (the modifier keys as the left ones: a window can't tell the sides apart);
@@ -178,13 +178,13 @@ keyboard focus, and only messages posted to its window reach it. `rur play` noti
 the monitors and leaves alone what that desktop shares with it: the window opens inactive, reads no gamepads, and never
 grabs or moves the cursor (a locked mouse's point is held all the same). It draws and presents as on a monitor, and its
 screenshots, flags and profiles come from its own frames; as no display paces a present there, with vsync it waits out
-the monitor's rate itself. `RUR_PLAY_OWN_DESKTOP=0`: it behaves as on the monitors.
+the monitor's rate itself. `R_INTERFACE_PLAY_OWN_DESKTOP=0`: it behaves as on the monitors.
 
 Drive it with window messages posted to it (`WM_KEYDOWN`/`WM_KEYUP` with the key's scan code, `WM_CHAR`,
 `WM_MOUSEMOVE`, the buttons', `WM_MOUSEWHEEL`): winit translates them as it does real input. That desktop's mouse is
 never over the window, so each move that enters it is followed by a leave: post a press with a move to its point just
 before it, a click's press and release together. A locked mouse's raw motion has no window message:
-`RUR_PLAY_INPUT_SCRIPT=<file>` (for tests; off unless set) reads lines added to that file each frame, and a line
+`R_INTERFACE_PLAY_INPUT_SCRIPT=<file>` (for tests; off unless set) reads lines added to that file each frame, and a line
 `{"motion": [dx, dy]}` is that motion, given in where winit's device events come in. `tools/play/hidden_desktop.py`
 does both halves: `run` starts a command on a desktop of its own, and its `Window` posts the messages.
 
@@ -235,10 +235,10 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 | `output.jsonl` | every output line of the span, with its place |
 | `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts, heaps and Luau work of both sides, the output count, the camera and the GUI scene's hash |
 | `scenes/` | the GUI's scene whole at the first two checkpoints: where a replay that differs usually differs first; the replay writes its own there into its `--out` (`scene-s<place>-f<frame>.json`) to compare node by node |
-| `shots.jsonl`, `shots/` | the frame as shown every 60 s (`RUR_PROFILE_SHOT_SECONDS`), after up to 10 hitches and at the end; each costs a frame drawn again (100-300 ms), so they are few, and a replay writes any frame's (`--frames`) |
+| `shots.jsonl`, `shots/` | the frame as shown every 60 s (`R_INTERFACE_PROFILE_SHOT_SECONDS`), after up to 10 hitches and at the end; each costs a frame drawn again (100-300 ms), so they are few, and a replay writes any frame's (`--frames`) |
 | `pc.jsonl` | the PC every 250 ms: CPU load, the heaviest other processes, free RAM, the GPU's clock, the GPU memory the window uses and the budget the system gives it (`vram`: past 90 % of it the world's assets are left out), and `--play-profile-pc-status`'s file |
 | `unemulated.json` | the members the engine does not emulate that the run touched |
-| `recording/` | with `RUR_PROFILE_RECORDING=1`, the last place's recording ([Recordings](#recordings)): about 2 MB a second |
+| `recording/` | with `R_INTERFACE_PROFILE_RECORDING=1`, the last place's recording ([Recordings](#recordings)): about 2 MB a second |
 | `README.txt` | these commands |
 
 ```sh
@@ -264,9 +264,9 @@ replay also prefetches the modules the run's opening prefetched, which move when
 of its own. A screenshot the GPU cannot draw during a replay (out of memory: another program's use) is named, not
 counted as a difference.
 
-Kill switches: `RUR_PROFILE=0` (no profiles, and the places a run left keep no logs), `RUR_PROFILE_PC=0`,
-`RUR_PROFILE_SHOTS=0`; `RUR_PROFILE_RECORDING=1` adds the recording. `RUR_PLAY_CLOCKS=0`: a window keeps no clock work;
-`RUR_PROFILE_CLOCKS=0`: a replay reads its own clocks.
+Kill switches: `R_INTERFACE_PROFILE=0` (no profiles, and the places a run left keep no logs), `R_INTERFACE_PROFILE_PC=0`,
+`R_INTERFACE_PROFILE_SHOTS=0`; `R_INTERFACE_PROFILE_RECORDING=1` adds the recording. `R_INTERFACE_PLAY_CLOCKS=0`: a window keeps no clock work;
+`R_INTERFACE_PROFILE_CLOCKS=0`: a replay reads its own clocks.
 
 ## Programs: `--session`
 
@@ -310,15 +310,15 @@ ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/c
 At the moments `rur play` drew (each frame reply's `time`), the clip's world is the world play drew, pixel for pixel:
 
 ```sh
-ROR_NO_GUIS=screen ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json \
+R_OBJECT_NO_GUIS=screen ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json \
   --keep-default-camera --times <time>,<time>,...
 ```
 
-compared with `{"cmd":"screenshot","layer":"world"}` at those frames. `ROR_NO_GUIS=screen` leaves out the PlayerGui and
+compared with `{"cmd":"screenshot","layer":"world"}` at those frames. `R_OBJECT_NO_GUIS=screen` leaves out the PlayerGui and
 Roblox's own GUI, which play draws with rur (the `"layer":"gui"` screenshot is `r-interface render`'s frame), and
 `--keep-default-camera` keeps a new Camera's first key, which play draws too. SurfaceGuis and BillboardGuis can differ
 by a few levels here and there: ror draws the world GUIs a frame lacks together, and a GUI's pixels depend on what it
-was drawn with, which differs between a frame drawn live and a video of several moments. With `ROR_NO_GUIS=1` on both sides
+was drawn with, which differs between a frame drawn live and a video of several moments. With `R_OBJECT_NO_GUIS=1` on both sides
 the two are the same pixel for pixel.
 
 ## Library: `r_interface::play`

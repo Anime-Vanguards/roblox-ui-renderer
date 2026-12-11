@@ -99,7 +99,7 @@ metadata but no build:
 
 1. Save the output of `cargo metadata --locked --format-version 1 --filter-platform <target>` from `native/`
    as a JSON file.
-2. Set `RUR_RELEASE_METADATA` to that file and `RUR_FREETYPE_SRC` to the prepared FreeType source.
+2. Set `R_INTERFACE_RELEASE_METADATA` to that file and `R_INTERFACE_FREETYPE_SRC` to the prepared FreeType source.
 3. Run `node --test tools/release/test.mjs`.
 
 That run covers the VM, the embedded fonts and FreeType. `licenses.mjs --metadata <json>` can use the
@@ -148,9 +148,9 @@ claim to monitor every arbitrary path on the runner.
 
 - The `checkout_*` tests use Cargo's ordinary build, so they run in `cargo test --release` and in
   `npm run native:check` with no extra setup.
-- The `installed_*` tests need a binary built with `RUR_RELEASE_BUILD=1`, which Cargo cannot build
+- The `installed_*` tests need a binary built with `R_INTERFACE_RELEASE_BUILD=1`, which Cargo cannot build
   in the same test run. They are ignored by default. Run explicitly without
-  `RUR_TEST_STANDALONE_BINARY`, they fail.
+  `R_INTERFACE_TEST_STANDALONE_BINARY`, they fail.
 
 ### Running the installed tests
 
@@ -158,11 +158,11 @@ Prepare FreeType with `node tools/native-app/build.mjs --prepare`, then, from `n
 the marked binary and run the ignored tests against it:
 
 ```sh
-RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target <target>
-RUR_TEST_STANDALONE_BINARY="<absolute path to the marked binary>" cargo test --release --locked --test standalone -- --ignored
+R_INTERFACE_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target <target>
+R_INTERFACE_TEST_STANDALONE_BINARY="<absolute path to the marked binary>" cargo test --release --locked --test standalone -- --ignored
 ```
 
-The variable can also name the executable extracted from a release zip. Keep `RUR_RELEASE_BUILD`
+The variable can also name the executable extracted from a release zip. Keep `R_INTERFACE_RELEASE_BUILD`
 unset when you build and run the ordinary checkout tests.
 
 The installed tests check cache and project defaults, place selection through project links, local
@@ -263,7 +263,7 @@ starts the runner's Node as a stand-in ViewportFrame worker it writes itself, wh
 standard library only.
 
 The project comparison tests also run a checkout binary, which `cargo test --release` builds for the
-target without `RUR_RELEASE_BUILD`. It has to be unmarked: if both binaries were standalone, the
+target without `R_INTERFACE_RELEASE_BUILD`. It has to be unmarked: if both binaries were standalone, the
 comparison would prove nothing. The `release` profile keeps it apart from the `dist` binary that
 gets packaged. The tests first check that each binary is in the mode its name says, by looking at
 where it writes its cache. They then compare the two binaries on roots in both orders, linked roots,

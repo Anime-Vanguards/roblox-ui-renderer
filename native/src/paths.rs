@@ -7,10 +7,10 @@
 //! - **Standalone mode**, for release builds: nothing comes from the machine that built the binary.
 //!   The state directory is a per-user cache folder and the project is the current directory.
 //!
-//! The release workflow marks its build with `RUR_RELEASE_BUILD=1`, read at compile time. A marker in
+//! The release workflow marks its build with `R_INTERFACE_RELEASE_BUILD=1`, read at compile time. A marker in
 //! the binary is the one signal that the build runner's checkout, or a folder the user happens to
 //! keep it in, cannot fake or remove. Run-time variables are no use for this: a batch job replaces
-//! the `RUR_*` variables, and a service starts workers that would have to carry the choice along.
+//! the `R_INTERFACE_*` variables, and a service starts workers that would have to carry the choice along.
 //! A build without the marker keeps its checkout defaults even if the baked checkout no longer
 //! exists, so the mode never depends on files that can appear or vanish at run time.
 //!
@@ -63,10 +63,10 @@ fn build_checkout() -> PathBuf {
     native_dir.parent().unwrap().to_path_buf()
 }
 
-/// True in standalone mode: a build marked `RUR_RELEASE_BUILD=1`. The answer is the same for the
+/// True in standalone mode: a build marked `R_INTERFACE_RELEASE_BUILD=1`. The answer is the same for the
 /// whole process, including every batch job and every copy of the executable.
 pub fn is_standalone() -> bool {
-    option_env!("RUR_RELEASE_BUILD") == Some("1")
+    option_env!("R_INTERFACE_RELEASE_BUILD") == Some("1")
 }
 
 /// A path from an environment variable. An empty value counts as unset.
@@ -76,18 +76,18 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The state directory of a standalone build: `RUR_STATE_DIR`, else `RUR_CACHE_DIR`
+/// The state directory of a standalone build: `R_INTERFACE_STATE_DIR`, else `R_INTERFACE_CACHE_DIR`
 /// (the names the Node CLI reads), else the per-user cache folder. `env` is a parameter so tests
 /// can pass their own variables.
 fn standalone_state_with(os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
-    env("RUR_STATE_DIR")
-        .or_else(|| env("RUR_CACHE_DIR"))
+    env("R_INTERFACE_STATE_DIR")
+        .or_else(|| env("R_INTERFACE_CACHE_DIR"))
         .or_else(|| user_cache_with(os, env))
 }
 
 fn standalone_state() -> anyhow::Result<PathBuf> {
     standalone_state_with(std::env::consts::OS, env_path)
-        .ok_or_else(|| anyhow::anyhow!("No user cache folder was found. Set RUR_STATE_DIR"))
+        .ok_or_else(|| anyhow::anyhow!("No user cache folder was found. Set R_INTERFACE_STATE_DIR"))
 }
 
 /// `%LOCALAPPDATA%\rur` on Windows, `~/Library/Caches/rur` on macOS, and
@@ -102,13 +102,13 @@ fn user_cache_with(os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<Pa
 }
 
 /// The engine's "repo", which is where it keeps its caches. Checkout mode: the checkout this
-/// binary was built from. Standalone mode: `RUR_REPO`, else the state directory.
+/// binary was built from. Standalone mode: `R_INTERFACE_REPO`, else the state directory.
 #[cfg(not(feature = "web"))]
 pub fn default_repo() -> PathBuf {
     if !is_standalone() {
         return build_checkout();
     }
-    env_path("RUR_REPO")
+    env_path("R_INTERFACE_REPO")
         // Without a cache location this is an empty path, but `initialize` has already refused to start
         .or_else(|| standalone_state_with(std::env::consts::OS, env_path))
         .unwrap_or_default()
@@ -121,13 +121,13 @@ pub fn default_repo() -> PathBuf {
 }
 
 /// The project when `--project` is not given. Checkout mode: the checkout's project (the example
-/// project in the public build), as a path under `repo`. Standalone mode: `RUR_PROJECT`,
+/// project in the public build), as a path under `repo`. Standalone mode: `R_INTERFACE_PROJECT`,
 /// else the current directory.
 pub fn default_project(repo: &Path) -> PathBuf {
     if !is_standalone() {
         return repo.join("examples/project");
     }
-    if let Some(project) = env_path("RUR_PROJECT") {
+    if let Some(project) = env_path("R_INTERFACE_PROJECT") {
         return std::path::absolute(project).expect("Reading current working directory");
     }
     std::env::current_dir().expect("Reading current working directory")
@@ -314,21 +314,21 @@ pub(crate) fn validate_storybook_project(argv: &[String]) -> Result<(), String> 
     Ok(())
 }
 
-/// `RUR_*` variables by name, as a batch runner has them or a batch job asks for them.
+/// `R_INTERFACE_*` variables by name, as a batch runner has them or a batch job asks for them.
 pub(crate) type RInterfaceVariables = BTreeMap<OsString, OsString>;
 
 fn is_r_interface_variable(name: &OsStr) -> bool {
-    name.to_string_lossy().starts_with("RUR_")
+    name.to_string_lossy().starts_with("R_INTERFACE_")
 }
 
-/// This process's `RUR_*` variables.
+/// This process's `R_INTERFACE_*` variables.
 pub(crate) fn r_interface_variables() -> RInterfaceVariables {
     std::env::vars_os()
         .filter(|(name, _)| is_r_interface_variable(name))
         .collect()
 }
 
-/// The `RUR_*` variables a batch runner was started with, before [`initialize`] adds the state
+/// The `R_INTERFACE_*` variables a batch runner was started with, before [`initialize`] adds the state
 /// directory and repo it chose. Unset in every other process, and in a runner that could not
 /// choose a state directory: then every job runs in a child.
 static BATCH_STARTUP_VARIABLES: OnceLock<RInterfaceVariables> = OnceLock::new();
@@ -337,7 +337,7 @@ static BATCH_STARTUP_VARIABLES: OnceLock<RInterfaceVariables> = OnceLock::new();
 /// repo needs a process of its own (see the module comment).
 pub(crate) fn batch_repo_matches(argv: &[String]) -> bool {
     match repo_argument(argv) {
-        Some(repo) => std::path::absolute(repo).ok() == env_path("RUR_REPO"),
+        Some(repo) => std::path::absolute(repo).ok() == env_path("R_INTERFACE_REPO"),
         None => true,
     }
 }
@@ -349,7 +349,7 @@ pub(crate) fn batch_startup_variables() -> Option<&'static RInterfaceVariables> 
     BATCH_STARTUP_VARIABLES.get()
 }
 
-/// Whether a release job can run in this batch runner as it is. The job's `RUR_*` variables must be
+/// Whether a release job can run in this batch runner as it is. The job's `R_INTERFACE_*` variables must be
 /// the ones the runner has, and `--repo` must be the repo the runner chose; anything else would
 /// need an environment change that only a child process can make safely (see the module comment).
 pub(crate) fn batch_environment_matches(job_variables: &RInterfaceVariables, argv: &[String]) -> bool {
@@ -359,7 +359,7 @@ pub(crate) fn batch_environment_matches(job_variables: &RInterfaceVariables, arg
     if !batch_repo_matches(argv) {
         return false;
     }
-    // Startup adds RUR_STATE_DIR and RUR_REPO, so a job need not repeat them. A job may also name
+    // Startup adds R_INTERFACE_STATE_DIR and R_INTERFACE_REPO, so a job need not repeat them. A job may also name
     // exactly the values the runner now has.
     let as_the_runner_started = job_variables == startup_variables;
     let as_the_runner_has_them = *job_variables == r_interface_variables();
@@ -421,8 +421,8 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     }
     // SAFETY: the caller guarantees that no other thread exists yet
     unsafe {
-        std::env::set_var("RUR_STATE_DIR", &state);
-        std::env::set_var("RUR_REPO", &repo);
+        std::env::set_var("R_INTERFACE_STATE_DIR", &state);
+        std::env::set_var("R_INTERFACE_REPO", &repo);
     }
     // SAFETY: the caller guarantees that no other thread exists yet
     #[cfg(feature = "native")]
@@ -436,19 +436,19 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Gives `r-interface record` a standalone output for a profile that `REE_PROFILE` turns on.
+/// Gives `r-interface record` a standalone output for a profile that `R_ENGINE_PROFILE` turns on.
 ///
 /// Such a profile needs its own default, apart from the `--profile-out` that [`record_arguments`]
 /// appends. When the environment enables a profile, the pinned recorder takes the output from
-/// `REE_PROFILE_OUT` and ignores `--profile-out`, so with no variable it writes `ree-profile` into
+/// `R_ENGINE_PROFILE_OUT` and ignores `--profile-out`, so with no variable it writes `ree-profile` into
 /// the current directory. Setting the variable here, once, gives the engine the output the
 /// command line implies: `--profile-out`, else `profile` below the recording output, else below the
-/// default record output. A nonempty `REE_PROFILE_OUT` is the caller's explicit choice and wins
+/// default record output. A nonempty `R_ENGINE_PROFILE_OUT` is the caller's explicit choice and wins
 /// over all of these, so it is left alone.
 ///
 /// The environment changes at startup because nothing else may do it: changing it later races with
 /// the threads the process starts. Other commands already pass their own default output, which
-/// the engine reads when `REE_PROFILE_OUT` is unset, so they need nothing here.
+/// the engine reads when `R_ENGINE_PROFILE_OUT` is unset, so they need nothing here.
 ///
 /// # Safety
 /// Must run before any thread starts, so that nothing reads the environment while it changes (see
@@ -456,8 +456,8 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
 #[cfg(feature = "native")]
 unsafe fn default_environment_profile_output(argv: &[String]) {
     let is_recording = argv.get(1).is_some_and(|arg| arg == "record");
-    let profile_enabled = std::env::var("REE_PROFILE").is_ok_and(|value| !value.trim().is_empty());
-    if !is_recording || !profile_enabled || env_path("REE_PROFILE_OUT").is_some() {
+    let profile_enabled = std::env::var("R_ENGINE_PROFILE").is_ok_and(|value| !value.trim().is_empty());
+    if !is_recording || !profile_enabled || env_path("R_ENGINE_PROFILE_OUT").is_some() {
         return;
     }
     let recorder_arguments = crate::engine::launch::split_equals(&argv[2..]);
@@ -465,7 +465,7 @@ unsafe fn default_environment_profile_output(argv: &[String]) {
         .map(PathBuf::from)
         .unwrap_or_else(|| record_profile_directory(&recorder_arguments));
     // SAFETY: the caller guarantees that no other thread exists yet
-    unsafe { std::env::set_var("REE_PROFILE_OUT", output) };
+    unsafe { std::env::set_var("R_ENGINE_PROFILE_OUT", output) };
 }
 
 /// Standalone mode only: gives the engine arguments a project, which is `--project`, else the
@@ -606,7 +606,7 @@ fn option_value<'a>(argv: &'a [String], key: &str) -> Option<&'a String> {
 }
 
 /// The `--profile-out` that a standalone recorder is given, or `None` when the caller already
-/// chose the profile output: with `--profile-out`, or with `RUR_BOUNDARY_PROFILE` while no engine
+/// chose the profile output: with `--profile-out`, or with `R_INTERFACE_BOUNDARY_PROFILE` while no engine
 /// profile is running.
 ///
 /// The pinned recorder starts its profiler before it validates `--out`, and its `--dump-scene`
@@ -615,10 +615,10 @@ fn option_value<'a>(argv: &'a [String], key: &str) -> Option<&'a String> {
 /// the `--dump-scene` alias), else below the default record output.
 ///
 /// An engine profile (`caches`, `phases` and the other kinds the pinned engine defines; not the
-/// `boundary` profile) can be turned on by `--profile` or by `REE_PROFILE`. The recorder prefers
-/// `--profile-out` to `REE_PROFILE_OUT` when the command line turns the profile on, so an appended
-/// default would hide an output the caller exported. That explicit `REE_PROFILE_OUT` is passed on as
-/// the `--profile-out` instead, and so wins over the default. `RUR_BOUNDARY_PROFILE` is read only
+/// `boundary` profile) can be turned on by `--profile` or by `R_ENGINE_PROFILE`. The recorder prefers
+/// `--profile-out` to `R_ENGINE_PROFILE_OUT` when the command line turns the profile on, so an appended
+/// default would hide an output the caller exported. That explicit `R_ENGINE_PROFILE_OUT` is passed on as
+/// the `--profile-out` instead, and so wins over the default. `R_INTERFACE_BOUNDARY_PROFILE` is read only
 /// by the boundary profiler. Left set while an engine profile runs, it must not suppress the
 /// engine profile's default.
 fn default_profile_out(argv: &[String]) -> Option<PathBuf> {
@@ -628,11 +628,11 @@ fn default_profile_out(argv: &[String]) -> Option<PathBuf> {
     }
     let boundary_profile = profiler::profile_value(argv).as_deref() == Some("boundary");
     let engine_profile = profiler::requested(argv) && !boundary_profile;
-    if !engine_profile && env_path("RUR_BOUNDARY_PROFILE").is_some() {
+    if !engine_profile && env_path("R_INTERFACE_BOUNDARY_PROFILE").is_some() {
         return None;
     }
     let environment_output = if engine_profile {
-        env_path("REE_PROFILE_OUT")
+        env_path("R_ENGINE_PROFILE_OUT")
     } else {
         None
     };
@@ -653,15 +653,15 @@ fn record_profile_directory(argv: &[String]) -> PathBuf {
 /// Said when an image only an open Studio could give (reading it needs the rur CLI's Studio bridge) is
 /// asked for and there is no checkout to run the CLI from.
 pub const HELPER_REQUIRED: &str =
-    "needs the rur CLI from a checkout with Node.js; set RUR_ASSET_REPO to that checkout";
+    "needs the rur CLI from a checkout with Node.js; set R_INTERFACE_ASSET_REPO to that checkout";
 
 /// A script of the rur CLI (`relative`, e.g. `cli/studio-images.mjs`), or HELPER_REQUIRED when there is
-/// no checkout to run it from: `repo`'s in checkout mode; in standalone mode `RUR_ASSET_REPO`'s, else
+/// no checkout to run it from: `repo`'s in checkout mode; in standalone mode `R_INTERFACE_ASSET_REPO`'s, else
 /// `repo`'s. The file must exist. Its real path: Node resolves the links in a script's path but reports
-/// the command-line path as written, and a relative `RUR_ASSET_REPO` must not depend on the working
+/// the command-line path as written, and a relative `R_INTERFACE_ASSET_REPO` must not depend on the working
 /// directory.
 pub fn checkout_script(repo: &Path, relative: &str) -> Result<PathBuf, String> {
-    let repo = if is_standalone() { env_path("RUR_ASSET_REPO").unwrap_or_else(|| repo.to_path_buf()) } else { repo.to_path_buf() };
+    let repo = if is_standalone() { env_path("R_INTERFACE_ASSET_REPO").unwrap_or_else(|| repo.to_path_buf()) } else { repo.to_path_buf() };
     let script = repo.join(relative);
     if !script.is_file() {
         return Err(HELPER_REQUIRED.into());
@@ -748,18 +748,18 @@ mod tests {
             Some(temp.join("home/.cache/rur"))
         );
         assert_eq!(user_cache_with("linux", |_| None), None);
-        // RUR_STATE_DIR wins over RUR_CACHE_DIR, and both win over the user cache
+        // R_INTERFACE_STATE_DIR wins over R_INTERFACE_CACHE_DIR, and both win over the user cache
         assert_eq!(
             standalone_state_with("linux", |key| match key {
-                "RUR_STATE_DIR" => Some(temp.join("state")),
-                "RUR_CACHE_DIR" => Some(temp.join("alias")),
+                "R_INTERFACE_STATE_DIR" => Some(temp.join("state")),
+                "R_INTERFACE_CACHE_DIR" => Some(temp.join("alias")),
                 "XDG_CACHE_HOME" => Some(temp.join("xdg")),
                 _ => None,
             }),
             Some(temp.join("state"))
         );
         assert_eq!(
-            standalone_state_with("linux", |key| (key == "RUR_CACHE_DIR")
+            standalone_state_with("linux", |key| (key == "R_INTERFACE_CACHE_DIR")
                 .then(|| temp.join("alias"))),
             Some(temp.join("alias"))
         );
@@ -769,7 +769,7 @@ mod tests {
     fn mode_depends_only_on_the_compiled_release_marker() {
         assert_eq!(
             is_standalone(),
-            option_env!("RUR_RELEASE_BUILD") == Some("1")
+            option_env!("R_INTERFACE_RELEASE_BUILD") == Some("1")
         );
     }
 

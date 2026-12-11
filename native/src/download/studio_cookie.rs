@@ -1,6 +1,6 @@
 //! The account signed in to Roblox Studio on this machine: its `.ROBLOSECURITY` cookie, read from where Studio
 //! keeps it. The account's last source ([`super::Account`]), after a broker and the cookie's variables and files, and
-//! only when `ROR_STUDIO_COOKIE` is `1` (any other value is off; roblox-object-renderer reads the same switch).
+//! only when `R_OBJECT_STUDIO_COOKIE` is `1` (any other value is off; roblox-object-renderer reads the same switch).
 //!
 //! - Windows: the Credential Manager's generic credentials `https://www.roblox.com:RobloxStudioAuthuserid` (the
 //!   signed-in account's user id) and `https://www.roblox.com:RobloxStudioAuth.ROBLOSECURITY<user id>` (its
@@ -18,9 +18,9 @@
 // the Windows readers are tested everywhere, used on Windows alone
 #![cfg_attr(not(windows), allow(dead_code))]
 
-/// The switch: `1` reads Studio's account, anything else does not. Not a `RUR_*` name: one switch serves rur and
+/// The switch: `1` reads Studio's account, anything else does not. Not a `R_INTERFACE_*` name: one switch serves rur and
 /// roblox-object-renderer, which draws its ViewportFrames and reads it too.
-pub const SWITCH: &str = "ROR_STUDIO_COOKIE";
+pub const SWITCH: &str = "R_OBJECT_STUDIO_COOKIE";
 
 /// The Credential Manager's target names Studio's start with: `<TARGET>userid` holds the signed-in account's user id,
 /// `<TARGET>.ROBLOSECURITY<user id>` its cookie
@@ -34,7 +34,7 @@ const BINARY_COOKIES: &str = "macOS cookie file";
 /// What looking for Studio's cookie found
 #[derive(Clone, PartialEq, Eq)]
 pub enum StudioCookie {
-    /// `ROR_STUDIO_COOKIE` is not `1`
+    /// `R_OBJECT_STUDIO_COOKIE` is not `1`
     Off,
     /// No reader on this platform (neither Windows nor macOS)
     Unsupported,
@@ -56,7 +56,7 @@ impl std::fmt::Debug for StudioCookie {
 }
 
 impl StudioCookie {
-    /// `off (set ROR_STUDIO_COOKIE=1)`, `not found`, `found (<store>)`, `unreadable: <reason>`: never a value
+    /// `off (set R_OBJECT_STUDIO_COOKIE=1)`, `not found`, `found (<store>)`, `unreadable: <reason>`: never a value
     pub fn status(&self) -> String {
         match self {
             StudioCookie::Off => format!("off (set {SWITCH}=1)"),
@@ -73,7 +73,7 @@ pub fn enabled(value: Option<&str>) -> bool {
     value == Some("1")
 }
 
-/// Studio's cookie when `env`'s `ROR_STUDIO_COOKIE` is `1` (the store is not touched otherwise)
+/// Studio's cookie when `env`'s `R_OBJECT_STUDIO_COOKIE` is `1` (the store is not touched otherwise)
 pub fn lookup(env: &dyn Fn(&str) -> Option<String>) -> StudioCookie {
     if !enabled(env(SWITCH).as_deref()) {
         return StudioCookie::Off;
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn statuses_never_hold_a_value() {
-        assert_eq!(StudioCookie::Off.status(), "off (set ROR_STUDIO_COOKIE=1)");
+        assert_eq!(StudioCookie::Off.status(), "off (set R_OBJECT_STUDIO_COOKIE=1)");
         assert_eq!(StudioCookie::NotFound.status(), "not found");
         assert_eq!(StudioCookie::Unsupported.status(), "not available on this platform");
         assert_eq!(found(COOKIE).status(), "found (Windows Credential Manager)");

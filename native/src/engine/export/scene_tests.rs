@@ -1290,7 +1290,7 @@ assert(ByName["I180_180_0"].matrix ~= nil, "a whole turn (AbsoluteRotation 360) 
 #[test]
 fn a_lone_ellipsis_is_drawn_at_its_size_taken_through_the_uiscale_twice() {
     if crate::assets::tests::test_font().is_none() {
-        eprintln!("skipped: no test font (set RUR_TEST_FONT)");
+        eprintln!("skipped: no test font (set R_INTERFACE_TEST_FONT)");
         return;
     }
     let directory = crate::test_dirs::unique("rur-lone-ellipsis");

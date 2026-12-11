@@ -1012,9 +1012,9 @@ mod tests {
                 h as f64 - (seed % 2) as f64 * 0.125,
             );
             let corner_hash = hash(mask);
-            // RUR_RECORD_GOLDEN_FIELDS=<file> lists the corner hashes as they are now ("c<case> hash") instead of
+            // R_INTERFACE_RECORD_GOLDEN_FIELDS=<file> lists the corner hashes as they are now ("c<case> hash") instead of
             // comparing: for re-recording them after a corner rule changed
-            if let Some(out) = std::env::var_os("RUR_RECORD_GOLDEN_FIELDS") {
+            if let Some(out) = std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS") {
                 use std::io::Write;
                 let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out).expect("the list");
                 writeln!(file, "c{seed} {corner_hash}").unwrap();
@@ -1037,8 +1037,8 @@ mod tests {
                 1.0 + (seed % 3) as f64 * 0.25,
             );
             let stroke_hash = hash(mask.iter().map(|v| *v as f64).collect());
-            // (RUR_RECORD_GOLDEN_FIELDS lists them as "s<case> hash", as the corners)
-            if let Some(out) = std::env::var_os("RUR_RECORD_GOLDEN_FIELDS") {
+            // (R_INTERFACE_RECORD_GOLDEN_FIELDS lists them as "s<case> hash", as the corners)
+            if let Some(out) = std::env::var_os("R_INTERFACE_RECORD_GOLDEN_FIELDS") {
                 use std::io::Write;
                 let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out).expect("the list");
                 writeln!(file, "s{seed} {stroke_hash}").unwrap();

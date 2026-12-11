@@ -134,7 +134,7 @@ ${git.map(value => "- " + value).join("\n")}
 FreeType 2.14.2: the exact SHA-256-checked freetype-2.14.2.tar.gz used for the build is attached to this release.
 
 Rebuild with Rust 1.90.0 and a C++ toolchain: npm ci; node tools/native-app/build.mjs --prepare; then, in native/, cargo build --profile dist --locked --bin r-interface --target <triple>.
-Set RUR_RELEASE_BUILD=1 for that cargo build, which makes the binary use standalone defaults, and set RUR_FREETYPE_SRC to the prepared freetype-2.14.2 directory. The public default features are used.
+Set R_INTERFACE_RELEASE_BUILD=1 for that cargo build, which makes the binary use standalone defaults, and set R_INTERFACE_FREETYPE_SRC to the prepared freetype-2.14.2 directory. The public default features are used.
 Target triples: x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu, aarch64-apple-darwin. On Windows set RUSTFLAGS=-C target-feature=+crt-static before building, to include the C runtime. See .github/workflows/release.yml at that commit for system build packages.
 `;
 }

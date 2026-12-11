@@ -202,12 +202,12 @@ fn global_options(argv: &[String]) -> Result<(Vec<String>, Vec<(&'static str, Op
                     }
                 };
                 if key == "--state-dir" {
-                    env.push(("RUR_STATE_DIR", Some(resolve(Path::new(""), &value).display().to_string())));
-                    env.push(("RUR_CACHE_DIR", None));
+                    env.push(("R_INTERFACE_STATE_DIR", Some(resolve(Path::new(""), &value).display().to_string())));
+                    env.push(("R_INTERFACE_CACHE_DIR", None));
                 } else {
                     match value.as_str() {
-                        "on" => env.push(("RUR_TEXT_SUBPIXEL", Some("on".into()))),
-                        "off" => env.push(("RUR_TEXT_SUBPIXEL", None)),
+                        "on" => env.push(("R_INTERFACE_TEXT_SUBPIXEL", Some("on".into()))),
+                        "off" => env.push(("R_INTERFACE_TEXT_SUBPIXEL", None)),
                         _ => return Err(Failure::Usage(format!("--text-subpixel takes on or off, not {value:?} (docs/text.md, Text modes)"))),
                     }
                 }
@@ -235,9 +235,9 @@ pub struct Context {
     /// The renderer: `--repo`, else this build's checkout (a release build's state directory)
     pub repo: PathBuf,
     pub state: PathBuf,
-    /// Where commands write without `--out`: RUR_OUT_DIR, else `<repo>/out`
+    /// Where commands write without `--out`: R_INTERFACE_OUT_DIR, else `<repo>/out`
     pub out: PathBuf,
-    /// The project a run mounts beside its story: RUR_PROJECT, else the checkout's (a release build's: the current
+    /// The project a run mounts beside its story: R_INTERFACE_PROJECT, else the checkout's (a release build's: the current
     /// directory)
     pub default_project: PathBuf,
     /// The project whose places load Studio snapshots implicitly
@@ -256,17 +256,17 @@ impl Context {
             Some(repo) => resolve(Path::new(""), &repo),
             None => crate::engine::default_repo(),
         };
-        let state = match env.iter().find(|(name, _)| *name == "RUR_STATE_DIR") {
+        let state = match env.iter().find(|(name, _)| *name == "R_INTERFACE_STATE_DIR") {
             Some((_, Some(dir))) => PathBuf::from(dir),
             _ => crate::state_dir(&repo),
         };
         let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-        let out = match variable("RUR_OUT_DIR") {
+        let out = match variable("R_INTERFACE_OUT_DIR") {
             Some(dir) => resolve(Path::new(""), &dir),
             None if crate::paths::is_standalone() => state.join("out"),
             None => repo.join("out"),
         };
-        let default_project = match variable("RUR_PROJECT") {
+        let default_project = match variable("R_INTERFACE_PROJECT") {
             Some(project) => resolve(Path::new(""), &project),
             None => resolve(Path::new(""), &crate::paths::default_project(&repo).to_string_lossy()),
         };
@@ -883,11 +883,11 @@ impl Outcome {
     }
 }
 
-/// How many renders a worker does before another takes its place (`RUR_SWEEP_WORKER_RENDERS`, 200): what a process
+/// How many renders a worker does before another takes its place (`R_INTERFACE_SWEEP_WORKER_RENDERS`, 200): what a process
 /// keeps from render to render is bounded, and this bounds what it could leak
 fn worker_renders() -> usize {
     static RENDERS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *RENDERS.get_or_init(|| std::env::var("RUR_SWEEP_WORKER_RENDERS").ok().and_then(|text| text.trim().parse().ok()).filter(|count| *count > 0).unwrap_or(200))
+    *RENDERS.get_or_init(|| std::env::var("R_INTERFACE_SWEEP_WORKER_RENDERS").ok().and_then(|text| text.trim().parse().ok()).filter(|count| *count > 0).unwrap_or(200))
 }
 
 /// The longest line of a worker's stdout that is read as an answer (a render's result line is a few kilobytes): a
@@ -1373,8 +1373,8 @@ mod tests {
         assert!(args.number("--missing").is_nan());
         let (rest, env) = global_options(&strings(&["--state-dir=x", "--isolated", "--text-subpixel", "on", "--out", "o"])).unwrap();
         assert_eq!(rest, ["--out", "o"]);
-        assert_eq!(env[0].0, "RUR_STATE_DIR");
-        assert_eq!(env[2], ("RUR_TEXT_SUBPIXEL", Some("on".to_string())));
+        assert_eq!(env[0].0, "R_INTERFACE_STATE_DIR");
+        assert_eq!(env[2], ("R_INTERFACE_TEXT_SUBPIXEL", Some("on".to_string())));
         assert!(matches!(global_options(&strings(&["--text-subpixel", "maybe"])), Err(Failure::Usage(_))));
     }
 

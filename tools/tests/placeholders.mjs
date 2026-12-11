@@ -25,7 +25,7 @@ end
 
 function render(name, { placeholders, service }) {
 	const out = path.join(dir, name);
-	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: service ? "" : "1", RUR_ISOLATED: "" };
+	const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: service ? "" : "1", R_INTERFACE_ISOLATED: "" };
 	const args = ["cli/r-interface.mjs", "render", "--fixture", fixture, "--roots", path.join(root, "tools/tests/oracle-root"), "--viewport", "200x120", "--background", "40,44,60", "--no-snapshots", "--offline", "--out", out, "--json", ...(placeholders ? ["--placeholders"] : [])];
 	const result = spawnSync(process.execPath, args, { cwd: root, env, encoding: "utf8", windowsHide: true });
 	assert.equal(result.status, 0, result.stderr);
@@ -61,7 +61,7 @@ try {
 	console.log("Placeholders: missing images drawn as a labelled checkerboard with --placeholders (in process and in the service), still reported, nothing drawn without it.");
 } finally {
 	const client = await import("../../cli/client.mjs");
-	await client.stop({ env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
+	await client.stop({ env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") } });
 	// (the service lets go of its log as it exits)
 	fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }

@@ -1,6 +1,6 @@
 //! `rur profile replay <profile>`: the run played again, headless, from its first frame through the profile's last, as
 //! it was played: the first place opened with its options, from its folder, with the run's engine settings and each
-//! place's wall clock (`RUR_EPOCH`), then every logged frame's Luau, input, server step and draw, teleports followed as
+//! place's wall clock (`R_INTERFACE_EPOCH`), then every logged frame's Luau, input, server step and draw, teleports followed as
 //! the run followed them. Every checkpoint the profile wrote is compared field by field, and every screenshot pixel by
 //! pixel; the first frame that differs is named. `--frames` writes chosen frames as PNGs, `--time` times each frame of
 //! the profile's span into `frames.jsonl` (an A/B's arm, for `rur profile compare`), `--exe` replays with another build.
@@ -169,8 +169,8 @@ pub fn differences(recorded: &Value, replayed: &Value) -> Vec<String> {
     fields
 }
 
-/// The run's engine settings as the profile has them: each `RUR_*`, `REE_*` and `ROR_*` variable set to the run's
-/// value, and those the run didn't have removed (the profile's own `RUR_PROFILE*` stay). Returns what changed.
+/// The run's engine settings as the profile has them: each `R_INTERFACE_*`, `R_ENGINE_*` and `R_OBJECT_*` variable set to the run's
+/// value, and those the run didn't have removed (the profile's own `R_INTERFACE_PROFILE*` stay). Returns what changed.
 fn apply_env(saved: &Value) -> Vec<String> {
     let saved = saved.as_object().cloned().unwrap_or_default();
     let mut changed = Vec::new();
@@ -196,7 +196,7 @@ fn apply_env(saved: &Value) -> Vec<String> {
 fn pin_clock(segment: &Segment) {
     let epoch = format!("{}", segment.clock.client_epoch_ms);
     // SAFETY: read when an engine starts, on this thread; the replay's other threads never read it
-    unsafe { std::env::set_var("RUR_EPOCH", epoch) };
+    unsafe { std::env::set_var("R_INTERFACE_EPOCH", epoch) };
 }
 
 /// What differs between the place's recorded clock and the one the replay can give it (the zone is the PC's own).
@@ -275,9 +275,9 @@ fn replay(args: &Args) -> Result<Value> {
     }
     let bundle = json!({"options": first.options});
     let mut options = flag::options_from(&bundle, out.clone())?;
-    // the clocks the run's scripts read, given back where it read them (RUR_PROFILE_CLOCKS=0: the replay's own; a profile
+    // the clocks the run's scripts read, given back where it read them (R_INTERFACE_PROFILE_CLOCKS=0: the replay's own; a profile
     // made before they were kept has none)
-    let feed = std::env::var("RUR_PROFILE_CLOCKS").as_deref() != Ok("0") && (profile.segments.iter().any(|segment| !clock_tape::is_empty(&segment.open_clocks)) || profile.inputs.iter().any(|input| !clock_tape::is_empty(&input.frame.clocks)));
+    let feed = std::env::var("R_INTERFACE_PROFILE_CLOCKS").as_deref() != Ok("0") && (profile.segments.iter().any(|segment| !clock_tape::is_empty(&segment.open_clocks)) || profile.inputs.iter().any(|input| !clock_tape::is_empty(&input.frame.clocks)));
     if feed {
         options.clocks = Some(first.open_clocks.clone());
     }
@@ -319,7 +319,7 @@ fn replay(args: &Args) -> Result<Value> {
     let span_start = profile.start();
     let started = Instant::now();
     pin_clock(first);
-    // (the window drew each frame while it stepped the next, unless the run had RUR_PLAY_PIPELINE=0)
+    // (the window drew each frame while it stepped the next, unless the run had R_INTERFACE_PLAY_PIPELINE=0)
     let pipelined = profile.manifest["window"]["pipelined"].as_bool().unwrap_or(true);
     let mut play = Play::open_parallel(&options)?;
     let mut replayed = 0usize;

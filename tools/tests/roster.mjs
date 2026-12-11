@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-roster-"));
-const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "", RUR_ISOLATED: "" };
+const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "", R_INTERFACE_ISOLATED: "" };
 const trade = path.join(root, "examples", "trade");
 const base = {
 	fixture: path.join(trade, "Offer.luau"),
@@ -27,7 +27,7 @@ const base = {
 	"no-png": true,
 };
 const argv = options => Object.entries(options).flatMap(([key, value]) => (value === true ? [`--${key}`] : [`--${key}`, String(value)]));
-const cli = (command, options) => spawnSync(process.execPath, ["cli/r-interface.mjs", command, ...argv(options), "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NO_SERVICE: "1" } });
+const cli = (command, options) => spawnSync(process.execPath, ["cli/r-interface.mjs", command, ...argv(options), "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, R_INTERFACE_NO_SERVICE: "1" } });
 const scene = out => JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
 const text = (value, suffix) => value.nodes.find(node => String(node.path).endsWith(suffix))?.props?.text;
 const timeless = out => {
@@ -71,7 +71,7 @@ try {
 		assert.ok(served.summary, served.error);
 		assert.equal(timeless(out), timeless(bo), `${name}: the scene a process of its own writes`);
 	}
-	assert.match(fs.readFileSync(path.join(env.RUR_STATE_DIR, "serve.log"), "utf8"), /several clients/);
+	assert.match(fs.readFileSync(path.join(env.R_INTERFACE_STATE_DIR, "serve.log"), "utf8"), /several clients/);
 
 	// A run of one client goes through the service's loaded projects and kept runs, which check the ids too (its client is
 	// user 1): the service refuses, and the render in a process of its own after it does as well
@@ -83,7 +83,7 @@ try {
 	assert.match(kept.error, /--actions\[0\] \(key\) client: no client of the run is user 7 \(its clients: 1\)/);
 	const loaded = await servedOne({ "render-client": 7 }, "one-d");
 	assert.match(loaded.error, /--render-client: no client of the run is user 7 \(its clients: 1\)/);
-	const log = fs.readFileSync(path.join(env.RUR_STATE_DIR, "serve.log"), "utf8");
+	const log = fs.readFileSync(path.join(env.R_INTERFACE_STATE_DIR, "serve.log"), "utf8");
 	assert.match(log, /kept run from 0\.5000 s/, "the second moment went on from the first");
 	// (the kept run refuses, and so does the loaded project the service then runs from the start)
 	assert.match(log, /failed going on from 0\.8000 s \(--actions\[0\] \(key\) client: no client of the run is user 7/);

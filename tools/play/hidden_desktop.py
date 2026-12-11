@@ -19,7 +19,7 @@ The driver, on that desktop:
     window.key('W', 2.0)            # held 2 s: WM_KEYDOWN / WM_KEYUP with the key's scan code
     window.text('hello')            # WM_CHAR
     window.wheel(-1, 800, 450)
-    window.motion(30, 0)            # a locked mouse's raw motion: RUR_PLAY_INPUT_SCRIPT (docs/play.md)
+    window.motion(30, 0)            # a locked mouse's raw motion: R_INTERFACE_PLAY_INPUT_SCRIPT (docs/play.md)
     window.close()
 
 Every input is a posted window message, which winit translates as it does real input; the driver never sends OS input
@@ -311,7 +311,7 @@ class Window:
 
     def __init__(self, hwnd, pid, viewport=(1600, 900), script=None):
         self.hwnd, self.pid, self.viewport = hwnd, pid, viewport
-        self.script = script if script is not None else os.environ.get('RUR_PLAY_INPUT_SCRIPT')
+        self.script = script if script is not None else os.environ.get('R_INTERFACE_PLAY_INPUT_SCRIPT')
         self.buttons = 0
 
     @classmethod
@@ -395,9 +395,9 @@ class Window:
         self.post(WM_MOUSEWHEEL, (int(notches * 120) & 0xFFFF) << 16, self._lparam(x, y))
 
     def motion(self, dx, dy):
-        """A locked mouse's raw motion (winit's DeviceEvent::MouseMotion), through rur play's RUR_PLAY_INPUT_SCRIPT."""
+        """A locked mouse's raw motion (winit's DeviceEvent::MouseMotion), through rur play's R_INTERFACE_PLAY_INPUT_SCRIPT."""
         if not self.script:
-            raise RuntimeError('raw motion needs RUR_PLAY_INPUT_SCRIPT=<file> set for rur play')
+            raise RuntimeError('raw motion needs R_INTERFACE_PLAY_INPUT_SCRIPT=<file> set for rur play')
         with open(self.script, 'a', encoding='utf-8') as out:
             out.write(json.dumps({'motion': [dx, dy]}) + '\n')
 

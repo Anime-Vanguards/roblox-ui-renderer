@@ -7,11 +7,11 @@
 // the engine sources rebuilds it on the next run (cargo; a few seconds to minutes). Without a Rust
 // toolchain the build fails and the host stops with a message saying so (docs/setup.md "Requirements").
 //
-// RUR_NATIVE_ENGINE=<exe> names an already-resolved binary (a parent process, e.g. the sweep, passes
+// R_INTERFACE_BIN=<exe> names an already-resolved binary (a parent process, e.g. the sweep, passes
 // it on to its children so they do not re-check the build). Naming a missing file is an error rather
 // than falling back to a build.
 //
-// --isolated (RUR_ISOLATED=1, cli/paths.mjs): the binary the state dir's .cache/native-app/manifest.json
+// --isolated (R_INTERFACE_ISOLATED=1, cli/paths.mjs): the binary the state dir's .cache/native-app/manifest.json
 // names (checksum verified) is used even when the sources changed since it was built (said in one
 // line), so a run is not rebuilt under another checkout's or agent's edits; without a build there,
 // the normal build runs.
@@ -76,9 +76,9 @@ function isolatedEngine() {
 }
 
 // The current engine binary, or null when there is no build for the current sources.
-// Throws when RUR_NATIVE_ENGINE names a missing file or non-file instead of falling back to a build.
+// Throws when R_INTERFACE_BIN names a missing file or non-file instead of falling back to a build.
 export function findEngine() {
-	const given = process.env.RUR_NATIVE_ENGINE;
+	const given = process.env.R_INTERFACE_BIN;
 	if (given) {
 		try {
 			if (fs.statSync(given).isFile()) return given;
@@ -86,8 +86,8 @@ export function findEngine() {
 			// missing
 		}
 		throw new Error(
-			`RUR_NATIVE_ENGINE=${given} does not exist (or is not a file). `
-			+ "Point RUR_NATIVE_ENGINE at an existing r-interface binary, or unset RUR_NATIVE_ENGINE to use the checkout's build."
+			`R_INTERFACE_BIN=${given} does not exist (or is not a file). `
+			+ "Point R_INTERFACE_BIN at an existing r-interface binary, or unset R_INTERFACE_BIN to use the checkout's build."
 		);
 	}
 	// None yet: the build of ensureEngine makes one, and findEngine after it finds it current

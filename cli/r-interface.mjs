@@ -39,14 +39,14 @@
 //   rur profile view <dir> [<dir2>]                    explore a profile (or a before/after pair) in the terminal
 //   rur profile render <dir> --view <name|all> --out <file.png|.svg|.txt|dir|->   the viewer's screens as files
 //
-// Global: --state-dir <dir> (or RUR_STATE_DIR): caches, builds, logs go there instead of .cache/;
-// RUR_OUT_DIR replaces out/ as the default output root (cli/paths.mjs). Renders go through the render
+// Global: --state-dir <dir> (or R_INTERFACE_STATE_DIR): caches, builds, logs go there instead of .cache/;
+// R_INTERFACE_OUT_DIR replaces out/ as the default output root (cli/paths.mjs). Renders go through the render
 // service (cli/client.mjs): the same files and pixels, without loading the engine and project each time,
 // and a render of a later moment of the last render's story goes on from its run. Two switches run
 // without it, each for one reason only; each render then costs a process, an engine and a project load
-// (seconds): --isolated (RUR_ISOLATED=1), a frozen engine while native/ is being edited (another agent's
+// (seconds): --isolated (R_INTERFACE_ISOLATED=1), a frozen engine while native/ is being edited (another agent's
 // work, a bisect): no service is started or contacted and the engine is the state dir's build as it is;
-// --no-service (RUR_NO_SERVICE=1), debugging the service itself, or a story that must be killable on its
+// --no-service (R_INTERFACE_NO_SERVICE=1), debugging the service itself, or a story that must be killable on its
 // own (tests that need a state dir of their own; `rur sweep` runs its stories in worker processes of its own anyway).
 // --actions '<JSON list>' | <file>: timed input (move, down, up, wheel, leave, key, text, paste, and
 // click / drag / wheel by coordinates or node path), checked first: a bad list exits 64 (cli/actions.mjs).
@@ -56,7 +56,7 @@
 // stderr), profile.json, report.html, folded stacks. A profiled render or sequence runs in a process of its own.
 // `rur doctor --fix` removes build leftovers from the state dir (superseded engine binaries, retired
 // Python / FreeType installs).
-// Common options: --project <dir> (RUR_PROJECT; default examples/project; its places come from its rur.json,
+// Common options: --project <dir> (R_INTERFACE_PROJECT; default examples/project; its places come from its rur.json,
 // cli/places.mjs), --roots "<dir>;<dir>", --place <name> (default: the place whose roots hold the story, else the
 // first), --offline (no network), --placeholders (render: draw a labelled checkerboard for each missing image;
 // it is still listed in missingImages), --no-png, --background r,g,b (0-255) | transparent | sky, --mode edit|play,
@@ -102,10 +102,10 @@ import { isMain } from "./entry.mjs";
 import { placeOf, placeRoots, readPlaces } from "./places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// The project a run mounts beside its story (docs/projects.md): --project, else RUR_PROJECT, else the example
+// The project a run mounts beside its story (docs/projects.md): --project, else R_INTERFACE_PROJECT, else the example
 // project in this checkout. Its places (named sets of source roots) come from its rur.json (cli/places.mjs).
 const SNAPSHOT_PROJECT = null;
-const DEFAULT_PROJECT = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, "examples", "project"));
+const DEFAULT_PROJECT = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 // Studio snapshots load only when --snapshot-dir names one: no place has an implicit one
 export const IMPLICIT_SNAPSHOTS = {};
 
@@ -736,7 +736,7 @@ async function doctor({ fix = false } = {}) {
 	const leftoverBytes = leftovers.reduce((sum, item) => sum + item.bytes, 0);
 	const leftoverFiles = leftovers.reduce((sum, item) => sum + item.files, 0);
 	const engineStatus = nativeAppStatus();
-	const given = process.env.RUR_NATIVE_ENGINE;
+	const given = process.env.R_INTERFACE_BIN;
 	const service = await serviceStatus().catch(() => null);
 	const holder = studioLockHolder();
 	const rust = spawnSync("rustc", ["--version"], { encoding: "utf8", windowsHide: true, env: withoutCookie() });
@@ -747,7 +747,7 @@ async function doctor({ fix = false } = {}) {
 	const credentials = await accountAccess().catch(() => undefined);
 	const access = credentials?.access;
 	// ror, which draws ViewportFrames, and the Studio install fonts and textures come from (with what is wrong with
-	// RUR_ROBLOX_CONTENT): as the engine finds them (`r-interface doctor`)
+	// R_INTERFACE_ROBLOX_CONTENT): as the engine finds them (`r-interface doctor`)
 	const { findEngine } = await import("./engine.mjs");
 	let engine = null;
 	try {
@@ -768,19 +768,19 @@ async function doctor({ fix = false } = {}) {
 		packages: missing.length ? `missing ${missing.join(", ")}: run npm install in ${ROOT}` : "installed",
 		stateDir: stateDir(),
 		outDir: OUT_DIR,
-		engine: given ? `${given} (RUR_NATIVE_ENGINE${fs.existsSync(given) ? "" : ": missing"})`
+		engine: given ? `${given} (R_INTERFACE_BIN${fs.existsSync(given) ? "" : ": missing"})`
 			: engineStatus.state === "current" ? engineStatus.executable
 			: engineStatus.state === "stale" && isolated() ? `${engineStatus.executable} (used as it is: --isolated; ${describeNativeApp(engineStatus).replace(/\. To use it anyway: .*$/, "")})`
 			: `${describeNativeApp(engineStatus)} (built on first use, or: node tools/native-app/build.mjs)`,
 		engineFingerprint: engineStatus.fingerprint || null,
 		// The engine core: roblox-engine-emulator at the commit native/Cargo.toml pins, or a linked checkout
 		emulator: emulatorLink() ? `linked: ${emulatorLink()} (node tools/emulator.mjs unlink: back to ${pinnedCommit().slice(0, 12)})` : `${pinnedCommit().slice(0, 12)} (pinned in native/Cargo.toml; node tools/emulator.mjs status)`,
-		text: textSubpixel() ? "quarter-pixel pens (RUR_TEXT_SUBPIXEL / --text-subpixel on: FFlagLegacyTextSubpixelRendering on)"
+		text: textSubpixel() ? "quarter-pixel pens (R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel on: FFlagLegacyTextSubpixelRendering on)"
 			: "whole-pixel advances (the default: FFlagLegacyTextSubpixelRendering off, what production Roblox draws; --text-subpixel on for the other)",
-		isolated: isolated() ? "yes (RUR_ISOLATED / --isolated): no render service; the engine is the state dir's build even when native/ changed" : "no",
-		service: serviceDisabled() ? `not used (${isolated() ? "--isolated" : "--no-service / RUR_NO_SERVICE"}; not contacted)`
+		isolated: isolated() ? "yes (R_INTERFACE_ISOLATED / --isolated): no render service; the engine is the state dir's build even when native/ changed" : "no",
+		service: serviceDisabled() ? `not used (${isolated() ? "--isolated" : "--no-service / R_INTERFACE_NO_SERVICE"}; not contacted)`
 			: service ? `running on 127.0.0.1:${service.port} (pid ${service.pid}, ${service.executable || "an older build"}) for ${service.root}, state ${service.stateDir}`
-			: `not running (starts on first use on 127.0.0.1:${servicePorts().join("/")}${process.env.RUR_SERVE_PORT ? ", RUR_SERVE_PORT" : ""})`,
+			: `not running (starts on first use on 127.0.0.1:${servicePorts().join("/")}${process.env.R_INTERFACE_SERVE_PORT ? ", R_INTERFACE_SERVE_PORT" : ""})`,
 		leftovers: fixed
 			? `removed ${megabytes(fixed.bytes)} in ${fixed.files} files${fixed.failed.length ? `; kept ${fixed.failed.map(item => `${item.path} (${item.error})`).join(", ")}` : ""}`
 			: leftovers.length ? `${megabytes(leftoverBytes)} in ${leftoverFiles} files of build leftovers (${[...new Set(leftovers.map(item => item.what))].join(", ")}): rur doctor --fix removes them`
@@ -793,7 +793,7 @@ async function doctor({ fix = false } = {}) {
 			: { broker: "an account broker is used instead (its token is never printed)", cookie: "available (never printed)" }[access]
 			|| (credentials === undefined ? "unknown until the native engine is built (it reads the cookie)" : "not configured (public assets only)"),
 		assetStudioCookie: credentials === undefined ? "unknown until the native engine is built (it reads Roblox Studio's account)"
-			: credentials.studio ?? "unknown: the native engine predates ROR_STUDIO_COOKIE (rebuild it)",
+			: credentials.studio ?? "unknown: the native engine predates R_OBJECT_STUDIO_COOKIE (rebuild it)",
 		assetApiKey: credentials === undefined ? "unknown until the native engine is built (it reads the key)"
 			: credentials.apiKey ? `an Open Cloud API key (never printed), asked for private assets before ${access ? `the ${access}` : "nothing else"}`
 			: "not configured",

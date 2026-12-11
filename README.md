@@ -88,7 +88,7 @@ node cli/inspect.mjs tree out/Button --depth 6
 npm run native -- --project examples/project
 ```
 
-The first run compiles `r-interface` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `RUR_PROJECT` and configure places in `rur.json` ([docs/projects.md](docs/projects.md)). Run `node cli/r-interface.mjs doctor` to verify your toolchain and environment.
+The first run compiles `r-interface` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `R_INTERFACE_PROJECT` and configure places in `rur.json` ([docs/projects.md](docs/projects.md)). Run `node cli/r-interface.mjs doctor` to verify your toolchain and environment.
 
 
 ## Documentation

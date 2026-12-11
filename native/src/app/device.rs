@@ -180,7 +180,7 @@ impl NativeApp {
                     self.options.scale = screen.scale;
                     device.input = screen.input;
                 }
-                None => eprintln!("r-interface: RUR_TEST_UI: no screen {screen:?}"),
+                None => eprintln!("r-interface: R_INTERFACE_TEST_UI: no screen {screen:?}"),
             }
         }
         if let Some(mode) = step["mode"].as_str() {

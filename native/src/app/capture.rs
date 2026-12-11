@@ -1,12 +1,12 @@
 //! Test captures of the app's own frames, never the screen. With any of these set the window opens off the screen, out of
 //! the taskbar, and never takes the focus:
 //!
-//! - `RUR_TEST_SCREENSHOT=<png>`: once the story list and the story have settled for a second, the window's frame is saved
+//! - `R_INTERFACE_TEST_SCREENSHOT=<png>`: once the story list and the story have settled for a second, the window's frame is saved
 //!   there and the window closes.
-//! - `RUR_TEST_WINDOW=<W>x<H>[@<density>]`: the window's size in UI points, and its pixels per point (default: the display's).
+//! - `R_INTERFACE_TEST_WINDOW=<W>x<H>[@<density>]`: the window's size in UI points, and its pixels per point (default: the display's).
 //!   Alone it only opens the window off the screen at that size (a desktop replay's timings, `--actions`, without a
 //!   window on the screen).
-//! - `RUR_TEST_UI=<file.json>`: UI input played once everything has settled, in UI points, each step at `t` seconds:
+//! - `R_INTERFACE_TEST_UI=<file.json>`: UI input played once everything has settled, in UI points, each step at `t` seconds:
 //!   `{"t": 0.5, "move": [x, y]}`, `{"t": 1, "click": [x, y]}` (pressed, then released a frame later), `{"t": 1.5,
 //!   "wheel": notches}` (the mouse wheel where the pointer is; negative turns it towards the user),
 //!   `{"t": 1, "down": [x, y]}` and `{"t": 1.2, "up": [x, y]}` (a press held from one to the other),
@@ -19,9 +19,9 @@
 //!   (`device`, `inspect`, `output`, `pane`, `icons`: app.rs `script_step`). The window closes half a second after the last.
 //!   Time runs on a fixed 60 fps clock: every frame moves the app and the story on by 1/60 s, the story in lockstep with the
 //!   frames, however long a frame takes to draw or save.
-//! - `RUR_TEST_RECORD=<file>`: every frame of the `RUR_TEST_UI` script, the pointer drawn, as a lossless 60 fps video
-//!   (ffmpeg: `RUR_FFMPEG`, else the one on the PATH).
-//! - `RUR_TEST_FRAMES=<file>`: the app's own time per frame, for timing replays: a line per frame with the interval since
+//! - `R_INTERFACE_TEST_RECORD=<file>`: every frame of the `R_INTERFACE_TEST_UI` script, the pointer drawn, as a lossless 60 fps video
+//!   (ffmpeg: `R_INTERFACE_FFMPEG`, else the one on the PATH).
+//! - `R_INTERFACE_TEST_FRAMES=<file>`: the app's own time per frame, for timing replays: a line per frame with the interval since
 //!   the last, the previous update's time and eframe's CPU time for the previous display callback (ms, tab-separated),
 //!   written when the window closes. Stderr says when the first frame and the first frame with the story were painted.
 
@@ -42,7 +42,7 @@ pub(super) const FRAME: f64 = 1.0 / 60.0;
 /// What a screenshot was asked for
 #[derive(Clone, Debug, PartialEq)]
 enum Shot {
-    /// RUR_TEST_SCREENSHOT: save and close
+    /// R_INTERFACE_TEST_SCREENSHOT: save and close
     Final(PathBuf),
     /// A script's `shot`
     Still(PathBuf),
@@ -101,16 +101,16 @@ pub(super) struct Capture {
 impl Capture {
     pub fn from_env() -> Option<Self> {
         let given = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-        let screenshot = given("RUR_TEST_SCREENSHOT");
-        let record = given("RUR_TEST_RECORD");
-        let script = given("RUR_TEST_UI").map(|path| match load_script(&path) {
+        let screenshot = given("R_INTERFACE_TEST_SCREENSHOT");
+        let record = given("R_INTERFACE_TEST_RECORD");
+        let script = given("R_INTERFACE_TEST_UI").map(|path| match load_script(&path) {
             Ok(steps) => Script { steps, next: 0, frame: 0, settling: false, release: None, release_key: None, end: None },
             Err(error) => {
-                eprintln!("r-interface: RUR_TEST_UI {}: {error}", path.display());
+                eprintln!("r-interface: R_INTERFACE_TEST_UI {}: {error}", path.display());
                 std::process::exit(2);
             }
         });
-        let window = std::env::var("RUR_TEST_WINDOW").ok().and_then(|text| parse_window(&text));
+        let window = std::env::var("R_INTERFACE_TEST_WINDOW").ok().and_then(|text| parse_window(&text));
         if screenshot.is_none() && script.is_none() && record.is_none() && window.is_none() {
             return None;
         }
@@ -136,15 +136,15 @@ impl Capture {
 
     /// Whether test captures run (the window opens off the screen)
     pub fn active() -> bool {
-        ["RUR_TEST_SCREENSHOT", "RUR_TEST_UI", "RUR_TEST_RECORD", "RUR_TEST_WINDOW"]
+        ["R_INTERFACE_TEST_SCREENSHOT", "R_INTERFACE_TEST_UI", "R_INTERFACE_TEST_RECORD", "R_INTERFACE_TEST_WINDOW"]
             .iter()
             .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
     }
 
-    /// The window a test capture asks for (`RUR_TEST_WINDOW`): its inner size in UI points, and its pixels per point
+    /// The window a test capture asks for (`R_INTERFACE_TEST_WINDOW`): its inner size in UI points, and its pixels per point
     /// when it names them
     pub fn window() -> Option<(Vec2, Option<f32>)> {
-        std::env::var("RUR_TEST_WINDOW").ok().and_then(|text| parse_window(&text))
+        std::env::var("R_INTERFACE_TEST_WINDOW").ok().and_then(|text| parse_window(&text))
     }
 
     /// The window's first inner size, in the display's points (the density is set once it is open)
@@ -207,7 +207,7 @@ impl Capture {
     /// fixed clock was played (the story then moves on a frame too).
     pub fn step(&mut self, ctx: &egui::Context, settled: bool) -> bool {
         if self.screenshot.is_none() && self.script.is_none() && self.sized >= 3 {
-            // (RUR_TEST_WINDOW alone: the window is sized and the app runs as ever)
+            // (R_INTERFACE_TEST_WINDOW alone: the window is sized and the app runs as ever)
             return false;
         }
         ctx.request_repaint();
@@ -318,7 +318,7 @@ impl Capture {
                         self.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
                         script.release_key = Some((key, modifiers));
                     }
-                    None => eprintln!("r-interface: RUR_TEST_UI: no key {text:?}"),
+                    None => eprintln!("r-interface: R_INTERFACE_TEST_UI: no key {text:?}"),
                 }
             } else if let Some(notches) = step["wheel"].as_f64() {
                 let delta = Vec2::new(0.0, notches as f32);
@@ -378,7 +378,7 @@ impl Capture {
             match Recorder::start(&path, image.size) {
                 Ok(recorder) => self.recorder = Some(recorder),
                 Err(error) => {
-                    eprintln!("r-interface: RUR_TEST_RECORD: {error}");
+                    eprintln!("r-interface: R_INTERFACE_TEST_RECORD: {error}");
                     self.record = None;
                     return None;
                 }
@@ -451,7 +451,7 @@ fn load_script(path: &std::path::Path) -> Result<Vec<(f64, Value)>, String> {
     Ok(steps)
 }
 
-/// `RUR_TEST_FRAMES`: the app's time per frame, saved when the app closes
+/// `R_INTERFACE_TEST_FRAMES`: the app's time per frame, saved when the app closes
 pub(super) struct FrameLog {
     path: PathBuf,
     rows: Vec<[f64; 3]>,
@@ -460,7 +460,7 @@ pub(super) struct FrameLog {
 
 impl FrameLog {
     pub fn from_env() -> Option<Self> {
-        let path = std::env::var_os("RUR_TEST_FRAMES").filter(|value| !value.is_empty())?;
+        let path = std::env::var_os("R_INTERFACE_TEST_FRAMES").filter(|value| !value.is_empty())?;
         Some(FrameLog { path: path.into(), rows: Vec::new(), story_shown: false })
     }
 
@@ -482,7 +482,7 @@ impl Drop for FrameLog {
     fn drop(&mut self) {
         let text: String = self.rows.iter().map(|[a, b, c]| format!("{a:.4}\t{b:.4}\t{c:.4}\n")).collect();
         if let Err(error) = std::fs::write(&self.path, text) {
-            eprintln!("r-interface: RUR_TEST_FRAMES {}: {error}", self.path.display());
+            eprintln!("r-interface: R_INTERFACE_TEST_FRAMES {}: {error}", self.path.display());
         }
     }
 }
@@ -495,7 +495,7 @@ struct Recorder {
 
 impl Recorder {
     fn start(path: &std::path::Path, size: [usize; 2]) -> Result<Self, String> {
-        let ffmpeg = std::env::var_os("RUR_FFMPEG").map(PathBuf::from).unwrap_or_else(|| "ffmpeg".into());
+        let ffmpeg = std::env::var_os("R_INTERFACE_FFMPEG").map(PathBuf::from).unwrap_or_else(|| "ffmpeg".into());
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }

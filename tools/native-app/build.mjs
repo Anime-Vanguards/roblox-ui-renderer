@@ -13,10 +13,10 @@ import { isMain } from "../../cli/entry.mjs";
 // cargo then rewrites the lock's emulator entry to the path package
 const locked = () => (emulatorLink() ? [] : ["--locked"]);
 
-// Another build holding the lock is waited for (up to RUR_BUILD_WAIT seconds, default 20 minutes)
+// Another build holding the lock is waited for (up to R_INTERFACE_BUILD_WAIT seconds, default 20 minutes)
 // instead of failing: it is usually building these same sources, and its result is then reused.
 async function waitForBuildLock(filename, log) {
-	const deadline = Date.now() + (Number(process.env.RUR_BUILD_WAIT) || 1200) * 1000;
+	const deadline = Date.now() + (Number(process.env.R_INTERFACE_BUILD_WAIT) || 1200) * 1000;
 	let noted = false;
 	for (;;) {
 		try {
@@ -61,8 +61,8 @@ export async function buildNativeApp({ debug = false, prepareOnly = false, verif
 class SourcesChanged extends Error {}
 
 // The FreeType source native/build.rs compiles: the state dir's extraction (build.rs alone looks in the
-// checkout's own .cache, which a RUR_STATE_DIR elsewhere leaves empty), unless RUR_FREETYPE_SRC names one
-const freetypeSource = () => process.env.RUR_FREETYPE_SRC || path.join(SOURCE_DIRECTORY, "freetype-2.14.2");
+// checkout's own .cache, which a R_INTERFACE_STATE_DIR elsewhere leaves empty), unless R_INTERFACE_FREETYPE_SRC names one
+const freetypeSource = () => process.env.R_INTERFACE_FREETYPE_SRC || path.join(SOURCE_DIRECTORY, "freetype-2.14.2");
 
 async function buildOnce({ profile, prepareOnly, verifyOnly, stdio, log }) {
 	{
@@ -72,14 +72,14 @@ async function buildOnce({ profile, prepareOnly, verifyOnly, stdio, log }) {
 		await prepareNativeSource(SOURCE_DIRECTORY, { stdio });
 		if (appFingerprint(profile) !== fingerprint) throw new SourcesChanged("native sources changed during preparation");
 		if (prepareOnly) return null;
-		const env = { ...withoutCookie(), CARGO_TARGET_DIR: TARGET_DIRECTORY, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(os.availableParallelism()), RUR_FREETYPE_SRC: freetypeSource() };
+		const env = { ...withoutCookie(), CARGO_TARGET_DIR: TARGET_DIRECTORY, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(os.availableParallelism()), R_INTERFACE_FREETYPE_SRC: freetypeSource() };
 		const profileArgs = profile === "debug" ? [] : ["--release"];
 		if (verifyOnly) {
 			runNativeCommand("cargo", ["test", ...locked()], CRATE_DIRECTORY, env);
 			// The binary `cargo test` built for its integration tests: the check runs `r-interface assets`, and
 			// asking cli/engine.mjs for a build would wait on this build's own lock
 			const tested = path.join(TARGET_DIRECTORY, "debug", process.platform === "win32" ? "r-interface.exe" : "r-interface");
-			runNativeCommand(process.execPath, [path.join(CRATE_DIRECTORY, "../tools/tests/native-assets.mjs")], CRATE_DIRECTORY, { ...env, RUR_NATIVE_ENGINE: tested });
+			runNativeCommand(process.execPath, [path.join(CRATE_DIRECTORY, "../tools/tests/native-assets.mjs")], CRATE_DIRECTORY, { ...env, R_INTERFACE_BIN: tested });
 			if (appFingerprint(profile) !== fingerprint) throw new SourcesChanged("native sources changed during the tests");
 			return null;
 		}
@@ -183,7 +183,7 @@ export async function buildWebModule({ stdio = "inherit" } = {}) {
 		const hashes = appSourceHashes();
 		const fingerprint = appFingerprint("web", hashes);
 		await prepareNativeSource(SOURCE_DIRECTORY, { stdio });
-		const env = { ...emsdkEnvironment(emsdk), CARGO_TARGET_DIR: TARGET_DIRECTORY, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(os.availableParallelism()), RUR_FREETYPE_SRC: freetypeSource() };
+		const env = { ...emsdkEnvironment(emsdk), CARGO_TARGET_DIR: TARGET_DIRECTORY, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(os.availableParallelism()), R_INTERFACE_FREETYPE_SRC: freetypeSource() };
 		dropObjectsOfOtherFlags(env, log);
 		runNativeCommand("cargo", ["build", ...locked(), "--target", "wasm32-unknown-emscripten", "--no-default-features", "--features", "web", "--profile", "web", "--bin", "r-interface-web"], CRATE_DIRECTORY, env, stdio);
 		const built = path.join(TARGET_DIRECTORY, "wasm32-unknown-emscripten", "web");

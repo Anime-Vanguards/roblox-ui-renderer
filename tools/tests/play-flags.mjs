@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ENGINE = process.env.RUR_NATIVE_ENGINE;
+const ENGINE = process.env.R_INTERFACE_BIN;
 const PLACE = "tools/play/places/playground.rbxlx";
 
 function session(argv) {
@@ -49,7 +49,7 @@ function session(argv) {
 }
 
 if (!ENGINE || !existsSync(ENGINE)) {
-	console.log("play-flags: no RUR_NATIVE_ENGINE to run; skipped");
+	console.log("play-flags: no R_INTERFACE_BIN to run; skipped");
 	process.exit(0);
 }
 const scratch = mkdtempSync(path.join(os.tmpdir(), "rur-play-flags-"));

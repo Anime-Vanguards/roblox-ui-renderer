@@ -1,4 +1,4 @@
-//! `rur play`'s window drawn straight to its swapchain (window.rs's default; `RUR_PLAY_EFRAME=1`: eframe's window):
+//! `rur play`'s window drawn straight to its swapchain (window.rs's default; `R_INTERFACE_PLAY_EFRAME=1`: eframe's window):
 //! winit's window, a wgpu surface on the device ror and rur draw with, and one render pass that copies the world and then
 //! the GUI into the frame's rect as eframe's painter drew them as egui images (egui-wgpu's `egui.wgsl`: each texture's
 //! values written as they are, dithered to 8 bits, premultiplied blending), with nothing made or bound again while the
@@ -12,7 +12,7 @@
 //! first as the window opens, as eframe draws on Windows, never left to the system's paint messages: a hidden window
 //! gets none, and the window is hidden until its first frame.
 //!
-//! `RUR_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message carries, given in where winit's device
+//! `R_INTERFACE_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message carries, given in where winit's device
 //! events come in ([`InputScript`]).
 
 use std::{
@@ -169,7 +169,7 @@ struct Running {
     screen: Screen,
     app: PlayApp,
     profile: bool,
-    /// `RUR_PLAY_INPUT_SCRIPT`'s input
+    /// `R_INTERFACE_PLAY_INPUT_SCRIPT`'s input
     script: Option<InputScript>,
     /// On a desktop of its own with vsync, where no display paces a present (play/desktop.rs): a frame's time at the
     /// monitor's rate, and when the last paced frame was due
@@ -207,7 +207,7 @@ impl Running {
             started: Instant::now(),
             screen,
             app,
-            profile: std::env::var_os("ROR_PROFILE").is_some(),
+            profile: std::env::var_os("R_OBJECT_PROFILE").is_some(),
             script: InputScript::from_env(),
             pace,
             paced: None,
@@ -220,7 +220,7 @@ impl Running {
         for line in script.take() {
             match line.get("motion").and_then(serde_json::Value::as_array).map(|delta| delta.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<f64>>()) {
                 Some(delta) if delta.len() == 2 => self.input.on_mouse_motion((delta[0], delta[1])),
-                _ => eprintln!("rur play: RUR_PLAY_INPUT_SCRIPT: a line it doesn't take: {line}"),
+                _ => eprintln!("rur play: R_INTERFACE_PLAY_INPUT_SCRIPT: a line it doesn't take: {line}"),
             }
         }
     }
@@ -352,7 +352,7 @@ struct Screen {
     empty: bool,
 }
 
-/// `RUR_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message can carry, read from a file as lines
+/// `R_INTERFACE_PLAY_INPUT_SCRIPT=<file>` (tests; off unless set): input no window message can carry, read from a file as lines
 /// are added to it and given in where winit's device events come in. A line `{"motion": [dx, dy]}` is a locked mouse's
 /// raw motion (winit's `DeviceEvent::MouseMotion`), taken whether or not the window has the focus: a driver that posts
 /// window messages to a window on a desktop of its own (play/desktop.rs) has no other way to move a locked mouse.
@@ -364,9 +364,9 @@ struct InputScript {
 
 impl InputScript {
     fn from_env() -> Option<Self> {
-        let file = std::env::var_os("RUR_PLAY_INPUT_SCRIPT").filter(|file| !file.is_empty())?;
+        let file = std::env::var_os("R_INTERFACE_PLAY_INPUT_SCRIPT").filter(|file| !file.is_empty())?;
         let file = PathBuf::from(file);
-        eprintln!("rur play: input from {} too (RUR_PLAY_INPUT_SCRIPT)", file.display());
+        eprintln!("rur play: input from {} too (R_INTERFACE_PLAY_INPUT_SCRIPT)", file.display());
         Some(Self { file, taken: 0 })
     }
 
@@ -388,7 +388,7 @@ impl InputScript {
             .filter_map(|line| match serde_json::from_str(line) {
                 Ok(value) => Some(value),
                 Err(error) => {
-                    eprintln!("rur play: RUR_PLAY_INPUT_SCRIPT: {error}: {line}");
+                    eprintln!("rur play: R_INTERFACE_PLAY_INPUT_SCRIPT: {error}: {line}");
                     None
                 }
             })

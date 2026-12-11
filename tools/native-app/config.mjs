@@ -6,7 +6,7 @@ import { emulatorLink, emulatorSourceFiles } from "../emulator.mjs";
 import { DEFAULT_STATE_DIR, isDefaultStateDir, stateDir } from "../../cli/paths.mjs";
 
 export { ROOT };
-// Builds go to the state dir (cli/paths.mjs: RUR_STATE_DIR, default .cache); a state dir elsewhere
+// Builds go to the state dir (cli/paths.mjs: R_INTERFACE_STATE_DIR, default .cache); a state dir elsewhere
 // also uses the checkout's own .cache/native-app build when that one matches the sources.
 export const APP_DIRECTORY = path.join(stateDir(), "native-app");
 export const APP_MANIFEST = path.join(APP_DIRECTORY, "manifest.json");
@@ -145,7 +145,7 @@ export function describeNativeApp(status) {
 			? status.changed.length ? `; changed: ${status.changed.slice(0, 4).join(", ")}${status.changed.length > 4 ? ` (+${status.changed.length - 4} more)` : ""}` : ""
 			: "; the build predates per-file hashes";
 		return `native engine: binary present (built for ${String(status.built).slice(0, 12)}) but the sources fingerprint ${status.fingerprint.slice(0, 12)}${changed}. `
-			+ `To use it anyway: RUR_NATIVE_ENGINE=${status.executable}`;
+			+ `To use it anyway: R_INTERFACE_BIN=${status.executable}`;
 	}
 	return `native engine: ${status.reason} in ${status.directory}`;
 }

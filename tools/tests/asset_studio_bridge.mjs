@@ -1,8 +1,8 @@
 // The HTTP Studio bridge (cli/studio-images.mjs): robloxstudio-mcp 3 or later, found by its unauthenticated
-// GET /health, is used through its own API with RUR_STUDIO_MCP_TOKEN in X-MCP-Auth; an older /health, or none,
-// keeps the older API, which gets no token. A RUR_STUDIO_MCP_URL off this machine is refused before any
+// GET /health, is used through its own API with R_INTERFACE_STUDIO_MCP_TOKEN in X-MCP-Auth; an older /health, or none,
+// keeps the older API, which gets no token. A R_INTERFACE_STUDIO_MCP_URL off this machine is refused before any
 // request, a redirect is refused rather than followed, a missing or refused token fails with an error that
-// names RUR_STUDIO_MCP_TOKEN, and no error quotes the token. The bridges are synthetic.
+// names R_INTERFACE_STUDIO_MCP_TOKEN, and no error quotes the token. The bridges are synthetic.
 import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
@@ -103,12 +103,12 @@ const url = name => `http://127.0.0.1:${servers[name].address().port}`;
 
 async function read(address, env = {}) {
 	requests.length = 0;
-	const result = await readStudioImages(["31"], { RUR_STUDIO_MCP_URL: address, ...env });
+	const result = await readStudioImages(["31"], { R_INTERFACE_STUDIO_MCP_URL: address, ...env });
 	errors.push(...result.errors.values());
 	return result;
 }
 async function scanFails(address, env, pattern) {
-	await assert.rejects(studioImageIds({ RUR_STUDIO_MCP_URL: address, ...env }), error => {
+	await assert.rejects(studioImageIds({ R_INTERFACE_STUDIO_MCP_URL: address, ...env }), error => {
 		errors.push(error.message);
 		return pattern.test(error.message);
 	});
@@ -119,25 +119,25 @@ try {
 	await Promise.all(Object.values(servers).map(server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve))));
 
 	// robloxstudio-mcp 3: /health without the token, then its tools with it in X-MCP-Auth; only edit sessions
-	let result = await read(url("current"), { RUR_STUDIO_MCP_TOKEN: TOKEN });
+	let result = await read(url("current"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
 	assert.deepEqual(pixels(result), ["31"]);
 	assert.deepEqual(routes(), ["GET /health", "POST /mcp/get_connected_instances", "POST /mcp/execute_luau"]);
 	assert.deepEqual(requests.map(entry => entry.token), [undefined, TOKEN, TOKEN], "the token goes only to the tools");
 	assert.ok(requests.every(entry => entry.authorization === undefined), "in one header only");
 	assert.deepEqual([requests[2].body.instance_id, requests[2].body.target], ["instance:edit-1", "edit"], "the first edit session, in edit");
-	result = await read(url("current"), { RUR_STUDIO_MCP_TOKEN: TOKEN, RUR_STUDIO: "Other" });
+	result = await read(url("current"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN, R_INTERFACE_STUDIO: "Other" });
 	assert.deepEqual(pixels(result), ["31"]);
-	assert.equal(requests[2].body.instance_id, "instance:edit-2", "RUR_STUDIO picks the session");
+	assert.equal(requests[2].body.instance_id, "instance:edit-2", "R_INTERFACE_STUDIO picks the session");
 	requests.length = 0;
-	assert.deepEqual(await studioImageIds({ RUR_STUDIO_MCP_URL: url("current"), RUR_STUDIO_MCP_TOKEN: TOKEN }), { ids: ["31"], studios: ["Test Place", "Other Place"] });
+	assert.deepEqual(await studioImageIds({ R_INTERFACE_STUDIO_MCP_URL: url("current"), R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN }), { ids: ["31"], studios: ["Test Place", "Other Place"] });
 	// 3.0 lists sessions as { id, name, roles }; the URL parser's 127.1 is 127.0.0.1; the token is trimmed
-	result = await read(`http://127.1:${servers.first.address().port}/`, { RUR_STUDIO_MCP_TOKEN: ` ${TOKEN}\n` });
+	result = await read(`http://127.1:${servers.first.address().port}/`, { R_INTERFACE_STUDIO_MCP_TOKEN: ` ${TOKEN}\n` });
 	assert.deepEqual(pixels(result), ["31"]);
 	assert.equal(requests.at(-1).body.instance_id, "instance-a");
 
 	// An older /health, or none: the older API, and no token on any request
 	for (const name of ["older", "bare"]) {
-		result = await read(url(name), { RUR_STUDIO_MCP_TOKEN: TOKEN });
+		result = await read(url(name), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
 		assert.deepEqual(pixels(result), ["31"], name);
 		assert.deepEqual(routes(), ["GET /health", "GET /instances", "POST /mcp/execute_luau"], name);
 		assert.ok(requests.every(entry => entry.token === undefined && entry.authorization === undefined), `${name} gets no token`);
@@ -147,41 +147,41 @@ try {
 	// A bridge off this machine, or no http URL: refused, and nothing is sent
 	for (const address of ["http://192.0.2.10:58741", "http://example.com:58741", "http://127.0.0.1.example.com:58741", "http://[::ffff:c000:20a]:58741", "ftp://127.0.0.1:58741", "127.0.0.1:58741"]) {
 		offMachine.length = 0;
-		result = await read(address, { RUR_STUDIO_MCP_TOKEN: TOKEN });
-		assert.match(result.errors.get("31"), /no Studio to read it from \(RUR_STUDIO_MCP_URL must be an http:\/\/ or https:\/\/ address on this machine \(127\.0\.0\.1, ::1 or localhost\)/, address);
-		await scanFails(address, { RUR_STUDIO_MCP_TOKEN: TOKEN }, /RUR_STUDIO_MCP_URL must be an http:\/\/ or https:\/\/ address on this machine/);
+		result = await read(address, { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
+		assert.match(result.errors.get("31"), /no Studio to read it from \(R_INTERFACE_STUDIO_MCP_URL must be an http:\/\/ or https:\/\/ address on this machine \(127\.0\.0\.1, ::1 or localhost\)/, address);
+		await scanFails(address, { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN }, /R_INTERFACE_STUDIO_MCP_URL must be an http:\/\/ or https:\/\/ address on this machine/);
 		assert.deepEqual(offMachine, [], `nothing is sent to ${address}`);
 	}
 
 	// robloxstudio-mcp 3 without a token, or with one a header cannot carry: only /health is asked
-	for (const env of [{}, { RUR_STUDIO_MCP_TOKEN: "  " }]) {
+	for (const env of [{}, { R_INTERFACE_STUDIO_MCP_TOKEN: "  " }]) {
 		result = await read(url("current"), env);
-		assert.match(result.errors.get("31"), /robloxstudio-mcp 3\.5\.0, which needs its auth token: set RUR_STUDIO_MCP_TOKEN/);
+		assert.match(result.errors.get("31"), /robloxstudio-mcp 3\.5\.0, which needs its auth token: set R_INTERFACE_STUDIO_MCP_TOKEN/);
 		assert.deepEqual(routes(), ["GET /health"]);
 	}
-	result = await read(url("current"), { RUR_STUDIO_MCP_TOKEN: UNSENDABLE });
-	assert.match(result.errors.get("31"), /RUR_STUDIO_MCP_TOKEN holds characters an HTTP header cannot carry/);
+	result = await read(url("current"), { R_INTERFACE_STUDIO_MCP_TOKEN: UNSENDABLE });
+	assert.match(result.errors.get("31"), /R_INTERFACE_STUDIO_MCP_TOKEN holds characters an HTTP header cannot carry/);
 	assert.deepEqual(routes(), ["GET /health"]);
 
 	// A token the server refuses: said so, without the token
-	result = await read(url("current"), { RUR_STUDIO_MCP_TOKEN: WRONG });
-	assert.match(result.errors.get("31"), /the Studio bridge refused RUR_STUDIO_MCP_TOKEN \(HTTP 401\)/);
+	result = await read(url("current"), { R_INTERFACE_STUDIO_MCP_TOKEN: WRONG });
+	assert.match(result.errors.get("31"), /the Studio bridge refused R_INTERFACE_STUDIO_MCP_TOKEN \(HTTP 401\)/);
 	assert.deepEqual(routes(), ["GET /health", "POST /mcp/get_connected_instances"]);
-	await scanFails(url("current"), { RUR_STUDIO_MCP_TOKEN: WRONG }, /refused RUR_STUDIO_MCP_TOKEN \(HTTP 401\)/);
+	await scanFails(url("current"), { R_INTERFACE_STUDIO_MCP_TOKEN: WRONG }, /refused R_INTERFACE_STUDIO_MCP_TOKEN \(HTTP 401\)/);
 
 	// Redirects are refused, never followed: from /health, and from a tool that would carry the token
-	result = await read(url("redirecting"), { RUR_STUDIO_MCP_TOKEN: TOKEN });
+	result = await read(url("redirecting"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
 	assert.match(result.errors.get("31"), /Studio bridge \/health answered with a redirect \(HTTP 302\), which is not followed/);
-	result = await read(url("redirectingTools"), { RUR_STUDIO_MCP_TOKEN: TOKEN });
+	result = await read(url("redirectingTools"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
 	assert.match(result.errors.get("31"), /Studio bridge \/mcp\/get_connected_instances answered with a redirect \(HTTP 302\)/);
 	await scanFails(url("redirecting"), {}, /answered with a redirect/);
 	assert.equal(awayAsked, 0, "no redirect was followed");
 
 	// A server that quotes the token in an error: rur's error has it taken out
-	result = await read(url("leakyLuau"), { RUR_STUDIO_MCP_TOKEN: TOKEN });
-	assert.match(result.errors.get("31"), /Studio \(Other Place\) could not read it: Studio saw <RUR_STUDIO_MCP_TOKEN> in the code/, "the last session asked");
-	result = await read(url("leakyTool"), { RUR_STUDIO_MCP_TOKEN: TOKEN });
-	assert.match(result.errors.get("31"), /Studio bridge \/mcp\/get_connected_instances: HTTP 500 \(bad request from <RUR_STUDIO_MCP_TOKEN>\)/);
+	result = await read(url("leakyLuau"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
+	assert.match(result.errors.get("31"), /Studio \(Other Place\) could not read it: Studio saw <R_INTERFACE_STUDIO_MCP_TOKEN> in the code/, "the last session asked");
+	result = await read(url("leakyTool"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
+	assert.match(result.errors.get("31"), /Studio bridge \/mcp\/get_connected_instances: HTTP 500 \(bad request from <R_INTERFACE_STUDIO_MCP_TOKEN>\)/);
 
 	// No error text holds a token
 	assert.ok(errors.length >= 20, `${errors.length} error texts checked`);

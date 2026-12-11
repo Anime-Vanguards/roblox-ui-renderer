@@ -15,7 +15,7 @@
 // fonts the scenes use and the cloud fallback, with the hinted-metric cache entries of all of them.
 // Images: the scenes', plus every rbxassetid / rbxasset literal of the required sources (what other
 // tabs and states show), resolved offline as the native app resolves them (`r-interface assets fetch
-// --offline`, cli/assets.mjs resolveAll), recorded in an image map the module reads (RUR_WEB_IMAGES).
+// --offline`, cli/assets.mjs resolveAll), recorded in an image map the module reads (R_INTERFACE_WEB_IMAGES).
 //
 // The bundle holds Roblox Studio's installed fonts, which belong to Roblox or its licensors: a bundle
 // is for your own machine and must never be committed, published or shared.
@@ -84,7 +84,7 @@ export function directoryList(directories, files) {
 const list = value => (Array.isArray(value) ? value : []);
 
 export function defaultProject() {
-	return process.env.RUR_PROJECT ? path.resolve(process.env.RUR_PROJECT) : path.resolve(REPO, "examples", "project");
+	return process.env.R_INTERFACE_PROJECT ? path.resolve(process.env.R_INTERFACE_PROJECT) : path.resolve(REPO, "examples", "project");
 }
 
 function parseArgs(argv) {
@@ -347,7 +347,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	const wasm = fs.readFileSync(path.join(web, "r_interface_web.wasm"));
 	const module = "r-interface-web.gz.wasm";
 	fs.writeFileSync(path.join(out, module), gzipWasm(wasm));
-	const env = { RUR_STATE_DIR: "/state", RUR_ROBLOX_CONTENT: "/studio/content", RUR_WEB_IMAGES: "/rur/web-images.json" };
+	const env = { R_INTERFACE_STATE_DIR: "/state", R_INTERFACE_ROBLOX_CONTENT: "/studio/content", R_INTERFACE_WEB_IMAGES: "/rur/web-images.json" };
 	// `bytes`: what the page downloads (compressed), for its progress
 	const bytes = [...parts, module].reduce((sum, name) => sum + fs.statSync(path.join(out, name)).size, 0);
 	const index = { schema: 1, stories: configs, env, bytes, module, dirs: dirList, files: entries, empty, parts };

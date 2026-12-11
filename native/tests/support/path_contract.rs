@@ -1053,21 +1053,21 @@ fn name_list<'a>(source: &'a str, declaration: &str) -> Vec<&'a str> {
 }
 
 /// A render request's `env` may differ from the service's only in variables this crate can hold for the thread that
-/// renders (engine/env.rs). Any other name, a state directory or an output file of the engine's (`RUR_ENGINE_DUMP`,
-/// `RUR_LUAU_PROFILE`) among them, is refused before work (409). Two of the reviewed ones name a file, which is read and never
-/// written: `RUR_CLOCK` (a recorded clock) and `RUR_ORDER` (a sibling order), both as the process's own are: an empty one is
+/// renders (engine/env.rs). Any other name, a state directory or an output file of the engine's (`R_INTERFACE_ENGINE_DUMP`,
+/// `R_INTERFACE_LUAU_PROFILE`) among them, is refused before work (409). Two of the reviewed ones name a file, which is read and never
+/// written: `R_INTERFACE_CLOCK` (a recorded clock) and `R_INTERFACE_ORDER` (a sibling order), both as the process's own are: an empty one is
 /// unset, and one that cannot be read is reported and leaves the run as without it.
 #[test]
 fn a_render_request_sets_only_reviewed_variables() {
     const REVIEWED: &[&str] = &[
-        "RUR_CLOCK",
-        "RUR_LAYOUT_STATS",
-        "RUR_ORDER",
-        "RUR_PLAYER",
-        "RUR_PLAYER_DISPLAY",
-        "RUR_PLAYER_ID",
-        "RUR_ROTATION_CLIPPING",
-        "RUR_VERBOSE",
+        "R_INTERFACE_CLOCK",
+        "R_INTERFACE_LAYOUT_STATS",
+        "R_INTERFACE_ORDER",
+        "R_INTERFACE_PLAYER",
+        "R_INTERFACE_PLAYER_DISPLAY",
+        "R_INTERFACE_PLAYER_ID",
+        "R_INTERFACE_ROTATION_CLIPPING",
+        "R_INTERFACE_VERBOSE",
     ];
     let service = include_str!("../../src/serve.rs");
     assert_eq!(name_list(service, "const REQUEST_SCOPED_ENV:"), REVIEWED, "classify a request's new variable");

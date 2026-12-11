@@ -80,10 +80,10 @@ pub struct Grab {
 }
 
 /// Caches `PresentationSnapshot` across unchanged frames and skips settling empty no-op packets
-/// (off with `RUR_SCROLL_SNAPSHOT_CACHE=0`).
+/// (off with `R_INTERFACE_SCROLL_SNAPSHOT_CACHE=0`).
 fn scroll_snapshot_cache() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_SCROLL_SNAPSHOT_CACHE").as_deref() != Ok("0"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_SCROLL_SNAPSHOT_CACHE").as_deref() != Ok("0"))
 }
 
 struct CachedSnapshot {

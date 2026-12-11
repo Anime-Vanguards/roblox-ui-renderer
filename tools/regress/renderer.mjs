@@ -9,10 +9,10 @@
 //   --only dir1,dir2   renders just those (with --write: re-records just those, keeping the others)
 //   --png <dir>        keeps each frame as <dir>/<scene>.png
 //   --shuffle <seed>   renders in another order (the result must not depend on it)
-//   --cold             every scene starts with cold draw caches (RUR_BATCH_RESET=1); by default the
+//   --cold             every scene starts with cold draw caches (R_INTERFACE_BATCH_RESET=1); by default the
 //                      caches carry over from scene to scene as in the render service, and both must
 //                      give the same hashes
-//   --jobs N           batch processes (RUR_JOBS; default from the core count)
+//   --jobs N           batch processes (R_INTERFACE_JOBS; default from the core count)
 //   --baseline <file>  default out/regress/renderer.json
 //
 // The 205 frozen scenes of out/regress/scenes are the baseline's list. Their baseline was re-recorded
@@ -60,7 +60,7 @@ function listDirs() {
 }
 
 const dirs = listDirs();
-if (args.cold) process.env.RUR_BATCH_RESET = "1";
+if (args.cold) process.env.R_INTERFACE_BATCH_RESET = "1";
 if (args.shuffle) {
 	// Seeded Fisher-Yates (mulberry32)
 	let seed = Number(args.shuffle) >>> 0 || 1;

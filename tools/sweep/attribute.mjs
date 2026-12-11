@@ -48,7 +48,7 @@ import { relativePaths } from "../../cli/compare.mjs";
 import { isMain } from "../../cli/entry.mjs";
 import { placeRoots } from "../../cli/places.mjs";
 
-const PROJECT = path.resolve(process.env.RUR_PROJECT || path.join(ROOT, "examples", "project"));
+const PROJECT = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 
 // Paint kinds (bit per kind in the mask)
 const KINDS = ["text", "strokes", "images", "shadows", "gradients", "fills", "scroll"];
@@ -71,7 +71,7 @@ function projectRoots(place) {
 }
 
 // Runs the engine for a story with a compare report's options; resolves with the scene (or null).
-// clock: a recorded Studio clock to replay (RUR_CLOCK), else the ideal clock.
+// clock: a recorded Studio clock to replay (R_INTERFACE_CLOCK), else the ideal clock.
 function runStory(report, time, outDir, clock = null) {
 	const options = report.options || {};
 	const viewport = options.viewport || "1200x900";
@@ -92,22 +92,22 @@ function runStory(report, time, outDir, clock = null) {
 	}
 	fs.mkdirSync(outDir, { recursive: true });
 	const env = { ...process.env };
-	delete env.RUR_CLOCK;
+	delete env.R_INTERFACE_CLOCK;
 	if (clock && fs.existsSync(clock)) {
-		env.RUR_CLOCK = path.resolve(clock);
+		env.R_INTERFACE_CLOCK = path.resolve(clock);
 	}
 	// Studio's LocalPlayer, as the compare's offline run had it (cli/compare.mjs withStudioPlayer)
 	const player = options.player;
 	if (player) {
-		env.RUR_PLAYER = String(player.name);
-		env.RUR_PLAYER_ID = String(player.id);
-		env.RUR_PLAYER_DISPLAY = String(player.display);
+		env.R_INTERFACE_PLAYER = String(player.name);
+		env.R_INTERFACE_PLAYER_ID = String(player.id);
+		env.R_INTERFACE_PLAYER_DISPLAY = String(player.display);
 	}
 	// Studio's sibling order, replayed like the compare's offline run did (cli/compare.mjs withStudioOrder);
 	// every run gets it, so node keys of same-named siblings stay comparable between the runs
-	delete env.RUR_ORDER;
+	delete env.R_INTERFACE_ORDER;
 	if (options.order && fs.existsSync(options.order)) {
-		env.RUR_ORDER = path.resolve(options.order);
+		env.R_INTERFACE_ORDER = path.resolve(options.order);
 	}
 	// A run is a pure function of the engine build, its arguments, the replayed clock / player / order and
 	// the story's source files (the compare's offline run listed them in dependencies.json): with none of
@@ -131,8 +131,8 @@ function runStory(report, time, outDir, clock = null) {
 	return ensureEngine().then(engine => {
 		const key = sources && createHash("sha1").update(JSON.stringify({
 			engine: path.basename(engine), args, sources,
-			clock: env.RUR_CLOCK ? fileHash(env.RUR_CLOCK) : null, order: env.RUR_ORDER ? fileHash(env.RUR_ORDER) : null,
-			player: [env.RUR_PLAYER, env.RUR_PLAYER_ID, env.RUR_PLAYER_DISPLAY],
+			clock: env.R_INTERFACE_CLOCK ? fileHash(env.R_INTERFACE_CLOCK) : null, order: env.R_INTERFACE_ORDER ? fileHash(env.R_INTERFACE_ORDER) : null,
+			player: [env.R_INTERFACE_PLAYER, env.R_INTERFACE_PLAYER_ID, env.R_INTERFACE_PLAYER_DISPLAY],
 		})).digest("hex");
 		if (key && fs.existsSync(keyFile) && fs.existsSync(scenePath)) {
 			try {
@@ -956,10 +956,10 @@ export async function attributeDir(dir, options = {}) {
 	return result;
 }
 
-// Directories are independent: they run concurrently (options.jobs, RUR_JOBS; default from the core
+// Directories are independent: they run concurrently (options.jobs, R_INTERFACE_JOBS; default from the core
 // count), results and log lines in the given order
 export async function attribute(dirs, options = {}) {
-	const jobs = Math.max(1, Number(options.jobs) || Number(process.env.RUR_JOBS) || Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 4))));
+	const jobs = Math.max(1, Number(options.jobs) || Number(process.env.R_INTERFACE_JOBS) || Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 4))));
 	const results = new Array(dirs.length);
 	let next = 0, printed = 0;
 	const report = () => {

@@ -19,10 +19,10 @@ Measured in Studio 0.747 (`fixtures/viewport-probe-fade.luau`, `viewport-probe-l
 
 Install `ror` using any of:
 - `rokit add --global Anime-Vanguards/roblox-object-renderer ror` (rokit puts it on your `PATH`);
-- Download a release zip from [ror Releases](https://github.com/Anime-Vanguards/roblox-object-renderer/releases) and put `ror` on your `PATH` (or set `RUR_VIEWPORT_WORKER` to its path).
+- Download a release zip from [ror Releases](https://github.com/Anime-Vanguards/roblox-object-renderer/releases) and put `ror` on your `PATH` (or set `R_INTERFACE_VIEWPORT_WORKER` to its path).
 - Build a sibling checkout alongside `rur` (`cargo build --release` in `../roblox-object-renderer`).
 
-Lookup order: `RUR_VIEWPORT_WORKER` → `../roblox-object-renderer/target/release/ror` (source builds only) → `ror` on `PATH`. If an older `ror` binary lacks `viewport-worker`, diagnostics report its version.
+Lookup order: `R_INTERFACE_VIEWPORT_WORKER` → `../roblox-object-renderer/target/release/ror` (source builds only) → `ror` on `PATH`. If an older `ror` binary lacks `viewport-worker`, diagnostics report its version.
 
 ## Worker JSON protocol
 
@@ -42,7 +42,7 @@ Lookup order: `RUR_VIEWPORT_WORKER` → `../roblox-object-renderer/target/releas
 **Caching & timeouts:**
 - Rapid viewport updates coalesce so each slot keeps only its latest render. If a request takes longer than 90 seconds, `rur` terminates the worker and spawns a fresh one on the next job.
 - One-shot renders persist the newest 512 rendered viewport PNGs in `<state dir>/viewports-persisted/` keyed by snapshot hash and worker build, so repeated renders do not start the worker.
-- `catalog`/`bundle` are optional lazy-model hooks (`RUR_BUNDLE_MANIFEST` keys the catalog cache); `ror`'s stock worker handles `viewport` (and `asset`, see `ror`'s `docs/viewport-worker.md`).
+- `catalog`/`bundle` are optional lazy-model hooks (`R_INTERFACE_BUNDLE_MANIFEST` keys the catalog cache); `ror`'s stock worker handles `viewport` (and `asset`, see `ror`'s `docs/viewport-worker.md`).
 
 
 ## Smoke test

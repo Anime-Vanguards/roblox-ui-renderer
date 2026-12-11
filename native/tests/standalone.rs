@@ -3,10 +3,10 @@
 //! The tests named `checkout_*` use Cargo's ordinary build of `r-interface`, which keeps its
 //! checkout defaults wherever a copy of it sits. They run in every `cargo test`.
 //!
-//! The tests named `installed_*` use a release build, which is built with `RUR_RELEASE_BUILD=1`
+//! The tests named `installed_*` use a release build, which is built with `R_INTERFACE_RELEASE_BUILD=1`
 //! and always runs standalone. Cargo cannot build both modes in one test run, so these tests are
 //! ignored by default and run only on request: build the marked binary, set
-//! `RUR_TEST_STANDALONE_BINARY` to its absolute path, then run this target with `-- --ignored`.
+//! `R_INTERFACE_TEST_STANDALONE_BINARY` to its absolute path, then run this target with `-- --ignored`.
 //! The release workflow does this for every platform's build, on Windows against the binary in the
 //! packaged zip; `tools/release/README.md` has the commands. Only this suite reads that variable,
 //! never the renderer.
@@ -26,26 +26,26 @@ fn installed(exe: &Path, cwd: &Path, cache: &Path) -> Command {
     let mut command = Command::new(exe);
     command
         .current_dir(cwd)
-        .env_remove("RUR_STATE_DIR")
-        .env_remove("RUR_CACHE_DIR")
-        .env_remove("RUR_PROJECT")
-        .env_remove("RUR_REPO")
-        .env_remove("RUR_ASSET_REPO")
-        .env_remove("RUR_VIEWPORT_WORKER")
+        .env_remove("R_INTERFACE_STATE_DIR")
+        .env_remove("R_INTERFACE_CACHE_DIR")
+        .env_remove("R_INTERFACE_PROJECT")
+        .env_remove("R_INTERFACE_REPO")
+        .env_remove("R_INTERFACE_ASSET_REPO")
+        .env_remove("R_INTERFACE_VIEWPORT_WORKER")
         .env("HOME", cache)
         .env("LOCALAPPDATA", cache)
         .env("XDG_CACHE_HOME", cache)
-        .env("RUR_ROBLOX_CONTENT", cache.join("content"))
-        .env("RUR_NODE", "missing-node-for-standalone-test");
+        .env("R_INTERFACE_ROBLOX_CONTENT", cache.join("content"))
+        .env("R_INTERFACE_NODE", "missing-node-for-standalone-test");
     command
 }
 
 /// A small project with one place, a module in it and a story that requires the module.
-/// `Cargo.lock` and `.env` are decoys: neither may make it a checkout or set `RUR_PROJECT`.
+/// `Cargo.lock` and `.env` are decoys: neither may make it a checkout or set `R_INTERFACE_PROJECT`.
 fn write_project(project: &Path) {
     std::fs::create_dir_all(project.join("src/ReplicatedStorage")).unwrap();
     std::fs::write(project.join("Cargo.lock"), "").unwrap();
-    std::fs::write(project.join(".env"), "RUR_PROJECT=should-not-be-read\n").unwrap();
+    std::fs::write(project.join(".env"), "R_INTERFACE_PROJECT=should-not-be-read\n").unwrap();
     std::fs::write(
         project.join("rur.json"),
         r#"{"places":[{"name":"main","roots":["src"]}]}"#,
@@ -136,12 +136,12 @@ struct Installation {
     cache: std::path::PathBuf,
 }
 
-/// The release build that `RUR_TEST_STANDALONE_BINARY` names. Only the ignored `installed_*` tests
+/// The release build that `R_INTERFACE_TEST_STANDALONE_BINARY` names. Only the ignored `installed_*` tests
 /// call this, so a run that asks for them without the variable fails here instead of passing.
 fn standalone_binary() -> std::path::PathBuf {
-    std::env::var_os("RUR_TEST_STANDALONE_BINARY")
+    std::env::var_os("R_INTERFACE_TEST_STANDALONE_BINARY")
         .map(std::path::PathBuf::from)
-        .expect("Set RUR_TEST_STANDALONE_BINARY to a binary built with RUR_RELEASE_BUILD=1")
+        .expect("Set R_INTERFACE_TEST_STANDALONE_BINARY to a binary built with R_INTERFACE_RELEASE_BUILD=1")
 }
 
 impl Installation {
@@ -179,7 +179,7 @@ impl Installation {
     }
 
     /// The installation, its folder noted as where the services it starts keep their token ([`proof_lines`]): under
-    /// its cache, or a state folder of its own a test names with RUR_STATE_DIR
+    /// its cache, or a state folder of its own a test names with R_INTERFACE_STATE_DIR
     fn registered(self) -> Installation {
         INSTALLATIONS.lock().unwrap().push(self.dir.clone());
         self
@@ -247,13 +247,13 @@ const TEXTURE_STORY: &str = "return function(target)
 end";
 
 /// On Windows a release build looks for Studio's textures in the order a checkout build does:
-/// the folder `RUR_ROBLOX_CONTENT` names, then the newest entry of Versions, then the older ones,
+/// the folder `R_INTERFACE_ROBLOX_CONTENT` names, then the newest entry of Versions, then the older ones,
 /// and only then the install the Studio locator names. The test renders the same story with both
 /// builds and expects the same pixels, whichever install the locator points at. The installs are
 /// fake and hold only images this test makes.
 #[cfg(windows)]
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_studio_textures_keep_checkout_priority() {
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
@@ -266,7 +266,7 @@ fn installed_studio_textures_keep_checkout_priority() {
     let newest = versions.join("version-newest");
     // The install the locator names, which sits outside Versions.
     let located = install.dir.join("located");
-    // The folder that `RUR_ROBLOX_CONTENT` names, in the runs that set it.
+    // The folder that `R_INTERFACE_ROBLOX_CONTENT` names, in the runs that set it.
     let explicit = install.dir.join("explicit");
 
     // Each texture is made in several places in different colours, so the colour in a render shows
@@ -302,9 +302,9 @@ fn installed_studio_textures_keep_checkout_priority() {
         let mut command = installed(exe, &install.project, &install.cache);
         command
             .env("ROBLOX_STUDIO_PATH", &located)
-            .env_remove("RUR_ROBLOX_CONTENT");
+            .env_remove("R_INTERFACE_ROBLOX_CONTENT");
         if use_explicit {
-            command.env("RUR_ROBLOX_CONTENT", explicit.join("content"));
+            command.env("R_INTERFACE_ROBLOX_CONTENT", explicit.join("content"));
         }
         let out = install.dir.join(format!("{mode}-{use_explicit}"));
         render(command, &story, &out, &["--offline"]);
@@ -347,7 +347,7 @@ fn installed_studio_textures_keep_checkout_priority() {
     );
     command
         .env("ROBLOX_STUDIO_PATH", &located)
-        .env_remove("RUR_ROBLOX_CONTENT");
+        .env_remove("R_INTERFACE_ROBLOX_CONTENT");
     let out = install.dir.join("locator-fallback");
     render(command, &story, &out, &["--offline"]);
     assert_eq!(first_pixel(&out.join("assets/shared.png")), BLUE);
@@ -375,7 +375,7 @@ fn link_directory(target: &Path, alias: &Path) {
 }
 
 /// A folder shaped like a rur checkout (its CLI and its `native/Cargo.toml`), without any project
-/// content. Tests name it with `--repo` or `RUR_ASSET_REPO`; an installed binary must not take it
+/// content. Tests name it with `--repo` or `R_INTERFACE_ASSET_REPO`; an installed binary must not take it
 /// as its own.
 fn write_stand_in_checkout(repo: &Path) {
     std::fs::create_dir_all(repo.join("native")).unwrap();
@@ -454,7 +454,7 @@ const EDITABLE_IMAGE_STORY: &str = "return function(target)\n\
      local f = Instance.new('Frame'); f.Name = 'Installed'; f.Parent = target end";
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_jobs_restore_the_user_cache_and_honor_job_overrides() {
     let install = Installation::new("batch-cache");
     let checkout = install.dir.join("helper");
@@ -464,11 +464,11 @@ fn installed_batch_jobs_restore_the_user_cache_and_honor_job_overrides() {
     let job_state = install.dir.join("job-state");
     let job_cache = install.dir.join("job-cache");
     // Each job replaces the variables of the one before. A job with none goes back to the user
-    // cache, and RUR_STATE_DIR wins over RUR_CACHE_DIR.
+    // cache, and R_INTERFACE_STATE_DIR wins over R_INTERFACE_CACHE_DIR.
     let job_environments = [
         serde_json::json!({}),
-        serde_json::json!({"RUR_STATE_DIR": job_state, "RUR_CACHE_DIR": job_cache}),
-        serde_json::json!({"RUR_CACHE_DIR": job_cache}),
+        serde_json::json!({"R_INTERFACE_STATE_DIR": job_state, "R_INTERFACE_CACHE_DIR": job_cache}),
+        serde_json::json!({"R_INTERFACE_CACHE_DIR": job_cache}),
         serde_json::json!({}),
     ];
     let jobs: Vec<_> = job_environments
@@ -554,7 +554,7 @@ fn checkout_copies_keep_root_based_assets_and_batch_state_without_startup_cache(
     for without_user_cache_folders in [false, true] {
         let command = || {
             let mut command = installed(&cached, &install.dir, &install.cache);
-            command.env("RUR_ASSET_REPO", install.dir.join("missing-helper"));
+            command.env("R_INTERFACE_ASSET_REPO", install.dir.join("missing-helper"));
             if without_user_cache_folders {
                 for key in ["HOME", "LOCALAPPDATA", "XDG_CACHE_HOME"] {
                     command.env_remove(key);
@@ -577,7 +577,7 @@ fn checkout_copies_keep_root_based_assets_and_batch_state_without_startup_cache(
         // The second job sets a cache folder of its own
         let job_environments = [
             serde_json::json!({}),
-            serde_json::json!({"RUR_CACHE_DIR": install.cache}),
+            serde_json::json!({"R_INTERFACE_CACHE_DIR": install.cache}),
         ];
         let jobs: Vec<_> = job_environments
             .into_iter()
@@ -610,7 +610,7 @@ fn checkout_headless_keeps_the_first_roots_parent_as_the_asset_base() {
     let out = install.dir.join("headless");
     let output = install
         .command()
-        .env("RUR_CACHE_DIR", &install.cache)
+        .env("R_INTERFACE_CACHE_DIR", &install.cache)
         .args(["--headless", "--repo"])
         .arg(&selected)
         .arg("--project")
@@ -635,7 +635,7 @@ const LOCAL_IMAGE_STORY: &str = "return function(target)\n\
      local f = Instance.new('Frame'); f.Name = 'Installed'; f.Parent = target end";
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_headless_uses_the_selected_project_for_local_images() {
     let install = Installation::new("headless-project");
     image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
@@ -667,7 +667,7 @@ fn installed_headless_uses_the_selected_project_for_local_images() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_story_and_module_use_their_place_unless_one_is_named() {
     let install = Installation::new("source-place");
     let project = &install.project;
@@ -725,7 +725,7 @@ fn installed_story_and_module_use_their_place_unless_one_is_named() {
 /// of the current project's place, renders each in a child process and writes its report; `diff --git-ref` renders a
 /// story at a commit and in the working tree and names what changed.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_sweep_and_diff_run_without_node() {
     let install = Installation::new("sweep-diff");
     let project = &install.project;
@@ -792,7 +792,7 @@ fn installed_sweep_and_diff_run_without_node() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_helper_checkout_does_not_change_the_project() {
     let install = Installation::new("helper-project");
     let checkout = build_checkout();
@@ -810,11 +810,11 @@ fn installed_helper_checkout_does_not_change_the_project() {
         match name {
             "run-time-release-variable" => {
                 command = installed(&standalone_binary(), &install.project, &install.cache);
-                command.env("RUR_RELEASE_BUILD", "0");
+                command.env("R_INTERFACE_RELEASE_BUILD", "0");
             }
             "repo-flag" => more.extend(["--repo", checkout.to_str().unwrap()]),
             "asset-repo" => {
-                command.env("RUR_ASSET_REPO", checkout);
+                command.env("R_INTERFACE_ASSET_REPO", checkout);
             }
             _ => {}
         }
@@ -858,11 +858,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 });
 "#;
 
-/// An installed binary starts the worker RUR_VIEWPORT_WORKER names (a program on the PATH) itself, for a
+/// An installed binary starts the worker R_INTERFACE_VIEWPORT_WORKER names (a program on the PATH) itself, for a
 /// story's ViewportFrame, and hands it the startup defaults: a caller's loader setting, even an empty
 /// one, suppresses both defaults, as it does for a checkout build's Vulkan probe.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_binary_starts_the_viewport_worker_with_the_startup_defaults() {
     let install = Installation::new("viewport-worker");
     let loader_names = serde_json::to_string(&LOADER_SETTINGS).unwrap();
@@ -878,7 +878,7 @@ fn installed_binary_starts_the_viewport_worker_with_the_startup_defaults() {
     let cases = std::iter::once(None).chain((0..LOADER_SETTINGS.len()).map(Some));
     for chosen in cases {
         let mut command = install.command();
-        command.env("RUR_VIEWPORT_WORKER", "node");
+        command.env("R_INTERFACE_VIEWPORT_WORKER", "node");
         for setting in LOADER_SETTINGS {
             command.env_remove(setting);
         }
@@ -908,11 +908,11 @@ fn installed_binary_starts_the_viewport_worker_with_the_startup_defaults() {
         let actual: Vec<serde_json::Value> = serde_json::from_slice(&loader).unwrap();
         assert_eq!(actual, expected, "{out_name}");
     }
-    assert!(install.project.join("used").is_file(), "the worker RUR_VIEWPORT_WORKER names was not started");
+    assert!(install.project.join("used").is_file(), "the worker R_INTERFACE_VIEWPORT_WORKER names was not started");
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_jobs_keep_the_startup_choice() {
     use std::io::Write;
     let install = Installation::new("batch");
@@ -923,7 +923,7 @@ fn installed_batch_jobs_keep_the_startup_choice() {
     let job = serde_json::json!({
         "argv": ["--repo", checkout, "--project", install.project,
             "--story", install.project.join("story.luau"), "--out", out],
-        "env": {"RUR_CACHE_DIR": install.cache, "RUR_ROBLOX_CONTENT": install.cache.join("content")},
+        "env": {"R_INTERFACE_CACHE_DIR": install.cache, "R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
     });
     let mut child = install
         .command()
@@ -971,7 +971,7 @@ fn installed_batch_jobs_keep_the_startup_choice() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_uses_the_jobs_cache_without_a_startup_user_cache() {
     let install = Installation::new("batch-without-home");
     let mut command = install.command();
@@ -981,7 +981,7 @@ fn installed_batch_uses_the_jobs_cache_without_a_startup_user_cache() {
     let out = install.dir.join("scene.json");
     let job = serde_json::json!({
         "argv": ["--project", install.project, "--story", install.project.join("story.luau"), "--out", out],
-        "env": {"RUR_CACHE_DIR": install.cache, "RUR_ROBLOX_CONTENT": install.cache.join("content")},
+        "env": {"R_INTERFACE_CACHE_DIR": install.cache, "R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
     });
     run_batch(command, &[job]);
     let scene = serde_json::from_slice(&std::fs::read(out).unwrap()).unwrap();
@@ -990,7 +990,7 @@ fn installed_batch_uses_the_jobs_cache_without_a_startup_user_cache() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_missing_user_cache_reports_an_error_without_panicking() {
     let install = Installation::new("missing-cache");
     // An empty cache location counts as missing
@@ -1009,7 +1009,7 @@ fn installed_missing_user_cache_reports_an_error_without_panicking() {
             .unwrap();
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("Set RUR_STATE_DIR"), "{error}");
+        assert!(error.contains("Set R_INTERFACE_STATE_DIR"), "{error}");
         assert!(!error.contains("panicked"), "{error}");
     }
 }
@@ -1024,7 +1024,7 @@ fn cached_cli_binary_keeps_the_checkouts_project_defaults() {
     let mut scenes = Vec::new();
     for (name, exe) in [("built", built), ("cached", cached.as_path())] {
         let mut command = installed(exe, &install.project, &install.cache);
-        command.env("RUR_CACHE_DIR", &install.cache);
+        command.env("R_INTERFACE_CACHE_DIR", &install.cache);
         let more = [
             "--repo",
             checkout.to_str().unwrap(),
@@ -1135,7 +1135,7 @@ fn get_stories(port: u16) -> serde_json::Value {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_stories_use_the_current_or_environment_project() {
     let install = Installation::new("service-project");
     let root = "src";
@@ -1147,7 +1147,7 @@ fn installed_service_stories_use_the_current_or_environment_project() {
         serde_json::json!({"places":[{"name":"main","roots":[root]}]}).to_string(),
     )
     .unwrap();
-    // First the service finds the project in its current directory, then through RUR_PROJECT
+    // First the service finds the project in its current directory, then through R_INTERFACE_PROJECT
     // while running from another folder
     for project_from_env in [false, true] {
         let port = free_port();
@@ -1155,7 +1155,7 @@ fn installed_service_stories_use_the_current_or_environment_project() {
         if project_from_env {
             command
                 .current_dir(install.exe.parent().unwrap())
-                .env("RUR_PROJECT", &install.project);
+                .env("R_INTERFACE_PROJECT", &install.project);
         }
         let _service = Service(
             command
@@ -1175,7 +1175,7 @@ fn installed_service_stories_use_the_current_or_environment_project() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_copy_uses_user_cache_and_current_project_without_node() {
     let install = Installation::new("installed");
     let bin = install.exe.parent().unwrap();
@@ -1197,9 +1197,9 @@ fn installed_copy_uses_user_cache_and_current_project_without_node() {
     );
     assert_story_ran(&scene);
 
-    // --project wins over RUR_PROJECT
+    // --project wins over R_INTERFACE_PROJECT
     let mut command = install.command();
-    command.env("RUR_PROJECT", install.dir.join("missing-project"));
+    command.env("R_INTERFACE_PROJECT", install.dir.join("missing-project"));
     let story = Path::new("story.luau");
     let scene = render(
         command,
@@ -1209,12 +1209,12 @@ fn installed_copy_uses_user_cache_and_current_project_without_node() {
     );
     assert_story_ran(&scene);
 
-    // RUR_PROJECT is used when the current directory is not the project. The story is then named
+    // R_INTERFACE_PROJECT is used when the current directory is not the project. The story is then named
     // by its full path.
     let mut command = install.command();
     command
         .current_dir(bin)
-        .env("RUR_PROJECT", &install.project);
+        .env("R_INTERFACE_PROJECT", &install.project);
     let story = install.project.join("story.luau");
     let scene = render(command, &story, &install.dir.join("env"), &[]);
     assert_story_ran(&scene);
@@ -1233,7 +1233,7 @@ fn installed_copy_uses_user_cache_and_current_project_without_node() {
 /// A release build keeps the frame store inside the output directory it was given. A checkout
 /// build shares one beside it, which would write outside the directory a user named.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_saved_frames_stay_inside_the_named_output() {
     let install = Installation::new("saved-frames");
     let out = install.dir.join("captures/named");
@@ -1297,7 +1297,7 @@ fn assert_reports_output(stdout: &[u8], expected: &Path) {
 /// alone. The old default `out/native`, named on the command line, is still relative to the
 /// caller: an output the user names is never moved.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_default_captures_and_batch_summaries_stay_in_state() {
     let install = Installation::new("default-output");
     // Run from a folder of its own, so anything written beside the caller shows up in it. It is
@@ -1312,7 +1312,7 @@ fn installed_default_captures_and_batch_summaries_stay_in_state() {
         let mut command = install.command();
         command
             .current_dir(&cwd)
-            .env("RUR_STATE_DIR", &state)
+            .env("R_INTERFACE_STATE_DIR", &state)
             .args([
                 "--headless",
                 "--viewport",
@@ -1358,7 +1358,7 @@ fn installed_default_captures_and_batch_summaries_stay_in_state() {
     let output = install
         .command()
         .current_dir(&cwd)
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .arg("--batch")
         .arg(&batch)
         .output_locked()
@@ -1376,7 +1376,7 @@ fn installed_default_captures_and_batch_summaries_stay_in_state() {
     // directory as that repo, it reports the same folder as the installed build does.
     let checkout = Path::new(env!("CARGO_BIN_EXE_r-interface"));
     let output = installed(checkout, &cwd, &install.cache)
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .args([
             "--headless",
             "--repo",
@@ -1406,7 +1406,7 @@ const DRAW_INSTALLED_FRAME: &str = "return function(target) local f=Instance.new
 /// A linked root in the second place must select that place whether the story is named through
 /// the link or its target. The desktop and headless worker share this launch and standby key.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_headless_selects_its_place_through_a_linked_root() {
     let install = Installation::new("headless-linked-place");
     let second = install.dir.join("external").join("roots");
@@ -1512,7 +1512,7 @@ fn comparison_repo(install: &Installation) -> std::path::PathBuf {
 /// what they write cannot come from where they write it.
 fn comparison_command(install: &Installation, binary: &Path) -> Command {
     let mut command = installed(binary, &install.project, &install.cache);
-    command.env("RUR_STATE_DIR", install.cache.join("state"));
+    command.env("R_INTERFACE_STATE_DIR", install.cache.join("state"));
     command
 }
 
@@ -1549,7 +1549,7 @@ fn compare_renders(install: &Installation, story: &Path, roots: &str, label: &st
 /// though the project's place has a root: only omitted roots come from the place. The story and the
 /// harness fail if the place's `Value` is mounted anyway.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_explicit_empty_roots_match_checkout() {
     let install = Installation::new("empty-roots");
     let value_is_absent =
@@ -1590,7 +1590,7 @@ fn installed_explicit_empty_roots_match_checkout() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_overlapping_roots_match_checkout_in_both_orders() {
     let install = Installation::new("overlapping-roots");
     let external = install.dir.join("external/roots");
@@ -1631,7 +1631,7 @@ fn installed_overlapping_roots_match_checkout_in_both_orders() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_linked_root_settings_match_checkout() {
     let install = Installation::new("linked-settings");
     let root = install.project.join("src");
@@ -1664,7 +1664,7 @@ fn installed_linked_root_settings_match_checkout() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_data_roots_match_checkout() {
     let install = Installation::new("data-roots");
     let data = install
@@ -1702,7 +1702,7 @@ end",
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_declared_place_name_matches_checkout() {
     let install = Installation::new("place-name");
     let external = install.dir.join("external/roots");
@@ -1739,7 +1739,7 @@ fn installed_declared_place_name_matches_checkout() {
 
 /// The default root is the project itself when it has no places. Its settings live above it.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_project_root_uses_parent_settings_like_checkout() {
     let install = Installation::new("parent-settings");
     std::fs::create_dir_all(install.project.join("ReplicatedStorage")).unwrap();
@@ -1796,7 +1796,7 @@ end";
 /// A project with a `clientGui` setting must give the same story and recording in both modes. The
 /// story finds the GUI mounted; the recording needs its harness to mount the GUI and check it.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_record_with_client_gui_matches_checkout() {
     let install = Installation::new("record-client-gui");
     let external = install.dir.join("external/roots");
@@ -1964,7 +1964,7 @@ fn assert_option_error(output: &std::process::Output, flag: &str) {
 /// Checkout builds accept a trailing `--profile-out` and some empty outputs. The release build
 /// deliberately refuses them before the recorder or any of its profilers starts.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_record_rejects_incomplete_output_flags() {
     let install = Installation::new("record-incomplete-output");
     let cwd = install.dir.join("cwd");
@@ -1986,7 +1986,7 @@ fn installed_record_rejects_incomplete_output_flags() {
                 let mut command = install.command();
                 command
                     .current_dir(&cwd)
-                    .env("RUR_STATE_DIR", &state)
+                    .env("R_INTERFACE_STATE_DIR", &state)
                     .args(["record", "--project"])
                     .arg(&install.project)
                     .arg("--harness")
@@ -1994,10 +1994,10 @@ fn installed_record_rejects_incomplete_output_flags() {
                     .args(["--mode", "edit", "--seconds", "0.01", "--fps", "1", "--out"])
                     .arg(&out);
                 if profile_from_environment {
-                    command.env("REE_PROFILE", "caches");
+                    command.env("R_ENGINE_PROFILE", "caches");
                 } else {
                     command
-                        .env_remove("REE_PROFILE")
+                        .env_remove("R_ENGINE_PROFILE")
                         .args(["--profile", "caches"]);
                 }
                 assert_option_error(&command.args(&arguments).output_locked().unwrap(), flag);
@@ -2019,7 +2019,7 @@ fn installed_record_rejects_incomplete_output_flags() {
 /// The checkout diff command accepts an incomplete `--out` and writes beside its input; report
 /// ignores that option. The release commands deliberately require a nonempty output when named.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_profile_rejects_incomplete_output_flags() {
     let install = Installation::new("profile-incomplete-output");
     let cwd = install.dir.join("cwd");
@@ -2034,7 +2034,7 @@ fn installed_profile_rejects_incomplete_output_flags() {
         for arguments in incomplete_options("--out") {
             let output = profile_command(&install, subcommand, &file)
                 .current_dir(&cwd)
-                .env("RUR_STATE_DIR", &state)
+                .env("R_INTERFACE_STATE_DIR", &state)
                 .args(arguments)
                 .output_locked()
                 .unwrap();
@@ -2065,7 +2065,7 @@ fn run_profile(
     install
         .command()
         .current_dir(cwd)
-        .env("RUR_STATE_DIR", state)
+        .env("R_INTERFACE_STATE_DIR", state)
         .args(["profile", command])
         .args(arguments)
         .output_locked()
@@ -2075,7 +2075,7 @@ fn run_profile(
 /// An empty input must not select the current folder's profile, even when it is valid. Every
 /// positional path is tried separately, with options before, between and after the inputs.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_commands_reject_unusable_positional_paths_before_work() {
     // Empty, blank, another flag, and the help flag: none can name a profile
     const UNUSABLE_INPUTS: [&str; 4] = ["", " \t ", "--offline", "-h"];
@@ -2134,7 +2134,7 @@ fn checkout_profile_empty_inputs_keep_the_current_folder() {
         let input_count = if command == "diff" { 2 } else { 1 };
         let output = install
             .command()
-            .env("RUR_STATE_DIR", &install.cache)
+            .env("R_INTERFACE_STATE_DIR", &install.cache)
             .args(["profile", command])
             .args(vec![""; input_count])
             .output_locked()
@@ -2158,7 +2158,7 @@ fn write_cost_report(file: &Path) {
 /// refused with the plain error before state is created, while the working folder holds a valid
 /// report. `--out` goes before, between and after the inputs.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_cost_compare_rejects_unusable_inputs_before_work() {
     // Empty, blank, and flag-like: none can name a report
     const UNUSABLE_INPUTS: [&str; 3] = ["", " \t ", "-x"];
@@ -2174,7 +2174,7 @@ fn installed_cost_compare_rejects_unusable_inputs_before_work() {
         install
             .command()
             .current_dir(&cwd)
-            .env("RUR_STATE_DIR", &state)
+            .env("R_INTERFACE_STATE_DIR", &state)
             .args(["cost", "compare"])
             .args(arguments)
             .output_locked()
@@ -2223,7 +2223,7 @@ fn checkout_cost_compare_keeps_its_own_input_handling() {
     let compare = |inputs: [&str; 2]| {
         install
             .command()
-            .env("RUR_STATE_DIR", &install.cache)
+            .env("R_INTERFACE_STATE_DIR", &install.cache)
             .args(["cost", "compare"])
             .args(inputs)
             .arg("--json")
@@ -2259,7 +2259,7 @@ fn unusable_path_values() -> Vec<serde_json::Value> {
 /// A missing `--controls` value must fail before a requested profile can create any files. The
 /// profile is asked for by the flag and by the environment, as either would start writing.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_render_rejects_incomplete_controls_before_profiling() {
     let install = Installation::new("render-incomplete-controls");
     let state = install.cache.join("state");
@@ -2268,7 +2268,7 @@ fn installed_render_rejects_incomplete_controls_before_profiling() {
         for profile_from_environment in [false, true] {
             let mut command = install.command();
             command
-                .env("RUR_STATE_DIR", &state)
+                .env("R_INTERFACE_STATE_DIR", &state)
                 .args(["render", "--no-png", "--project"])
                 .arg(&install.project)
                 .arg("--story")
@@ -2276,10 +2276,10 @@ fn installed_render_rejects_incomplete_controls_before_profiling() {
                 .arg("--dir")
                 .arg(&out);
             if profile_from_environment {
-                command.env("REE_PROFILE", "caches");
+                command.env("R_ENGINE_PROFILE", "caches");
             } else {
                 command
-                    .env_remove("REE_PROFILE")
+                    .env_remove("R_ENGINE_PROFILE")
                     .args(["--profile", "caches"]);
             }
             let output = command.args(&arguments).output_locked().unwrap();
@@ -2294,7 +2294,7 @@ fn installed_render_rejects_incomplete_controls_before_profiling() {
 /// `--controls` and `--context` take a file or inline JSON. Both are checked as paths now, which
 /// must not turn inline JSON into an error.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_file_or_json_options_keep_inline_json() {
     let install = Installation::new("inline-path-options");
     let out = install.dir.join("rendering");
@@ -2320,7 +2320,7 @@ fn installed_file_or_json_options_keep_inline_json() {
 /// The manifest is checked in full before a headless batch starts a GPU or writes any entry: the
 /// first entry here is fine, so its output would exist if only the bad entry were refused.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_headless_batch_rejects_unusable_paths_before_outputs() {
     let install = Installation::new("batch-unusable-paths");
     let manifest = install.dir.join("batch.json");
@@ -2358,7 +2358,7 @@ fn installed_headless_batch_rejects_unusable_paths_before_outputs() {
 /// Some checkout parsers accept empty paths or use a default for an incomplete flag. Release
 /// commands refuse those inputs consistently, including repeated options and both spellings.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_commands_reject_incomplete_path_flags() {
     let install = Installation::new("incomplete-paths");
     let cwd = install.dir.join("cwd");
@@ -2370,7 +2370,7 @@ fn installed_commands_reject_incomplete_path_flags() {
                 let output = install
                     .command()
                     .current_dir(&cwd)
-                    .env("RUR_STATE_DIR", &state)
+                    .env("R_INTERFACE_STATE_DIR", &state)
                     .arg(subcommand)
                     .args(arguments)
                     .output_locked()
@@ -2386,7 +2386,7 @@ fn installed_commands_reject_incomplete_path_flags() {
 
 /// In-process jobs bypass startup, so they need the same check before the engine chooses defaults.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_rejects_incomplete_path_flags() {
     use std::io::Write;
     let install = Installation::new("batch-incomplete-paths");
@@ -2395,7 +2395,7 @@ fn installed_batch_rejects_incomplete_path_flags() {
     // runs in a child process. Both must refuse the arguments before any work.
     let runner_environment = command_environment(&command);
     let child_repo = install.dir.join("child-repo");
-    let child_environment = serde_json::json!({"RUR_REPO": child_repo});
+    let child_environment = serde_json::json!({"R_INTERFACE_REPO": child_repo});
     let mut child = command
         .arg("engine-batch")
         .stdin(std::process::Stdio::piped())
@@ -2431,26 +2431,26 @@ fn installed_batch_rejects_incomplete_path_flags() {
 /// Empty path variables count as unset. They must neither suppress a standalone default nor
 /// make the current directory the output of a profile or dump.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_empty_environment_paths_keep_safe_defaults() {
     let install = Installation::new("empty-environment-paths");
     let out = install.dir.join("rendering");
     let mut command = install.command();
     for name in [
-        "RUR_STATE_DIR",
-        "RUR_CACHE_DIR",
-        "RUR_PROJECT",
-        "RUR_REPO",
-        "RUR_ASSET_REPO",
-        "REE_PROFILE_OUT",
-        "RUR_BOUNDARY_PROFILE",
-        "RUR_LUAU_PROFILE",
-        "RUR_LUAU_ALLOC_PROFILE",
-        "RUR_ENGINE_DUMP",
+        "R_INTERFACE_STATE_DIR",
+        "R_INTERFACE_CACHE_DIR",
+        "R_INTERFACE_PROJECT",
+        "R_INTERFACE_REPO",
+        "R_INTERFACE_ASSET_REPO",
+        "R_ENGINE_PROFILE_OUT",
+        "R_INTERFACE_BOUNDARY_PROFILE",
+        "R_INTERFACE_LUAU_PROFILE",
+        "R_INTERFACE_LUAU_ALLOC_PROFILE",
+        "R_INTERFACE_ENGINE_DUMP",
     ] {
         command.env(name, "");
     }
-    command.env("REE_PROFILE", "caches");
+    command.env("R_ENGINE_PROFILE", "caches");
     let scene = render(command, Path::new("story.luau"), &out, &[]);
     assert_story_ran(&scene);
     assert!(out.join("profile/profile.json").is_file());
@@ -2498,7 +2498,7 @@ fn checkout_profile_reports_keep_their_original_output_defaults() {
 /// unless the caller names an output. The profile it reads sits in a folder of its own, and the
 /// current directory is another, so a stray file in either shows up.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
     let install = Installation::new("profile-defaults");
     let cwd = install.dir.join("cwd");
@@ -2512,7 +2512,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
     for explicit in [false, true] {
         for subcommand in ["report", "diff"] {
             let mut run = profile_command(&install, subcommand, &file);
-            run.current_dir(&cwd).env("RUR_STATE_DIR", &state);
+            run.current_dir(&cwd).env("R_INTERFACE_STATE_DIR", &state);
             let out = if explicit {
                 // A named output is relative to the current directory
                 run.args(["--out", subcommand]);
@@ -2537,7 +2537,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
     let output = install
         .command()
         .current_dir(&cwd)
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .args(["record", "--project"])
         .arg(&install.project)
         .arg("--harness")
@@ -2557,7 +2557,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
     let output = install
         .command()
         .current_dir(&cwd)
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .args(["record", "--project"])
         .arg(&install.project)
         .arg("--harness")
@@ -2592,9 +2592,9 @@ fn comparison_record_command(
     let mut command = comparison_command(install, binary);
     command
         .current_dir(cwd)
-        .env_remove("REE_PROFILE")
-        .env_remove("REE_PROFILE_OUT")
-        .env_remove("RUR_BOUNDARY_PROFILE")
+        .env_remove("R_ENGINE_PROFILE")
+        .env_remove("R_ENGINE_PROFILE_OUT")
+        .env_remove("R_INTERFACE_BOUNDARY_PROFILE")
         .args(["record", "--repo"])
         .arg(repo)
         .arg("--project")
@@ -2607,18 +2607,18 @@ fn comparison_record_command(
     command
 }
 
-/// The recorder profiles before it validates its output arguments. A profile that `REE_PROFILE`
+/// The recorder profiles before it validates its output arguments. A profile that `R_ENGINE_PROFILE`
 /// turns on must get the same standalone default as one that `--profile` turns on, both when the
 /// recording succeeds and when the command fails for want of `--out`.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_record_environment_profiles_use_standalone_defaults() {
     let install = Installation::new("record-env-defaults");
     let repo = comparison_repo(&install);
     let harness = install.project.join("record.luau");
     std::fs::write(&harness, PLAIN_PROJECT_HARNESS).unwrap();
     // The option that names the recording output (none leaves it out, so the command fails), and
-    // whether `REE_PROFILE` or `--profile` turns the profile on.
+    // whether `R_ENGINE_PROFILE` or `--profile` turns the profile on.
     let cases = [
         (Some("--dump-scene"), true),
         (Some("--out"), true),
@@ -2640,11 +2640,11 @@ fn installed_record_environment_profiles_use_standalone_defaults() {
             std::fs::create_dir_all(&cwd).unwrap();
             let mut command = comparison_record_command(&install, binary, &repo, &harness, &cwd);
             command
-                .env("RUR_STATE_DIR", &state)
+                .env("R_INTERFACE_STATE_DIR", &state)
                 // The boundary profiler is not running, so this must not stop the default
-                .env("RUR_BOUNDARY_PROFILE", cwd.join("unused-boundary.json"));
+                .env("R_INTERFACE_BOUNDARY_PROFILE", cwd.join("unused-boundary.json"));
             if profile_from_environment {
-                command.env("REE_PROFILE", "caches");
+                command.env("R_ENGINE_PROFILE", "caches");
             } else {
                 command.args(["--profile", "caches"]);
             }
@@ -2692,21 +2692,21 @@ fn installed_record_environment_profiles_use_standalone_defaults() {
     }
 }
 
-/// An explicit `REE_PROFILE_OUT` (for the engine's profile) or `RUR_BOUNDARY_PROFILE` (for the
+/// An explicit `R_ENGINE_PROFILE_OUT` (for the engine's profile) or `R_INTERFACE_BOUNDARY_PROFILE` (for the
 /// boundary profile) keeps the path the caller wrote, relative to the current directory or
 /// absolute, in both build modes. It also survives a failed recording that has no output of its
 /// own.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_record_profiles_honor_environment_outputs() {
     let install = Installation::new("record-env-outputs");
     let repo = comparison_repo(&install);
     let harness = install.project.join("record.luau");
     std::fs::write(&harness, PLAIN_PROJECT_HARNESS).unwrap();
     for (mode, binary) in comparison_binaries(&install) {
-        for variable in ["REE_PROFILE_OUT", "RUR_BOUNDARY_PROFILE"] {
+        for variable in ["R_ENGINE_PROFILE_OUT", "R_INTERFACE_BOUNDARY_PROFILE"] {
             // The engine's profile writes a folder, the boundary profile one JSON file
-            let engine_profile = variable == "REE_PROFILE_OUT";
+            let engine_profile = variable == "R_ENGINE_PROFILE_OUT";
             let chosen_name = if engine_profile {
                 "chosen-profile"
             } else {
@@ -2728,7 +2728,7 @@ fn installed_record_profiles_honor_environment_outputs() {
                         command.env(variable, &chosen);
                     }
                     if engine_profile {
-                        command.env("REE_PROFILE", "caches");
+                        command.env("R_ENGINE_PROFILE", "caches");
                     }
                     if names_recording_output {
                         command.arg("--out").arg(&out);
@@ -2835,7 +2835,7 @@ fn assert_service_refuses(
 /// Unusable paths must fail before a VM, a standby or a sequence can write anything. This needs
 /// no GPU, `/sequence` included: a refused request never reaches its GPU startup.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_rejects_unusable_paths_before_work() {
     use serde_json::Value;
     let install = Installation::new("service-invalid-paths");
@@ -2861,7 +2861,7 @@ fn installed_service_rejects_unusable_paths_before_work() {
             "out": out,
             "png": false,
             "offline": true,
-            "env": {"RUR_ROBLOX_CONTENT": install.cache.join("content")},
+            "env": {"R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
             "sequence": {"frames": 1, "png": false, "video": false, "scenes": true},
         });
         // A render may ask for its pixels and no files; it names an output folder all the same
@@ -2933,7 +2933,7 @@ fn installed_service_rejects_unusable_paths_before_work() {
 /// request has the service's own environment again (the path contract lists the variables). This
 /// needs no GPU.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_requests_set_only_their_own_variables() {
     let install = Installation::new("service-request-variables");
     let cwd = install.dir.join("cwd");
@@ -2957,7 +2957,7 @@ fn installed_service_requests_set_only_their_own_variables() {
     );
     get_stories(port);
     let body = |out: &Path, variable: Option<(&str, &Path)>| {
-        let mut env = serde_json::json!({"RUR_ROBLOX_CONTENT": install.cache.join("content")});
+        let mut env = serde_json::json!({"R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")});
         if let Some((name, value)) = variable {
             env[name] = serde_json::json!(value);
         }
@@ -2971,14 +2971,14 @@ fn installed_service_requests_set_only_their_own_variables() {
     let elsewhere = install.dir.join("elsewhere");
     let refused = install.dir.join("refused");
     for name in [
-        "RUR_STATE_DIR",
-        "RUR_CACHE_DIR",
-        "RUR_REPO",
-        "RUR_PROJECT",
-        "RUR_ASSET_REPO",
-        "RUR_FONT_ROOT",
-        "RUR_ENGINE_DUMP",
-        "RUR_LUAU_PROFILE",
+        "R_INTERFACE_STATE_DIR",
+        "R_INTERFACE_CACHE_DIR",
+        "R_INTERFACE_REPO",
+        "R_INTERFACE_PROJECT",
+        "R_INTERFACE_ASSET_REPO",
+        "R_INTERFACE_FONT_ROOT",
+        "R_INTERFACE_ENGINE_DUMP",
+        "R_INTERFACE_LUAU_PROFILE",
     ] {
         let body = body(&refused, Some((name, &elsewhere)));
         let (status, answer) = service_request(port, "POST", "/render", &body);
@@ -2986,7 +2986,7 @@ fn installed_service_requests_set_only_their_own_variables() {
         assert_eq!(answer["envMismatch"], true, "{name}: {answer}");
     }
     // (a sequence takes no variables of its own)
-    let display = Some(("RUR_PLAYER_DISPLAY", Path::new("Someone")));
+    let display = Some(("R_INTERFACE_PLAYER_DISPLAY", Path::new("Someone")));
     let mut sequence = body(&refused, display);
     sequence["sequence"] =
         serde_json::json!({"frames": 1, "png": false, "video": false, "scenes": true});
@@ -3013,7 +3013,7 @@ fn installed_service_requests_set_only_their_own_variables() {
     let own = name_in("own", None);
     assert_ne!(own, "Someone");
     assert_eq!(name_in("named", display), "Someone");
-    let clock = Some(("RUR_CLOCK", elsewhere.as_path()));
+    let clock = Some(("R_INTERFACE_CLOCK", elsewhere.as_path()));
     assert_eq!(name_in("clock", clock), own);
     assert_eq!(name_in("again", None), own);
     assert!(!elsewhere.exists());
@@ -3079,7 +3079,7 @@ fn assert_request_uses_its_place(
         "argv": ["--project", install.project, "--story", story, "--time", "0", "--viewport", "32x32"],
         "out": out, "png": false, "offline": true,
         "sequence": {"frames": 1, "png": false, "video": false, "scenes": true},
-        "env": {"RUR_ROBLOX_CONTENT": install.cache.join("content")},
+        "env": {"R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
     });
     let answer = post(port, request.endpoint, &body);
     assert!(answer.get("result").is_some(), "{answer}");
@@ -3131,7 +3131,7 @@ fn service_place_requests(name: &str, requests: &[PlaceRequest]) {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_standbys_keep_the_selected_place_for_render() {
     service_place_requests(
         "service-render-places",
@@ -3208,7 +3208,7 @@ fn service_kept_project_changes(name: &str, expression: &str, choices: &[Project
     let _service = Service(
         install
             .command()
-            .env("RUR_STATE_DIR", &state)
+            .env("R_INTERFACE_STATE_DIR", &state)
             .args(["serve", "--port", &port.to_string(), "--idle", "60"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -3222,7 +3222,7 @@ fn service_kept_project_changes(name: &str, expression: &str, choices: &[Project
         let body = serde_json::json!({
             "argv": ["--project", install.project, "--story", story, "--time", index.to_string(), "--viewport", "32x32"],
             "out": out, "png": false, "offline": true,
-            "env": {"RUR_ROBLOX_CONTENT": install.cache.join("content")},
+            "env": {"R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
         });
         let answer = post(port, "render", &body);
         assert!(answer.get("result").is_some(), "{answer}");
@@ -3244,7 +3244,7 @@ fn service_kept_project_changes(name: &str, expression: &str, choices: &[Project
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_kept_runs_follow_changed_root_order() {
     service_kept_project_changes(
         "service-kept-root-order",
@@ -3258,7 +3258,7 @@ fn installed_service_kept_runs_follow_changed_root_order() {
 }
 
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_kept_runs_follow_changed_place_name() {
     service_kept_project_changes(
         "service-kept-place-name",
@@ -3274,7 +3274,7 @@ fn installed_service_kept_runs_follow_changed_place_name() {
 /// Sequences create a GPU device even without PNG output, so this one is its own test: the
 /// release workflow skips it on Windows runners, which have no GPU.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_service_standbys_keep_the_selected_place_for_sequence() {
     service_place_requests(
         "service-sequence-places",
@@ -3293,7 +3293,7 @@ fn installed_service_standbys_keep_the_selected_place_for_sequence() {
 /// lists: the first place is what a failed match would fall back to.
 #[cfg(any(windows, unix))]
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_story_selects_its_place_through_a_project_alias() {
     let install = Installation::new("project-alias");
     std::fs::create_dir_all(install.project.join("first/ReplicatedStorage")).unwrap();
@@ -3331,16 +3331,16 @@ fn installed_story_selects_its_place_through_a_project_alias() {
     }
 }
 
-/// The `RUR_*` variables a command will start with: its own, and those it inherits unless it
+/// The `R_INTERFACE_*` variables a command will start with: its own, and those it inherits unless it
 /// removes them.
 fn command_environment(command: &Command) -> serde_json::Value {
     let mut environment: serde_json::Map<String, serde_json::Value> = std::env::vars()
-        .filter(|(name, _)| name.starts_with("RUR_"))
+        .filter(|(name, _)| name.starts_with("R_INTERFACE_"))
         .map(|(name, value)| (name, value.into()))
         .collect();
     for (name, value) in command.get_envs() {
         let name = name.to_str().unwrap();
-        if name.starts_with("RUR_") {
+        if name.starts_with("R_INTERFACE_") {
             if let Some(value) = value {
                 environment.insert(name.into(), value.to_str().unwrap().into());
             } else {
@@ -3354,7 +3354,7 @@ fn command_environment(command: &Command) -> serde_json::Value {
 /// A job whose variables match the runner's runs in the runner, and one that differs runs in a
 /// child. Either way a failing job gives the same structured error.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_reuses_matching_environments_and_preserves_job_errors() {
     use std::io::Write;
     use std::process::Stdio;
@@ -3393,7 +3393,7 @@ fn installed_batch_reuses_matching_environments_and_preserves_job_errors() {
         "env": runner_variables,
     });
     let mut other_variables = runner_variables.clone();
-    other_variables["RUR_STATE_DIR"] = install.dir.join("other-state").to_str().unwrap().into();
+    other_variables["R_INTERFACE_STATE_DIR"] = install.dir.join("other-state").to_str().unwrap().into();
     let failing_job = |variables: &serde_json::Value| {
         serde_json::json!({
             "argv": ["--actions", install.dir.join("missing-actions.json")],
@@ -3433,7 +3433,7 @@ fn installed_batch_reuses_matching_environments_and_preserves_job_errors() {
 /// A child job that never yields (here a story run for a billion virtual seconds) must still stop
 /// when its runner is killed, or it would run on with no one to answer.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_child_stops_when_the_runner_is_killed() {
     use std::{
         io::{Read, Write},
@@ -3457,7 +3457,7 @@ fn installed_batch_child_stops_when_the_runner_is_killed() {
     let mut input = runner.0.stdin.take().unwrap();
     let job = serde_json::json!({
         "argv": ["--story", install.project.join("story.luau"), "--time", "1000000000", "--out", install.dir.join("scene.json")],
-        "env": {"RUR_STATE_DIR": state, "RUR_ROBLOX_CONTENT": install.cache.join("content")},
+        "env": {"R_INTERFACE_STATE_DIR": state, "R_INTERFACE_ROBLOX_CONTENT": install.cache.join("content")},
     });
     writeln!(input, "{job}").unwrap();
     let mut stderr = runner.0.stderr.take().unwrap();
@@ -3485,7 +3485,7 @@ fn installed_batch_child_stops_when_the_runner_is_killed() {
 /// Without a user cache folder or a state directory, a child cannot start. The runner still
 /// answers the job with that error, which would otherwise be lost on the child's stderr.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_batch_preserves_child_startup_errors() {
     use std::{io::Write, process::Stdio};
     let install = Installation::new("batch-startup-error");
@@ -3511,7 +3511,7 @@ fn installed_batch_preserves_child_startup_errors() {
         answers[0]["error"]
             .as_str()
             .unwrap()
-            .contains("Set RUR_STATE_DIR"),
+            .contains("Set R_INTERFACE_STATE_DIR"),
         "{answers:?}"
     );
 }
@@ -3613,8 +3613,8 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
     std::fs::write(&endless, "return function(target) while true do end end").unwrap();
     let command = || {
         let mut command = installed(&install.exe, &install.dir, &install.cache);
-        command.env("RUR_ASSET_REPO", install.dir.join("missing-helper"));
-        command.env_remove("RUR_PLACE_ID");
+        command.env("R_INTERFACE_ASSET_REPO", install.dir.join("missing-helper"));
+        command.env_remove("R_INTERFACE_PLACE_ID");
         command
     };
 
@@ -3630,10 +3630,10 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
     let names = |kind: &str| -> Vec<String> {
         serde_json::from_value(described[kind].clone()).unwrap()
     };
-    assert!(names("jobScoped").contains(&"RUR_ROBLOX_CONTENT".to_string()));
-    assert!(names("given").contains(&"RUR_PLAYER".to_string()));
-    assert!(!names("jobScoped").contains(&"RUR_PLACE_ID".to_string()));
-    assert!(!names("given").contains(&"RUR_PLACE_ID".to_string()));
+    assert!(names("jobScoped").contains(&"R_INTERFACE_ROBLOX_CONTENT".to_string()));
+    assert!(names("given").contains(&"R_INTERFACE_PLAYER".to_string()));
+    assert!(!names("jobScoped").contains(&"R_INTERFACE_PLACE_ID".to_string()));
+    assert!(!names("given").contains(&"R_INTERFACE_PLACE_ID".to_string()));
     let no_threads = command()
         .args(["engine-batch", "--threads", "0"])
         .stdin(std::process::Stdio::null())
@@ -3667,10 +3667,10 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
             session.extend(["--session".into(), "1".into()]);
             // A variable held for the job's thread may differ from the runner's
             let mut scoped = variables.clone();
-            scoped["RUR_LAYOUT_STATS"] = "0".into();
+            scoped["R_INTERFACE_LAYOUT_STATS"] = "0".into();
             // The place id is read from the process environment, which has none
             let mut other = variables.clone();
-            other["RUR_PLACE_ID"] = "7".into();
+            other["R_INTERFACE_PLACE_ID"] = "7".into();
             vec![
                 json!({"id": 1, "argv": to_file, "env": variables}),
                 json!({"id": 2, "argv": arguments(&story), "env": scoped, "inline": true}),
@@ -3694,7 +3694,7 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
     assert_story_ran(&batch.scenes[&2]);
 
     assert_eq!(answers[&3]["code"], 3, "{answers:?}");
-    assert_eq!(answers[&3]["environment"], json!(["RUR_PLACE_ID"]));
+    assert_eq!(answers[&3]["environment"], json!(["R_INTERFACE_PLACE_ID"]));
     assert!(!batch.scenes.contains_key(&3));
 
     assert_eq!(answers[&4]["code"], 124, "{answers:?}\n{}", batch.errors);
@@ -3743,7 +3743,7 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
 /// thread may differ. A job that needs another environment or another repo is not run, and no
 /// child is started for it: the caller sends it to a runner started with those variables.
 #[test]
-#[ignore = "requires RUR_TEST_STANDALONE_BINARY from a marked release build"]
+#[ignore = "requires R_INTERFACE_TEST_STANDALONE_BINARY from a marked release build"]
 fn installed_threaded_batch_checks_paths_and_variables_before_work() {
     use serde_json::json;
     let install = Installation::new("batch-threads");
@@ -3765,9 +3765,9 @@ fn installed_threaded_batch_checks_paths_and_variables_before_work() {
             .unwrap();
             let arguments = json!(["--fixture", fixture, "--test-hooks", "1", "--out", scene_path, "--time", "0"]);
             let mut scoped = runner_variables.clone();
-            scoped["RUR_LAYOUT_STATS"] = "0".into();
+            scoped["R_INTERFACE_LAYOUT_STATS"] = "0".into();
             let mut other = runner_variables.clone();
-            other["RUR_STATE_DIR"] = other_state.to_str().unwrap().into();
+            other["R_INTERFACE_STATE_DIR"] = other_state.to_str().unwrap().into();
             vec![
                 json!({"id": 1, "argv": arguments, "env": scoped}),
                 json!({"id": 2, "argv": ["--out"], "env": runner_variables}),
@@ -3793,9 +3793,9 @@ fn installed_threaded_batch_checks_paths_and_variables_before_work() {
     );
     assert_eq!(answers[&3]["code"], 3, "{answers:?}");
     let unmet: Vec<String> = serde_json::from_value(answers[&3]["environment"].clone()).unwrap();
-    assert!(unmet.contains(&"RUR_STATE_DIR".to_string()), "{unmet:?}");
+    assert!(unmet.contains(&"R_INTERFACE_STATE_DIR".to_string()), "{unmet:?}");
     assert!(!other_state.exists(), "a job that was not run made its state directory");
     assert_eq!(answers[&4]["code"], 3, "{answers:?}");
-    assert_eq!(answers[&4]["environment"], json!(["RUR_REPO"]));
+    assert_eq!(answers[&4]["environment"], json!(["R_INTERFACE_REPO"]));
     assert!(!other_repo.exists());
 }

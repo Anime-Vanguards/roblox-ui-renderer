@@ -1,6 +1,6 @@
 // End to end: a render of fixtures/viewport-models.luau draws its three ViewportFrames' models through the 3D
 // worker the native app starts itself (docs/viewports.md: ror on the PATH, beside the checkout or
-// RUR_VIEWPORT_WORKER). Needs ror and local Studio content; no cloud assets or network access. The worker
+// R_INTERFACE_VIEWPORT_WORKER). Needs ror and local Studio content; no cloud assets or network access. The worker
 // protocol and its edge cases are covered by native/src/viewports.rs' tests.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rur-viewports-test-"));
 try {
 	const out = path.join(directory, "out");
 	// a state dir of its own, so no picture kept by an earlier render stands in for the worker's
-	const env = { ...process.env, RUR_STATE_DIR: path.join(directory, "state") };
+	const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(directory, "state") };
 	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", "fixtures/viewport-models.luau", "--viewport", "820x360",
 		"--scale", "1", "--offline", "--no-service", "--json", "--out", out], { cwd: ROOT, env, encoding: "utf8", windowsHide: true });
 	assert.equal(result.status, 0, result.stderr);

@@ -7,7 +7,7 @@
 //! F11, full screen. The pointer over the console, or a press outside the game's frame (the MicroProfiler's panel), is
 //! the window's, and so are the keys while the console's filter is typed in.
 //!
-//! The window draws straight to its swapchain ([`super::direct`]); `RUR_PLAY_EFRAME=1`: eframe's window, the frame
+//! The window draws straight to its swapchain ([`super::direct`]); `R_INTERFACE_PLAY_EFRAME=1`: eframe's window, the frame
 //! painted as two egui images. Both run the same frame ([`PlayApp::frame`]), and egui reads the window's input in both.
 
 use std::{
@@ -26,9 +26,9 @@ use super::{Options, Play, console, flag, keys, overlay, profile, stdio};
 pub fn run(options: Options) -> Result<()> {
     let mut play = Play::open_parallel(&options)?;
     let gpu = play.gpu().clone();
-    // (the place's server keeps a live server's 60 Hz however fast the window draws; RUR_PLAY_FIXED_SERVER=0 steps it with
+    // (the place's server keeps a live server's 60 Hz however fast the window draws; R_INTERFACE_PLAY_FIXED_SERVER=0 steps it with
     // every frame, as a headless run, a proof and a replay of an older flag do)
-    if std::env::var("RUR_PLAY_FIXED_SERVER").as_deref() != Ok("0") {
+    if std::env::var("R_INTERFACE_PLAY_FIXED_SERVER").as_deref() != Ok("0") {
         play.keep_server_rate();
     }
     let [width, height] = play.pixels();
@@ -39,12 +39,12 @@ pub fn run(options: Options) -> Result<()> {
     if let Some(desktop) = &own_desktop {
         eprintln!("rur play: on desktop {}, not the one on the monitors: the window opens inactive, reads no gamepads and never grabs or moves the cursor", desktop.name);
     }
-    // RUR_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);
-    // RUR_PLAY_OFFSCREEN=1 also puts it off the screen and out of the taskbar (the window's own tests)
-    if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") || own_desktop.is_some() {
+    // R_INTERFACE_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);
+    // R_INTERFACE_PLAY_OFFSCREEN=1 also puts it off the screen and out of the taskbar (the window's own tests)
+    if std::env::var("R_INTERFACE_NO_ACTIVATE").as_deref() == Ok("1") || own_desktop.is_some() {
         viewport = viewport.with_active(false);
     }
-    if std::env::var("RUR_PLAY_OFFSCREEN").as_deref() == Ok("1") {
+    if std::env::var("R_INTERFACE_PLAY_OFFSCREEN").as_deref() == Ok("1") {
         viewport = viewport.with_active(false).with_taskbar(false).with_position([-20000.0, 0.0]);
     }
     let mut native = eframe::NativeOptions { renderer: eframe::Renderer::Wgpu, viewport, vsync: options.vsync, ..Default::default() };
@@ -76,7 +76,7 @@ pub fn run(options: Options) -> Result<()> {
         }
         app
     };
-    if std::env::var("RUR_PLAY_EFRAME").as_deref() != Ok("1") {
+    if std::env::var("R_INTERFACE_PLAY_EFRAME").as_deref() != Ok("1") {
         return super::direct::run(gpu, native.viewport, options.vsync, own_desktop, move || app(if own { Gamepads::None } else { Gamepads::threaded() }, true));
     }
     eframe::run_native(
@@ -175,7 +175,7 @@ pub(super) struct PlayApp {
     /// A line shown for a few seconds (a flag saved, or why it failed)
     notice: Option<(String, Instant)>,
     fullscreen: bool,
-    /// The frame stepped last drawn while the engine steps the next ([`Play::step_drawing`]); `RUR_PLAY_PIPELINE=0`:
+    /// The frame stepped last drawn while the engine steps the next ([`Play::step_drawing`]); `R_INTERFACE_PLAY_PIPELINE=0`:
     /// each frame stepped, then drawn
     pipelined: bool,
     /// The profile recording (F7, `--play-profile`), where profiles go and the PC status file copied into them
@@ -217,7 +217,7 @@ impl PlayApp {
             noting: None,
             notice: None,
             fullscreen: false,
-            pipelined: std::env::var("RUR_PLAY_PIPELINE").as_deref() != Ok("0"),
+            pipelined: std::env::var("R_INTERFACE_PLAY_PIPELINE").as_deref() != Ok("0"),
             profile: None,
             profiles: std::path::PathBuf::from("play/profiles"),
             profile_pc: None,
@@ -442,7 +442,7 @@ impl PlayApp {
     /// F7 or `--play-profile` (`why`: `key`, `launch`): a profile starts recording ([`profile::Recorder`]).
     pub(super) fn start_profile(&mut self, why: &str) {
         if !profile::enabled() {
-            self.notice = Some(("Profiles are off (RUR_PROFILE=0)".into(), Instant::now()));
+            self.notice = Some(("Profiles are off (R_INTERFACE_PROFILE=0)".into(), Instant::now()));
             return;
         }
         match profile::Recorder::start(&mut self.play, &self.profiles, self.profile_pc.clone(), why) {
@@ -826,7 +826,7 @@ impl PlayApp {
                 Some(textures)
             }
             Err(error) => {
-                // (counted and said with its count by Play's left_out, unless RUR_PLAY_LEFT_OUT=0)
+                // (counted and said with its count by Play's left_out, unless R_INTERFACE_PLAY_LEFT_OUT=0)
                 if self.error.is_none() && !self.play.left_out().on() {
                     eprintln!("rur play: {error:#}");
                 }
@@ -842,7 +842,7 @@ impl PlayApp {
         }
         for line in self.play.output() {
             let kind = line["kind"].as_str().unwrap_or("print");
-            if kind != "print" || std::env::var_os("RUR_PLAY_PRINTS").is_some() {
+            if kind != "print" || std::env::var_os("R_INTERFACE_PLAY_PRINTS").is_some() {
                 eprintln!("{kind}: {}", line["message"].as_str().unwrap_or(""));
             }
             self.console.push(&line);
@@ -871,7 +871,7 @@ impl PlayApp {
     }
 }
 
-/// eframe's window (`RUR_PLAY_EFRAME=1`): the frame painted as two egui images over a black panel.
+/// eframe's window (`R_INTERFACE_PLAY_EFRAME=1`): the frame painted as two egui images over a black panel.
 struct EframeApp {
     app: PlayApp,
     render_state: egui_wgpu::RenderState,

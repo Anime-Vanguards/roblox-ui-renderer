@@ -1,4 +1,4 @@
-"""Extracts the frame clock of a Studio probe log for an offline replay (RUR_CLOCK).
+"""Extracts the frame clock of a Studio probe log for an offline replay (R_INTERFACE_CLOCK).
 
     python tools/analysis/anim_clock.py out/probe/anim-probe-springs/studio.json out/probe/anim-probe-springs/clock.json
 

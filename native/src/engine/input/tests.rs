@@ -3734,7 +3734,7 @@ assert(#Failures == 0, table.concat(Failures, "\n"))
 fn textbox_wrapped_lines_place_the_caret_like_a_client() {
     let fonts = crate::engine::text::fonts::discover_content_root().is_some();
     if !fonts && crate::assets::tests::test_font().is_none() {
-        eprintln!("skipped: no Studio content root and no test font (set RUR_TEST_FONT)");
+        eprintln!("skipped: no Studio content root and no test font (set R_INTERFACE_TEST_FONT)");
         return;
     }
     let (lua, engine) = start(800.0, 600.0);

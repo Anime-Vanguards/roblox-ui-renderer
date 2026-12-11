@@ -40,7 +40,7 @@ pub struct StoryEntry {
 pub struct Catalog {
     pub entries: Vec<StoryEntry>,
     /// The stories by storybook ([`group`]): None while they are being sorted, with no storybook file in the project and
-    /// with `RUR_STORYBOOK_GROUPS=0`, when the list is by folder alone
+    /// with `R_INTERFACE_STORYBOOK_GROUPS=0`, when the list is by folder alone
     pub groups: Option<Groups>,
     pub loading: bool,
     /// The stories are listed and being sorted into their storybooks
@@ -66,10 +66,10 @@ const GROUPING_GRACE: Duration = Duration::from_secs(2);
 /// How long the storybooks of one place may run their scripts before they are stopped
 const GROUPING_LIMIT: Duration = Duration::from_secs(20);
 
-/// Whether the story list sorts stories into storybooks: on unless `RUR_STORYBOOK_GROUPS=0`, which lists them by folder
+/// Whether the story list sorts stories into storybooks: on unless `R_INTERFACE_STORYBOOK_GROUPS=0`, which lists them by folder
 /// alone, as before
 pub fn grouping_enabled() -> bool {
-    std::env::var("RUR_STORYBOOK_GROUPS").as_deref() != Ok("0")
+    std::env::var("R_INTERFACE_STORYBOOK_GROUPS").as_deref() != Ok("0")
 }
 
 impl Catalog {

@@ -6,17 +6,17 @@
 // bridge must be on it (127.0.0.0/8, ::1 or localhost; any other host is refused before a request) and a
 // redirect is refused, never followed. The Luau only reads (the EditableImage is destroyed, nothing is
 // mounted or saved). No Roblox credential is involved; robloxstudio-mcp 3 takes a token of its own,
-// RUR_STUDIO_MCP_TOKEN: read only from the environment, sent only to that bridge in the header it
+// R_INTERFACE_STUDIO_MCP_TOKEN: read only from the environment, sent only to that bridge in the header it
 // expects, and never printed or written anywhere (error text that could quote it has it taken out).
 //
 // Bridges (docs/assets.md):
-//   RUR_STUDIO_MCP_PORT   the TCP bridge `rur compare` uses (cli/studio.mjs, docs/studio.md)
-//   RUR_STUDIO_MCP_URL    an HTTP bridge on this machine, e.g. http://127.0.0.1:58741. Its GET /health picks
+//   R_INTERFACE_STUDIO_MCP_PORT   the TCP bridge `rur compare` uses (cli/studio.mjs, docs/studio.md)
+//   R_INTERFACE_STUDIO_MCP_URL    an HTTP bridge on this machine, e.g. http://127.0.0.1:58741. Its GET /health picks
 //                         the API: robloxstudio-mcp 3 or later (v3Bridge), else GET /instances and POST
 //                         /mcp/execute_luau (robloxstudio-mcp --http-only)
-//   RUR_STUDIO_MCP_TOKEN  robloxstudio-mcp 3's auth token
-// RUR_STUDIO picks the Studio (an id or part of its name; default: every edit session, in order).
-// RUR_STUDIO_IMAGES=0 turns this off with a bridge configured (cli/assets.mjs studioImagesEnabled).
+//   R_INTERFACE_STUDIO_MCP_TOKEN  robloxstudio-mcp 3's auth token
+// R_INTERFACE_STUDIO picks the Studio (an id or part of its name; default: every edit session, in order).
+// R_INTERFACE_STUDIO_IMAGES=0 turns this off with a bridge configured (cli/assets.mjs studioImagesEnabled).
 //
 // `node cli/studio-images.mjs store [<id>...]` (more ids on stdin, one per line) reads the ids and stores the
 // images in the asset cache: the native resolver runs it for the images asset delivery refused
@@ -124,7 +124,7 @@ function loopbackBridge(url) {
 	}
 	const host = parsed?.hostname;
 	if (!parsed || !/^https?:$/.test(parsed.protocol) || !(host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host))) {
-		throw new Error(`RUR_STUDIO_MCP_URL must be an http:// or https:// address on this machine (127.0.0.1, ::1 or localhost)${parsed ? `, not ${parsed.protocol}//${parsed.host}` : ""}`);
+		throw new Error(`R_INTERFACE_STUDIO_MCP_URL must be an http:// or https:// address on this machine (127.0.0.1, ::1 or localhost)${parsed ? `, not ${parsed.protocol}//${parsed.host}` : ""}`);
 	}
 	return url.replace(/\/+$/, "");
 }
@@ -171,13 +171,13 @@ async function httpBridge(url, wanted, token) {
 // }] } (3.0: [{ id, name, roles }]); execute_luau { code, instance_id, target } runs Luau in one and answers
 // { success, returnValue, error }. Server text in an error has the token taken out.
 async function v3Bridge(base, wanted, token, version) {
-	if (!token) throw new Error(`the Studio bridge is robloxstudio-mcp ${version}, which needs its auth token: set RUR_STUDIO_MCP_TOKEN`);
+	if (!token) throw new Error(`the Studio bridge is robloxstudio-mcp ${version}, which needs its auth token: set R_INTERFACE_STUDIO_MCP_TOKEN`);
 	// What a header can carry (fetch's own error would quote the value)
-	if (!/^[\x21-\x7e]+$/.test(token)) throw new Error("RUR_STUDIO_MCP_TOKEN holds characters an HTTP header cannot carry");
-	const hide = text => String(text).split(token).join("<RUR_STUDIO_MCP_TOKEN>");
+	if (!/^[\x21-\x7e]+$/.test(token)) throw new Error("R_INTERFACE_STUDIO_MCP_TOKEN holds characters an HTTP header cannot carry");
+	const hide = text => String(text).split(token).join("<R_INTERFACE_STUDIO_MCP_TOKEN>");
 	const call = async (tool, body) => {
 		const response = await bridgeRequest(base, `/mcp/${tool}`, body, { "X-MCP-Auth": token });
-		if (response.status === 401) throw new Error(`the Studio bridge refused RUR_STUDIO_MCP_TOKEN (HTTP 401): set it to robloxstudio-mcp's token`);
+		if (response.status === 401) throw new Error(`the Studio bridge refused R_INTERFACE_STUDIO_MCP_TOKEN (HTTP 401): set it to robloxstudio-mcp's token`);
 		const reply = await response.json().catch(() => null);
 		if (!response.ok) {
 			const detail = reply?.message || reply?.error;
@@ -198,7 +198,7 @@ async function v3Bridge(base, wanted, token, version) {
 	}));
 }
 
-// The older API (robloxstudio-mcp --http-only): each edit session (RUR_STUDIO narrows them), and a call that
+// The older API (robloxstudio-mcp --http-only): each edit session (R_INTERFACE_STUDIO narrows them), and a call that
 // runs Luau in one
 async function legacyBridge(base, wanted) {
 	const call = async (route, body) => {
@@ -220,14 +220,14 @@ async function legacyBridge(base, wanted) {
 	}));
 }
 
-// TCP bridge: cli/studio.mjs (the Studio RUR_STUDIO names, else the only one open)
+// TCP bridge: cli/studio.mjs (the Studio R_INTERFACE_STUDIO names, else the only one open)
 async function tcpBridge() {
 	const { runLuau, DEFAULT_STUDIO } = await import("./studio.mjs");
 	return [{ name: DEFAULT_STUDIO || "Studio", run: async code => (await runLuau(code, { studio: DEFAULT_STUDIO })).text }];
 }
 
 async function studios(env) {
-	if (env.RUR_STUDIO_MCP_URL) return httpBridge(env.RUR_STUDIO_MCP_URL, env.RUR_STUDIO || "", (env.RUR_STUDIO_MCP_TOKEN || "").trim());
+	if (env.R_INTERFACE_STUDIO_MCP_URL) return httpBridge(env.R_INTERFACE_STUDIO_MCP_URL, env.R_INTERFACE_STUDIO || "", (env.R_INTERFACE_STUDIO_MCP_TOKEN || "").trim());
 	return tcpBridge();
 }
 
@@ -333,7 +333,7 @@ end
 return HttpService:JSONEncode(Ids)
 `;
 
-// The images of every connected Studio's place (RUR_STUDIO narrows them) by cache key (an id, or `<id>-v<version>`
+// The images of every connected Studio's place (R_INTERFACE_STUDIO narrows them) by cache key (an id, or `<id>-v<version>`
 // for a pinned version; a spelling a client loads nothing for is left out), and the Studios' names
 export async function studioImageIds(env = process.env) {
 	const sessions = await studios(env);

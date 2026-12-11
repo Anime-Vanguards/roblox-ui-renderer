@@ -180,7 +180,7 @@ jobs:
       # program that goes to the validation runner is linked the same way, so it needs none either.
       RUSTFLAGS: '-C target-feature=+crt-static'
       # Where `node tools/native-app/build.mjs --prepare` puts the downloaded FreeType source
-      RUR_FREETYPE_SRC: ${{ github.workspace }}/.cache/native-app/source/freetype-2.14.2
+      R_INTERFACE_FREETYPE_SRC: ${{ github.workspace }}/.cache/native-app/source/freetype-2.14.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,12 +230,12 @@ jobs:
         run: |
           set -euo pipefail
           # Only the dist build below sets the mark
-          unset RUR_RELEASE_BUILD
+          unset R_INTERFACE_RELEASE_BUILD
           if [ "${{ matrix.profile }}" = dist ]; then
             # Marks the binary as a release build, so it uses standalone defaults and never the
             # checkout it was built in (native/src/paths.rs). Read at compile time. Only the shipped
             # binary is marked; its dist profile and the public default features are as ever.
-            RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target "$RELEASE_TARGET"
+            R_INTERFACE_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target "$RELEASE_TARGET"
           else
             # Builds the unmarked r-interface the comparison tests start as the checkout binary, and
             # the standalone test program, without running anything. Cargo writes the absolute path
@@ -257,7 +257,7 @@ jobs:
         run: |
           set -euo pipefail
           # Nothing here may mark the comparison binary
-          unset RUR_RELEASE_BUILD
+          unset R_INTERFACE_RELEASE_BUILD
           cargo test --release --locked --test standalone --target "$RELEASE_TARGET" path_contract::
       # The test program is named standalone-<hash>.exe and the hash is not known here, so the
       # pattern must match exactly one file. The program has the path of this checkout compiled
@@ -295,7 +295,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$RUR_FREETYPE_SRC"
+          node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$R_INTERFACE_FREETYPE_SRC"
           node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/r-interface$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
       - name: Upload the zip
         if: matrix.profile == 'dist'
@@ -341,7 +341,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # The marked binary the installed tests run, the one extracted from the zip below
-      RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface.exe
+      R_INTERFACE_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface.exe
     steps:
       # Besides the files downloaded below, the installed tests need only this checkout. They name
       # it as the checkout an installed binary must not take as its own. One test starts the
@@ -370,7 +370,7 @@ jobs:
         run: |
           set -euo pipefail
           # Nothing here may mark the comparison binary
-          unset RUR_RELEASE_BUILD
+          unset R_INTERFACE_RELEASE_BUILD
           # The test program has two absolute paths compiled in: this checkout (CARGO_MANIFEST_DIR)
           # and the comparison binary (CARGO_BIN_EXE_r-interface). Hosted runners of this OS use the
           # same workspace path in every job, so the downloaded files are where it expects them.
@@ -425,7 +425,7 @@ jobs:
       # Set but empty, as these platforms have always built: only Windows adds a compiler flag
       RUSTFLAGS: ''
       # Where `node tools/native-app/build.mjs --prepare` puts the downloaded FreeType source
-      RUR_FREETYPE_SRC: ${{ github.workspace }}/.cache/native-app/source/freetype-2.14.2
+      R_INTERFACE_FREETYPE_SRC: ${{ github.workspace }}/.cache/native-app/source/freetype-2.14.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -507,7 +507,7 @@ jobs:
         env:
           # Marks the binary as a release build, so it uses standalone defaults and never the
           # checkout it was built in (native/src/paths.rs). Read at compile time.
-          RUR_RELEASE_BUILD: '1'
+          R_INTERFACE_RELEASE_BUILD: '1'
         run: cargo build --profile dist --locked --bin r-interface --target "$RELEASE_TARGET"
       # Packaged right after the build: the test build below writes an unmarked r-interface over
       # the marked one in target/.
@@ -515,7 +515,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$RUR_FREETYPE_SRC"
+          node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$R_INTERFACE_FREETYPE_SRC"
           node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/r-interface$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
       # The installed tests run against the binary in the zip that smoke tests and publish ships,
       # as on Windows. unzip keeps the Unix mode the package step stored.
@@ -526,20 +526,20 @@ jobs:
           unzip -q "release/r-interface-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" -d installed
           test -x "installed/r-interface$EXE_SUFFIX"
       # The `installed_*` tests in native/tests/standalone.rs are ignored in ordinary `cargo test`
-      # runs because they need a binary built with RUR_RELEASE_BUILD=1. This is where they run:
+      # runs because they need a binary built with R_INTERFACE_RELEASE_BUILD=1. This is where they run:
       # against the marked binary from the zip.
       - name: Installed release validation against the packaged binary
         working-directory: native
         shell: bash
         env:
-          RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface${{ matrix.suffix }}
+          R_INTERFACE_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface${{ matrix.suffix }}
         run: |
           set -euo pipefail
           # The project comparison tests also run a checkout binary, which cargo builds for the tests.
           # It has to be unmarked: if it were marked, both binaries would be standalone and the
           # comparison would prove nothing. It is built with the release profile, as on Windows,
           # from the dependencies the build cache keeps for that profile.
-          unset RUR_RELEASE_BUILD
+          unset R_INTERFACE_RELEASE_BUILD
           # The parser inventory is an ordinary test, which the --ignored run below does not
           # include. Run it here so that a new path option, positional input or request field fails
           # the release build until the path check covers it.

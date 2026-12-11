@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { ROOT } from "./config.mjs";
 import { ensureEngine } from "../../cli/engine.mjs";
 
-export const defaultJobs = () => Math.max(1, Number(process.env.RUR_JOBS) || Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 4))));
+export const defaultJobs = () => Math.max(1, Number(process.env.R_INTERFACE_JOBS) || Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 4))));
 
 export async function renderScenes(targets, { jobs = defaultJobs(), executable, work = path.join(ROOT, "out", "native-batch"), log = null } = {}) {
 	if (!targets.length) return [];

@@ -49,7 +49,7 @@ In a project with storybooks (UI Labs or Flipbook `*.storybook.luau` modules), t
 
 Click a group's heading to close or open it. Groups stay closed while the storybook runs, also after **Look for stories again**, and the group of a story you open opens. A search shows its matches in closed groups too. A storybook that holds no story is listed with a count of 0; one that fails to load shows **failed**, with its error on hover.
 
-The storybook finds which storybook holds each story by mounting each place's project once in the background, which loads every storybook module the way opening a story does. If that takes longer than two seconds, the stories are listed by folder until it finishes. A project without storybook files lists its stories by folder, as before. Set `RUR_STORYBOOK_GROUPS=0` to list them by folder alone in every project.
+The storybook finds which storybook holds each story by mounting each place's project once in the background, which loads every storybook module the way opening a story does. If that takes longer than two seconds, the stories are listed by folder until it finishes. A project without storybook files lists its stories by folder, as before. Set `R_INTERFACE_STORYBOOK_GROUPS=0` to list them by folder alone in every project.
 
 **More** holds the rarer options:
 
@@ -155,7 +155,7 @@ A `control` must name one of the open story's controls with a value of its kind;
 
 ## Replaying input (`--actions`)
 
-Pass `--actions <file>` to feed timed input into the desktop preview starting from frame 0. The storybook exports a profiler trace to `--out` 1 second after the final event (set `RUR_REPLAY_EXIT=1` to exit automatically afterward).
+Pass `--actions <file>` to feed timed input into the desktop preview starting from frame 0. The storybook exports a profiler trace to `--out` 1 second after the final event (set `R_INTERFACE_REPLAY_EXIT=1` to exit automatically afterward).
 
 > [!NOTE]
 > The desktop storybook's `--actions` expects raw [live-session input events](live-preview.md#live-sessions-r-interface-engine----session-1) with timestamps (`{"t": 1.2, "type": "down", "button": 1, "x": ..., "y": ...}`), **not** `rur render --actions` high-level actions (`click`, `drag`, `node`). Coordinates are relative to the canvas, which starts `--margin` px (default `48`) above and left of `StoryTarget`: either offset coordinates by 48 px or launch with `--margin 0`.
@@ -170,7 +170,7 @@ npm run native -- --headless --batch captures.json --out out/batch
 
 - `--batch <file>`: reads `[{"scene": "path/scene.json", "out": "path/out"}]` and rasterizes each saved scene with its sibling manifest.
 - `--save-frames`: saves unique frames by content hash; `--frame-hashes`: writes per-frame FNV-1a hashes.
-- **Profiler:** with the Profiler pane open, **More > Save > Profiler trace** writes CPU, GPU and engine frame timings as JSON. Set `RUR_LUAU_PROFILE=<file>` to sample the Luau VM (summarize with `node tools/analysis/luau_profile.mjs`).
+- **Profiler:** with the Profiler pane open, **More > Save > Profiler trace** writes CPU, GPU and engine frame timings as JSON. Set `R_INTERFACE_LUAU_PROFILE=<file>` to sample the Luau VM (summarize with `node tools/analysis/luau_profile.mjs`).
 
 
 ## Memory and leak detection
@@ -182,4 +182,4 @@ Instance lifetime matches Roblox Studio:
 
 Tools for hunting leaks:
 - `node tools/native-app/leaks.mjs --story <file> [--control <Group.Name> --flips 10]`: flips a boolean control repeatedly in a live session and reports per-flip instance counts, Luau heap, RSS, retained unparented trees, and the handlers keeping them alive.
-- `cargo build --release --features memtrace` with `RUR_MEMTRACE=1`: tracks live Rust heap bytes by phase.
+- `cargo build --release --features memtrace` with `R_INTERFACE_MEMTRACE=1`: tracks live Rust heap bytes by phase.

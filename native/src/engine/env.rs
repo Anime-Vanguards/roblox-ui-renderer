@@ -1,13 +1,13 @@
-//! A batch job's `RUR_*` variables, held for the thread that runs the job.
+//! A batch job's `R_INTERFACE_*` variables, held for the thread that runs the job.
 //!
-//! `r-interface engine-batch` gives every job the `RUR_*` environment a process of its own would have
+//! `r-interface engine-batch` gives every job the `R_INTERFACE_*` environment a process of its own would have
 //! (cli.rs [`batch`](super::cli::batch)). One job at a time, a checkout build does that by changing the
 //! process environment between jobs. Jobs that run side by side on threads (`engine-batch --threads N`)
 //! cannot share one environment, and a release build never changes its environment once threads exist
 //! (the `paths` module comment). So a threaded job's variables live here: [`enter`] installs them for
 //! the job's thread, and [`var`] / [`var_os`] read them.
 //!
-//! Three kinds of `RUR_*` variable, for a job that runs on a thread:
+//! Three kinds of `R_INTERFACE_*` variable, for a job that runs on a thread:
 //!
 //! - **Job-scoped** ([`JOB_SCOPED`]): read through [`var`] when the job's engine is made or its story
 //!   runs. The job's value is the only one that counts: a variable the job does not name is unset for
@@ -19,7 +19,7 @@
 //!   from the process environment at a moment this crate does not control (the wall clock's start, the
 //!   state directory). A threaded job runs here only when the process has exactly the job's value for
 //!   each of them ([`JobEnv::unmet`]); the caller starts a runner with those variables for the others.
-//!   The engine reads `RUR_EPOCH` so today (its scheduler keeps whether the start is pinned to itself);
+//!   The engine reads `R_INTERFACE_EPOCH` so today (its scheduler keeps whether the start is pinned to itself);
 //!   an environment hook in the engine would let it move to the first kind.
 //!
 //! With no job installed (a one-shot `engine` run, the render service, the app, a serial batch),
@@ -30,44 +30,44 @@ use std::{cell::RefCell, collections::BTreeMap, ffi::OsString, sync::Arc};
 use serde_json::{Value as Json, json};
 
 /// Read through [`var`] by this crate, on the job's thread, when the job's engine is made or runs.
-pub const JOB_SCOPED: &[&str] = &["RUR_FONT_ROOT", "RUR_LAYOUT_STATS", "RUR_ORDER", "RUR_ROBLOX_CONTENT", "RUR_TEXT_SUBPIXEL"];
+pub const JOB_SCOPED: &[&str] = &["R_INTERFACE_FONT_ROOT", "R_INTERFACE_LAYOUT_STATS", "R_INTERFACE_ORDER", "R_INTERFACE_ROBLOX_CONTENT", "R_INTERFACE_TEXT_SUBPIXEL"];
 
 /// Read by the pinned engine from the process environment, and applied by this crate for a threaded job
 /// whose process has no such variable: the recorded Studio clock after the engine is made
 /// ([`recorded_clock`]), the player as the client profile's layer the engine makes of it
 /// ([`player_layer`]), the other two as the options they stand in for (cli.rs `prepare`).
-pub const GIVEN: &[&str] = &["RUR_CLOCK", "RUR_PLAYER", "RUR_PLAYER_DISPLAY", "RUR_PLAYER_ID", "RUR_ROTATION_CLIPPING", "RUR_VERBOSE"];
+pub const GIVEN: &[&str] = &["R_INTERFACE_CLOCK", "R_INTERFACE_PLAYER", "R_INTERFACE_PLAYER_DISPLAY", "R_INTERFACE_PLAYER_ID", "R_INTERFACE_ROTATION_CLIPPING", "R_INTERFACE_VERBOSE"];
 
 /// The player's variables and the client profile field each writes, in the engine's order (its
 /// `launch::PROFILE_VARIABLES`; the place id, camera and device of that list stay the process's)
-const PLAYER: [(&str, &str); 3] = [("RUR_PLAYER", "identity.name"), ("RUR_PLAYER_ID", "identity.userId"), ("RUR_PLAYER_DISPLAY", "identity.displayName")];
+const PLAYER: [(&str, &str); 3] = [("R_INTERFACE_PLAYER", "identity.name"), ("R_INTERFACE_PLAYER_ID", "identity.userId"), ("R_INTERFACE_PLAYER_DISPLAY", "identity.displayName")];
 
-/// The `RUR_*` variables of one batch job: every one it names, and nothing else.
+/// The `R_INTERFACE_*` variables of one batch job: every one it names, and nothing else.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct JobEnv {
     variables: BTreeMap<String, String>,
 }
 
 impl JobEnv {
-    /// The `RUR_*` entries of a job's `env` object; other names are ignored, as [`batch`](super::cli::batch) says.
+    /// The `R_INTERFACE_*` entries of a job's `env` object; other names are ignored, as [`batch`](super::cli::batch) says.
     pub fn from_job(env: Option<&serde_json::Map<String, serde_json::Value>>) -> JobEnv {
         let variables = env
             .into_iter()
             .flatten()
-            .filter(|(name, _)| name.starts_with("RUR_"))
+            .filter(|(name, _)| name.starts_with("R_INTERFACE_"))
             .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string())))
             .collect();
         JobEnv { variables }
     }
 
-    /// A render service request's `RUR_*` environment: every non-engine `RUR_*` variable from the
-    /// service's own process (such as `RUR_STATE_DIR`) plus the request's `ENGINE_ENV` values.
+    /// A render service request's `R_INTERFACE_*` environment: every non-engine `R_INTERFACE_*` variable from the
+    /// service's own process (such as `R_INTERFACE_STATE_DIR`) plus the request's `ENGINE_ENV` values.
     pub fn for_service_request(request: &BTreeMap<String, String>, engine_env: &[&str]) -> JobEnv {
         let mut variables: BTreeMap<String, String> = std::env::vars()
-            .filter(|(name, value)| name.starts_with("RUR_") && !value.is_empty() && !engine_env.contains(&name.as_str()))
+            .filter(|(name, value)| name.starts_with("R_INTERFACE_") && !value.is_empty() && !engine_env.contains(&name.as_str()))
             .collect();
         for (name, value) in request {
-            if name.starts_with("RUR_") && !value.is_empty() {
+            if name.starts_with("R_INTERFACE_") && !value.is_empty() {
                 variables.insert(name.clone(), value.clone());
             }
         }
@@ -78,7 +78,7 @@ impl JobEnv {
         self.variables.get(name).map(String::as_str)
     }
 
-    /// The names of the variables this job cannot have on a thread of this process: every `RUR_*`
+    /// The names of the variables this job cannot have on a thread of this process: every `R_INTERFACE_*`
     /// variable that is neither job-scoped nor given another way must be the process's own, and one
     /// given another way must be the process's or absent from it. Empty when the job can run here.
     pub fn unmet(&self) -> Vec<String> {
@@ -126,7 +126,7 @@ fn profile_layer(variable: &dyn Fn(&str) -> Option<String>) -> Option<Json> {
     for (name, path) in PLAYER {
         let Some(value) = variable(name).filter(|value| !value.is_empty()) else { continue };
         let value = match name {
-            "RUR_PLAYER_ID" => match value.trim().parse::<f64>() {
+            "R_INTERFACE_PLAYER_ID" => match value.trim().parse::<f64>() {
                 Ok(number) => json!(number),
                 Err(_) => continue,
             },
@@ -139,9 +139,9 @@ fn profile_layer(variable: &dyn Fn(&str) -> Option<String>) -> Option<Json> {
     named.then_some(layer)
 }
 
-/// The names of this process's `RUR_*` variables.
+/// The names of this process's `R_INTERFACE_*` variables.
 fn process_names() -> Vec<String> {
-    std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|name| name.starts_with("RUR_")).collect()
+    std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|name| name.starts_with("R_INTERFACE_")).collect()
 }
 
 thread_local! {
@@ -170,11 +170,11 @@ pub fn current() -> Option<Arc<JobEnv>> {
     CURRENT.with(|current| current.borrow().clone())
 }
 
-/// The variable `name` as the run on this thread has it: a threaded job's own `RUR_*` value (unset when
+/// The variable `name` as the run on this thread has it: a threaded job's own `R_INTERFACE_*` value (unset when
 /// the job does not name it), else the process's.
 pub fn var(name: &str) -> Option<String> {
     match current() {
-        Some(job) if name.starts_with("RUR_") => job.get(name).map(str::to_string),
+        Some(job) if name.starts_with("R_INTERFACE_") => job.get(name).map(str::to_string),
         _ => std::env::var(name).ok(),
     }
 }
@@ -182,7 +182,7 @@ pub fn var(name: &str) -> Option<String> {
 /// [`var`] as an `OsString`, for a path.
 pub fn var_os(name: &str) -> Option<OsString> {
     match current() {
-        Some(job) if name.starts_with("RUR_") => job.get(name).map(OsString::from),
+        Some(job) if name.starts_with("R_INTERFACE_") => job.get(name).map(OsString::from),
         _ => std::env::var_os(name),
     }
 }
@@ -199,10 +199,10 @@ pub fn given(name: &str) -> Option<String> {
     job.get(name).map(str::to_string)
 }
 
-/// `RUR_PLAYER`, `RUR_PLAYER_ID` and `RUR_PLAYER_DISPLAY` for a threaded job whose process has none
+/// `R_INTERFACE_PLAYER`, `R_INTERFACE_PLAYER_ID` and `R_INTERFACE_PLAYER_DISPLAY` for a threaded job whose process has none
 /// of them: the client profile layer the engine would make of the process's variables
 /// ([`profile_layer`]), as the inline JSON of a `--client-profile` to put before the job's own, where
-/// it lies as the variables' layer does: over `REE_CLIENT_PROFILE`, under every layer and flag of the
+/// it lies as the variables' layer does: over `R_ENGINE_CLIENT_PROFILE`, under every layer and flag of the
 /// command line. `named_by_flag`: the command line has `--player`, which sets the name over any layer
 /// and which the engine lets disagree with a variable but not with a `--client-profile`, so the layer
 /// leaves the name to it. Two things the engine tells apart remain for the caller (cli.rs `prepare`):
@@ -210,7 +210,7 @@ pub fn given(name: &str) -> Option<String> {
 pub fn player_layer(named_by_flag: bool) -> Option<String> {
     let job = current()?;
     let variable = |name: &str| {
-        if std::env::var_os(name).is_some() || (named_by_flag && name == "RUR_PLAYER") {
+        if std::env::var_os(name).is_some() || (named_by_flag && name == "R_INTERFACE_PLAYER") {
             return None;
         }
         job.get(name).map(str::to_string)
@@ -218,20 +218,20 @@ pub fn player_layer(named_by_flag: bool) -> Option<String> {
     profile_layer(&variable).map(|layer| layer.to_string())
 }
 
-/// `RUR_CLOCK` for a threaded job: the recorded Studio clock the engine's scheduler would have read
+/// `R_INTERFACE_CLOCK` for a threaded job: the recorded Studio clock the engine's scheduler would have read
 /// from the process environment as the last step of its construction, applied to the scheduler of the
 /// engine just made, the same way (the emulator's `Scheduler::new`: the file decoded as Lune decodes
 /// JSON, `use_recorded_clock`, no reseed pending; a file that cannot be read is reported and the ideal
 /// clock stays). Nothing reads the scheduler between its construction and here.
 pub fn recorded_clock(engine: &super::Engine) {
-    let Some(path) = given("RUR_CLOCK").filter(|path| !path.is_empty()) else { return };
+    let Some(path) = given("R_INTERFACE_CLOCK").filter(|path| !path.is_empty()) else { return };
     match std::fs::read_to_string(&path).map_err(|error| error.to_string()).and_then(|text| super::lune_json::decode(&text)) {
         Ok(clock) => {
             let mut state = engine.state.borrow_mut();
             state.sched.use_recorded_clock(Some(&clock));
             state.sched.reseed_pending = false;
         }
-        Err(error) => eprintln!("rur: RUR_CLOCK {path}: {error}"),
+        Err(error) => eprintln!("rur: R_INTERFACE_CLOCK {path}: {error}"),
     }
 }
 
@@ -251,45 +251,45 @@ mod tests {
 
     #[test]
     fn only_r_interface_string_variables_are_a_jobs() {
-        let env = serde_json::json!({ "RUR_ORDER": "a.json", "PATH": "x", "RUR_NUMBER": 3, "RUR_EPOCH": "1" });
+        let env = serde_json::json!({ "R_INTERFACE_ORDER": "a.json", "PATH": "x", "R_INTERFACE_NUMBER": 3, "R_INTERFACE_EPOCH": "1" });
         let job = JobEnv::from_job(env.as_object());
-        assert_eq!(job.get("RUR_ORDER"), Some("a.json"));
-        assert_eq!(job.get("RUR_EPOCH"), Some("1"));
+        assert_eq!(job.get("R_INTERFACE_ORDER"), Some("a.json"));
+        assert_eq!(job.get("R_INTERFACE_EPOCH"), Some("1"));
         assert_eq!(job.get("PATH"), None);
-        assert_eq!(job.get("RUR_NUMBER"), None);
+        assert_eq!(job.get("R_INTERFACE_NUMBER"), None);
     }
 
     #[test]
     fn job_scoped_variables_never_need_the_process() {
-        let job = job(&[("RUR_FONT_ROOT", "fonts"), ("RUR_TEXT_SUBPIXEL", "on"), ("RUR_ORDER", "order.json")]);
+        let job = job(&[("R_INTERFACE_FONT_ROOT", "fonts"), ("R_INTERFACE_TEXT_SUBPIXEL", "on"), ("R_INTERFACE_ORDER", "order.json")]);
         assert!(unmet(&job, &[]).is_empty());
         // (nor does a value the process has and the job lacks or names otherwise)
-        assert!(unmet(&job, &[("RUR_FONT_ROOT", "other"), ("RUR_ROBLOX_CONTENT", "content")]).is_empty());
+        assert!(unmet(&job, &[("R_INTERFACE_FONT_ROOT", "other"), ("R_INTERFACE_ROBLOX_CONTENT", "content")]).is_empty());
     }
 
     #[test]
     fn the_engines_variables_must_be_the_processs() {
-        let job = job(&[("RUR_EPOCH", "1790460000"), ("RUR_PLACE_ID", "7")]);
-        assert_eq!(unmet(&job, &[]), ["RUR_EPOCH", "RUR_PLACE_ID"]);
-        assert_eq!(unmet(&job, &[("RUR_EPOCH", "1790460000")]), ["RUR_PLACE_ID"]);
-        assert_eq!(unmet(&job, &[("RUR_EPOCH", "5"), ("RUR_PLACE_ID", "7")]), ["RUR_EPOCH"]);
-        assert!(unmet(&job, &[("RUR_EPOCH", "1790460000"), ("RUR_PLACE_ID", "7")]).is_empty());
+        let job = job(&[("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_PLACE_ID", "7")]);
+        assert_eq!(unmet(&job, &[]), ["R_INTERFACE_EPOCH", "R_INTERFACE_PLACE_ID"]);
+        assert_eq!(unmet(&job, &[("R_INTERFACE_EPOCH", "1790460000")]), ["R_INTERFACE_PLACE_ID"]);
+        assert_eq!(unmet(&job, &[("R_INTERFACE_EPOCH", "5"), ("R_INTERFACE_PLACE_ID", "7")]), ["R_INTERFACE_EPOCH"]);
+        assert!(unmet(&job, &[("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_PLACE_ID", "7")]).is_empty());
         // A variable the process has and the job does not would reach the job's engine
-        assert_eq!(unmet(&job, &[("RUR_EPOCH", "1790460000"), ("RUR_PLACE_ID", "7"), ("RUR_CAMERA", "800x600")]), ["RUR_CAMERA"]);
+        assert_eq!(unmet(&job, &[("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_PLACE_ID", "7"), ("R_INTERFACE_CAMERA", "800x600")]), ["R_INTERFACE_CAMERA"]);
     }
 
     /// The player's variables are the job's when the process has none, the process's otherwise
     #[test]
     fn a_jobs_player_needs_no_variable_of_the_process() {
-        let named = job(&[("RUR_PLAYER", "Someone"), ("RUR_PLAYER_ID", "12"), ("RUR_PLAYER_DISPLAY", "Some One")]);
+        let named = job(&[("R_INTERFACE_PLAYER", "Someone"), ("R_INTERFACE_PLAYER_ID", "12"), ("R_INTERFACE_PLAYER_DISPLAY", "Some One")]);
         assert!(unmet(&named, &[]).is_empty());
-        assert!(unmet(&named, &[("RUR_PLAYER", "Someone")]).is_empty());
-        assert_eq!(unmet(&named, &[("RUR_PLAYER", "Other")]), ["RUR_PLAYER"]);
-        assert_eq!(unmet(&JobEnv::default(), &[("RUR_PLAYER_ID", "12")]), ["RUR_PLAYER_ID"]);
+        assert!(unmet(&named, &[("R_INTERFACE_PLAYER", "Someone")]).is_empty());
+        assert_eq!(unmet(&named, &[("R_INTERFACE_PLAYER", "Other")]), ["R_INTERFACE_PLAYER"]);
+        assert_eq!(unmet(&JobEnv::default(), &[("R_INTERFACE_PLAYER_ID", "12")]), ["R_INTERFACE_PLAYER_ID"]);
         // A user id the engine refuses is for a process to report
-        let refused = job(&[("RUR_PLAYER", "Someone"), ("RUR_PLAYER_ID", "1.5")]);
-        assert_eq!(unmet(&refused, &[]), ["RUR_PLAYER", "RUR_PLAYER_ID"]);
-        assert!(unmet(&refused, &[("RUR_PLAYER", "Someone"), ("RUR_PLAYER_ID", "1.5")]).is_empty());
+        let refused = job(&[("R_INTERFACE_PLAYER", "Someone"), ("R_INTERFACE_PLAYER_ID", "1.5")]);
+        assert_eq!(unmet(&refused, &[]), ["R_INTERFACE_PLAYER", "R_INTERFACE_PLAYER_ID"]);
+        assert!(unmet(&refused, &[("R_INTERFACE_PLAYER", "Someone"), ("R_INTERFACE_PLAYER_ID", "1.5")]).is_empty());
     }
 
     /// The layer is the one the engine makes of the variables: an empty one is unset, an id that is no
@@ -301,14 +301,14 @@ mod tests {
             profile_layer(&lookup)
         };
         assert_eq!(layer(&[]), None);
-        assert_eq!(layer(&[("RUR_PLAYER", ""), ("RUR_PLAYER_ID", "soon")]), None);
+        assert_eq!(layer(&[("R_INTERFACE_PLAYER", ""), ("R_INTERFACE_PLAYER_ID", "soon")]), None);
         assert_eq!(
-            layer(&[("RUR_PLAYER", "Someone"), ("RUR_PLAYER_ID", " 12 "), ("RUR_PLAYER_DISPLAY", "Some; {One}")]),
+            layer(&[("R_INTERFACE_PLAYER", "Someone"), ("R_INTERFACE_PLAYER_ID", " 12 "), ("R_INTERFACE_PLAYER_DISPLAY", "Some; {One}")]),
             Some(json!({"identity": {"name": "Someone", "userId": 12.0, "displayName": "Some; {One}"}}))
         );
-        assert_eq!(layer(&[("RUR_PLAYER_ID", "nan")]), Some(json!({"identity": {}})));
+        assert_eq!(layer(&[("R_INTERFACE_PLAYER_ID", "nan")]), Some(json!({"identity": {}})));
         // As the inline JSON of a --client-profile it reads back as the same layer, whatever the name holds
-        let written = layer(&[("RUR_PLAYER", "a;b\"{c}"), ("RUR_PLAYER_ID", "9007199254740993")]).unwrap();
+        let written = layer(&[("R_INTERFACE_PLAYER", "a;b\"{c}"), ("R_INTERFACE_PLAYER_ID", "9007199254740993")]).unwrap();
         let read = crate::engine::client_profile::read_spec(&written.to_string()).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].0, written);
@@ -316,36 +316,36 @@ mod tests {
 
     #[test]
     fn a_given_variable_is_the_processs_or_absent_from_it() {
-        let job = job(&[("RUR_CLOCK", "clock.json")]);
+        let job = job(&[("R_INTERFACE_CLOCK", "clock.json")]);
         assert!(unmet(&job, &[]).is_empty());
-        assert!(unmet(&job, &[("RUR_CLOCK", "clock.json")]).is_empty());
-        assert_eq!(unmet(&job, &[("RUR_CLOCK", "other.json")]), ["RUR_CLOCK"]);
+        assert!(unmet(&job, &[("R_INTERFACE_CLOCK", "clock.json")]).is_empty());
+        assert_eq!(unmet(&job, &[("R_INTERFACE_CLOCK", "other.json")]), ["R_INTERFACE_CLOCK"]);
         // The process's clock would be read by a job that names none
-        assert_eq!(unmet(&JobEnv::default(), &[("RUR_CLOCK", "other.json")]), ["RUR_CLOCK"]);
+        assert_eq!(unmet(&JobEnv::default(), &[("R_INTERFACE_CLOCK", "other.json")]), ["R_INTERFACE_CLOCK"]);
     }
 
     /// A release build's runner as it started: a job names those variables and its own job-scoped ones
     #[test]
     fn a_job_may_name_the_variables_its_runner_started_with() {
-        let started: crate::paths::RInterfaceVariables = [("RUR_EPOCH", "1790460000"), ("RUR_ROBLOX_CONTENT", "content")].iter().map(|(name, value)| (OsString::from(name), OsString::from(value))).collect();
-        let named = job(&[("RUR_EPOCH", "1790460000"), ("RUR_FONT_ROOT", "fonts"), ("RUR_CLOCK", "clock.json")]);
+        let started: crate::paths::RInterfaceVariables = [("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_ROBLOX_CONTENT", "content")].iter().map(|(name, value)| (OsString::from(name), OsString::from(value))).collect();
+        let named = job(&[("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_FONT_ROOT", "fonts"), ("R_INTERFACE_CLOCK", "clock.json")]);
         assert!(named.unmet_among(&started).is_empty());
-        assert_eq!(job(&[("RUR_EPOCH", "5")]).unmet_among(&started), ["RUR_EPOCH"]);
-        assert_eq!(job(&[("RUR_EPOCH", "1790460000"), ("RUR_STATE_DIR", "state")]).unmet_among(&started), ["RUR_STATE_DIR"]);
-        assert_eq!(JobEnv::default().unmet_among(&started), ["RUR_EPOCH"]);
+        assert_eq!(job(&[("R_INTERFACE_EPOCH", "5")]).unmet_among(&started), ["R_INTERFACE_EPOCH"]);
+        assert_eq!(job(&[("R_INTERFACE_EPOCH", "1790460000"), ("R_INTERFACE_STATE_DIR", "state")]).unmet_among(&started), ["R_INTERFACE_STATE_DIR"]);
+        assert_eq!(JobEnv::default().unmet_among(&started), ["R_INTERFACE_EPOCH"]);
     }
 
     #[test]
     fn a_threads_job_answers_for_every_r_interface_variable() {
         // (a name no process sets)
-        let name = "RUR_ENV_TEST_UNSET_VARIABLE";
+        let name = "R_INTERFACE_ENV_TEST_UNSET_VARIABLE";
         assert_eq!(var(name), None);
         {
-            let _scope = enter(Arc::new(job(&[(name, "here"), ("RUR_ORDER", "o.json")])));
+            let _scope = enter(Arc::new(job(&[(name, "here"), ("R_INTERFACE_ORDER", "o.json")])));
             assert_eq!(var(name).as_deref(), Some("here"));
-            assert_eq!(var_os("RUR_ORDER"), Some(OsString::from("o.json")));
+            assert_eq!(var_os("R_INTERFACE_ORDER"), Some(OsString::from("o.json")));
             // unset for the job, whatever the process has
-            assert_eq!(var("RUR_FONT_ROOT"), None);
+            assert_eq!(var("R_INTERFACE_FONT_ROOT"), None);
             // other variables are the process's
             assert_eq!(var("PATH"), std::env::var("PATH").ok());
             let inner = enter(Arc::new(JobEnv::default()));

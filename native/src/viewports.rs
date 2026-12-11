@@ -35,12 +35,12 @@ const ROKIT_INSTALL: &str =
     "rokit add --global Anime-Vanguards/roblox-object-renderer ror";
 
 /// What ror's releases page is, for the message that says how to get it
-const ROR_RELEASES: &str = "https://github.com/Anime-Vanguards/roblox-object-renderer/releases";
+const R_OBJECT_RELEASES: &str = "https://github.com/Anime-Vanguards/roblox-object-renderer/releases";
 
-/// The worker executable: `RUR_VIEWPORT_WORKER`, else ror built in a checkout beside this one (a
+/// The worker executable: `R_INTERFACE_VIEWPORT_WORKER`, else ror built in a checkout beside this one (a
 /// checkout build), else `ror` on the PATH.
 pub fn executable(repo: &Path) -> Result<PathBuf, String> {
-    find_worker(repo, std::env::var_os("RUR_VIEWPORT_WORKER").map(PathBuf::from), std::env::var_os("PATH"))
+    find_worker(repo, std::env::var_os("R_INTERFACE_VIEWPORT_WORKER").map(PathBuf::from), std::env::var_os("PATH"))
 }
 
 
@@ -69,7 +69,7 @@ fn find_worker(repo: &Path, named: Option<PathBuf>, search: Option<std::ffi::OsS
         return Ok(found);
     }
     Err(format!(
-        "{NOT_FOUND}: install it with `{ROKIT_INSTALL}` or from {ROR_RELEASES}, or set RUR_VIEWPORT_WORKER to its executable"
+        "{NOT_FOUND}: install it with `{ROKIT_INSTALL}` or from {R_OBJECT_RELEASES}, or set R_INTERFACE_VIEWPORT_WORKER to its executable"
     ))
 }
 
@@ -402,7 +402,7 @@ fn exit_reason(executable: &Path) -> String {
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .filter(|version| !version.is_empty());
     match version {
-        Some(version) => format!("the viewport worker {} ({version}) exited without answering: ViewportFrames need ror 0.5.0 or later ({ROR_RELEASES})", executable.display()),
+        Some(version) => format!("the viewport worker {} ({version}) exited without answering: ViewportFrames need ror 0.5.0 or later ({R_OBJECT_RELEASES})", executable.display()),
         None => format!("the viewport worker {} exited without answering", executable.display()),
     }
 }
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(parse_uri(&format!("rbxassetid://17/{DIGEST}")), None);
     }
 
-    /// RUR_VIEWPORT_WORKER first, then ror beside a checkout, then the first `ror` on the PATH;
+    /// R_INTERFACE_VIEWPORT_WORKER first, then ror beside a checkout, then the first `ror` on the PATH;
     /// without any, the message says how to get ror
     #[test]
     fn the_worker_is_named_found_beside_the_checkout_or_on_the_path() {
@@ -516,7 +516,7 @@ mod tests {
             assert_eq!(beside, repo.join("..").join("roblox-object-renderer/target/release").join(name));
         }
         let missing = find_worker(&root.join("nowhere/rur"), None, None).unwrap_err();
-        assert!(missing.contains(ROKIT_INSTALL) && missing.contains("RUR_VIEWPORT_WORKER"), "{missing}");
+        assert!(missing.contains(ROKIT_INSTALL) && missing.contains("R_INTERFACE_VIEWPORT_WORKER"), "{missing}");
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -535,7 +535,7 @@ mod tests {
             serde_json::to_string(picture).unwrap(),
             serde_json::to_string(&root.join("count")).unwrap()
         );
-        let node = std::env::var_os("RUR_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
+        let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         ViewportWorker::with_command(root, node, vec!["-e".into(), script])
     }
 
@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn a_worker_that_exits_without_answering_says_so() {
         let root = folder("exit");
-        let node = std::env::var_os("RUR_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
+        let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         let mut worker = ViewportWorker::with_command(&root, node, vec!["-e".into(), "process.exit(2)".into()]);
         let error = worker.render(&format!("rur-viewport://1/{DIGEST}"), &json!({}), false).unwrap_err();
         assert!(error.contains("exited without answering"), "{error}");

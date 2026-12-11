@@ -8,7 +8,7 @@
 //   await client.stories(project, { env })                       → [{ file, place, key, slug }] | null
 //   await client.stop({ env })
 //
-// `env` is the environment a newly started service gets (RUR_PROJECT, RUR_COOKIE_ENV, RUR_STATE_DIR...).
+// `env` is the environment a newly started service gets (R_INTERFACE_PROJECT, R_INTERFACE_COOKIE_ENV, R_INTERFACE_STATE_DIR...).
 // render() always answers: without a usable service it renders in a process of its own (the same files
 // and pixels). stories() answers null without a service (callers then run `rur stories`).
 //
@@ -16,8 +16,8 @@
 // (servicePorts: 4180-4579, a few candidates in case one is taken), and a service is used only when
 // its /health names the same root and state dir, so two checkouts never share code or caches. A service
 // of another engine build, or started with other Node code (cli/studio-images.mjs and cli/assets.mjs,
-// which read images from Studio), is replaced. RUR_SERVE_PORT=<port> pins the port. RUR_ISOLATED=1 /
-// RUR_NO_SERVICE=1 (in `env` or this process; `--isolated` / `--no-service`) turn it off.
+// which read images from Studio), is replaced. R_INTERFACE_SERVE_PORT=<port> pins the port. R_INTERFACE_ISOLATED=1 /
+// R_INTERFACE_NO_SERVICE=1 (in `env` or this process; `--isolated` / `--no-service`) turn it off.
 //
 // Every request carries the proof of this account's token (cli/service-token.mjs; the token is
 // <state dir>/services/service.token, made by the service): the proof is made for the service's nonce, which the
@@ -41,14 +41,14 @@ const CANDIDATES = 4;
 
 // Environment variables the engine reads (native/src/serve.rs ENGINE_ENV): a render whose values
 // differ from the service's runs in a process of its own unless they are request-scoped below.
-export const ENGINE_ENV = ["RUR_CAMERA", "RUR_CLOCK", "RUR_ENGINE_DUMP", "RUR_ENGINE_TIMINGS", "RUR_EPOCH", "RUR_FONT_ROOT", "RUR_HINTED_MAX_SIZE", "RUR_LAYOUT_STATS", "RUR_LUAU_PROFILE",
-	"RUR_NATIVE_ASSET_MB", "RUR_ORDER", "RUR_PLACE_ID", "RUR_PLAYER", "RUR_PLAYER_DISPLAY", "RUR_PLAYER_ID", "RUR_PROFILE_CALLBACKS", "RUR_REAL_CLOCK", "RUR_ROBLOX_CONTENT",
-	"RUR_ROTATION_CLIPPING", "RUR_TEXT_SUBPIXEL", "RUR_VERBOSE"];
+export const ENGINE_ENV = ["R_INTERFACE_CAMERA", "R_INTERFACE_CLOCK", "R_INTERFACE_ENGINE_DUMP", "R_INTERFACE_ENGINE_TIMINGS", "R_INTERFACE_EPOCH", "R_INTERFACE_FONT_ROOT", "R_INTERFACE_HINTED_MAX_SIZE", "R_INTERFACE_LAYOUT_STATS", "R_INTERFACE_LUAU_PROFILE",
+	"R_INTERFACE_ASSET_MB", "R_INTERFACE_ORDER", "R_INTERFACE_PLACE_ID", "R_INTERFACE_PLAYER", "R_INTERFACE_PLAYER_DISPLAY", "R_INTERFACE_PLAYER_ID", "R_INTERFACE_PROFILE_CALLBACKS", "R_INTERFACE_REAL_CLOCK", "R_INTERFACE_ROBLOX_CONTENT",
+	"R_INTERFACE_ROTATION_CLIPPING", "R_INTERFACE_TEXT_SUBPIXEL", "R_INTERFACE_VERBOSE"];
 
 // Variables serve.rs applies per request when unset in the service process: stripped from the
-// detached service's own env so a one-off request (e.g. RUR_PLAYER_DISPLAY) never locks out later
+// detached service's own env so a one-off request (e.g. R_INTERFACE_PLAYER_DISPLAY) never locks out later
 // requests with the default environment.
-const REQUEST_SCOPED_ENV = ["RUR_CLOCK", "RUR_LAYOUT_STATS", "RUR_ORDER", "RUR_PLAYER", "RUR_PLAYER_DISPLAY", "RUR_PLAYER_ID", "RUR_ROTATION_CLIPPING", "RUR_VERBOSE"];
+const REQUEST_SCOPED_ENV = ["R_INTERFACE_CLOCK", "R_INTERFACE_LAYOUT_STATS", "R_INTERFACE_ORDER", "R_INTERFACE_PLAYER", "R_INTERFACE_PLAYER_DISPLAY", "R_INTERFACE_PLAYER_ID", "R_INTERFACE_ROTATION_CLIPPING", "R_INTERFACE_VERBOSE"];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -60,7 +60,7 @@ const sameDir = (a, b) => normalize(a) === normalize(b);
 
 // The ports this checkout's service may use with `env`'s state dir, in order
 export function servicePorts(env = process.env) {
-	const explicit = Number(env.RUR_SERVE_PORT);
+	const explicit = Number(env.R_INTERFACE_SERVE_PORT);
 	if (explicit) return [explicit];
 	const hash = Number.parseInt(createHash("sha256").update(`${normalize(ROOT)}\0${normalize(stateDir(env))}`).digest("hex").slice(0, 8), 16);
 	return Array.from({ length: CANDIDATES }, (_, i) => BASE_PORT + ((hash + i * 97) % PORT_SPAN));

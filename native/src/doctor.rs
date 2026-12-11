@@ -1,7 +1,7 @@
 //! `r-interface doctor [--json]`: what this install uses and what it is missing, each with how to fix it:
 //! the build, the state directory, the Roblox Studio install fonts and textures come from, the account
 //! private assets are downloaded with (never its secret), whether Roblox Studio's signed-in account can be that
-//! account (`ROR_STUDIO_COOKIE=1`), and ror, which draws ViewportFrames.
+//! account (`R_OBJECT_STUDIO_COOKIE=1`), and ror, which draws ViewportFrames.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -15,7 +15,7 @@ pub(crate) fn checks() -> Vec<(&'static str, String, bool)> {
     let build = if crate::paths::is_standalone() { "release build".to_owned() } else { format!("checkout build of {}", repo.display()) };
     let mut checks = vec![("rur", format!("{} ({build})", env!("CARGO_PKG_VERSION")), false)];
     checks.push(("state", crate::state_dir(&repo).display().to_string(), false));
-    let content = std::env::var_os("RUR_ROBLOX_CONTENT").filter(|content| !content.is_empty()).map(PathBuf::from);
+    let content = std::env::var_os("R_INTERFACE_ROBLOX_CONTENT").filter(|content| !content.is_empty()).map(PathBuf::from);
     checks.push(studio_check(content.as_deref(), crate::resolve::studio_install()));
     let mut resolver = crate::resolve::Resolver::new(&repo, true);
     let account = match resolver.downloads_mut().account() {
@@ -36,7 +36,7 @@ pub(crate) fn checks() -> Vec<(&'static str, String, bool)> {
         },
         false,
     ));
-    // Roblox Studio's account (ROR_STUDIO_COOKIE=1): a problem when it is switched on but can't be used
+    // Roblox Studio's account (R_OBJECT_STUDIO_COOKIE=1): a problem when it is switched on but can't be used
     let studio_account = crate::download::studio_cookie::lookup(&|name| std::env::var(name).ok());
     let unusable = !matches!(studio_account, StudioCookie::Off | StudioCookie::Found { .. });
     checks.push(("studioAccount", studio_account.status(), unusable));
@@ -50,19 +50,19 @@ pub(crate) fn checks() -> Vec<(&'static str, String, bool)> {
     checks
 }
 
-/// The `studio` check: where fonts and built-in textures come from, from `content` (RUR_ROBLOX_CONTENT, when set) and
+/// The `studio` check: where fonts and built-in textures come from, from `content` (R_INTERFACE_ROBLOX_CONTENT, when set) and
 /// `install` (the Studio install rur finds without it). A `content` that is not a folder, or lacks the `fonts` or
 /// `textures` folder rur reads (the font lookup takes any folder it names, so text is then not drawn), is a problem
 /// as much as no Studio at all.
 fn studio_check(content: Option<&Path>, install: Option<PathBuf>) -> (&'static str, String, bool) {
-    const FIX: &str = "set RUR_ROBLOX_CONTENT to a Roblox Studio content folder, the one that holds fonts/ and textures/";
+    const FIX: &str = "set R_INTERFACE_ROBLOX_CONTENT to a Roblox Studio content folder, the one that holds fonts/ and textures/";
     let Some(content) = content else {
         return match install {
             Some(install) => ("studio", install.display().to_string(), false),
-            None => ("studio", "not found: fonts and built-in textures come from a Roblox Studio install (or set RUR_ROBLOX_CONTENT to its content folder)".to_owned(), true),
+            None => ("studio", "not found: fonts and built-in textures come from a Roblox Studio install (or set R_INTERFACE_ROBLOX_CONTENT to its content folder)".to_owned(), true),
         };
     };
-    let named = format!("RUR_ROBLOX_CONTENT is {}", content.display());
+    let named = format!("R_INTERFACE_ROBLOX_CONTENT is {}", content.display());
     if !content.is_dir() {
         let instead = match &install {
             Some(install) => format!("fonts and built-in textures come from {} instead", install.display()),
@@ -127,7 +127,7 @@ pub fn cli(args: &[String]) -> i32 {
 mod tests {
     use super::*;
 
-    /// A RUR_ROBLOX_CONTENT that is not a folder, or lacks fonts/ or textures/, is a problem, as no Studio at all is;
+    /// A R_INTERFACE_ROBLOX_CONTENT that is not a folder, or lacks fonts/ or textures/, is a problem, as no Studio at all is;
     /// a whole content folder is not
     #[test]
     fn a_studio_content_folder_that_is_missing_or_lacks_fonts_is_a_problem() {
@@ -142,7 +142,7 @@ mod tests {
         assert!(problem && value.contains(&format!("come from {} instead", install.display())), "{value}");
 
         let (_, value, problem) = studio_check(Some(&content), Some(install.clone()));
-        assert!(problem && value.contains("which has no fonts/ folder: text is not drawn") && value.contains("RUR_ROBLOX_CONTENT"), "{value}");
+        assert!(problem && value.contains("which has no fonts/ folder: text is not drawn") && value.contains("R_INTERFACE_ROBLOX_CONTENT"), "{value}");
         std::fs::create_dir_all(content.join("fonts")).unwrap();
         assert_eq!(studio_check(Some(&content), Some(install.clone())), ("studio", directory.join("copy").display().to_string(), false));
         std::fs::remove_dir_all(content.join("textures")).unwrap();

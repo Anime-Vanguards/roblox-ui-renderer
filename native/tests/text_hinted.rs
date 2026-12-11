@@ -1,9 +1,9 @@
 //! Port of runtime/tests/hinted.luau: the hinted truncation-metric cache (cold / warm / corrupt-cache
-//! recovery, RUR_HINTED_MAX_SIZE range diagnostics, an unwritable cache, concurrent writers) plus the
+//! recovery, R_INTERFACE_HINTED_MAX_SIZE range diagnostics, an unwritable cache, concurrent writers) plus the
 //! glyph raster regression that tools/glyphs/test_rasterize.py ran (frozen Studio i/j crops, now on the
 //! in-process rasterizer, crate::glyphs). Needs the installed Studio fonts; no Python.
 //!
-//! RUR_HINTED_MAX_SIZE is process-global (the text engine reads it from the environment), so this file
+//! R_INTERFACE_HINTED_MAX_SIZE is process-global (the text engine reads it from the environment), so this file
 //! is its own test binary with a single test. The cache directory is passed through `FontPaths::cache`
 //! (a fresh `out/selftest/hinted-<token>`), away from the normal cache. A new `FontRegistry` stands in
 //! for each `Hinted.Preload` (the Rust port prepares fonts lazily and keeps the loaded metrics in memory).
@@ -140,7 +140,7 @@ fn hinted_cache() {
     let cache = format!("{root}/out/selftest/hinted-{token}");
     // Keep fault injection away from the normal cache. Single test in this binary: no other thread reads
     // the environment while it changes.
-    unsafe { std::env::set_var("RUR_HINTED_MAX_SIZE", "32") };
+    unsafe { std::env::set_var("R_INTERFACE_HINTED_MAX_SIZE", "32") };
     let mut paths = FontPaths::for_repo(&root);
     paths.cache = cache.clone();
     let hinted = format!("{cache}/hinted");
@@ -173,7 +173,7 @@ fn hinted_cache() {
     assert_eq!(regenerated["maxSize"].as_f64(), Some(32.0));
     assert_eq!(std::fs::read(&cached_file).unwrap(), contents, "regeneration is deterministic");
 
-    // Outside RUR_HINTED_MAX_SIZE
+    // Outside R_INTERFACE_HINTED_MAX_SIZE
     assert_eq!(setup.registry.hinted_advance(setup.face, 33.0, setup.glyph), None);
     let diagnostic = setup.registry.diagnostics.get(&format!("hinted:{}", setup.path)).cloned().unwrap_or_default();
     assert!(diagnostic.contains("outside hinted metric range"), "{diagnostic}");

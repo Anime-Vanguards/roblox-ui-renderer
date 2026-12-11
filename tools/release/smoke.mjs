@@ -46,7 +46,7 @@ fs.cpSync(path.join(ROOT, "examples/project"), project, { recursive: true });
 // Decoys: a Cargo.lock beside the project, an .env file and the checkout that holds this script must
 // not make the executable think it runs in a checkout or pick up a project
 fs.writeFileSync(path.join(project, "Cargo.lock"), "");
-fs.writeFileSync(path.join(project, ".env"), "RUR_PROJECT=must-not-be-read\n");
+fs.writeFileSync(path.join(project, ".env"), "R_INTERFACE_PROJECT=must-not-be-read\n");
 
 const env = {
 	...process.env,
@@ -58,10 +58,10 @@ const env = {
 	TMPDIR: temp,
 	TMP: temp,
 	TEMP: temp,
-	RUR_ROBLOX_CONTENT: content,
-	RUR_NODE: "missing-node-for-standalone-smoke", // downloads must not be attempted
+	R_INTERFACE_ROBLOX_CONTENT: content,
+	R_INTERFACE_NODE: "missing-node-for-standalone-smoke", // downloads must not be attempted
 };
-for (const name of ["RUR_STATE_DIR", "RUR_CACHE_DIR", "RUR_REPO", "RUR_PROJECT", "RUR_OUT_DIR"]) delete env[name];
+for (const name of ["R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR", "R_INTERFACE_REPO", "R_INTERFACE_PROJECT", "R_INTERFACE_OUT_DIR"]) delete env[name];
 
 // The files outside the sandbox that a stray write could change: the checkout, the runner's
 // workspace, the extracted binary and the project (the last two are inside the sandbox, so they are

@@ -42,9 +42,9 @@
 //! [`Host`] is the same mount for the native app's in-process session (runtime.rs drives it and
 //! applies its replies). Every VM of every host runs its Luau as a playing client and the emulator's
 //! `record` do ([`interpret`]): interpreted, in safe script environments, its work charged on the work
-//! clock. Environment: RUR_CAMERA / RUR_PLACE_ID / RUR_PLAYER* /
-//! RUR_ROTATION_CLIPPING stand in for the flags, RUR_CLOCK (recorded Studio clock, scheduler.rs)
-//! and RUR_ORDER (services/order.rs) come from `rur compare`, RUR_LUAU_PROFILE samples the Luau
+//! clock. Environment: R_INTERFACE_CAMERA / R_INTERFACE_PLACE_ID / R_INTERFACE_PLAYER* /
+//! R_INTERFACE_ROTATION_CLIPPING stand in for the flags, R_INTERFACE_CLOCK (recorded Studio clock, scheduler.rs)
+//! and R_INTERFACE_ORDER (services/order.rs) come from `rur compare`, R_INTERFACE_LUAU_PROFILE samples the Luau
 //! stacks (luau_profile.rs).
 
 use std::{
@@ -338,8 +338,8 @@ pub const BATCH_JOB_COMMAND: &str = "engine-batch-job";
 /// `r-interface engine-batch`: engine runs one after another in this process, each exactly as a
 /// `r-interface engine <arguments>` process of its own would make it (the golden check sends its scene
 /// entries so: a process start, its exit and the reflection load were most of a small run). A job is a
-/// line on stdin, `{"argv": [engine arguments], "env": {"RUR_…": value}, "id"?: n}`; its variables replace every
-/// RUR_* variable of the job before. Each run has an engine and a VM of its own, freed after it; what
+/// line on stdin, `{"argv": [engine arguments], "env": {"R_INTERFACE_…": value}, "id"?: n}`; its variables replace every
+/// R_INTERFACE_* variable of the job before. Each run has an engine and a VM of its own, freed after it; what
 /// the next run reads unchanged is kept, as in the render service: module sources and their bytecode,
 /// mounted model files and the project's listings. Its answer is a line on stdout, `@@RUR-BATCH {"code": exit code, "error":
 /// message, "id"?: n}`, after whatever the run itself printed; a run that panics answers code 101 and the next
@@ -464,9 +464,9 @@ fn batch_job(job: &Json) -> Json {
         }
         return attach_job_id(batch_job_process(&variables, &argv), job_id);
     }
-    // The job's environment as a process of its own would have it: the runs read RUR_CLOCK, RUR_ORDER,
-    // RUR_PLAYER*, RUR_EPOCH, RUR_FONT_ROOT... when they start
-    let names: Vec<std::ffi::OsString> = std::env::vars_os().map(|(name, _)| name).filter(|name| name.to_string_lossy().starts_with("RUR_")).collect();
+    // The job's environment as a process of its own would have it: the runs read R_INTERFACE_CLOCK, R_INTERFACE_ORDER,
+    // R_INTERFACE_PLAYER*, R_INTERFACE_EPOCH, R_INTERFACE_FONT_ROOT... when they start
+    let names: Vec<std::ffi::OsString> = std::env::vars_os().map(|(name, _)| name).filter(|name| name.to_string_lossy().starts_with("R_INTERFACE_")).collect();
     // SAFETY: jobs run one at a time on this thread, and nothing else in the process reads or
     // writes the environment while it changes (no run is in progress)
     unsafe {
@@ -474,7 +474,7 @@ fn batch_job(job: &Json) -> Json {
             std::env::remove_var(name);
         }
         for (name, value) in job["env"].as_object().into_iter().flatten() {
-            if let Some(value) = value.as_str().filter(|_| name.starts_with("RUR_")) {
+            if let Some(value) = value.as_str().filter(|_| name.starts_with("R_INTERFACE_")) {
                 std::env::set_var(name, value);
             }
         }
@@ -609,11 +609,11 @@ pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Js
     }
 }
 
-/// The `RUR_*` variables a job asks for; other names in its `env` are ignored.
+/// The `R_INTERFACE_*` variables a job asks for; other names in its `env` are ignored.
 pub(super) fn job_variables(job: &Json) -> RInterfaceVariables {
     let requested = job["env"].as_object().into_iter().flatten();
     requested
-        .filter(|(name, _)| name.starts_with("RUR_"))
+        .filter(|(name, _)| name.starts_with("R_INTERFACE_"))
         .filter_map(|(name, value)| Some((name.into(), value.as_str()?.into())))
         .collect()
 }
@@ -647,7 +647,7 @@ fn run_job_process(variables: &RInterfaceVariables, argv: &[String]) -> std::io:
     answer
 }
 
-/// Starts `r-interface engine-batch-job <arguments>` with the job's variables and no other `RUR_*`
+/// Starts `r-interface engine-batch-job <arguments>` with the job's variables and no other `R_INTERFACE_*`
 /// variable of this runner. The child finds its state directory and repo itself, as any release
 /// process does (`paths::initialize`).
 fn spawn_job_child(variables: &RInterfaceVariables, argv: &[String]) -> std::io::Result<std::process::Child> {
@@ -719,7 +719,7 @@ fn run_with_mode(args: Args, free: bool, mode: BatchMode<'_>) -> Result<i32, Str
     let spec = project_spec(&args, &prepared)?;
     let server = loopback_server(&args, &prepared, &spec)?;
     let engine = story_engine(&prepared, &server)?;
-    // RUR_LUAU_PROFILE=<file>: folded Luau stacks (startup, then frames after the first reply)
+    // R_INTERFACE_LUAU_PROFILE=<file>: folded Luau stacks (startup, then frames after the first reply)
     let _profile = crate::luau_profile::begin();
     let lua = Lua::new();
     // (a threaded batch job's time limit stops this VM: batch.rs)
@@ -850,13 +850,13 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     engine.viewport = Some((width + 2.0 * args.margin, height + 2.0 * args.margin));
     #[cfg(feature = "native")]
     select_project(args, &mut engine)?;
-    // A threaded batch job's RUR_ROTATION_CLIPPING and RUR_VERBOSE stand in for the flags as the process's do
+    // A threaded batch job's R_INTERFACE_ROTATION_CLIPPING and R_INTERFACE_VERBOSE stand in for the flags as the process's do
     // (launch::prepare reads those of any other run from the environment: env.rs)
     if engine.rotation_clipping.is_none() {
-        engine.rotation_clipping = super::env::given("RUR_ROTATION_CLIPPING");
+        engine.rotation_clipping = super::env::given("R_INTERFACE_ROTATION_CLIPPING");
     }
-    let verbose = super::env::given("RUR_VERBOSE").as_deref() == Some("1");
-    // A threaded batch job's player (RUR_PLAYER, RUR_PLAYER_ID, RUR_PLAYER_DISPLAY) is the profile layer the engine
+    let verbose = super::env::given("R_INTERFACE_VERBOSE").as_deref() == Some("1");
+    // A threaded batch job's player (R_INTERFACE_PLAYER, R_INTERFACE_PLAYER_ID, R_INTERFACE_PLAYER_DISPLAY) is the profile layer the engine
     // makes of the process's variables, put where that one lies: under every layer of the command line (env.rs)
     let unlayered = super::env::player_layer(engine.player.is_some()).map(|layer| {
         let unlayered = engine.clone();
@@ -970,7 +970,7 @@ fn mount_story(
 }
 
 /// main.luau after the project mount: the story (with --controls), virtual time to --time (or the
-/// --actions timeline), pending mounts, the RUR_ORDER replay. Returns the story and the run time.
+/// --actions timeline), pending mounts, the R_INTERFACE_ORDER replay. Returns the story and the run time.
 fn mount_and_run(
     lua: &Lua,
     engine: &Rc<Engine>,
@@ -1073,7 +1073,7 @@ impl Host {
         interpret(&lua, &engine);
         // (a played place's script functions compile to native code once they are hot, counting the work clock's counts as
         // the interpreter does, so os.clock and every result stay the same: the emulator's modules::jit_scripts;
-        // REE_DISABLE_WORK_JIT=1 keeps them interpreted)
+        // R_ENGINE_DISABLE_WORK_JIT=1 keeps them interpreted)
         if args.play {
             super::lua::modules::jit_scripts(&engine);
         }
@@ -1313,11 +1313,11 @@ fn try_run_static(args: &Args, need_text: bool, model: Option<&[u8]>) -> Result<
         || args.latency.is_some()
         || args.render_client.is_some()
         || args.time != Some(0.0)
-        || !super::env::var("RUR_ORDER").as_deref().unwrap_or("").is_empty()
-        || std::env::var_os("RUR_ENGINE_DUMP").is_some()
-        || std::env::var_os("RUR_LUAU_PROFILE").is_some()
-        || std::env::var_os("RUR_ENGINE_TIMINGS").is_some()
-        // (`--profile` / REE_PROFILE: the profile's files are read from the VM)
+        || !super::env::var("R_INTERFACE_ORDER").as_deref().unwrap_or("").is_empty()
+        || std::env::var_os("R_INTERFACE_ENGINE_DUMP").is_some()
+        || std::env::var_os("R_INTERFACE_LUAU_PROFILE").is_some()
+        || std::env::var_os("R_INTERFACE_ENGINE_TIMINGS").is_some()
+        // (`--profile` / R_ENGINE_PROFILE: the profile's files are read from the VM)
         || super::profiler::active()
     {
         return Ok(None);
@@ -2220,8 +2220,8 @@ fn run_on(
     story::add_plugin_widgets(project, mounted);
     *base_roots = mounted.roots.clone();
     story::apply_order(lua, engine, mounted);
-    if super::env::var("RUR_ORDER").is_some_and(|file| !file.is_empty()) {
-        refusal.get_or_insert_with(|| "RUR_ORDER replays a sibling order".into());
+    if super::env::var("R_INTERFACE_ORDER").is_some_and(|file| !file.is_empty()) {
+        refusal.get_or_insert_with(|| "R_INTERFACE_ORDER replays a sibling order".into());
     }
     if args.all_layers {
         mounted.roots = super::layers::screen_layers(engine, base_roots);
@@ -2706,9 +2706,9 @@ mod lifetime_tests {
     /// default `engine-batch` observes edits between jobs.
     #[test]
     fn frozen_batch_mode_keeps_first_read_while_default_reloads_edits() {
-        if let Some(mode) = std::env::var_os("RUR_TEST_FROZEN_CHILD") {
+        if let Some(mode) = std::env::var_os("R_INTERFACE_TEST_FROZEN_CHILD") {
             let frozen = mode == "frozen";
-            let dir = std::path::PathBuf::from(std::env::var_os("RUR_TEST_FROZEN_DIR").unwrap());
+            let dir = std::path::PathBuf::from(std::env::var_os("R_INTERFACE_TEST_FROZEN_DIR").unwrap());
             let root = dir.join("root");
             let mod_file = root.join("ReplicatedStorage/Val.luau");
             let fixture = dir.join("fix.luau");
@@ -2753,8 +2753,8 @@ mod lifetime_tests {
             std::fs::write(root.join("ReplicatedStorage/Val.luau"), "return \"initial-v1\"").unwrap();
             let output = std::process::Command::new(&exe)
                 .args(["engine::cli::lifetime_tests::frozen_batch_mode_keeps_first_read_while_default_reloads_edits", "--exact", "--nocapture", "--test-threads=1"])
-                .env("RUR_TEST_FROZEN_CHILD", mode)
-                .env("RUR_TEST_FROZEN_DIR", &dir)
+                .env("R_INTERFACE_TEST_FROZEN_CHILD", mode)
+                .env("R_INTERFACE_TEST_FROZEN_DIR", &dir)
                 .output()
                 .unwrap();
             assert!(
@@ -3417,12 +3417,12 @@ end
     }
 }
 
-/// Fonts of a test's own under `directory`: a frozen font set (as RUR_FONT_ROOT names one) whose only face is the
+/// Fonts of a test's own under `directory`: a frozen font set (as R_INTERFACE_FONT_ROOT names one) whose only face is the
 /// test font in the place of the face every family without files of its own falls back to (Source Sans Pro Regular),
 /// so a test's labels draw the same glyphs on a machine with no Studio install
 #[cfg(test)]
 pub(crate) fn own_fonts(directory: &std::path::Path, repo: &std::path::Path) -> crate::engine::text::FontPaths {
-    let font = crate::assets::tests::test_font().expect("the labels need a TrueType font: set RUR_TEST_FONT");
+    let font = crate::assets::tests::test_font().expect("the labels need a TrueType font: set R_INTERFACE_TEST_FONT");
     let fonts = directory.join("fonts");
     let faces = fonts.join("studio").join("content").join("fonts");
     std::fs::create_dir_all(&faces).unwrap();
@@ -3534,7 +3534,7 @@ mod font_tests {
     }
 
     /// With no font file to read (no Studio fonts, no cached cloud fonts: a machine without Studio and
-    /// RUR_ROBLOX_CONTENT unset) a button's family and the Source Sans Pro fallback have no face, so its text is not
+    /// R_INTERFACE_ROBLOX_CONTENT unset) a button's family and the Source Sans Pro fallback have no face, so its text is not
     /// drawn. The scene names the family (`diagnostics.unavailableFonts`, and a font diagnostic saying so), the summary
     /// `rur render` writes lists it in `missingFonts` and the button's note says why it is blank, instead of a summary
     /// with nothing missing. With the fallback face to read, the same button draws and nothing is unavailable.
@@ -3552,7 +3552,7 @@ mod font_tests {
             "--viewport".into(), "400x200".into(), "--time".into(), "0.1".into(), "--no-snapshots".into(),
         ])
         .unwrap();
-        // (a frozen font set, as RUR_FONT_ROOT names one, with nothing in it)
+        // (a frozen font set, as R_INTERFACE_FONT_ROOT names one, with nothing in it)
         let paths = FontPaths { fonts: Some(fonts.to_string_lossy().replace('\\', "/")), ..FontPaths::for_repo(&repo.to_string_lossy()) };
         let run = |paths: &FontPaths| run_once_with(&args, |engine| *engine.text().borrow_mut() = Some(TextEngine::new(paths.clone()))).unwrap();
 

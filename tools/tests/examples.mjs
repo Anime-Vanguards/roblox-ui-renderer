@@ -60,18 +60,18 @@ try {
 	assert.equal(named.result.status, 0, named.result.stderr);
 	assert.match(named.result.stderr, /rur: Rojo project .*default\.project\.json: mounted ReplicatedStorage\.Packages, ReplicatedStorage\.Shared, StarterPlayer\.StarterPlayerScripts\.Client\r?\n/);
 	checkSmoke(named.dir, "r-interface render --rojo");
-	if (!process.env.RUR_PROJECT) {
+	if (!process.env.R_INTERFACE_PROJECT) {
 		const found = native("found");
 		assert.equal(found.result.status, 0, found.result.stderr);
 		assert.match(found.result.stderr, /found beside the story/);
 		checkSmoke(found.dir, "r-interface render (default.project.json found)");
 		const viaNode = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--story", smoke, "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-found")],
-			{ cwd: rojoProject, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_NO_SERVICE: "1" } });
+			{ cwd: rojoProject, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_NO_SERVICE: "1" } });
 		assert.equal(viaNode.status, 0, viaNode.stderr);
 		checkSmoke(path.join(directory, "node-found"), "rur render (default.project.json found)");
 	}
 	const viaNodeRojo = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--rojo", path.join(rojoProject, "default.project.json"), "--story", path.join(rojoProject, smoke), "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-rojo")],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_NO_SERVICE: "1" } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_NO_SERVICE: "1" } });
 	assert.equal(viaNodeRojo.status, 0, viaNodeRojo.stderr);
 	checkSmoke(path.join(directory, "node-rojo"), "rur render --rojo");
 	// An option r-interface does not know stops the command (it used to be skipped, with its value)

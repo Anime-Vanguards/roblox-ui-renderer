@@ -1,6 +1,6 @@
 // A headless Chromium (Chrome or Edge) driven over the DevTools protocol, with no npm dependencies:
 // launch it, open a page, evaluate expressions, close it. Headless: no window, nothing takes focus.
-// RUR_BROWSER names the executable; otherwise the usual Chrome / Edge installs are tried.
+// R_INTERFACE_BROWSER names the executable; otherwise the usual Chrome / Edge installs are tried.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { withoutCookie } from "../../cli/assets.mjs";
 
 export function findBrowser() {
-	const candidates = [process.env.RUR_BROWSER];
+	const candidates = [process.env.R_INTERFACE_BROWSER];
 	if (process.platform === "win32") {
 		for (const base of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]) {
 			if (!base) continue;
@@ -25,7 +25,7 @@ export function findBrowser() {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function launch({ executable = findBrowser(), args = [] } = {}) {
-	if (!executable) throw new Error("no Chrome or Edge found (set RUR_BROWSER)");
+	if (!executable) throw new Error("no Chrome or Edge found (set R_INTERFACE_BROWSER)");
 	if (typeof WebSocket !== "function") throw new Error("Node 22+ is needed (global WebSocket)");
 	const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rur-browser-"));
 	const child = spawn(executable, [

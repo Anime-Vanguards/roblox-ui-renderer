@@ -595,12 +595,12 @@ fn wait_assets(assets: &mut AssetStore) -> Result<()> {
     }
 }
 
-/// The PNG row filter of `write_png`: RUR_PNG_FILTER names another (none, sub, up, avg, paeth, adaptive) for the
+/// The PNG row filter of `write_png`: R_INTERFACE_PNG_FILTER names another (none, sub, up, avg, paeth, adaptive) for the
 /// encode measurements
 fn png_filter() -> image::codecs::png::FilterType {
     use image::codecs::png::FilterType;
     static FILTER: std::sync::OnceLock<FilterType> = std::sync::OnceLock::new();
-    *FILTER.get_or_init(|| match std::env::var("RUR_PNG_FILTER").as_deref() {
+    *FILTER.get_or_init(|| match std::env::var("R_INTERFACE_PNG_FILTER").as_deref() {
         Ok("none") => FilterType::NoFilter,
         Ok("sub") => FilterType::Sub,
         Ok("up") => FilterType::Up,
@@ -668,7 +668,7 @@ pub fn link_or_copy(source: &Path, target: &Path) -> Result<()> {
 
 /// The emulator's profiling suite on a render or a sequence (its docs/cli.md "Profiles and caches"): `--profile <kinds>
 /// [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-alloc-step <bytes>]`, taken out of
-/// `argv` (the rest is returned: the engine's arguments), or `REE_PROFILE=<kinds>`. The profile directory defaults to
+/// `argv` (the rest is returned: the engine's arguments), or `R_ENGINE_PROFILE=<kinds>`. The profile directory defaults to
 /// `<out>/profile`; `--profile boundary` alone is the boundary profiler, its report in that directory.
 fn profile_options(argv: &[String], out: &Path) -> Result<(Option<profiler::Config>, Vec<String>), String> {
     crate::paths::validate_arguments(argv)?;
@@ -1174,7 +1174,7 @@ mod tests {
         assert_eq!(config.unwrap().kinds, profiler::Kinds::BOUNDARY);
         assert_eq!(rest, strings(&["--story", "a.luau"]));
         assert!(profile_options(&strings(&["--profile", "--story", "a.luau"]), &out).unwrap_err().contains("--profile takes the kinds"));
-        if std::env::var_os("REE_PROFILE").is_none() {
+        if std::env::var_os("R_ENGINE_PROFILE").is_none() {
             let (config, rest) = profile_options(&strings(&["--story", "a.luau"]), &out).unwrap();
             assert!(config.is_none() && rest == strings(&["--story", "a.luau"]));
         }

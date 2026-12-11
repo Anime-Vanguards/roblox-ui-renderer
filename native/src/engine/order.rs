@@ -1,4 +1,4 @@
-//! Sibling order replay for `rur compare` (port of `runtime/engine/order.luau`; RUR_ORDER = the
+//! Sibling order replay for `rur compare` (port of `runtime/engine/order.luau`; R_INTERFACE_ORDER = the
 //! Studio dump the compare wrote, studio-nodes.json). A list built by iterating a table keyed by
 //! tables or instances (vide `values()` keys its scopes by the list's values) comes out in an
 //! address-dependent order: Luau hashes pointers, so Studio's GetChildren order for it changes

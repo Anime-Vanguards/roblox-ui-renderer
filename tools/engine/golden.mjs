@@ -13,7 +13,7 @@
 //                fixture with a sibling <name>.actions.json also runs its actions);
 //              stories:  every *.story.luau of the frozen project (every place);
 //              compares: the `rur compare` replays frozen from out/compare (their options, Studio
-//                clock RUR_CLOCK, sibling order RUR_ORDER, player, camera, place id, snapshots);
+//                clock R_INTERFACE_CLOCK, sibling order R_INTERFACE_ORDER, player, camera, place id, snapshots);
 //              live:     live sessions over the stdio protocol (fixtures x 60 Hz / 120 / 144 Hz display
 //                cadence x the default hover / scroll script, tools/engine/live/click.events.json,
 //                --no-input, the input probe and presentation mode): every reply (timings aside), the
@@ -24,9 +24,9 @@
 //   --no-batch runs every entry in a process of its own. By default entries run in a batch runner,
 //              `r-interface engine-batch --threads <jobs>`: one process runs the entries side by side on
 //              a thread per job slot, each exactly as a process of its own would (an engine and a VM of
-//              its own, freed after it; its RUR_* environment), and holds once what they all read (the
+//              its own, freed after it; its R_INTERFACE_* environment), and holds once what they all read (the
 //              reflection database, module sources and bytecode, the project's listings, fonts). The
-//              RUR_* variables only a process environment can give (the wall clock's start, RUR_EPOCH)
+//              R_INTERFACE_* variables only a process environment can give (the wall clock's start, R_INTERFACE_EPOCH)
 //              decide which runner an entry goes to, one per set of them: the entries of every corpus
 //              have the same set, so one runner runs them all. An entry that fails runs again in a
 //              process of its own, so its message is the one that process prints; one past --timeout is
@@ -47,7 +47,7 @@
 //              frozen inputs, data/, fixtures/, this script; out/golden/verified.json)
 //   --write    records the selected entries (out/golden/<corpus>/<name>.json.gz and their digests in
 //              tools/engine/golden.json) instead of checking them
-//   --freeze   (normally with --write) copies the project (RUR_PROJECT: its rur.json, the roots of its
+//   --freeze   (normally with --write) copies the project (R_INTERFACE_PROJECT: its rur.json, the roots of its
 //              places, cli/places.mjs, and external/*/src) and the compare replays into out/golden
 //              first. Stories and compares (and the fixtures / live runs, which mount the default
 //              place's roots beside them)
@@ -56,7 +56,7 @@
 //   --freeze-fonts [<Studio version dir>]   copies the font files the engine reads into out/golden/fonts:
 //              the Studio install's content/fonts and BuilderIcons package (default: the newest
 //              install) and the cloud fonts and family files of the asset cache (<repo>/.cache/assets).
-//              Every corpus then reads them (RUR_FONT_ROOT) instead of the install and the cache, so a
+//              Every corpus then reads them (R_INTERFACE_FONT_ROOT) instead of the install and the cache, so a
 //              Studio update (BuilderIcons gains glyphs about monthly, renumbering the rest) or a
 //              cleared cache never shows up as an engine regression. The text corpus test
 //              (native/tests/text_corpus.rs) reads the same set. A freeze is right when every corpus
@@ -73,7 +73,7 @@
 // differing reply). Normalization: timings removed, the repository / frozen project paths as <repo>
 // / <project>, the Studio install as <studio-content>/ (its content folder) and <studio>/ (the rest of
 // its version folder), the frozen fonts as the files they froze, printed table / function addresses as
-// 0x?, a scene's editable-image files by their order (their names carry the process id). Every run starts its wall clock at the same moment (RUR_EPOCH), so dates and countdowns stories
+// 0x?, a scene's editable-image files by their order (their names carry the process id). Every run starts its wall clock at the same moment (R_INTERFACE_EPOCH), so dates and countdowns stories
 // print are part of the output.
 
 import fs from "node:fs";
@@ -101,8 +101,8 @@ let PROJECT = path.join(INPUTS, "project");
 let SNAPSHOTS = path.join(INPUTS, "snapshots", SNAPSHOT_NAME);
 let FONTS = path.join(INPUTS, "fonts");
 let MANIFEST = DEFAULT_MANIFEST;
-// The project --freeze copies: RUR_PROJECT (there is no default)
-const SOURCE_PROJECT = process.env.RUR_PROJECT ? path.resolve(process.env.RUR_PROJECT) : null;
+// The project --freeze copies: R_INTERFACE_PROJECT (there is no default)
+const SOURCE_PROJECT = process.env.R_INTERFACE_PROJECT ? path.resolve(process.env.R_INTERFACE_PROJECT) : null;
 // The place fixtures and live runs mount beside them: the frozen project's first
 const DEFAULT_PLACE = undefined;
 
@@ -154,7 +154,7 @@ function gitState(dir) {
 }
 
 function freeze(studio) {
-	if (!SOURCE_PROJECT) throw new Error("--freeze copies RUR_PROJECT: set it to the project to freeze");
+	if (!SOURCE_PROJECT) throw new Error("--freeze copies R_INTERFACE_PROJECT: set it to the project to freeze");
 	const started = Date.now();
 	fs.rmSync(PROJECT, { recursive: true, force: true });
 	const counts = { files: 0, skipped: 0 };
@@ -415,7 +415,7 @@ function listStories(place) {
 
 // Fixtures mount beside the frozen project's default place, as `rur render` mounts them; the fast subset
 // (corpus "fast") mounts them alone, so it needs no frozen project
-// The text fixtures: the ones also recorded in the quarter-pixel text mode (RUR_TEXT_SUBPIXEL=on, docs/text.md
+// The text fixtures: the ones also recorded in the quarter-pixel text mode (R_INTERFACE_TEXT_SUBPIXEL=on, docs/text.md
 // "Text modes"), as `edit/<name>@quarter`, so the mode that is not the default keeps its goldens too
 const TEXT_FIXTURE = /^(text-|layout-(richscaled|text|truncate)|stroke-text-)/;
 
@@ -435,7 +435,7 @@ function fixtureEntries(fast) {
 			entries.push({ ...base, name: `${mode}/${stem}` });
 			const actions = file.replace(/\.luau$/, ".actions.json");
 			if (fs.existsSync(actions)) entries.push({ ...base, name: `${mode}/${stem}+actions`, options: { ...base.options, actions } });
-			if (mode === "edit" && TEXT_FIXTURE.test(stem)) entries.push({ ...base, name: `${mode}/${stem}@quarter`, env: { RUR_TEXT_SUBPIXEL: "on" } });
+			if (mode === "edit" && TEXT_FIXTURE.test(stem)) entries.push({ ...base, name: `${mode}/${stem}@quarter`, env: { R_INTERFACE_TEXT_SUBPIXEL: "on" } });
 		}
 	}
 	return entries;
@@ -464,11 +464,11 @@ function compareEntries() {
 			corpus: "compares", name: item.name, kind: file.endsWith(".story.luau") ? "story" : "fixture", file, roots: projectRoots(item.place),
 			snapshots: item.snapshots ? SNAPSHOTS : null, options,
 			env: {
-				RUR_CLOCK: item.clock ? path.join(dir, item.clock) : null,
-				RUR_ORDER: item.order ? path.join(dir, item.order) : null,
-				RUR_PLAYER: item.player?.name ?? null,
-				RUR_PLAYER_ID: item.player?.id !== undefined && item.player?.id !== null ? String(item.player.id) : null,
-				RUR_PLAYER_DISPLAY: item.player?.display ?? null,
+				R_INTERFACE_CLOCK: item.clock ? path.join(dir, item.clock) : null,
+				R_INTERFACE_ORDER: item.order ? path.join(dir, item.order) : null,
+				R_INTERFACE_PLAYER: item.player?.name ?? null,
+				R_INTERFACE_PLAYER_ID: item.player?.id !== undefined && item.player?.id !== null ? String(item.player.id) : null,
+				R_INTERFACE_PLAYER_DISPLAY: item.player?.display ?? null,
 			},
 		};
 	});
@@ -520,7 +520,7 @@ function liveEntries(fast) {
 // Running the engine
 
 let TIMEOUT = 180;
-// The wall clock every run starts at (RUR_EPOCH, Unix seconds: 2026-09-26 22:40 UTC)
+// The wall clock every run starts at (R_INTERFACE_EPOCH, Unix seconds: 2026-09-26 22:40 UTC)
 const EPOCH = "1790460000";
 let ENGINE = null;
 
@@ -553,14 +553,14 @@ const BATCH_ANSWER = "@@RUR-BATCH ";
 const BATCH_SCENE = "@@RUR-SCENE ";
 let BATCH = true;
 
-// RUR_* variables that belong to the caller's environment (engine binary and state/cache directory),
+// R_INTERFACE_* variables that belong to the caller's environment (engine binary and state/cache directory),
 // preserved across entry runs so downloaded cloud fonts land in the same state dir the engine reads
-const KEEP_R_INTERFACE_ENV = new Set(["RUR_NATIVE_ENGINE", "RUR_STATE_DIR", "RUR_CACHE_DIR"]);
+const KEEP_R_INTERFACE_ENV = new Set(["R_INTERFACE_BIN", "R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR"]);
 const BASE_ENV = {};
 const BASE_R_INTERFACE_ENV = {};
 for (const [key, value] of Object.entries(process.env)) {
-	if (!key.startsWith("RUR_") || KEEP_R_INTERFACE_ENV.has(key)) BASE_ENV[key] = value;
-	if (KEEP_R_INTERFACE_ENV.has(key) && key !== "RUR_NATIVE_ENGINE") BASE_R_INTERFACE_ENV[key] = value;
+	if (!key.startsWith("R_INTERFACE_") || KEEP_R_INTERFACE_ENV.has(key)) BASE_ENV[key] = value;
+	if (KEEP_R_INTERFACE_ENV.has(key) && key !== "R_INTERFACE_BIN") BASE_R_INTERFACE_ENV[key] = value;
 }
 
 function killChildTree(child) {
@@ -775,12 +775,12 @@ class BatchWorker {
 const SESSION_TAG = "@@RUR#";
 // A runner past an entry's time limit stops the entry itself; one that has not answered this long after it is killed
 const KILL_AFTER_LIMIT_MS = 30_000;
-// This process's environment without its RUR_* variables: a threaded runner starts with these and the variables
+// This process's environment without its R_INTERFACE_* variables: a threaded runner starts with these and the variables
 // its entries need a process to have (poolFor)
-const PLAIN_ENV = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("RUR_")));
+const PLAIN_ENV = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("R_INTERFACE_")));
 
 // A threaded batch runner (`r-interface engine-batch --frozen --threads N`, engine/batch.rs): one process that runs
-// the jobs it is sent side by side, every line of its output naming its job. `variables`: the RUR_* variables it
+// the jobs it is sent side by side, every line of its output naming its job. `variables`: the R_INTERFACE_* variables it
 // starts with, which its jobs must name too.
 class BatchPool {
 	// (spawnCommand, timeoutMs, graceMs: a test's stand-in runner and its limits)
@@ -968,8 +968,8 @@ function describeRunner() {
 	}
 }
 
-// The threaded runner an entry's jobs go to: the one started with the RUR_* variables of the entry that only a
-// process environment can give (the engine reads RUR_EPOCH so; every entry has the same, so one runner runs every
+// The threaded runner an entry's jobs go to: the one started with the R_INTERFACE_* variables of the entry that only a
+// process environment can give (the engine reads R_INTERFACE_EPOCH so; every entry has the same, so one runner runs every
 // corpus); the variables the runner holds for each job (`jobScoped`, and `given`: a compare replay's clock and
 // player) are the job's own
 const POOLS = new Map();
@@ -999,22 +999,22 @@ function pooledWorker(threads) {
 	};
 }
 
-// The RUR_* part of an entry's environment (a batch job's)
+// The R_INTERFACE_* part of an entry's environment (a batch job's)
 function batchEnv(entry) {
-	const env = { ...BASE_R_INTERFACE_ENV, RUR_EPOCH: EPOCH };
-	if (FROZEN_FONTS) env.RUR_FONT_ROOT = FONTS;
+	const env = { ...BASE_R_INTERFACE_ENV, R_INTERFACE_EPOCH: EPOCH };
+	if (FROZEN_FONTS) env.R_INTERFACE_FONT_ROOT = FONTS;
 	for (const [key, value] of Object.entries(entry.env)) {
-		if (value !== null && value !== undefined && key.startsWith("RUR_") && key !== "RUR_NATIVE_ENGINE") env[key] = value;
+		if (value !== null && value !== undefined && key.startsWith("R_INTERFACE_") && key !== "R_INTERFACE_BIN") env[key] = value;
 	}
 	return env;
 }
 
-// Environment of a run: only the entry's own RUR_* settings plus the caller's engine and state dir
-// (a caller's RUR_CLOCK or RUR_TEXT_SUBPIXEL must not leak in)
+// Environment of a run: only the entry's own R_INTERFACE_* settings plus the caller's engine and state dir
+// (a caller's R_INTERFACE_CLOCK or R_INTERFACE_TEXT_SUBPIXEL must not leak in)
 function entryEnv(entry) {
-	const env = { ...BASE_ENV, RUR_EPOCH: EPOCH };
+	const env = { ...BASE_ENV, R_INTERFACE_EPOCH: EPOCH };
 	// The frozen fonts (--freeze-fonts), not the Studio install's and the cache's
-	if (FROZEN_FONTS) env.RUR_FONT_ROOT = FONTS;
+	if (FROZEN_FONTS) env.R_INTERFACE_FONT_ROOT = FONTS;
 	for (const [key, value] of Object.entries(entry.env)) if (value !== null && value !== undefined) env[key] = value;
 	return env;
 }
@@ -1093,10 +1093,10 @@ function buildNormalization() {
 }
 
 function configurePaths({ inputs, out, recorded, manifest } = {}) {
-	const rawInputs = inputs && inputs !== true ? inputs : process.env.RUR_GOLDEN_INPUTS;
-	const rawOut = out && out !== true ? out : process.env.RUR_GOLDEN_OUT;
-	const rawRecorded = recorded && recorded !== true ? recorded : process.env.RUR_GOLDEN_RECORDED;
-	const rawManifest = manifest && manifest !== true ? manifest : process.env.RUR_GOLDEN_MANIFEST;
+	const rawInputs = inputs && inputs !== true ? inputs : process.env.R_INTERFACE_GOLDEN_INPUTS;
+	const rawOut = out && out !== true ? out : process.env.R_INTERFACE_GOLDEN_OUT;
+	const rawRecorded = recorded && recorded !== true ? recorded : process.env.R_INTERFACE_GOLDEN_RECORDED;
+	const rawManifest = manifest && manifest !== true ? manifest : process.env.R_INTERFACE_GOLDEN_MANIFEST;
 	INPUTS = rawInputs ? path.resolve(rawInputs) : GOLDEN;
 	OUT = rawOut ? path.resolve(rawOut) : GOLDEN;
 	RECORDED = rawRecorded ? path.resolve(rawRecorded) : OUT;
@@ -1771,7 +1771,7 @@ function runContext() {
 
 function entryDigest(entry, context, expected) {
 	const relative = file => path.relative(ROOT, file).split(path.sep).join("/");
-	const named = [entry.file, entry.options.actions, entry.options.controls, entry.env.RUR_CLOCK, entry.env.RUR_ORDER].filter(value => typeof value === "string" && value);
+	const named = [entry.file, entry.options.actions, entry.options.controls, entry.env.R_INTERFACE_CLOCK, entry.env.R_INTERFACE_ORDER].filter(value => typeof value === "string" && value);
 	const live = entry.live ? { frames: entry.frames, dt: entry.dt, cadence: entry.cadence, events: entry.events, noInput: Boolean(entry.noInput), presentation: Boolean(entry.presentation) } : null;
 	return sha256(JSON.stringify({
 		context, expected, key: keyOf(entry), kind: entry.kind, file: relative(entry.file), roots: entry.roots.map(relative),
@@ -1852,8 +1852,8 @@ async function main() {
 	const write = Boolean(args.write);
 	if (!write) fs.rmSync(path.join(OUT, "failed"), { recursive: true, force: true });
 	const limit = args.verbose ? 40 : 4;
-	// Engine runs are separate processes: about half the cores by default (RUR_JOBS / --jobs override)
-	const jobs = Math.max(1, Number(args.jobs) || Number(process.env.RUR_JOBS) || Math.max(6, Math.min(16, Math.floor(os.availableParallelism() / 2))));
+	// Engine runs are separate processes: about half the cores by default (R_INTERFACE_JOBS / --jobs override)
+	const jobs = Math.max(1, Number(args.jobs) || Number(process.env.R_INTERFACE_JOBS) || Math.max(6, Math.min(16, Math.floor(os.availableParallelism() / 2))));
 	const started = Date.now();
 	let same = 0, differ = 0, missing = 0, unchanged = 0, missingInputs = 0, timedOut = 0, next = 0, printed = 0;
 	const results = new Array(entries.length);

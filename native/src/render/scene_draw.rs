@@ -827,16 +827,16 @@ thread_local! {
     /// The image cache's source for layers computed from geometry alone (one shared empty allocation)
     static NO_SOURCE: std::sync::Arc<[u8]> = std::sync::Arc::from(Vec::<u8>::new());
 }
-/// Layer-cache hits whose bytes differed from a fresh raster (RUR_VERIFY_LAYER_CACHE=1)
+/// Layer-cache hits whose bytes differed from a fresh raster (R_INTERFACE_VERIFY_LAYER_CACHE=1)
 pub static LAYER_CACHE_MISMATCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Layer-cache hits checked against a fresh raster (RUR_VERIFY_LAYER_CACHE=1)
+/// Layer-cache hits checked against a fresh raster (R_INTERFACE_VERIFY_LAYER_CACHE=1)
 pub static LAYER_CACHE_VERIFIED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// RUR_VERIFY_LAYER_CACHE=1: every cache hit is rasterized again where it is drawn now and compared with
+/// R_INTERFACE_VERIFY_LAYER_CACHE=1: every cache hit is rasterized again where it is drawn now and compared with
 /// the cached bytes (a layer keyed relative to its origin must equal the one rasterized elsewhere);
 /// mismatches are counted and reported on stderr. A diagnostic: it costs a raster per hit.
 fn verify_layer_hit(key: &str, cached: &[u8], raster: Box<dyn FnOnce() -> Vec<u8> + Send>) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var("RUR_VERIFY_LAYER_CACHE").as_deref() == Ok("1")) {
+    if !*ENABLED.get_or_init(|| std::env::var("R_INTERFACE_VERIFY_LAYER_CACHE").as_deref() == Ok("1")) {
         return;
     }
     use std::sync::atomic::Ordering;
@@ -853,15 +853,15 @@ fn verify_layer_hit(key: &str, cached: &[u8], raster: Box<dyn FnOnce() -> Vec<u8
         }
     }
 }
-/// RUR_POOL_TARGETS=0 gives every intermediate target its own texture (the comparison arm)
+/// R_INTERFACE_POOL_TARGETS=0 gives every intermediate target its own texture (the comparison arm)
 fn pool_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_POOL_TARGETS").as_deref() != Ok("0"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_POOL_TARGETS").as_deref() != Ok("0"))
 }
-/// RUR_TILE_LAYERS=0 uploads every layer whole (the comparison arm of the upload measurements)
+/// R_INTERFACE_TILE_LAYERS=0 uploads every layer whole (the comparison arm of the upload measurements)
 fn tiles_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_TILE_LAYERS").as_deref() != Ok("0"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_TILE_LAYERS").as_deref() != Ok("0"))
 }
 pub(crate) struct PendingRaster {
     id: TextureId,
@@ -1345,9 +1345,9 @@ impl DrawPreparer {
             }
             None => super::images::PlannedLayer::Pending(super::images::PendingLayer {
                 x: {
-                    // RUR_DEBUG_LAYER_MISSES=1: every layer-cache miss on stderr (frame, size, key)
+                    // R_INTERFACE_DEBUG_LAYER_MISSES=1: every layer-cache miss on stderr (frame, size, key)
                     static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                    if *LOG.get_or_init(|| std::env::var("RUR_DEBUG_LAYER_MISSES").as_deref() == Ok("1")) {
+                    if *LOG.get_or_init(|| std::env::var("R_INTERFACE_DEBUG_LAYER_MISSES").as_deref() == Ok("1")) {
                         eprintln!("layer miss: frame {} {}x{} {}", self.frame, width, height, key.chars().take(400).collect::<String>());
                     }
                     x
@@ -1532,7 +1532,7 @@ impl DrawPreparer {
                 }
             }
         }
-        if std::env::var("RUR_DEBUG_TILES").as_deref() == Ok("1") {
+        if std::env::var("R_INTERFACE_DEBUG_TILES").as_deref() == Ok("1") {
             for upload in &self.packet.textures {
                 if upload.format == TextureFormat::Rgba8 && upload.levels.len() == 1 && self.texture_keys.contains_key(&upload.id) {
                     let level = &upload.levels[0];
@@ -4211,7 +4211,7 @@ impl DrawPreparer {
                         let cached = cached.clone();
                         Box::new(move || {
                             let bytes = tint_stroke(&cached, rgb, a8);
-                            // RUR_VERIFY_LAYER_CACHE=1: the coverage kept is the coverage computed here
+                            // R_INTERFACE_VERIFY_LAYER_CACHE=1: the coverage kept is the coverage computed here
                             verify_layer_hit(&format!("stroke coverage {coverage_key}"), &bytes, Box::new(move || tint_stroke(&coverage(), rgb, a8)));
                             bytes
                         })

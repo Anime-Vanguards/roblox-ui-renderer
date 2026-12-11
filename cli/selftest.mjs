@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export async function selftest() {
 	// One engine build for every check (a stale build is rebuilt here, not inside a timed check)
-	process.env.RUR_NATIVE_ENGINE = await ensureEngine();
+	process.env.R_INTERFACE_BIN = await ensureEngine();
 	const checks = [
 		// The engine against its golden output (fixtures, probes and live sessions; tools/engine/golden.mjs)
 		[process.execPath, ["tools/engine/golden.mjs", "--fast"]],
@@ -42,7 +42,7 @@ export async function selftest() {
 	];
 	// The checks are independent (each writes its own out/ directory): they run concurrently and each
 	// one's output is printed whole, in the list's order
-	const jobs = Math.max(1, Number(process.env.RUR_JOBS) || Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 4))));
+	const jobs = Math.max(1, Number(process.env.R_INTERFACE_JOBS) || Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 4))));
 	const run = ([command, args]) => new Promise(resolve => {
 		// The checks bring their own synthetic credentials: they never get the cookie, the broker token or the API key
 		const child = spawn(command, args, { cwd: ROOT, windowsHide: true, env: withoutCookie() });

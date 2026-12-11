@@ -1,7 +1,7 @@
 //! Regression test of the text engine (native/src/engine/text) against frozen output: replays
 //! `out/golden/text-corpus.json` (85 399 cases: layouts, object layouts, rich text parses, line pens and
 //! size helpers) and requires every output to be identical (numbers bit-exact). Override the corpus with
-//! RUR_TEXT_CORPUS. Skips (with a message) when the corpus is not present, since it needs the local
+//! R_INTERFACE_TEXT_CORPUS. Skips (with a message) when the corpus is not present, since it needs the local
 //! Studio fonts, and when the corpus found is not the one this commit was recorded against
 //! (`tests/text-corpus.sha256`): `out/` is local state, so a build tree or an old worktree keeps its own
 //! copy, and replaying a stale one fails tens of thousands of cases for no fault of the engine.
@@ -9,14 +9,14 @@
 //! The cases and their first outputs were recorded from the Luau reference implementation runtime/text,
 //! which the text engine ported bit-exactly, before that runtime was retired on 2026-09-27 (see
 //! notes/rust-engine.md "Text API"). Since then the corpus holds the engine's own output: a change of
-//! text measurement that Studio verifies re-records the cases it moves (RUR_TEXT_CORPUS_UPDATE and its
+//! text measurement that Studio verifies re-records the cases it moves (R_INTERFACE_TEXT_CORPUS_UPDATE and its
 //! narrower forms, below), and the corpus before it is kept beside it. So the test says that nothing
 //! moved unintended; whether the output is Studio's is tests/text_studio.rs's matter. The parses, line
 //! pens and size helpers are still the reference's.
 //!
 //! The expected output depends on the font files, so the corpus is replayed with the frozen font set
 //! beside it (`out/golden/fonts`, written by `node tools/engine/golden.mjs --freeze-fonts`; override
-//! with RUR_TEXT_CORPUS_FONTS): Studio updates renumber BuilderIcons' glyphs about monthly and a
+//! with R_INTERFACE_TEXT_CORPUS_FONTS): Studio updates renumber BuilderIcons' glyphs about monthly and a
 //! cleared asset cache drops cloud faces (substituted ones then measure differently). Without that set
 //! it uses the installed Studio's and the asset cache's fonts and names the recorded ones missing.
 //!
@@ -486,20 +486,20 @@ fn corpus_digest(bytes: &[u8]) -> String {
 }
 
 /// The frozen corpus of a text mode: `text-corpus.json` holds the output with quarter-pixel pens
-/// (RUR_TEXT_CORPUS overrides it), `text-corpus.whole.json` the same cases with whole-pixel advances
-/// (RUR_TEXT_CORPUS_WHOLE).
+/// (R_INTERFACE_TEXT_CORPUS overrides it), `text-corpus.whole.json` the same cases with whole-pixel advances
+/// (R_INTERFACE_TEXT_CORPUS_WHOLE).
 fn corpus_path(subpixel: bool) -> PathBuf {
-    let (variable, file) = if subpixel { ("RUR_TEXT_CORPUS", "text-corpus.json") } else { ("RUR_TEXT_CORPUS_WHOLE", "text-corpus.whole.json") };
+    let (variable, file) = if subpixel { ("R_INTERFACE_TEXT_CORPUS", "text-corpus.json") } else { ("R_INTERFACE_TEXT_CORPUS_WHOLE", "text-corpus.whole.json") };
     if let Ok(path) = std::env::var(variable) {
         return PathBuf::from(path);
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../out/golden").join(file)
 }
 
-/// The frozen font set: RUR_TEXT_CORPUS_FONTS (empty: none), else `fonts/` beside the corpus when it
+/// The frozen font set: R_INTERFACE_TEXT_CORPUS_FONTS (empty: none), else `fonts/` beside the corpus when it
 /// has a manifest (tools/engine/golden.mjs --freeze-fonts).
 fn frozen_fonts(corpus: &std::path::Path) -> Option<String> {
-    let dir = match std::env::var("RUR_TEXT_CORPUS_FONTS") {
+    let dir = match std::env::var("R_INTERFACE_TEXT_CORPUS_FONTS") {
         Ok(dir) if dir.is_empty() => return None,
         Ok(dir) => PathBuf::from(dir),
         Err(_) => corpus.parent()?.join("fonts"),
@@ -552,10 +552,10 @@ fn replay_corpus(subpixel: bool, recorded: &str) {
         return;
     };
     let digest = corpus_digest(&bytes);
-    if digest != recorded && std::env::var_os("RUR_TEXT_CORPUS_ANY").is_none() {
+    if digest != recorded && std::env::var_os("R_INTERFACE_TEXT_CORPUS_ANY").is_none() {
         eprintln!(
             "skipping: the text corpus at {} is not the one this commit was recorded against (sha256 {digest}, recorded {recorded}): a stale copy of out/golden. \
-             Copy the corpus of a checkout at this commit there or name it with RUR_TEXT_CORPUS (and its fonts with RUR_TEXT_CORPUS_FONTS); RUR_TEXT_CORPUS_ANY=1 replays this one anyway",
+             Copy the corpus of a checkout at this commit there or name it with R_INTERFACE_TEXT_CORPUS (and its fonts with R_INTERFACE_TEXT_CORPUS_FONTS); R_INTERFACE_TEXT_CORPUS_ANY=1 replays this one anyway",
             path.display()
         );
         return;
@@ -599,25 +599,25 @@ fn replay_corpus(subpixel: bool, recorded: &str) {
         println!("  recorded font file missing: {file}");
     }
 
-    // RUR_TEXT_CORPUS_UPDATE_Q=<file>: writes the corpus to <file> with the expected output of every
+    // R_INTERFACE_TEXT_CORPUS_UPDATE_Q=<file>: writes the corpus to <file> with the expected output of every
     // "text" case that differs only in its quad scale `q` replaced by the current one (Studio-verified
     // quad-scale rule changes, notes/text.md), for review before it replaces the frozen corpus.
-    let update_q = std::env::var("RUR_TEXT_CORPUS_UPDATE_Q").ok();
-    // RUR_TEXT_CORPUS_UPDATE_RICHSCALED=<file>: the same for every differing "text" case of rich TextScaled
+    let update_q = std::env::var("R_INTERFACE_TEXT_CORPUS_UPDATE_Q").ok();
+    // R_INTERFACE_TEXT_CORPUS_UPDATE_RICHSCALED=<file>: the same for every differing "text" case of rich TextScaled
     // text (Studio-verified changes of its size search; any other difference still fails the test).
-    let update_rich_scaled = std::env::var("RUR_TEXT_CORPUS_UPDATE_RICHSCALED").ok();
-    // RUR_TEXT_CORPUS_UPDATE=<file>: the same for every differing "layout" and "text" case, whatever
+    let update_rich_scaled = std::env::var("R_INTERFACE_TEXT_CORPUS_UPDATE_RICHSCALED").ok();
+    // R_INTERFACE_TEXT_CORPUS_UPDATE=<file>: the same for every differing "layout" and "text" case, whatever
     // differs (a Studio-verified change of the measurement itself: advances, sizes, truncation). Say in
     // notes/text.md which rules moved how many cases, and keep the corpus it replaces. A case that names
     // a face the corpus does not hold (a missing font file) still fails.
-    let update_measured = std::env::var("RUR_TEXT_CORPUS_UPDATE").ok();
-    // With RUR_TEXT_CORPUS_UPDATE and RUR_TEXT_CORPUS_UPDATE_PEN=1: the differing "pen" cases of right-aligned
+    let update_measured = std::env::var("R_INTERFACE_TEXT_CORPUS_UPDATE").ok();
+    // With R_INTERFACE_TEXT_CORPUS_UPDATE and R_INTERFACE_TEXT_CORPUS_UPDATE_PEN=1: the differing "pen" cases of right-aligned
     // rich lines too (a Studio-verified change of where such a line starts; other pens still fail).
-    let update_pen = update_measured.is_some() && std::env::var_os("RUR_TEXT_CORPUS_UPDATE_PEN").is_some();
-    // With RUR_TEXT_CORPUS_UPDATE and RUR_TEXT_CORPUS_UPDATE_ALL=1: every differing case of every kind (how a
+    let update_pen = update_measured.is_some() && std::env::var_os("R_INTERFACE_TEXT_CORPUS_UPDATE_PEN").is_some();
+    // With R_INTERFACE_TEXT_CORPUS_UPDATE and R_INTERFACE_TEXT_CORPUS_UPDATE_ALL=1: every differing case of every kind (how a
     // text mode's corpus is first made from the other mode's: the same cases with this mode's output).
     // The update variables apply to whichever corpus test runs: name one test when using them.
-    let update_all = update_measured.is_some() && std::env::var_os("RUR_TEXT_CORPUS_UPDATE_ALL").is_some();
+    let update_all = update_measured.is_some() && std::env::var_os("R_INTERFACE_TEXT_CORPUS_UPDATE_ALL").is_some();
     let right_rich_pen = |case: &Map<String, Value>| -> bool {
         case.get("p").and_then(Value::as_object).is_some_and(|params| boolean(params, "rich") && string(params, "a") == "Right")
     };

@@ -102,7 +102,7 @@ fn tile_hash(tile: &[u8; TILE_BYTES]) -> u64 {
     hasher.finish()
 }
 
-/// Diagnostics (RUR_DEBUG_TILES=1): of the layer's tiles, how many there are, how many are one colour, and how
+/// Diagnostics (R_INTERFACE_DEBUG_TILES=1): of the layer's tiles, how many there are, how many are one colour, and how
 /// many distinct ones are not
 pub fn census(width: u32, height: u32, rgba: &[u8]) -> [u32; 3] {
     let (w, h) = (width as usize, height as usize);

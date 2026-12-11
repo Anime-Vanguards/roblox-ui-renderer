@@ -1,7 +1,7 @@
 //! Generic native launcher for a packaged `rur play` desktop app.
 //!
 //! Reads `launch.json` and `options.txt` beside this executable, records a monotonic
-//! launch timestamp in `RUR_LAUNCH_QPC` (Windows QPC ticks), spawns `bin/r-interface.exe`
+//! launch timestamp in `R_INTERFACE_LAUNCH_QPC` (Windows QPC ticks), spawns `bin/r-interface.exe`
 //! directly without PowerShell/CLR overhead, streams stdout/stderr to the configured log
 //! file, and shows a native Win32 error dialog only on non-zero exit.
 //!
@@ -107,7 +107,7 @@ fn launch_qpc() -> i64 {
 
 #[cfg(windows)]
 fn show_error_dialog(title: &str, body: &str) {
-    if std::env::var("RUR_LAUNCH_NO_DIALOG").as_deref() == Ok("1") {
+    if std::env::var("R_INTERFACE_LAUNCH_NO_DIALOG").as_deref() == Ok("1") {
         return;
     }
     const MB_OK: u32 = 0x0000_0000;
@@ -990,7 +990,7 @@ fn prepare(app_dir: &Path, version_dir: Option<&Path>, extra_cli: &[String], qpc
     let inherit_stdio = extra_cli.iter().any(|a| a == "--headless" || a == "--session");
 
     let mut cmd = Command::new(&engine_path);
-    cmd.args(&args).current_dir(app_dir).env("RUR_LAUNCH_QPC", qpc.to_string());
+    cmd.args(&args).current_dir(app_dir).env("R_INTERFACE_LAUNCH_QPC", qpc.to_string());
 
     if inherit_stdio {
         cmd.stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());

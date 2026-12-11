@@ -347,7 +347,7 @@ impl Retained {
     /// What changed since the last build under `ids` that the export draws, at most `limit` instances ([`changed_under`]
     /// marks): a change inside a hidden GuiObject ([`hidden`]) is left out, the export never visits its descendants, and
     /// a change of the object itself counts. A session leaves its screen GUI clean when there is none (session.rs
-    /// `screen_changed`); its `RUR_SESSION_BUILT_WHY=1` line names them.
+    /// `screen_changed`); its `R_INTERFACE_SESSION_BUILT_WHY=1` line names them.
     ///
     /// [`changed_under`]: Retained::changed_under
     pub fn shown_changes(&self, engine: &Engine, ids: &[InstanceId], limit: usize) -> Vec<InstanceId> {

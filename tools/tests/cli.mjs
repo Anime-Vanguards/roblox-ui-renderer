@@ -253,7 +253,7 @@ end
 
 	// A Wally package's own default.project.json (not a DataModel) gives way to the one DataModel project beside it that
 	// mounts the story (native/src/rojo.rs project_for_source); with two, it stays and the line names them
-	if (!process.env.RUR_PROJECT) {
+	if (!process.env.R_INTERFACE_PROJECT) {
 		const { detectRojoProject, isDataModel } = await import("../../cli/rojo.mjs");
 		const tree = (name, value) => write(`package/${name}`, JSON.stringify(value));
 		const dev = { $className: "DataModel", ReplicatedStorage: { Packages: { $path: "Packages", Kit: { $path: "src" } } } };
@@ -297,7 +297,7 @@ end
 	// `rur render --json`: stdout is exactly one JSON document
 	const render = (...extra) => {
 		const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--rojo", path.join(dir, "plugin.project.json"), "--viewport", "600x450@physical", "--no-png", "--offline", "--json", ...extra],
-			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 		assert.equal(result.status, 0, result.stderr);
 		const summary = JSON.parse(result.stdout);
 		assert.equal(result.stdout.trim().split("\n").length, 1);
@@ -331,7 +331,7 @@ end
 		// `rur diff` (r-interface diff): the committed story before, the edited one after, the label's change named and its
 		// pixels counted; a folder git ignores that the project maps (an installed package) comes from the working tree
 		const cli =(...extra) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...extra],
-			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 		const diffed = cli("diff", "--git-ref", "HEAD", "--rojo", path.join(dir, "plugin.project.json"), "--story", path.join(dir, "stories/App.story.luau"),
 			"--viewport", "600x450@physical", "--offline", "--json", "--out", path.join(dir, "out/diff"));
 		assert.equal(diffed.status, 0, diffed.stderr);
@@ -441,7 +441,7 @@ diagnostics: {
 end
 `);
 	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "diag.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", path.join(dir, "out")],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
 	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "out", "summary.json"), "utf8")).culled, summary.culled);
@@ -498,7 +498,7 @@ end
 }
 
 // A button whose font has no face to draw with (no Studio fonts: here a frozen font set with nothing in it, as
-// RUR_FONT_ROOT names one) draws no text, and the render says so instead of reporting nothing missing: the family
+// R_INTERFACE_FONT_ROOT names one) draws no text, and the render says so instead of reporting nothing missing: the family
 // in summary.missingFonts (the scene's diagnostics.unavailableFonts), a "missing fonts" line on stderr and the
 // button's note in `inspect`. The status stays ok, as with missing glyphs.
 noFonts: {
@@ -516,7 +516,7 @@ end
 `);
 	const out = path.join(dir, "out");
 	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "button.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1", RUR_FONT_ROOT: path.join(dir, "fonts") } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1", R_INTERFACE_FONT_ROOT: path.join(dir, "fonts") } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
 	assert.equal(summary.status, "ok");
@@ -553,7 +553,7 @@ end
 `);
 	const out = path.join(dir, "out");
 	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", "400x200", "--offline", "--json", "--out", out],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
 	assert.equal(summary.status, "ok");
@@ -586,7 +586,7 @@ end
 `);
 	const out = path.join(dir, "out");
 	const render = viewport => spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", viewport, "--scale", "1", "--offline", "--json", "--out", out],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 	const drawn = render("400x200");
 	assert.equal(drawn.status, 0, drawn.stderr);
 	const summary = JSON.parse(drawn.stdout);
@@ -659,7 +659,7 @@ end
 `);
 	const out = path.join(dir, "out");
 	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "crop.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
-		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const scene = JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
 	const { width, height, scale = 1 } = scene.viewport;
@@ -696,7 +696,7 @@ end
 
 // --actions: a bad list is a usage error before anything runs (exit 64, no output directory);
 // click / drag by node path (located when the action runs), and a path that matches nothing fails
-// the render by name. --isolated / RUR_ISOLATED: the render service client neither starts nor contacts one.
+// the render by name. --isolated / R_INTERFACE_ISOLATED: the render service client neither starts nor contacts one.
 {
 	const { readActions, UsageError } = await import("../../cli/actions.mjs");
 	const os = await import("node:os");
@@ -742,7 +742,7 @@ end
 end
 `);
 	const render = (out, actions, extra = []) => spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "toggle.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json",
-		"--out", path.join(dir, out), "--actions", actions, ...extra], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
+		"--out", path.join(dir, out), "--actions", actions, ...extra], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
 
 	const refused = render("bad", '[{"t":0.1,"type":"move","x":250,"y":250');
 	assert.equal(refused.status, 64, refused.stderr);
@@ -772,16 +772,16 @@ end
 	assert.match(summary.failure, /--actions\[1\] \(click at t=0\.3\): no GUI node matches "Panel\.Missing"/);
 	assert.equal(text("missing"), "On", "the rest of the timeline ran");
 
-	// The service client with --isolated / RUR_NO_SERVICE: nothing started or contacted; render() runs in a
+	// The service client with --isolated / R_INTERFACE_NO_SERVICE: nothing started or contacted; render() runs in a
 	// process of its own (here: fails on the missing fixture), stories() and status() answer null
-	for (const env of [{ RUR_ISOLATED: "1" }, { RUR_NO_SERVICE: "1" }]) {
+	for (const env of [{ R_INTERFACE_ISOLATED: "1" }, { R_INTERFACE_NO_SERVICE: "1" }]) {
 		const client = spawnSync(process.execPath, ["--input-type=module", "-e", `
 import http from 'node:http';
 const { render, stories, status } = await import('./cli/client.mjs');
 http.request = () => { throw new Error('contacted a service'); };
 const results = [await render({ fixture: 'x.luau' }), await stories('.'), await status()];
 if (!results[0].error || /contacted a service/.test(results[0].error) || results[1] !== null || results[2] !== null) throw new Error(JSON.stringify(results));
-`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_ISOLATED: "", RUR_NO_SERVICE: "", ...env } });
+`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_ISOLATED: "", R_INTERFACE_NO_SERVICE: "", ...env } });
 		assert.equal(client.status, 0, client.stderr);
 	}
 	fs.rmSync(dir, { recursive: true, force: true });
@@ -808,7 +808,7 @@ http.request = () => { contacted = true; throw new Error('contacted a service');
 const { render } = await import('./cli/r-interface.mjs');
 const summary = await render(${JSON.stringify(args)}, { service: true });
 console.log(JSON.stringify({ summary, contacted }));
-`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_ISOLATED: "", RUR_NO_SERVICE: "" } });
+`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_ISOLATED: "", R_INTERFACE_NO_SERVICE: "" } });
 	assert.equal(result.status, 0, result.stderr);
 	const { summary, contacted } = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
 	// (the service client falls back to a render of its own when a request fails: what counts is that none was made)
@@ -823,12 +823,12 @@ console.log(JSON.stringify({ summary, contacted }));
 	assert.ok(profile.emulator.caches.some(cache => cache.name === "layout records" && cache.hits + cache.misses > 0), JSON.stringify(profile.emulator));
 	assert.match(result.stderr, /heap at end: .* reachable in /);
 	// the profile viewer reads it: the Caches view as text lists the layout's caches; every view as a PNG
-	const viewer = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "caches", "--out", "-"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
+	const viewer = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "caches", "--out", "-"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") } });
 	assert.equal(viewer.status, 0, viewer.stderr);
 	assert.match(viewer.stdout, /ree's caches/);
 	assert.match(viewer.stdout, /layout records/);
 	const shots = path.join(dir, "views");
-	const all = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "all", "--out", shots, "--size", "100x30"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
+	const all = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "all", "--out", shots, "--size", "100x30"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") } });
 	assert.equal(all.status, 0, all.stderr);
 	for (const view of ["overview", "flame", "calls", "source", "heap", "caches", "issues"]) {
 		assert.ok(fs.existsSync(path.join(shots, `${view}.png`)), `${view}.png`);
@@ -845,7 +845,7 @@ console.log(JSON.stringify({ summary, contacted }));
 	const dir = fs.mkdtempSync(path.join(root, "out", "cli-linked-"));
 	const link = path.join(dir, "linked");
 	fs.symlinkSync(path.resolve(root), link, "junction");
-	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state") };
+	const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") };
 	try {
 		const usage = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(usage.status, 0, usage.stderr);
@@ -864,21 +864,21 @@ console.log(JSON.stringify({ summary, contacted }));
 	console.log("CLI through a linked folder: PASS (rur and inspect run when started by a symlinked path, and take --state-dir)");
 }
 
-// RUR_NATIVE_ENGINE naming a missing file (or a directory) is an error naming the path and what to do,
+// R_INTERFACE_BIN naming a missing file (or a directory) is an error naming the path and what to do,
 // never a fallback into a cold build.
 {
 	const os = await import("node:os");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-missing-engine-"));
 	const missingPath = path.join(dir, "no-such-r-interface.exe");
 	const stateDir = path.join(dir, "state");
-	const env = { ...process.env, RUR_NATIVE_ENGINE: missingPath, RUR_STATE_DIR: stateDir, RUR_NO_SERVICE: "1" };
+	const env = { ...process.env, R_INTERFACE_BIN: missingPath, R_INTERFACE_STATE_DIR: stateDir, R_INTERFACE_NO_SERVICE: "1" };
 	try {
 		// Direct findEngine() / ensureEngine() check
 		const checkMod = spawnSync(process.execPath, ["--input-type=module", "-e", `
 import assert from "node:assert/strict";
 import { findEngine, ensureEngine } from "./cli/engine.mjs";
-assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(missingPath)}) && /unset RUR_NATIVE_ENGINE/i.test(err.message));
-await assert.rejects(() => ensureEngine(), err => err.message.includes(${JSON.stringify(missingPath)}) && /unset RUR_NATIVE_ENGINE/i.test(err.message));
+assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(missingPath)}) && /unset R_INTERFACE_BIN/i.test(err.message));
+await assert.rejects(() => ensureEngine(), err => err.message.includes(${JSON.stringify(missingPath)}) && /unset R_INTERFACE_BIN/i.test(err.message));
 `], { cwd: root, encoding: "utf8", windowsHide: true, env });
 		assert.equal(checkMod.status, 0, checkMod.stderr);
 
@@ -887,17 +887,17 @@ await assert.rejects(() => ensureEngine(), err => err.message.includes(${JSON.st
 import assert from "node:assert/strict";
 import { findEngine } from "./cli/engine.mjs";
 assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(dir)}) && /not a file/i.test(err.message));
-`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NATIVE_ENGINE: dir } });
+`], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, R_INTERFACE_BIN: dir } });
 		assert.equal(checkDir.status, 0, checkDir.stderr);
 
-		// End-to-end CLI invocation refuses and never starts a build into RUR_STATE_DIR
+		// End-to-end CLI invocation refuses and never starts a build into R_INTERFACE_STATE_DIR
 		const cliRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "cost", "--help"], { cwd: root, encoding: "utf8", windowsHide: true, env });
-		assert.notEqual(cliRes.status, 0, "rur with missing RUR_NATIVE_ENGINE must exit non-zero");
+		assert.notEqual(cliRes.status, 0, "rur with missing R_INTERFACE_BIN must exit non-zero");
 		assert.ok(cliRes.stderr.includes(missingPath), `expected missing path in stderr, got: ${cliRes.stderr}`);
-		assert.match(cliRes.stderr, /unset RUR_NATIVE_ENGINE/i);
-		assert.equal(fs.existsSync(path.join(stateDir, "native-app")), false, "missing RUR_NATIVE_ENGINE must never trigger a native-app build");
+		assert.match(cliRes.stderr, /unset R_INTERFACE_BIN/i);
+		assert.equal(fs.existsSync(path.join(stateDir, "native-app")), false, "missing R_INTERFACE_BIN must never trigger a native-app build");
 
-		// `rur doctor` still runs and reports the missing RUR_NATIVE_ENGINE
+		// `rur doctor` still runs and reports the missing R_INTERFACE_BIN
 		const docRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "doctor"], { cwd: root, encoding: "utf8", windowsHide: true, env });
 		assert.equal(docRes.status, 0, docRes.stderr);
 		const doc = JSON.parse(docRes.stdout);
@@ -905,7 +905,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-	console.log("CLI missing RUR_NATIVE_ENGINE: PASS (errors with path and remedy, never starts a cold build)");
+	console.log("CLI missing R_INTERFACE_BIN: PASS (errors with path and remedy, never starts a cold build)");
 }
 
 // `rur cost`, `rur cost compare`, and `rur sequence --cost`: deterministic Roblox UI cost pass, Studio CanvasGroup RT
@@ -913,7 +913,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 {
 	const os = await import("node:os");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cost-cli-"));
-	const env = { ...process.env, RUR_NO_SERVICE: "1" };
+	const env = { ...process.env, R_INTERFACE_NO_SERVICE: "1" };
 	const runRInterface = (...argv) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...argv], { cwd: root, encoding: "utf8", windowsHide: true, env });
 	try {
 		const help = runRInterface("cost", "--help");
@@ -1279,26 +1279,26 @@ end
 	console.log("CLI cost: PASS (rur cost, compare, sequence churn, and sequence --cost)");
 }
 
-// Golden suite: RUR_STATE_DIR is preserved into engine/batch runs so cloud fonts fetched into an
+// Golden suite: R_INTERFACE_STATE_DIR is preserved into engine/batch runs so cloud fonts fetched into an
 // isolated state dir are read by the engine and normalized to match golden.json, and skipped runs
 // are stated explicitly in the summary.
 {
 	const os = await import("node:os");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-state-"));
 	const stateDir = path.join(dir, "state");
-	const env = { ...process.env, RUR_STATE_DIR: stateDir, RUR_NO_SERVICE: "1" };
+	const env = { ...process.env, R_INTERFACE_STATE_DIR: stateDir, R_INTERFACE_NO_SERVICE: "1" };
 	try {
 		const first = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@quarter", "--rerun"], {
 			cwd: root, encoding: "utf8", windowsHide: true, env,
 		});
-		assert.equal(first.status, 0, `golden in isolated RUR_STATE_DIR failed:\n${first.stdout}\n${first.stderr}`);
+		assert.equal(first.status, 0, `golden in isolated R_INTERFACE_STATE_DIR failed:\n${first.stdout}\n${first.stderr}`);
 		assert.match(first.stdout, /1\/1 identical to the golden output/, first.stdout);
 		assert.doesNotMatch(first.stdout, /could not get cloud font inputs/, first.stdout);
-		// (the frozen inputs golden reads: RUR_GOLDEN_INPUTS's, as golden.mjs --inputs, else the checkout's)
-		const inputs = process.env.RUR_GOLDEN_INPUTS ? path.resolve(process.env.RUR_GOLDEN_INPUTS) : path.join(root, "out", "golden");
+		// (the frozen inputs golden reads: R_INTERFACE_GOLDEN_INPUTS's, as golden.mjs --inputs, else the checkout's)
+		const inputs = process.env.R_INTERFACE_GOLDEN_INPUTS ? path.resolve(process.env.R_INTERFACE_GOLDEN_INPUTS) : path.join(root, "out", "golden");
 		const hasFrozenFonts = fs.existsSync(path.join(inputs, "fonts"));
 		if (!hasFrozenFonts) {
-			assert.ok(fs.existsSync(path.join(stateDir, "assets")), "cloud fonts must be cached inside RUR_STATE_DIR/assets");
+			assert.ok(fs.existsSync(path.join(stateDir, "assets")), "cloud fonts must be cached inside R_INTERFACE_STATE_DIR/assets");
 		}
 
 		const second = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@quarter"], {
@@ -1309,7 +1309,7 @@ end
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-	console.log("Golden isolated state: PASS (RUR_STATE_DIR cloud fonts pass and skips are reported)");
+	console.log("Golden isolated state: PASS (R_INTERFACE_STATE_DIR cloud fonts pass and skips are reported)");
 }
 
 // `rur sequence --cursor`: draws the platform pointer at scripted positions (scaled by device scale)
@@ -1319,7 +1319,7 @@ end
 	const os = await import("node:os");
 	const { PNG } = await import("pngjs");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-seq-cursor-"));
-	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" };
+	const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" };
 	const runSeq = (outDir, extra = []) => spawnSync(process.execPath, [
 		"cli/r-interface.mjs", "sequence", "--fixture", path.join(dir, "cursor-story.luau"),
 		"--viewport", "400x240", "--scale", "1.5", "--no-snapshots", "--no-video", "--offline", "--json",

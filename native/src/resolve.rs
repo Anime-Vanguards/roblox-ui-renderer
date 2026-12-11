@@ -302,7 +302,7 @@ impl Resolver {
     }
 
     /// cli/assets.mjs resolveRbxasset: content/, ExtraContent/, PlatformContent/pc/ of the newest
-    /// Studio install (RUR_ROBLOX_CONTENT's parent first)
+    /// Studio install (R_INTERFACE_ROBLOX_CONTENT's parent first)
     fn rbxasset(&mut self, relative: &str) -> Option<PathBuf> {
         let roots = self.content_roots.get_or_insert_with(content_roots);
         for root in roots.iter() {
@@ -726,7 +726,7 @@ pub(crate) fn model_texture(text: &str) -> Option<AssetRef> {
     best.and_then(|(_, id)| AssetRef::latest(&id))
 }
 
-/// The Studio install rur finds when `RUR_ROBLOX_CONTENT` names none (the best of [`content_roots`] after it; the
+/// The Studio install rur finds when `R_INTERFACE_ROBLOX_CONTENT` names none (the best of [`content_roots`] after it; the
 /// doctor's `studio` check)
 pub fn studio_install() -> Option<PathBuf> {
     content_roots_from(None).into_iter().next()
@@ -734,7 +734,7 @@ pub fn studio_install() -> Option<PathBuf> {
 
 /// cli/assets.mjs studioContentRoots
 fn content_roots() -> Vec<PathBuf> {
-    content_roots_from(crate::engine::env::var_os("RUR_ROBLOX_CONTENT").map(PathBuf::from))
+    content_roots_from(crate::engine::env::var_os("R_INTERFACE_ROBLOX_CONTENT").map(PathBuf::from))
 }
 
 /// [`content_roots_with`] this machine's installs, `content` first
@@ -751,7 +751,7 @@ fn content_roots_from(content: Option<PathBuf>) -> Vec<PathBuf> {
 }
 
 /// The folders that hold Studio's `content` folder, best first:
-/// 1. the one `RUR_ROBLOX_CONTENT` names,
+/// 1. the one `R_INTERFACE_ROBLOX_CONTENT` names,
 /// 2. the Windows installs under `local`, newest first,
 /// 3. release builds only: the one the Studio locator finds.
 ///

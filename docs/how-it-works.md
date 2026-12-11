@@ -57,7 +57,7 @@ mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", 
   engine (serde, serde_json, image, tokio, clap, wgpu, ...) can be at any version Cargo calls compatible with the one
   `native/Cargo.toml` names. Our releases and `native/Cargo.lock` carry the
   versions they were tested with, and a weekly CI job builds and tests the newest compatible ones.
-- **FreeType:** the build compiles FreeType 2.14.2 from source. Point `RUR_FREETYPE_SRC` at its source folder
+- **FreeType:** the build compiles FreeType 2.14.2 from source. Point `R_INTERFACE_FREETYPE_SRC` at its source folder
   (`node tools/native-app/build.mjs --prepare` in a rur checkout downloads it to `.cache/native-app/source`).
 
 

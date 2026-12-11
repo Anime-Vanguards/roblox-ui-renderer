@@ -44,7 +44,7 @@ export function captureStretch(dir) {
 }
 
 function fitStretch(dir, script) {
-	const result = spawnSync(process.env.RUR_PYTHON || "python", [script, dir], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
+	const result = spawnSync(process.env.R_INTERFACE_PYTHON || "python", [script, dir], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
 	if (result.status !== 0) {
 		return null;
 	}

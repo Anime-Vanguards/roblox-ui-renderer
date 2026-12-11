@@ -10,7 +10,7 @@ import { studioImageIds } from "./studio-images.mjs";
 // `resolve`: how the ids are downloaded (resolveAll's signature; tests give their own)
 export async function warmAssets({ refresh = false, env = process.env, resolve = resolveAll } = {}) {
 	if (!studioImagesEnabled(env)) {
-		throw new Error("rur assets warm reads the place from Studio: set RUR_STUDIO_MCP_URL or RUR_STUDIO_MCP_PORT to a Studio MCP bridge (docs/assets.md), and leave RUR_STUDIO_IMAGES unset");
+		throw new Error("rur assets warm reads the place from Studio: set R_INTERFACE_STUDIO_MCP_URL or R_INTERFACE_STUDIO_MCP_PORT to a Studio MCP bridge (docs/assets.md), and leave R_INTERFACE_STUDIO_IMAGES unset");
 	}
 	const started = Date.now();
 	const { ids, studios } = await studioImageIds(env);

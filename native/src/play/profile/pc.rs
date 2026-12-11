@@ -3,7 +3,7 @@
 //! GPU's clocks, load, temperature, power and why its clocks are held down (NVIDIA's `nvml.dll` where the driver has
 //! it), and the GPU memory this process uses with the budget the system gives it (`vram`, Vulkan's
 //! VK_EXT_memory_budget: past it the world's assets are left out); once a second the busiest other processes; and, when `--play-profile-pc-status` names one, a JSON file another
-//! program keeps current about the PC, whenever it changed (at most every 2 s). A thread of its own; `RUR_PROFILE_PC=0`
+//! program keeps current about the PC, whenever it changed (at most every 2 s). A thread of its own; `R_INTERFACE_PROFILE_PC=0`
 //! turns it off.
 
 use std::{
@@ -276,7 +276,7 @@ mod windows {
 
     impl Nvml {
         fn load() -> Option<Nvml> {
-            if std::env::var("RUR_PROFILE_GPU").as_deref() == Ok("0") {
+            if std::env::var("R_INTERFACE_PROFILE_GPU").as_deref() == Ok("0") {
                 return None;
             }
             let name: Vec<u16> = "nvml.dll\0".encode_utf16().collect();

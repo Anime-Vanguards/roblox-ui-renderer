@@ -16,7 +16,7 @@ Pass `--roots "<dir>;<dir>"` to specify roots directly instead of using a projec
 
 ## Projects and `rur.json` places
 
-`rur` picks the project from `--project <dir>`, else `RUR_PROJECT`, else `examples/project` (in a source checkout) or the current directory (in a release binary).
+`rur` picks the project from `--project <dir>`, else `R_INTERFACE_PROJECT`, else `examples/project` (in a source checkout) or the current directory (in a release binary).
 
 Declare named sets of roots (**places**) in `<project>/rur.json`:
 
@@ -74,7 +74,7 @@ See [examples/rojo-wally](../examples/rojo-wally) for a working Rojo + Wally set
 
 ### Automatic Rojo detection
 
-When you run a `--story` or `--module` command with no project flags (`--rojo`, `--project`, `--roots`, `--mount`, `--place`, `RUR_PROJECT`), `rur` walks up from the story folder (then checks the current directory) looking for `default.project.json`, or a lone `*.project.json`. If a folder contains multiple `*.project.json` files without `default.project.json`, `rur` mounts none and lists them so you can choose with `--rojo`.
+When you run a `--story` or `--module` command with no project flags (`--rojo`, `--project`, `--roots`, `--mount`, `--place`, `R_INTERFACE_PROJECT`), `rur` walks up from the story folder (then checks the current directory) looking for `default.project.json`, or a lone `*.project.json`. If a folder contains multiple `*.project.json` files without `default.project.json`, `rur` mounts none and lists them so you can choose with `--rojo`.
 
 In a Wally package, `default.project.json` is usually the package's own tree, not a DataModel. The package's code finds its dependencies as siblings (`script:FindFirstAncestor("MyPackage").Parent` is the `Packages` folder that holds Wally's link modules), and only the DataModel dev project beside it, the one you serve into Studio to run the stories, has them. So when the `default.project.json` that `rur` finds is not a DataModel tree, `rur` checks the other `*.project.json` files beside it:
 
@@ -111,8 +111,8 @@ If a story clones GUI templates stored only in a Studio place file (e.g., `Serve
 
 | Variable | Description |
 |---|---|
-| `RUR_PROJECT` | Default project directory |
-| `RUR_STATE_DIR` | Cache, native build, snapshot, and log directory (default `.cache` in checkouts) |
-| `RUR_OUT_DIR` | Default render output root (default `out`) |
-| `RUR_ROBLOX_CONTENT` | Path to a Studio `content` directory for fonts and `rbxasset://` textures (default: installed Studio) |
-| `RUR_BUNDLE_MANIFEST` | Project-relative manifest module whose contents key the model-bundle catalog cache |
+| `R_INTERFACE_PROJECT` | Default project directory |
+| `R_INTERFACE_STATE_DIR` | Cache, native build, snapshot, and log directory (default `.cache` in checkouts) |
+| `R_INTERFACE_OUT_DIR` | Default render output root (default `out`) |
+| `R_INTERFACE_ROBLOX_CONTENT` | Path to a Studio `content` directory for fonts and `rbxasset://` textures (default: installed Studio) |
+| `R_INTERFACE_BUNDLE_MANIFEST` | Project-relative manifest module whose contents key the model-bundle catalog cache |

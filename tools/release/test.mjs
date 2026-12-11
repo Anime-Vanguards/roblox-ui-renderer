@@ -336,7 +336,7 @@ test("installer ZIP is flat, binary first, only one executable, with license and
 		assert.ok(sourceNotes.includes(`Commit: ${"a".repeat(40)} (version v${version(ROOT)})\n`));
 		assert.ok(sourceNotes.includes(`GitHub source archive: ${site}/archive/${"a".repeat(40)}.tar.gz\n`));
 		assert.doesNotMatch(sourceNotes, /refs\/tags|tree\/v\d/);
-		assert.ok(entries.at(-1).bytes.includes(Buffer.from("RUR_RELEASE_BUILD=1")));
+		assert.ok(entries.at(-1).bytes.includes(Buffer.from("R_INTERFACE_RELEASE_BUILD=1")));
 		// An independent reader checks the central directory and the payloads we wrote
 		listWithSystemReader(zipFile);
 	}
@@ -635,9 +635,9 @@ test("an unreadable standard license fails instead of trying another license", t
 }));
 
 // Needs the real `cargo metadata` output (see tools/release/README.md); no build
-test("real target metadata self-check, when supplied", { skip: !process.env.RUR_RELEASE_METADATA }, () => {
-	const metadata = JSON.parse(fs.readFileSync(process.env.RUR_RELEASE_METADATA, "utf8"));
-	const output = licenses(metadata, { freetype: process.env.RUR_FREETYPE_SRC });
+test("real target metadata self-check, when supplied", { skip: !process.env.R_INTERFACE_RELEASE_METADATA }, () => {
+	const metadata = JSON.parse(fs.readFileSync(process.env.R_INTERFACE_RELEASE_METADATA, "utf8"));
+	const output = licenses(metadata, { freetype: process.env.R_INTERFACE_FREETYPE_SRC });
 	assert.ok(output.includes(`r-interface ${version(ROOT)}`));
 	assert.match(output, /FreeType 2\.14\.2/);
 	assert.match(output, /luau\/LICENSE/);

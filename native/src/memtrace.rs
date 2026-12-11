@@ -9,7 +9,7 @@
 //! memtrace`): the global allocator then puts a 16-byte header before every block, holding its size
 //! and the tag of the scope that allocated it ([`scope`]), and keeps a live total per tag. Freed
 //! blocks leave the tag they were allocated under, whoever frees them, so a total that keeps
-//! growing names the phase whose data is being kept. `RUR_MEMTRACE=1` adds the totals to every
+//! growing names the phase whose data is being kept. `R_INTERFACE_MEMTRACE=1` adds the totals to every
 //! session reply (`timings.memory`) and headless benchmark row (`memory`). Without the feature the
 //! scopes compile to nothing and the allocator is plain mimalloc.
 
@@ -203,10 +203,10 @@ pub fn live() -> Vec<(&'static str, i64)> {
     Vec::new()
 }
 
-/// Whether replies and benchmark rows carry the per-tag totals (`RUR_MEMTRACE=1`, feature `memtrace`).
+/// Whether replies and benchmark rows carry the per-tag totals (`R_INTERFACE_MEMTRACE=1`, feature `memtrace`).
 pub fn reporting() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(feature = "memtrace") && *ON.get_or_init(|| std::env::var("RUR_MEMTRACE").as_deref() == Ok("1"))
+    cfg!(feature = "memtrace") && *ON.get_or_init(|| std::env::var("R_INTERFACE_MEMTRACE").as_deref() == Ok("1"))
 }
 
 /// The per-tag totals as a JSON object (bytes).

@@ -122,8 +122,8 @@ fn run_window(
             .with_position(rect.min)
             .with_inner_size(rect.size());
     }
-    // RUR_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs)
-    if std::env::var("RUR_NO_ACTIVATE").as_deref() == Ok("1") {
+    // R_INTERFACE_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs)
+    if std::env::var("R_INTERFACE_NO_ACTIVATE").as_deref() == Ok("1") {
         viewport = viewport.with_active(false);
     }
     // Test captures (capture.rs): the window opens in the background, off the screen and out of the taskbar, and never
@@ -278,13 +278,13 @@ pub struct NativeApp {
     previous_update_ms: Option<f64>,
     /// Where the next story opens after the GPU device was lost (run() starts the app again)
     restart: Arc<std::sync::Mutex<Option<Restart>>>,
-    /// Frames drawn since start (RUR_TEST_DEVICE_LOSS=<n> destroys the device after n frames)
+    /// Frames drawn since start (R_INTERFACE_TEST_DEVICE_LOSS=<n> destroys the device after n frames)
     frames: u64,
     /// `--actions` in the desktop app: timed input played into the preview once the story is shown
     replay: Option<DesktopReplay>,
-    /// Test captures of the window's own frames (RUR_TEST_SCREENSHOT, RUR_TEST_UI, RUR_TEST_RECORD: capture.rs)
+    /// Test captures of the window's own frames (R_INTERFACE_TEST_SCREENSHOT, R_INTERFACE_TEST_UI, R_INTERFACE_TEST_RECORD: capture.rs)
     capture: Option<Capture>,
-    /// RUR_TEST_FRAMES: the app's own time per frame (capture.rs)
+    /// R_INTERFACE_TEST_FRAMES: the app's own time per frame (capture.rs)
     frame_log: Option<capture::FrameLog>,
     /// Replies taken while a test script's fixed clock waits for the story's frame (the lockstep), applied first
     held: std::collections::VecDeque<RuntimeEvent>,
@@ -293,7 +293,7 @@ pub struct NativeApp {
 /// Timed input events (a `--actions` file of {t, type, ...} live session events in canvas logical
 /// coordinates: the story target sits `--margin` px in from the canvas corner) fed to the
 /// desktop preview as if they came from the pointer, from the first drawn frame of the story; the
-/// profiler trace is exported to `--out` one second after the last event (RUR_REPLAY_EXIT=1 then closes
+/// profiler trace is exported to `--out` one second after the last event (R_INTERFACE_REPLAY_EXIT=1 then closes
 /// the window). Measures the real display path (egui, present, vsync) under a scripted scroll.
 struct DesktopReplay {
     events: Vec<(f64, Value)>,
@@ -996,7 +996,7 @@ impl NativeApp {
         played
     }
 
-    /// A test script's own step for the app (capture.rs RUR_TEST_UI)
+    /// A test script's own step for the app (capture.rs R_INTERFACE_TEST_UI)
     fn script_step(&mut self, step: &Value) {
         if step.get("device").is_some() {
             self.device_step(&step["device"]);
@@ -1011,12 +1011,12 @@ impl NativeApp {
                     let open = step["open"].as_bool().unwrap_or(!self.layout.is_open(pane));
                     self.set_pane(pane, open);
                 }
-                None => eprintln!("r-interface: RUR_TEST_UI: no pane {name:?}"),
+                None => eprintln!("r-interface: R_INTERFACE_TEST_UI: no pane {name:?}"),
             }
         } else if let Some(on) = step["icons"].as_bool() {
             self.icon_sheet = on;
         } else {
-            eprintln!("r-interface: RUR_TEST_UI: unknown step {step}");
+            eprintln!("r-interface: R_INTERFACE_TEST_UI: unknown step {step}");
         }
     }
 
@@ -1158,7 +1158,7 @@ impl NativeApp {
                 }
                 Err(error) => self.error = Some(error.to_string()),
             }
-            if std::env::var("RUR_REPLAY_EXIT").as_deref() == Ok("1") {
+            if std::env::var("R_INTERFACE_REPLAY_EXIT").as_deref() == Ok("1") {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -1244,16 +1244,16 @@ impl NativeApp {
             log.frame(frame_interval * 1000.0, self.previous_update_ms, callback_cpu_ms, self.texture.is_some());
         }
         self.frames += 1;
-        // RUR_TEST_DEVICE_LOSS=<n>: destroy the device after n frames, once per process (tests recovery; read once, not
+        // R_INTERFACE_TEST_DEVICE_LOSS=<n>: destroy the device after n frames, once per process (tests recovery; read once, not
         // every frame)
         static TESTED_LOSS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         static LOSS_AFTER: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
         if LOSS_AFTER
-            .get_or_init(|| std::env::var("RUR_TEST_DEVICE_LOSS").ok().and_then(|value| value.parse::<u64>().ok()))
+            .get_or_init(|| std::env::var("R_INTERFACE_TEST_DEVICE_LOSS").ok().and_then(|value| value.parse::<u64>().ok()))
             .is_some_and(|after| after == self.frames)
             && !TESTED_LOSS.swap(true, std::sync::atomic::Ordering::SeqCst)
         {
-            eprintln!("r-interface: RUR_TEST_DEVICE_LOSS: destroying the GPU device");
+            eprintln!("r-interface: R_INTERFACE_TEST_DEVICE_LOSS: destroying the GPU device");
             self.render_state.device.destroy();
             // The lost callback runs from a poll
             let _ = self.render_state.device.poll(wgpu::PollType::Poll);

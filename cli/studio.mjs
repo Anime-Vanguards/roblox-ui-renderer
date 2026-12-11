@@ -3,8 +3,8 @@
 //
 // The MCP side is a local TCP port speaking newline-delimited JSON-RPC (MCP) with the tools
 // `list_roblox_studios` and `execute_luau` (docs/studio.md).
-// RUR_STUDIO_MCP_PORT names the port. Runs use the Studio --studio names (an id or part of its
-// window title), else RUR_STUDIO, else the only Studio open.
+// R_INTERFACE_STUDIO_MCP_PORT names the port. Runs use the Studio --studio names (an id or part of its
+// window title), else R_INTERFACE_STUDIO, else the only Studio open.
 //
 // Everything mounted in Studio lives under CoreGui (never saved with the place) and is removed
 // after each comparison.
@@ -19,12 +19,12 @@ import { withoutCookie } from "./assets.mjs";
 import { PNG } from "pngjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PORT = Number(process.env.RUR_STUDIO_MCP_PORT || 0);
+const PORT = Number(process.env.R_INTERFACE_STUDIO_MCP_PORT || 0);
 // The Studio a run uses when it names none: an id or a substring of its window name ("": the only one open)
-export const DEFAULT_STUDIO = process.env.RUR_STUDIO || "";
+export const DEFAULT_STUDIO = process.env.R_INTERFACE_STUDIO || "";
 
 async function session(fn) {
-	if (!PORT) throw new Error("Studio comparisons need a Studio MCP bridge: set RUR_STUDIO_MCP_PORT to its local port (docs/studio.md)");
+	if (!PORT) throw new Error("Studio comparisons need a Studio MCP bridge: set R_INTERFACE_STUDIO_MCP_PORT to its local port (docs/studio.md)");
 	const socket = await new Promise((resolve, reject) => {
 		const connection = net.connect(PORT, "127.0.0.1");
 		connection.once("connect", () => resolve(connection));
@@ -85,7 +85,7 @@ export async function listStudios() {
 
 async function studioId(request, query) {
 	const studios = JSON.parse(resultText(await request("tools/call", { name: "list_roblox_studios", arguments: {} }))).studios || [];
-	if (!query && studios.length !== 1) throw new Error(`${studios.length ? "several Studio instances are open" : "no Studio is open"} (open: ${studios.map(studio => studio.name ?? "(opening)").join(", ") || "none"}): name one with --studio or RUR_STUDIO`);
+	if (!query && studios.length !== 1) throw new Error(`${studios.length ? "several Studio instances are open" : "no Studio is open"} (open: ${studios.map(studio => studio.name ?? "(opening)").join(", ") || "none"}): name one with --studio or R_INTERFACE_STUDIO`);
 	const match = studios.find(studio => studio.id === query) || studios.find(studio => typeof studio.name === "string" && studio.name.includes(query)); // a Studio still opening has no name yet
 	if (!match) throw new Error(`no Studio instance matches "${query}" (open: ${studios.map(studio => studio.name ?? "(opening)").join(", ")})`);
 	return match;
@@ -173,9 +173,9 @@ export async function ensureWholeViewport({ studio = DEFAULT_STUDIO, minimum = n
 // a Studio window brought to the front pulls the user out of what they are doing. focusStudio / restoreFocus are
 // kept for callers (--focus) and do nothing.
 export function focusStudio() {
-	if (process.env.RUR_FOCUS === "1" && !focusStudio.warned) {
+	if (process.env.R_INTERFACE_FOCUS === "1" && !focusStudio.warned) {
 		focusStudio.warned = true;
-		process.stderr.write("rur: --focus / RUR_FOCUS is ignored: captures never bring Studio to the front (they render the same unfocused)\n");
+		process.stderr.write("rur: --focus / R_INTERFACE_FOCUS is ignored: captures never bring Studio to the front (they render the same unfocused)\n");
 	}
 	return null;
 }
@@ -241,9 +241,9 @@ export function writeLaunchedStudios(studios) {
 	fs.writeFileSync(LAUNCHED_FILE, JSON.stringify(studios, null, 1));
 }
 // How a Studio named by `query` (part of its window title, i.e. its place file) is captured: "engine" when the
-// launcher started it on its own desktop, else "window" (PrintWindow). RUR_STUDIO_CAPTURE overrides.
+// launcher started it on its own desktop, else "window" (PrintWindow). R_INTERFACE_STUDIO_CAPTURE overrides.
 export function studioCaptureMethod(query) {
-	if (process.env.RUR_STUDIO_CAPTURE) return process.env.RUR_STUDIO_CAPTURE;
+	if (process.env.R_INTERFACE_STUDIO_CAPTURE) return process.env.R_INTERFACE_STUDIO_CAPTURE;
 	const hidden = launchedStudios().some(studio => studio.desktop && query && path.basename(studio.place).includes(query));
 	return hidden ? "engine" : "window";
 }
