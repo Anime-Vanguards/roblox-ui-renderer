@@ -51,7 +51,7 @@ fn build_revision() -> String {
     }
 }
 
-impl ror::render::rur::InProcess for Drawer {
+impl r_object::render::rur::InProcess for Drawer {
     fn name(&self) -> String {
         "rur play (in process)".into()
     }
@@ -109,10 +109,10 @@ impl Drawer {
 }
 
 /// Has ror draw its GUIs through rur in this process, on `gpu`'s device (once a process).
-pub fn install(repo: &Path, gpu: Arc<ror::render::gpu::Gpu>) {
+pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
     let (jobs, taken) = mpsc::channel::<Job>();
     let drawer = Arc::new(Drawer { jobs: Mutex::new(jobs), repo: repo.to_path_buf(), revision: build_revision() });
-    if !ror::render::rur::draw_in_process(drawer) {
+    if !r_object::render::rur::draw_in_process(drawer) {
         return;
     }
     // (a new engine for each atlas: its fonts read and parsed once, not for every atlas)

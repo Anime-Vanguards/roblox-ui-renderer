@@ -5,9 +5,9 @@ This page covers where `rur` loads textures, fonts, and thumbnails from, how aut
 ## Asset sources and caching
 
 - **Built-in assets (`rbxasset://`):** Loaded from your local Roblox Studio installation (override with `RUR_ROBLOX_CONTENT`). Like a Roblox client, `rur` draws a texture's `@2x` file at device scales from 1.5 and its `@3x` file from 2.5 when they exist (the scale rounded, halves up), and the plain file below 1.5.
-- **Uploaded assets (`rbxassetid://`):** Downloaded by `rur-native` (`native/src/download.rs`) from Roblox asset delivery and cached in `<state dir>/assets/<id>.<ext>` alongside a download record. The public route is tried first; for an asset that it refuses as private (401 or 403), the [Open Cloud API key](#open-cloud-api-key) comes next, then the [cookie](#roblox-cookie-roblosecurity) (its last source [Roblox Studio's account](#roblox-studios-account), when switched on) or [broker](#an-account-broker-instead-of-the-cookie). Files without a valid record are re-downloaded before use. Pass `--offline` to disable network access. Never drop placeholder files into the cache; use `file://` URIs for local images instead.
+- **Uploaded assets (`rbxassetid://`):** Downloaded by `r-interface` (`native/src/download.rs`) from Roblox asset delivery and cached in `<state dir>/assets/<id>.<ext>` alongside a download record. The public route is tried first; for an asset that it refuses as private (401 or 403), the [Open Cloud API key](#open-cloud-api-key) comes next, then the [cookie](#roblox-cookie-roblosecurity) (its last source [Roblox Studio's account](#roblox-studios-account), when switched on) or [broker](#an-account-broker-instead-of-the-cookie). Files without a valid record are re-downloaded before use. Pass `--offline` to disable network access. Never drop placeholder files into the cache; use `file://` URIs for local images instead.
 - **Thumbnails (`rbxthumb://`):** Fetched as WebP from Roblox's thumbnail service (matching Studio), decoded, and cached as PNG.
-- **CLI helpers:** `rur-native assets fetch <uri>...` (`--offline`, `--json`) resolves and caches URIs using the exact render path; `rur-native assets account` reports which credentials are active (`api key, then cookie`, `broker`, `studio (Windows Credential Manager)`, `none`...; `--json`: `{"access": "broker" | "cookie" | null, "apiKey": true | false, "source": "broker" | "cookie" | "studio (<store>)" | null, "studio": "<Roblox Studio's account: off, not found, found or unreadable>"}`), never their values.
+- **CLI helpers:** `r-interface assets fetch <uri>...` (`--offline`, `--json`) resolves and caches URIs using the exact render path; `r-interface assets account` reports which credentials are active (`api key, then cookie`, `broker`, `studio (Windows Credential Manager)`, `none`...; `--json`: `{"access": "broker" | "cookie" | null, "apiKey": true | false, "source": "broker" | "cookie" | "studio (<store>)" | null, "studio": "<Roblox Studio's account: off, not found, found or unreadable>"}`), never their values.
 
 ### Pinned versions
 
@@ -29,13 +29,13 @@ An [Open Cloud API key](https://create.roblox.com/docs/cloud/auth/api-keys) with
 1. The `ROBLOX_ASSET_DELIVERY_API_KEY` environment variable
 2. A `ROBLOX_ASSET_DELIVERY_API_KEY=...` line in the file named by `RUR_COOKIE_ENV` (written like the cookie there: quotes and `#` comments work)
 
-A source checkout's `.env` is not read for the key. A value with a space, a control character, or a character outside ASCII is not used (`rur-native doctor` says so, without the value).
+A source checkout's `.env` is not read for the key. A value with a space, a control character, or a character outside ASCII is not used (`r-interface doctor` says so, without the value).
 
 - **Where it goes:** only in the `x-api-key` header, only over HTTPS to `https://apis.roblox.com/asset-delivery-api/v1/assetId/<id>`, and only after the public route answered 401 or 403. Its answer's CDN location is downloaded without it, and a redirect is never followed with it.
 - **Order:** before the cookie or broker. If Open Cloud also refuses the asset, the cookie or broker is asked next, and the error lists each answer.
 - **One request per asset:** Open Cloud has no batch route. With a key, the batch lookup goes without the cookie, so every private asset is asked with the key first.
 - **Rate limit** (1000 requests a minute per key owner): a `429` waits for its `Retry-After` (else `x-ratelimit-reset`, else 1, 2, 4, 8 s) and retries, up to 5 requests per asset. An answer whose `x-ratelimit-remaining` is 0 holds every request with the key until `x-ratelimit-reset`. No single wait is longer than a minute.
-- **Kept private:** never printed, logged, cached, or written to file names, records, recordings or `rur-native debug-report` (which also replaces it with `<api key>`, should it ever reach a message). `rur-native` takes the variable out of its own environment at startup, so no child process inherits it: not the ViewportFrame worker, git, ffmpeg, Node, or a process the engine starts. Its own render processes (batch jobs, `debug-report` and `sweep` renders) get it back. The Node CLI strips it from every child that doesn't download (`withoutCookie`).
+- **Kept private:** never printed, logged, cached, or written to file names, records, recordings or `r-interface debug-report` (which also replaces it with `<api key>`, should it ever reach a message). `r-interface` takes the variable out of its own environment at startup, so no child process inherits it: not the ViewportFrame worker, git, ffmpeg, Node, or a process the engine starts. Its own render processes (batch jobs, `debug-report` and `sweep` renders) get it back. The Node CLI strips it from every child that doesn't download (`withoutCookie`).
 
 ### Roblox cookie (`.ROBLOSECURITY`)
 
@@ -57,9 +57,9 @@ With `ROR_STUDIO_COOKIE=1`, `rur` uses the account signed in to Roblox Studio on
 - **macOS:** Studio's cookie file, `~/Library/HTTPStorages/com.Roblox.RobloxStudio.binarycookies`.
 - **Other platforms:** not available.
 
-From there it is handled like the cookie: sent only to `https://assetdelivery.roblox.com`, never printed, logged, or cached. `rur-native assets account` names it (`studio (Windows Credential Manager)`), and its `--json` answer, `rur doctor` (`assetStudioCookie`) and `rur-native doctor` (`studioAccount`) give the source's status: `off (set ROR_STUDIO_COOKIE=1)`, `not found`, `found (<store>)` or `unreadable: <reason>`, never the value.
+From there it is handled like the cookie: sent only to `https://assetdelivery.roblox.com`, never printed, logged, or cached. `r-interface assets account` names it (`studio (Windows Credential Manager)`), and its `--json` answer, `rur doctor` (`assetStudioCookie`) and `r-interface doctor` (`studioAccount`) give the source's status: `off (set ROR_STUDIO_COOKIE=1)`, `not found`, `found (<store>)` or `unreadable: <reason>`, never the value.
 
-The switch goes where the cookie's variables go: the render service, the ViewportFrame worker and `rur`'s own render processes keep it and read the account themselves, while the Node CLI and `rur-native` strip it from every child that doesn't download (`withoutCookie`). The cookie never leaves the process that read it.
+The switch goes where the cookie's variables go: the render service, the ViewportFrame worker and `rur`'s own render processes keep it and read the account themselves, while the Node CLI and `r-interface` strip it from every child that doesn't download (`withoutCookie`). The cookie never leaves the process that read it.
 
 The cookie is your own account, with all its access: turn this on only on a machine you alone use, and prefer an [Open Cloud API key](#open-cloud-api-key) where one is enough.
 
@@ -86,7 +86,7 @@ Lookup priority:
 
 When a Studio MCP bridge is configured and asset delivery refuses a private `rbxassetid://` image, `rur` can read the pixels straight out of an open Roblox Studio, without a Roblox cookie.
 
-- `rur-native` invokes `node cli/studio-images.mjs store` from a source checkout (release binaries need `RUR_ASSET_REPO` set to a checkout with `npm install` run).
+- `r-interface` invokes `node cli/studio-images.mjs store` from a source checkout (release binaries need `RUR_ASSET_REPO` set to a checkout with `npm install` run).
 - Studio opens images in batches of 12 via `AssetService:CreateEditableImageAsync`, returns zstd-compressed pixels (~2 MB per batch), and `rur` caches them losslessly as `<state dir>/assets/<id>.png` (`"source": "studio"`). Later renders read from cache without touching Studio; `--offline` never queries Studio.
 - **Security:** `RUR_STUDIO_MCP_URL` must target loopback (`127.0.0.0/8`, `::1`, or `localhost`), redirects are rejected, and the Luau snippet is strictly read-only.
 - Studio can only load assets owned by the open place's creator. If Studio also lacks permission, diagnostics show both asset delivery's error and Studio's reason.

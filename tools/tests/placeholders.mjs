@@ -26,7 +26,7 @@ end
 function render(name, { placeholders, service }) {
 	const out = path.join(dir, name);
 	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: service ? "" : "1", RUR_ISOLATED: "" };
-	const args = ["cli/rur.mjs", "render", "--fixture", fixture, "--roots", path.join(root, "tools/tests/oracle-root"), "--viewport", "200x120", "--background", "40,44,60", "--no-snapshots", "--offline", "--out", out, "--json", ...(placeholders ? ["--placeholders"] : [])];
+	const args = ["cli/r-interface.mjs", "render", "--fixture", fixture, "--roots", path.join(root, "tools/tests/oracle-root"), "--viewport", "200x120", "--background", "40,44,60", "--no-snapshots", "--offline", "--out", out, "--json", ...(placeholders ? ["--placeholders"] : [])];
 	const result = spawnSync(process.execPath, args, { cwd: root, env, encoding: "utf8", windowsHide: true });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout.trim().split("\n").pop());

@@ -1,7 +1,7 @@
 -- Trailing whitespace of a paragraph: TextBounds.X of a paragraph that ends in spaces before a newline, TextScaled with
 -- trailing spaces, and rich text whose paragraph's spaces overflow the box before a newline. "one two three four" is
 -- exactly 200 px in SourceSans 32 at 1x (a space 5).
---   node cli/rur.mjs compare --fixture fixtures/text-probe-trailspace.luau --viewport 1760x560 --dpi 1 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-trailspace.luau --viewport 1760x560 --dpi 1 --time 0.2 --background 0,0,0
 return function(Target)
 	local TextService = game:GetService("TextService")
 	local function Width(Text)

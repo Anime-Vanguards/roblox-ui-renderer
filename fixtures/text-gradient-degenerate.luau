@@ -1,7 +1,7 @@
 -- Text in a zero-height / zero-width box with a UIGradient whose span is that zero axis (a mana bar's MANA
 -- labels: height 0, gradient rotation 90). Row 1: height 0, rotation 90 / 0; row 2: width 0, rotation 0 / 90;
 -- row 3: normal boxes for reference.
---   node cli/rur.mjs compare --fixture fixtures/text-gradient-degenerate.luau --viewport 800x480 --time 0.2 --background 30,30,40
+--   node cli/r-interface.mjs compare --fixture fixtures/text-gradient-degenerate.luau --viewport 800x480 --time 0.2 --background 30,30,40
 return function(Target)
 	local function Label(Name, X, Y, W, H, Rotation)
 		local Label = Instance.new("TextLabel")

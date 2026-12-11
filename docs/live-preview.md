@@ -4,10 +4,10 @@
 1. **Live sessions (stdio):** Mount a story once and step it frame by frame with input events and control updates.
 2. **Background render service (local HTTP):** Keeps VMs, GPU pipelines, fonts, and assets warm in memory for fast repeated renders (`rur render` uses this automatically).
 
-## Live sessions (`rur-native engine ... --session 1`)
+## Live sessions (`r-interface engine ... --session 1`)
 
 ```sh
-rur-native engine --repo <checkout> --story <file> --roots "<dir>;<dir>" --viewport 1200x900 --scale 1.5 --time 0 --session 1
+r-interface engine --repo <checkout> --story <file> --roots "<dir>;<dir>" --viewport 1200x900 --scale 1.5 --time 0 --session 1
 ```
 
 Mounts the story and keeps the Luau VM alive. Send one JSON command per line on `stdin`; read replies on `stdout` from lines prefixed with `@@RUR ` (ignore other stdout lines). The initial reply is `ready`; it contains the story's control schema and mount diagnostics.
@@ -43,14 +43,14 @@ See `tools/engine/golden.mjs` (`live` entries) for a complete reference client. 
 
 ## How a render runs
 
-By default, `rur render` talks to `rur-native serve` (`native/src/serve.rs`), auto-started in the background by `cli/client.mjs`. Keeping the service warm eliminates startup cost across repeated renders:
+By default, `rur render` talks to `r-interface serve` (`native/src/serve.rs`), auto-started in the background by `cli/client.mjs`. Keeping the service warm eliminates startup cost across repeated renders:
 
 - **Standby VM:** Keeps a pre-mounted Luau VM ready for the last startup config (roots, viewport, scale, mode, snapshot dir, mounts), plus cached module sources and bytecode. Invalidated automatically when `data/`, project directory layout, mount-time files, snapshots, or the cloud font index change (using filesystem watches on Windows via `native/src/watch.rs`). Script sources are read on `require`, so edits always take effect immediately.
 - **Warm GPU & assets:** Keeps the Vulkan discrete GPU device, compiled shaders, FreeType rasterizer, decoded images, asset resolver, and `ror` viewport worker (started lazily on first `ViewportFrame`) resident in memory.
 - **Kept runs:** Retains the last rendered story's live VM at its final timestamp. A follow-up `rur render --time <t2>` on the exact same story/options with `t2 >= t1` resumes directly from `t1` instead of remounting, so animation frame sweeps are fast. Dropped automatically if options, story, files, or past actions differ.
 - **Lifecycle:** One service runs per checkout + state directory. It logs to `<state dir>/serve.log`, reclaims memory between bursts, and exits 30 s after its last request.
 
-Pass `--no-service` or `--isolated` (or `RUR_ISOLATED=1`) to run `rur-native render --dir <out>` in a fresh process instead (`rur sweep` and `rur compare` also run out-of-service). `--isolated` additionally pins the last built binary in `<state dir>` so edits to `native/` do not trigger rebuilds mid-run.
+Pass `--no-service` or `--isolated` (or `RUR_ISOLATED=1`) to run `r-interface render --dir <out>` in a fresh process instead (`rur sweep` and `rur compare` also run out-of-service). `--isolated` additionally pins the last built binary in `<state dir>` so edits to `native/` do not trigger rebuilds mid-run.
 
 
 ## Render service HTTP API
@@ -69,4 +69,4 @@ The service's first start in a state directory makes `<state dir>/services/servi
 | `GET /memory[?collect=1]` | — | Process memory breakdown |
 | `POST /shutdown` | — | Stops the service |
 
-`argv` holds engine CLI arguments (`cli/rur.mjs runtimeArgs`) and `env` the client's engine environment. A `/render` request may set `RUR_CLOCK`, `RUR_ORDER`, `RUR_PLAYER`, `RUR_PLAYER_ID`, `RUR_PLAYER_DISPLAY`, `RUR_ROTATION_CLIPPING`, `RUR_LAYOUT_STATS` and `RUR_VERBOSE` for itself where the service has none of them: it runs in a fresh VM with its own values. If any other variable differs from the running service's, or any at all for `/sequence`, the service returns `HTTP 409` and the client falls back to a one-shot process. With `"pixels": "rgba"` and `"files": false` (and no `placeholders`) a render writes nothing into `out`, which it must still name.
+`argv` holds engine CLI arguments (`cli/r-interface.mjs runtimeArgs`) and `env` the client's engine environment. A `/render` request may set `RUR_CLOCK`, `RUR_ORDER`, `RUR_PLAYER`, `RUR_PLAYER_ID`, `RUR_PLAYER_DISPLAY`, `RUR_ROTATION_CLIPPING`, `RUR_LAYOUT_STATS` and `RUR_VERBOSE` for itself where the service has none of them: it runs in a fresh VM with its own values. If any other variable differs from the running service's, or any at all for `/sequence`, the service returns `HTTP 409` and the client falls back to a one-shot process. With `"pixels": "rgba"` and `"files": false` (and no `placeholders`) a render writes nothing into `out`, which it must still name.

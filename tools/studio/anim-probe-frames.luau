@@ -43,15 +43,15 @@ return function(Target)
 	local Priorities = { -100, 0, 1, 100, 200, 201, 300, 2000, 10000 }
 	for Index = #Priorities, 1, -1 do
 		local Priority = Priorities[Index]
-		RunService:BindToRenderStep(`__rur_anim_{Priority}`, Priority, function(Dt)
+		RunService:BindToRenderStep(`__r_interface_anim_{Priority}`, Priority, function(Dt)
 			Add(`Bind{Priority}`, Dt)
 		end)
 	end
 	-- Same priority bound twice: which runs first?
-	RunService:BindToRenderStep("__rur_anim_sameA", 50, function()
+	RunService:BindToRenderStep("__r_interface_anim_sameA", 50, function()
 		Add("Bind50A")
 	end)
-	RunService:BindToRenderStep("__rur_anim_sameB", 50, function()
+	RunService:BindToRenderStep("__r_interface_anim_sameB", 50, function()
 		Add("Bind50B")
 	end)
 
@@ -153,10 +153,10 @@ return function(Target)
 		Connection:Disconnect()
 	end
 	for _, Priority in Priorities do
-		RunService:UnbindFromRenderStep(`__rur_anim_{Priority}`)
+		RunService:UnbindFromRenderStep(`__r_interface_anim_{Priority}`)
 	end
-	RunService:UnbindFromRenderStep("__rur_anim_sameA")
-	RunService:UnbindFromRenderStep("__rur_anim_sameB")
+	RunService:UnbindFromRenderStep("__r_interface_anim_sameA")
+	RunService:UnbindFromRenderStep("__r_interface_anim_sameB")
 
 	return { Info = Info, Log = Log }
 end

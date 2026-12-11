@@ -16,7 +16,7 @@ import { detectRojoProject, instancePathOf, runMounts } from "../../cli/rojo.mjs
 import { checkStudioMount, StudioFailed, storyInstancePath } from "../../cli/compare.mjs";
 import { UsageError } from "../../cli/actions.mjs";
 import { placeRoots } from "../../cli/places.mjs";
-import { projectRoots } from "../../cli/rur.mjs";
+import { projectRoots } from "../../cli/r-interface.mjs";
 import { ensureEngine } from "../../cli/engine.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -118,7 +118,7 @@ try {
 	assert.equal(parts("src/plugin/App.story.luau", { rojo: at("plugin.project.json"), "rojo-at": "ServerStorage/Tools" }), "ServerStorage.Tools.App.story");
 	assert.equal(parts("screens/Main.story.luau", { mount: `StarterGui/Screens=${at("screens")}` }), "StarterGui.Screens.Main.story");
 	assert.equal(parts("layout/ReplicatedStorage/Stories/Badge.story.luau", { roots: at("layout") }), "ReplicatedStorage.Stories.Badge.story");
-	// The project found beside the story, with no project options (cli/rur.mjs main detects it before compare runs)
+	// The project found beside the story, with no project options (cli/r-interface.mjs main detects it before compare runs)
 	write("auto/default.project.json", JSON.stringify({ name: "Auto", tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
 	write("auto/src/shared/Stories/Card.story.luau", STORY);
 	const detected = { story: at("auto/src/shared/Stories/Card.story.luau") };
@@ -147,7 +147,7 @@ try {
 	for (const key of ["RUR_PROJECT", "RUR_COMPARE_CAPTURE", "RUR_TEXT_SUBPIXEL", "RUR_STUDIO_CAPTURE", "RUR_STUDIO", "RUR_SIM_FLAGS"]) delete env[key];
 	// (run from the project's folder, as the story's path relative to it is what Studio used to be asked for)
 	const cli = (args, extraEnv = {}) => new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, [path.join(root, "cli", "rur.mjs"), ...args], { cwd: dir, windowsHide: true, env: { ...env, ...extraEnv } });
+		const child = spawn(process.execPath, [path.join(root, "cli", "r-interface.mjs"), ...args], { cwd: dir, windowsHide: true, env: { ...env, ...extraEnv } });
 		let stdout = "", stderr = "";
 		child.stdout.on("data", chunk => { stdout += chunk; });
 		child.stderr.on("data", chunk => { stderr += chunk; });
@@ -176,7 +176,7 @@ return function() end
 	assert.deepEqual(classes("ReplicatedStorage.Shared.Odd.Server"), ["ModuleScript"]);
 
 	// A stand-in Studio MCP bridge (cli/studio.mjs: newline-delimited JSON-RPC, execute_luau results paged through
-	// _G.__RUR_RESULT): it has the modules `present` names, answers the mount script as Studio's would and captures a
+	// _G.__R_INTERFACE_RESULT): it has the modules `present` names, answers the mount script as Studio's would and captures a
 	// 200 x 100 viewport at scale 1 (cli/studio.mjs captureEngine)
 	const present = new Set([expected["src/client/Ui/Hud.story.luau"], "ReplicatedStorage.Shared.Stories.Card.story"]);
 	const seen = { mounts: [], unmounts: 0 };
@@ -220,11 +220,11 @@ return function() end
 				else if (message.params.name === "list_roblox_studios") reply(JSON.stringify({ studios: [{ id: "stand-in", name: "FakeStudio - Roblox Studio" }] }));
 				else {
 					const code = message.params.arguments.code;
-					const page = /^return string\.sub\(_G\.__RUR_RESULT, (\d+), (\d+)\)$/.exec(code);
+					const page = /^return string\.sub\(_G\.__R_INTERFACE_RESULT, (\d+), (\d+)\)$/.exec(code);
 					if (page) reply(stored.slice(Number(page[1]) - 1, Number(page[2])));
-					else if (code.startsWith("_G.__RUR_RESULT = nil")) reply("0");
+					else if (code.startsWith("_G.__R_INTERFACE_RESULT = nil")) reply("0");
 					else {
-						const inner = code.slice(code.indexOf("(function()\n") + "(function()\n".length, code.lastIndexOf("\nend)()\nif type(__rur_result)"));
+						const inner = code.slice(code.indexOf("(function()\n") + "(function()\n".length, code.lastIndexOf("\nend)()\nif type(__r_interface_result)"));
 						stored = Buffer.from(answer(inner)).toString("base64");
 						reply(String(stored.length));
 					}

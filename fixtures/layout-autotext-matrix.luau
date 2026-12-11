@@ -2,7 +2,7 @@
 -- fixture, every holder named after its case): container plain or vertical list, AutomaticSize X / Y / XY, child
 -- Size (1, 0) / (0.5, 0) / (1, -20) / (0.5, 30) wide and 25 tall, child AutomaticSize None / X / Y / XY, wrapped or
 -- not, short or long text. Holders are 290 wide and overlap (rows 8.5 px apart); only the layout is compared.
---   node cli/rur.mjs compare --fixture fixtures/layout-autotext-matrix.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autotext-matrix.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Texts = { { "short", "Hi there" }, { "long", "Which units would you like to unequip" } }

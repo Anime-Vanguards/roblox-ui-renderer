@@ -1,4 +1,4 @@
-//! `rur-native doctor [--json]`: what this install uses and what it is missing, each with how to fix it:
+//! `r-interface doctor [--json]`: what this install uses and what it is missing, each with how to fix it:
 //! the build, the state directory, the Roblox Studio install fonts and textures come from, the account
 //! private assets are downloaded with (never its secret), whether Roblox Studio's signed-in account can be that
 //! account (`ROR_STUDIO_COOKIE=1`), and ror, which draws ViewportFrames.
@@ -104,11 +104,11 @@ fn worker_version(worker: &Path) -> Result<String, String> {
 
 pub fn cli(args: &[String]) -> i32 {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("usage: rur-native doctor [--json]\n\nWhat this install uses and what it is missing: the build, the state directory, the Roblox\nStudio install, the account for private assets and ror, which draws ViewportFrames.");
+        println!("usage: r-interface doctor [--json]\n\nWhat this install uses and what it is missing: the build, the state directory, the Roblox\nStudio install, the account for private assets and ror, which draws ViewportFrames.");
         return 0;
     }
     if let Some(unknown) = args.iter().find(|arg| *arg != "--json") {
-        eprintln!("rur-native doctor: unknown argument {unknown} (usage: rur-native doctor [--json])");
+        eprintln!("r-interface doctor: unknown argument {unknown} (usage: r-interface doctor [--json])");
         return 2;
     }
     let checks = checks();

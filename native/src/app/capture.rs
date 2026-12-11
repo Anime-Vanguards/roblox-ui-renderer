@@ -106,7 +106,7 @@ impl Capture {
         let script = given("RUR_TEST_UI").map(|path| match load_script(&path) {
             Ok(steps) => Script { steps, next: 0, frame: 0, settling: false, release: None, release_key: None, end: None },
             Err(error) => {
-                eprintln!("rur-native: RUR_TEST_UI {}: {error}", path.display());
+                eprintln!("r-interface: RUR_TEST_UI {}: {error}", path.display());
                 std::process::exit(2);
             }
         });
@@ -318,7 +318,7 @@ impl Capture {
                         self.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
                         script.release_key = Some((key, modifiers));
                     }
-                    None => eprintln!("rur-native: RUR_TEST_UI: no key {text:?}"),
+                    None => eprintln!("r-interface: RUR_TEST_UI: no key {text:?}"),
                 }
             } else if let Some(notches) = step["wheel"].as_f64() {
                 let delta = Vec2::new(0.0, notches as f32);
@@ -378,7 +378,7 @@ impl Capture {
             match Recorder::start(&path, image.size) {
                 Ok(recorder) => self.recorder = Some(recorder),
                 Err(error) => {
-                    eprintln!("rur-native: RUR_TEST_RECORD: {error}");
+                    eprintln!("r-interface: RUR_TEST_RECORD: {error}");
                     self.record = None;
                     return None;
                 }
@@ -408,8 +408,8 @@ fn save(path: &std::path::Path, image: &egui::ColorImage) {
         let _ = std::fs::create_dir_all(parent);
     }
     match crate::story_render::write_png(path, &rgba, image.size[0] as u32, image.size[1] as u32) {
-        Ok(()) => eprintln!("rur-native: saved {}", path.display()),
-        Err(error) => eprintln!("rur-native: {}: {error:#}", path.display()),
+        Ok(()) => eprintln!("r-interface: saved {}", path.display()),
+        Err(error) => eprintln!("r-interface: {}: {error:#}", path.display()),
     }
 }
 
@@ -468,11 +468,11 @@ impl FrameLog {
     /// previous callback, and whether the story's pixels were in the frame painted last
     pub fn frame(&mut self, interval_ms: f64, update_ms: Option<f64>, callback_ms: Option<f64>, story: bool) {
         if self.rows.len() == 1 {
-            eprintln!("rur-native: first frame painted");
+            eprintln!("r-interface: first frame painted");
         }
         if story && !self.story_shown {
             self.story_shown = true;
-            eprintln!("rur-native: story shown");
+            eprintln!("r-interface: story shown");
         }
         self.rows.push([interval_ms, update_ms.unwrap_or(f64::NAN), callback_ms.unwrap_or(f64::NAN)]);
     }
@@ -482,7 +482,7 @@ impl Drop for FrameLog {
     fn drop(&mut self) {
         let text: String = self.rows.iter().map(|[a, b, c]| format!("{a:.4}\t{b:.4}\t{c:.4}\n")).collect();
         if let Err(error) = std::fs::write(&self.path, text) {
-            eprintln!("rur-native: RUR_TEST_FRAMES {}: {error}", self.path.display());
+            eprintln!("r-interface: RUR_TEST_FRAMES {}: {error}", self.path.display());
         }
     }
 }
@@ -524,7 +524,7 @@ impl Recorder {
             }
             drop(stdin);
             let _ = child.wait();
-            eprintln!("rur-native: recorded {count} frames to {}", path.display());
+            eprintln!("r-interface: recorded {count} frames to {}", path.display());
         });
         Ok(Recorder { frames, thread })
     }

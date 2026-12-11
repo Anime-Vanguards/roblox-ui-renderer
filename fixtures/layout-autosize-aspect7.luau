@@ -2,7 +2,7 @@
 -- UIListLayout or UIGridLayout of their own, a UISizeConstraint the ratio's box passes, and automatic X / XY frames
 -- with padding around a (1, 1) frame F. Each cell holds one automatic frame H (240 x 60 of ratio 3, automatic Y, unless
 -- named).
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect7.luau --viewport 2400x880 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect7.luau --viewport 2400x880 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

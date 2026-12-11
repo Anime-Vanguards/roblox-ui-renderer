@@ -16,12 +16,12 @@ end
 
 Try("empty", 600, 600)
 
-local Old = CoreGui:FindFirstChild("__RUR_Input")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Input")
 if Old then
 	Old:Destroy()
 end
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Input"
+Gui.Name = "__R_INTERFACE_Input"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 local function Make(Class, X, Active)

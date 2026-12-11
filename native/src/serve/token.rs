@@ -1,5 +1,5 @@
 //! The service token: what keeps other programs and user accounts on this machine from driving the render service
-//! (`rur-native serve`, serve.rs: its renders read and write files as the account that started it). The same scheme as
+//! (`r-interface serve`, serve.rs: its renders read and write files as the account that started it). The same scheme as
 //! roblox-engine-emulator's `ree serve` and roblox-object-renderer's render service; cli/client.mjs and ror's client of
 //! this service make the proofs, and cli/sim.mjs's capture service checks its own the same way.
 //!

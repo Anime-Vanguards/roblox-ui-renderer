@@ -39,7 +39,7 @@ try {
 	console.log("Example project: its place, and the Button, Card and Badge stories mount and lay out (Badge with --controls)");
 
 	// The Rojo + Wally example (examples/rojo-wally): its story requires ReplicatedStorage.Packages.TinyFusion, which only
-	// the Rojo project mounts. `rur-native render` takes --rojo, finds default.project.json with no project options, and
+	// the Rojo project mounts. `r-interface render` takes --rojo, finds default.project.json with no project options, and
 	// refuses an option it does not know; the Node CLI does the same through cli/rojo.mjs.
 	const rojoProject = path.join(root, "examples", "rojo-wally");
 	const smoke = path.join("src", "shared", "Stories", "Tests", "SmokeTest.story.luau");
@@ -59,22 +59,22 @@ try {
 	const named = native("rojo", "--rojo", "default.project.json");
 	assert.equal(named.result.status, 0, named.result.stderr);
 	assert.match(named.result.stderr, /rur: Rojo project .*default\.project\.json: mounted ReplicatedStorage\.Packages, ReplicatedStorage\.Shared, StarterPlayer\.StarterPlayerScripts\.Client\r?\n/);
-	checkSmoke(named.dir, "rur-native render --rojo");
+	checkSmoke(named.dir, "r-interface render --rojo");
 	if (!process.env.RUR_PROJECT) {
 		const found = native("found");
 		assert.equal(found.result.status, 0, found.result.stderr);
 		assert.match(found.result.stderr, /found beside the story/);
-		checkSmoke(found.dir, "rur-native render (default.project.json found)");
-		const viaNode = spawnSync(process.execPath, [path.join(root, "cli", "rur.mjs"), "render", "--story", smoke, "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-found")],
+		checkSmoke(found.dir, "r-interface render (default.project.json found)");
+		const viaNode = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--story", smoke, "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-found")],
 			{ cwd: rojoProject, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_NO_SERVICE: "1" } });
 		assert.equal(viaNode.status, 0, viaNode.stderr);
 		checkSmoke(path.join(directory, "node-found"), "rur render (default.project.json found)");
 	}
-	const viaNodeRojo = spawnSync(process.execPath, [path.join(root, "cli", "rur.mjs"), "render", "--rojo", path.join(rojoProject, "default.project.json"), "--story", path.join(rojoProject, smoke), "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-rojo")],
+	const viaNodeRojo = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--rojo", path.join(rojoProject, "default.project.json"), "--story", path.join(rojoProject, smoke), "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-rojo")],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_NO_SERVICE: "1" } });
 	assert.equal(viaNodeRojo.status, 0, viaNodeRojo.stderr);
 	checkSmoke(path.join(directory, "node-rojo"), "rur render --rojo");
-	// An option rur-native does not know stops the command (it used to be skipped, with its value)
+	// An option r-interface does not know stops the command (it used to be skipped, with its value)
 	const typo = native("typo", "--rojoo", "default.project.json");
 	assert.equal(typo.result.status, 2, typo.result.stderr);
 	assert.match(typo.result.stderr, /unknown option --rojoo/);
@@ -85,7 +85,7 @@ try {
 	assert.equal(missingScene.status, "error");
 	assert.match(missingScene.diagnostics.hint, /^default\.project\.json maps ReplicatedStorage\.Packages, but this run didn't mount it: pass --rojo .*default\.project\.json$/);
 	assert.match(missing.result.stderr, /rur: error: Packages is not a valid member of ReplicatedStorage "ReplicatedStorage"\r?\nrur: hint: default\.project\.json maps/);
-	console.log("Rojo + Wally example: rur-native render --rojo, with default.project.json found, and rur render mount its Packages; unknown options fail; a missing Packages gets a hint");
+	console.log("Rojo + Wally example: r-interface render --rojo, with default.project.json found, and rur render mount its Packages; unknown options fail; a missing Packages gets a hint");
 } finally {
 	assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
 	fs.rmSync(directory, { recursive: true, force: true });

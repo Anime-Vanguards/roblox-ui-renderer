@@ -57,10 +57,10 @@ return function(Target)
 	table.insert(Connections, RunService.Heartbeat:Connect(function(Dt)
 		Add("HbLast", Dt, Values.FromPreRender.Value, Values.FromHeartbeat.Value, Values.FromScript.Value)
 	end))
-	RunService:BindToRenderStep("__rur_anim_first", -100000, function(Dt)
+	RunService:BindToRenderStep("__r_interface_anim_first", -100000, function(Dt)
 		Add("BindFirst", Dt, Values.FromPreRender.Value, Values.FromHeartbeat.Value, Values.FromScript.Value)
 	end)
-	RunService:BindToRenderStep("__rur_anim_last", 100000, function()
+	RunService:BindToRenderStep("__r_interface_anim_last", 100000, function()
 		Snapshot("BindLast")
 	end)
 	table.insert(Connections, RunService.PreRender:Connect(function(Dt)
@@ -106,8 +106,8 @@ return function(Target)
 	for _, Connection in Connections do
 		Connection:Disconnect()
 	end
-	RunService:UnbindFromRenderStep("__rur_anim_first")
-	RunService:UnbindFromRenderStep("__rur_anim_last")
+	RunService:UnbindFromRenderStep("__r_interface_anim_first")
+	RunService:UnbindFromRenderStep("__r_interface_anim_last")
 	for _, Value in Values do
 		Value:Destroy()
 	end

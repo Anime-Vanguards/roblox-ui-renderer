@@ -19,9 +19,9 @@ node tools/regress/renderer.mjs                 # Renderer frame-hash regression
 | `native/tests/text_studio.rs`, `text_hinted.rs` | Local Roblox Studio fonts (fails without them). |
 | `native/tests/text_corpus.rs` | Local artifacts `out/golden/text-corpus.json` and `text-corpus.whole.json` (skips whichever is absent). |
 | `tools/tests/asset_studio*.mjs`, `native-build-lock.mjs`, `places.mjs`, `web-bundle-directories.mjs` | Node only (Studio bridge is mocked). |
-| `tools/tests/native-assets.mjs` | Compiled `rur-native` (runs offline). |
-| `tools/engine/golden.mjs --fast` | Compiled `rur-native`, Studio fonts, and network access for any cloud fonts used by fixtures. |
-| `tools/tests/cli.mjs`, `kept-runs.mjs`, `examples.mjs` | Compiled `rur-native` and Studio fonts (`kept-runs` also needs a GPU for the render service). |
+| `tools/tests/native-assets.mjs` | Compiled `r-interface` (runs offline). |
+| `tools/engine/golden.mjs --fast` | Compiled `r-interface`, Studio fonts, and network access for any cloud fonts used by fixtures. |
+| `tools/tests/cli.mjs`, `kept-runs.mjs`, `examples.mjs` | Compiled `r-interface` and Studio fonts (`kept-runs` also needs a GPU for the render service). |
 | `tools/tests/viewports.mjs` | `ror` installed ([viewports.md](viewports.md)). |
 | `tools/regress/renderer.mjs` | Local saved scenes in `out/regress/` and a GPU. |
 | `rur compare`, `tools/interaction/*`, `tools/studio/*` | Windows, running Roblox Studio, and a Studio MCP bridge ([studio.md](studio.md)). |
@@ -33,7 +33,7 @@ Runs fixtures and probes and verifies normalized digests (scene JSON, script out
 - `--corpus fixtures,live`: runs against a frozen project snapshot (`RUR_PROJECT`, created with `--freeze`). Public users can record their own baselines here.
 - **Font version sensitivity:** Text digests match the Studio version recorded in `golden.json` (`fonts.studio`); another Studio build may shift a few text entries. Use `--freeze-fonts` to snapshot active font files into `out/golden/fonts`.
 - Unchanged entries are cached across runs (pass `--rerun` to force all). Use `--write` only after Studio verification, and list moved entries in your PR.
-- **One runner process.** Entries run side by side on the threads of one `rur-native engine-batch --threads <jobs>` process. Each entry still gets an engine and a Luau VM of its own; what entries only read (the reflection database, module bytecode, project listings, fonts) is held once. The runner answers a scene entry with the SHA-256 digest of its normalized scene and sends the scene itself only when that is not the recorded digest. For a live session, the runner sends the scene after every frame as a digest too, and the session's last scene in full; a session that does not match the recorded one runs again with every scene sent.
+- **One runner process.** Entries run side by side on the threads of one `r-interface engine-batch --threads <jobs>` process. Each entry still gets an engine and a Luau VM of its own; what entries only read (the reflection database, module bytecode, project listings, fonts) is held once. The runner answers a scene entry with the SHA-256 digest of its normalized scene and sends the scene itself only when that is not the recorded digest. For a live session, the runner sends the scene after every frame as a digest too, and the session's last scene in full; a session that does not match the recorded one runs again with every scene sent.
 - `--no-threads` runs a worker process per job slot instead, and `--no-batch` a process per entry. `--check-digests` has every scene sent as well and fails when the runner's digest of one differs from the script's.
 
 ## Text corpus (`native/tests/text_corpus.rs`)
@@ -53,9 +53,9 @@ cargo test --release --test text_corpus -- text_engine_matches_frozen_whole_pixe
 
 ## Renderer regression suite (`tools/regress/renderer.mjs`)
 
-Renders saved scenes via `rur-native --batch` and compares output frame hashes. Refactors must maintain 0 mismatches, and `--shuffle <seed>` (randomized scene order) must match identically.
+Renders saved scenes via `r-interface --batch` and compares output frame hashes. Refactors must maintain 0 mismatches, and `--shuffle <seed>` (randomized scene order) must match identically.
 
 
 ## Continuous integration
 
-GitHub Actions Windows runners have neither a GPU nor Roblox Studio. CI compiles `rur-native`, runs the headless Rust unit tests, and executes the Node-only test scripts; font, GPU, and Studio suites run locally on contributor machines. CI then runs the resource budgets (`tools/resources/measure.mjs --suite ci`: the golden check's fast corpus cold and warm and a batch-worker stress, checked for disk writes, disk space, memory and page faults against `tools/resources/baseline.json`; AGENTS.md "Resource budgets").
+GitHub Actions Windows runners have neither a GPU nor Roblox Studio. CI compiles `r-interface`, runs the headless Rust unit tests, and executes the Node-only test scripts; font, GPU, and Studio suites run locally on contributor machines. CI then runs the resource budgets (`tools/resources/measure.mjs --suite ci`: the golden check's fast corpus cold and warm and a batch-worker stress, checked for disk writes, disk space, memory and page faults against `tools/resources/baseline.json`; AGENTS.md "Resource budgets").

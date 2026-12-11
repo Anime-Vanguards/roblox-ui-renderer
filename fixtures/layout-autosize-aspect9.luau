@@ -2,7 +2,7 @@
 -- smaller than the frame's box (alone or beside a box B), with and without padding, on automatic Y, X and XY frames;
 -- centred lists and grids, a list with a scale Padding, and a ScaleWithParentSize frame with a list. Each cell holds
 -- one automatic frame H.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect9.luau --viewport 2400x880 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect9.luau --viewport 2400x880 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

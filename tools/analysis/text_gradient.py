@@ -6,7 +6,7 @@ vertices take the gradient at that point (colour round(255 * C * TextColor3), al
 round((1 - transparency) * Av)), the pieces are triangulated and the GPU interpolates across each
 triangle; the fragment colour is converted to 8 bits (gpu8) and blended glyph by glyph.
 
-usage: python tools/analysis/text_gradient.py <out/compare/name> [--rur dir] [--nodes a,b] [--split tr-bl|tl-br]
+usage: python tools/analysis/text_gradient.py <out/compare/name> [--r-interface dir] [--nodes a,b] [--split tr-bl|tl-br]
          [--fan first|ear]
 """
 
@@ -202,8 +202,8 @@ def composite(canvas, x0, y0, draws):
 
 def main():
     compare = sys.argv[1]
-    rur = arg("--rur", os.path.join(compare, "rur"))
-    scene = json.load(open(os.path.join(rur, "scene.json"), encoding="utf8"))
+    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(float)
     background = np.array([quantize(v) for v in (scene.get("background") or [0, 0, 0])], dtype=float)
     only = arg("--nodes")

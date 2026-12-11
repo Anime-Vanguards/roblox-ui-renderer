@@ -1,4 +1,4 @@
-# Prebuilt rur-native releases. A push to main that touches release files, or a manual run, is a
+# Prebuilt r-interface releases. A push to main that touches release files, or a manual run, is a
 # dry run: it builds, tests and smoke-tests every platform and leaves the zips as workflow artifacts.
 # The nightly run does the same for main's head, unless nothing that ships changed since the newest
 # commit of main with a passing run that kept its zips: the head itself, or an older commit when only
@@ -17,7 +17,7 @@
 # (release notes, tags only), publish (version tags only) and canary (the canary tag only); publish
 # and canary are the only jobs that can write.
 # Build cache: a run on main starts each build from the compiled dependencies of an earlier run on
-# main, and compiles rur-native itself from its source every time. Only runs on main store them, so
+# main, and compiles r-interface itself from its source every time. Only runs on main store them, so
 # no pull request's run can reach a binary; a tag run that builds starts clean. A version bump keeps
 # the cache key (tools/release/build-cache.mjs), so a release commit finds the dependencies its dry
 # runs before it compiled. The repository variable RELEASE_BUILD_CACHE=off, or a manual run with
@@ -89,7 +89,7 @@ jobs:
       dry-run-date: ${{ steps.dry-run.outputs.run-date }}
       # false when a nightly run has nothing to build; empty on every other run
       nightly-build: ${{ steps.nightly.outputs.build }}
-      # What the dependencies are compiled from, without rur-native's own version: the build
+      # What the dependencies are compiled from, without r-interface's own version: the build
       # cache's key (tools/release/build-cache.mjs)
       build-cache: ${{ steps.build-cache.outputs.key }}
     steps:
@@ -193,7 +193,7 @@ jobs:
       # for this build. Restored only on main, never by a tag run, so the only caches it can find
       # are ones that runs of main's own workflows stored; pull requests' runs store theirs apart.
       # The key names what the compiled crates depend on: the target, C runtime, runner image (its
-      # C compilers), toolchain, this build, and the Cargo files with rur-native's own version left
+      # C compilers), toolchain, this build, and the Cargo files with r-interface's own version left
       # out. When the key is not stored, the newest cache of this build and image is restored
       # instead, and Cargo compiles again only what changed, usually the engine after a new pin;
       # its checks of each crate's inputs decide, as in any local build. The paths are what Cargo
@@ -235,13 +235,13 @@ jobs:
             # Marks the binary as a release build, so it uses standalone defaults and never the
             # checkout it was built in (native/src/paths.rs). Read at compile time. Only the shipped
             # binary is marked; its dist profile and the public default features are as ever.
-            RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin rur-native --target "$RELEASE_TARGET"
+            RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target "$RELEASE_TARGET"
           else
-            # Builds the unmarked rur-native the comparison tests start as the checkout binary, and
+            # Builds the unmarked r-interface the comparison tests start as the checkout binary, and
             # the standalone test program, without running anything. Cargo writes the absolute path
-            # of that rur-native into the test program, so the program has to be run from where it
+            # of that r-interface into the test program, so the program has to be run from where it
             # was built (see windows-validation). The release profile: the comparison is about what
-            # the binaries do, and without thin LTO rur-native compiles in about half the time.
+            # the binaries do, and without thin LTO r-interface compiles in about half the time.
             cargo test --release --locked --test standalone --target "$RELEASE_TARGET" --no-run
           fi
       # The parser inventory (path_contract) is an ordinary test, which the --ignored run in
@@ -286,7 +286,7 @@ jobs:
         with:
           name: windows-validation-binaries
           path: |
-            native/target/x86_64-pc-windows-msvc/release/rur-native.exe
+            native/target/x86_64-pc-windows-msvc/release/r-interface.exe
             native/target/x86_64-pc-windows-msvc/release/deps/standalone-*.exe
             native/target/x86_64-pc-windows-msvc/release/workspace.txt
           if-no-files-found: error
@@ -296,7 +296,7 @@ jobs:
         run: |
           set -euo pipefail
           node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$RUR_FREETYPE_SRC"
-          node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/rur-native$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
+          node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/r-interface$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
       - name: Upload the zip
         if: matrix.profile == 'dist'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -315,14 +315,14 @@ jobs:
           if-no-files-found: error
       # The last steps, so the build's outputs are uploaded first. They run when the build passed
       # and its key was not stored, so a later step's failure still leaves a cache. A cache keeps
-      # only the dependencies: rur-native's own crate, binary and test program are compiled again
+      # only the dependencies: r-interface's own crate, binary and test program are compiled again
       # by every run, so they are left out.
-      - name: Leave rur-native's own files out of the build cache
+      - name: Leave r-interface's own files out of the build cache
         if: ${{ !cancelled() && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success' }}
         shell: bash
         env:
           PROFILE_DIR: ${{ matrix.profile == 'dist' && 'dist' || 'release' }}
-        run: node tools/release/build-cache.mjs --prune "native/target/$PROFILE_DIR" "native/target/$RELEASE_TARGET/$PROFILE_DIR" --names rur-native,standalone
+        run: node tools/release/build-cache.mjs --prune "native/target/$PROFILE_DIR" "native/target/$RELEASE_TARGET/$PROFILE_DIR" --names r-interface,standalone
       - name: Store the compiled dependencies for later runs on main
         if: ${{ !cancelled() && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -330,7 +330,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
           path: *windows-cache-paths
 
-  # The Windows installed tests, on a fresh runner. They run against the rur-native.exe inside the
+  # The Windows installed tests, on a fresh runner. They run against the r-interface.exe inside the
   # zip that smoke tests and publish ships, not against the build job's own output. Nothing is
   # compiled here: the unmarked binary and the test program come from windows-build.
   windows-validation:
@@ -341,7 +341,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # The marked binary the installed tests run, the one extracted from the zip below
-      RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/rur-native.exe
+      RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface.exe
     steps:
       # Besides the files downloaded below, the installed tests need only this checkout. They name
       # it as the checkout an installed binary must not take as its own. One test starts the
@@ -363,7 +363,7 @@ jobs:
           path: archives
       - name: Extract the binary from the zip that will be published
         shell: pwsh
-        run: Expand-Archive -LiteralPath "archives/rur-native-$env:VERSION-windows-x86_64.zip" -DestinationPath installed
+        run: Expand-Archive -LiteralPath "archives/r-interface-$env:VERSION-windows-x86_64.zip" -DestinationPath installed
       - name: Installed release validation against the packaged binary
         working-directory: native
         shell: bash
@@ -372,7 +372,7 @@ jobs:
           # Nothing here may mark the comparison binary
           unset RUR_RELEASE_BUILD
           # The test program has two absolute paths compiled in: this checkout (CARGO_MANIFEST_DIR)
-          # and the comparison binary (CARGO_BIN_EXE_rur-native). Hosted runners of this OS use the
+          # and the comparison binary (CARGO_BIN_EXE_r-interface). Hosted runners of this OS use the
           # same workspace path in every job, so the downloaded files are where it expects them.
           # If that ever changes, this check fails the job rather than let the tests run against
           # another path.
@@ -412,7 +412,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # os and arch are the words in the zip's name (rur-native-<version>-<os>-<arch>.zip)
+          # os and arch are the words in the zip's name (r-interface-<version>-<os>-<arch>.zip)
           # The oldest Ubuntu runner, for the lowest glibc the binary asks for
           - { runner: ubuntu-22.04, os: linux, arch: x86_64, target: x86_64-unknown-linux-gnu, suffix: '' }
           - { runner: macos-15, os: macos, arch: aarch64, target: aarch64-apple-darwin, suffix: '' }
@@ -508,23 +508,23 @@ jobs:
           # Marks the binary as a release build, so it uses standalone defaults and never the
           # checkout it was built in (native/src/paths.rs). Read at compile time.
           RUR_RELEASE_BUILD: '1'
-        run: cargo build --profile dist --locked --bin rur-native --target "$RELEASE_TARGET"
-      # Packaged right after the build: the test build below writes an unmarked rur-native over
+        run: cargo build --profile dist --locked --bin r-interface --target "$RELEASE_TARGET"
+      # Packaged right after the build: the test build below writes an unmarked r-interface over
       # the marked one in target/.
       - name: Generate licenses and package
         shell: bash
         run: |
           set -euo pipefail
           node tools/release/licenses.mjs --target "$RELEASE_TARGET" --out release/THIRD_PARTY_LICENSES.txt --freetype "$RUR_FREETYPE_SRC"
-          node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/rur-native$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
+          node tools/release/package.mjs --binary "native/target/$RELEASE_TARGET/dist/r-interface$EXE_SUFFIX" --os "$RELEASE_OS" --arch "$RELEASE_ARCH" --licenses release/THIRD_PARTY_LICENSES.txt --out release --commit "$GITHUB_SHA"
       # The installed tests run against the binary in the zip that smoke tests and publish ships,
       # as on Windows. unzip keeps the Unix mode the package step stored.
       - name: Extract the binary from the zip that will be published
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q "release/rur-native-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" -d installed
-          test -x "installed/rur-native$EXE_SUFFIX"
+          unzip -q "release/r-interface-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" -d installed
+          test -x "installed/r-interface$EXE_SUFFIX"
       # The `installed_*` tests in native/tests/standalone.rs are ignored in ordinary `cargo test`
       # runs because they need a binary built with RUR_RELEASE_BUILD=1. This is where they run:
       # against the marked binary from the zip.
@@ -532,7 +532,7 @@ jobs:
         working-directory: native
         shell: bash
         env:
-          RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/rur-native${{ matrix.suffix }}
+          RUR_TEST_STANDALONE_BINARY: ${{ github.workspace }}/installed/r-interface${{ matrix.suffix }}
         run: |
           set -euo pipefail
           # The project comparison tests also run a checkout binary, which cargo builds for the tests.
@@ -552,11 +552,11 @@ jobs:
           name: binary-${{ matrix.os }}-${{ matrix.arch }}
           path: release/*.zip
           if-no-files-found: error
-      # As in windows-build: stored last, without rur-native's own files, when the marked build
+      # As in windows-build: stored last, without r-interface's own files, when the marked build
       # passed and the key was not stored
-      - name: Leave rur-native's own files out of the build cache
+      - name: Leave r-interface's own files out of the build cache
         if: ${{ !cancelled() && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success' }}
-        run: node tools/release/build-cache.mjs --prune native/target/dist "native/target/$RELEASE_TARGET/dist" native/target/release "native/target/$RELEASE_TARGET/release" --names rur-native,standalone
+        run: node tools/release/build-cache.mjs --prune native/target/dist "native/target/$RELEASE_TARGET/dist" native/target/release "native/target/$RELEASE_TARGET/release" --names r-interface,standalone
       - name: Store the compiled dependencies for later runs on main
         if: ${{ !cancelled() && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -616,7 +616,7 @@ jobs:
           sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/apt-archives" install -y mesa-vulkan-drivers libudev1
       - name: Installed binary smoke test outside the checkout
         shell: bash
-        run: node inputs/tools/release/smoke.mjs --zip "archives/rur-native-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" --version "$VERSION" --png "$SMOKE_PNG"
+        run: node inputs/tools/release/smoke.mjs --zip "archives/r-interface-$VERSION-$RELEASE_OS-$RELEASE_ARCH.zip" --version "$VERSION" --png "$SMOKE_PNG"
 
   notes:
     if: ${{ !github.event.repository.private && github.event_name == 'push' && github.ref_type == 'tag' }}
@@ -717,11 +717,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --verify-tag --title "rur-native $TAG" --notes-file notes/release-notes.md -R "$GITHUB_REPOSITORY" assets/*.zip assets/*.tar.gz SHA256SUMS
+        run: gh release create "$TAG" --verify-tag --title "r-interface $TAG" --notes-file notes/release-notes.md -R "$GITHUB_REPOSITORY" assets/*.zip assets/*.tar.gz SHA256SUMS
 
   # The canary prerelease, refreshed from the zips and FreeType source of the passing run at the
   # tagged commit, which the version job found (it fails when there is none, so this never builds).
-  # The assets keep their names, rur-native-canary-<platform>.zip, so a link to one always gets the
+  # The assets keep their names, r-interface-canary-<platform>.zip, so a link to one always gets the
   # newest canary.
   canary:
     if: ${{ !cancelled() && !github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/tags/canary' && needs.version.result == 'success' && needs.notes.result == 'success' && needs.version.outputs.dry-run != '' }}
@@ -769,7 +769,7 @@ jobs:
           set -euo pipefail
           mkdir assets
           for platform in windows-x86_64 linux-x86_64 macos-aarch64; do
-            mv -- "built/rur-native-$VERSION-$platform.zip" "assets/rur-native-canary-$platform.zip"
+            mv -- "built/r-interface-$VERSION-$platform.zip" "assets/r-interface-canary-$platform.zip"
           done
           mv -- built/freetype-2.14.2.tar.gz assets/
           rmdir built

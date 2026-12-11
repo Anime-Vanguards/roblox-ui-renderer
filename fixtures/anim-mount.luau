@@ -7,7 +7,7 @@
 -- (widths are scale sizes of the 620 px row: offsets are whole pixels, scales keep float precision)
 -- so with Studio's recorded clock replayed, each row's bar widths say how far into the build the
 -- offline run placed row i's calls (tools/analysis/anim_mount.py compares them with Studio's).
---   node cli/rur.mjs compare --fixture fixtures/anim-mount.luau --viewport 640x520 --time 0.6
+--   node cli/r-interface.mjs compare --fixture fixtures/anim-mount.luau --viewport 640x520 --time 0.6
 return function(Target)
 	local RunService = game:GetService("RunService")
 	local Rows = 40

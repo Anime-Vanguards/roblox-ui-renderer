@@ -1,8 +1,8 @@
 use clap::Parser;
-use rur_native::NativeOptions;
+use r_interface::NativeOptions;
 
 /// mimalloc instead of the system heap: the same results, faster allocation-heavy story code. What a
-/// warm worker or service keeps across runs goes to a heap of its own (roblox_engine_emulator::alloc).
+/// warm worker or service keeps across runs goes to a heap of its own (r_engine::alloc).
 #[cfg(not(feature = "memtrace"))]
 #[global_allocator]
 static GLOBAL: Allocator = Allocator;
@@ -37,8 +37,8 @@ mod heap {
         libmimalloc_sys::mi_option_use_numa_nodes - 1;
 
     /// What the engine's idle collection asks of the allocator, done by mimalloc
-    pub fn controls() -> roblox_engine_emulator::alloc::Controls {
-        roblox_engine_emulator::alloc::Controls {
+    pub fn controls() -> r_engine::alloc::Controls {
+        r_engine::alloc::Controls {
             collect: || unsafe { mi_collect(true) },
             set_purge_delay: |milliseconds| unsafe { mi_option_set(MI_OPTION_PURGE_DELAY, milliseconds as std::ffi::c_long) },
         }
@@ -75,7 +75,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_malloc_aligned(heap::long_lived(), size, align).cast()
             } else if heap::plain(size, align) {
                 heap::mi_malloc(size).cast()
@@ -89,7 +89,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_zalloc_aligned(heap::long_lived(), size, align).cast()
             } else if heap::plain(size, align) {
                 heap::mi_zalloc(size).cast()
@@ -108,7 +108,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         let align = layout.align();
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_realloc_aligned(heap::long_lived(), ptr.cast(), new_size, align).cast()
             } else if heap::plain(new_size, align) {
                 heap::mi_realloc(ptr.cast(), new_size).cast()
@@ -122,7 +122,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
 /// With feature `memtrace`: the same allocator, counting live bytes per phase (src/memtrace.rs)
 #[cfg(feature = "memtrace")]
 #[global_allocator]
-static GLOBAL: rur_native::memtrace::Tracing = rur_native::memtrace::Tracing(mimalloc::MiMalloc);
+static GLOBAL: r_interface::memtrace::Tracing = r_interface::memtrace::Tracing(mimalloc::MiMalloc);
 
 extern crate mimalloc;
 
@@ -130,10 +130,10 @@ extern crate mimalloc;
 /// usable state directory, say) answers its job with the error and exits. Any other process
 /// returns the error for `main` to report.
 fn answer_batch_job_startup_error(error: anyhow::Error) -> anyhow::Error {
-    let is_batch_job = std::env::args().nth(1).as_deref() == Some(rur_native::engine::cli::BATCH_JOB_COMMAND);
-    if rur_native::paths::is_standalone() && is_batch_job {
+    let is_batch_job = std::env::args().nth(1).as_deref() == Some(r_interface::engine::cli::BATCH_JOB_COMMAND);
+    if r_interface::paths::is_standalone() && is_batch_job {
         let answer = serde_json::json!({"code": 1, "error": error.to_string()});
-        println!("{}{answer}", rur_native::engine::cli::BATCH_ANSWER);
+        println!("{}{answer}", r_interface::engine::cli::BATCH_ANSWER);
         std::process::exit(1);
     }
     error
@@ -141,7 +141,7 @@ fn answer_batch_job_startup_error(error: anyhow::Error) -> anyhow::Error {
 
 #[cfg(all(windows, target_env = "msvc"))]
 unsafe extern "C" {
-    fn rur_mimalloc_cpp_new_init();
+    fn r_interface_mimalloc_cpp_new_init();
 }
 
 fn main() -> anyhow::Result<()> {
@@ -149,7 +149,7 @@ fn main() -> anyhow::Result<()> {
     // synchronously before any threads start.
     #[cfg(all(windows, target_env = "msvc"))]
     unsafe {
-        rur_mimalloc_cpp_new_init();
+        r_interface_mimalloc_cpp_new_init();
     }
     // Commit mimalloc segments page by page instead of 32 MiB at once and retain freed pages briefly
     // between runs (MIMALLOC_EAGER_COMMIT / MIMALLOC_PURGE_DELAY still override these defaults). A batch
@@ -171,10 +171,10 @@ fn main() -> anyhow::Result<()> {
         heap::mi_option_set_default(heap::MI_OPTION_PURGE_DELAY, if batch_runner { 5000 } else { 100 });
     }
     #[cfg(not(feature = "memtrace"))]
-    let _ = roblox_engine_emulator::alloc::set_controls(heap::controls());
+    let _ = r_engine::alloc::set_controls(heap::controls());
     // Before anything else, so asking for the version works anywhere and creates no state directory
     if std::env::args().nth(1).as_deref().is_some_and(|arg| arg == "--version" || arg == "-V") {
-        println!("rur-native {}", env!("CARGO_PKG_VERSION"));
+        println!("r-interface {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     // Release builds fix their repo, state directory and Vulkan loader defaults for this process, its
@@ -183,97 +183,97 @@ fn main() -> anyhow::Result<()> {
     // Cloud API key leaves the environment here too, so no child process inherits it (download.rs).
     // SAFETY: nothing above started a thread, and no engine or GPU library has been loaded yet
     unsafe {
-        rur_native::download::take_api_key_from_environment();
-        if let Err(error) = rur_native::paths::initialize() {
+        r_interface::download::take_api_key_from_environment();
+        if let Err(error) = r_interface::paths::initialize() {
             return Err(answer_batch_job_startup_error(error));
         }
-        rur_native::render::gpu::initialize_loader_environment();
+        r_interface::render::gpu::initialize_loader_environment();
     }
-    rur_native::process::configure_rayon();
+    r_interface::process::configure_rayon();
     let argv: Vec<String> = std::env::args().collect();
     if let Some(command @ ("engine" | "engine-batch" | "engine-batch-job")) = argv.get(1).map(String::as_str) {
-        rur_native::process::watch_parent(command);
+        r_interface::process::watch_parent(command);
     }
-    // `rur-native engine ...`: the engine CLI every Node host spawns (engine/cli.rs)
-    if let Some(code) = rur_native::engine::cli::dispatch() {
+    // `r-interface engine ...`: the engine CLI every Node host spawns (engine/cli.rs)
+    if let Some(code) = r_interface::engine::cli::dispatch() {
         std::process::exit(code);
     }
-    // `rur-native render ...`: one `rur render` output directory (story_render.rs)
+    // `r-interface render ...`: one `rur render` output directory (story_render.rs)
     match argv.get(1).map(String::as_str) {
         Some("render") => {
-            rur_native::process::watch_parent("render");
-            std::process::exit(rur_native::story_render::cli(&argv[2..]));
+            r_interface::process::watch_parent("render");
+            std::process::exit(r_interface::story_render::cli(&argv[2..]));
         }
-        // `rur-native assets fetch <uri>... | account`: the asset cache and downloads, for the Node CLI (download.rs)
+        // `r-interface assets fetch <uri>... | account`: the asset cache and downloads, for the Node CLI (download.rs)
         Some("assets") => {
-            rur_native::process::watch_parent("assets");
-            std::process::exit(rur_native::download::cli(&argv[2..]));
+            r_interface::process::watch_parent("assets");
+            std::process::exit(r_interface::download::cli(&argv[2..]));
         }
-        // `rur-native play [<place>] ...`: a place played live in a window, or headless over a session (play/)
-        Some("play") => std::process::exit(rur_native::play::cli(&argv[2..])),
-        // `rur-native doctor [--json]`: what this install uses and is missing, with how to fix it (doctor.rs)
-        Some("doctor") => std::process::exit(rur_native::doctor::cli(&argv[2..])),
-        // `rur-native debug-report [<story>...]`: every story rendered on its own, written up to share (report.rs)
+        // `r-interface play [<place>] ...`: a place played live in a window, or headless over a session (play/)
+        Some("play") => std::process::exit(r_interface::play::cli(&argv[2..])),
+        // `r-interface doctor [--json]`: what this install uses and is missing, with how to fix it (doctor.rs)
+        Some("doctor") => std::process::exit(r_interface::doctor::cli(&argv[2..])),
+        // `r-interface debug-report [<story>...]`: every story rendered on its own, written up to share (report.rs)
         Some("debug-report") => {
-            rur_native::process::watch_parent("debug-report");
-            std::process::exit(rur_native::report::cli(&argv[2..]));
+            r_interface::process::watch_parent("debug-report");
+            std::process::exit(r_interface::report::cli(&argv[2..]));
         }
-        // `rur-native rojo-mounts <file.project.json>`: the mounts a Rojo project gives a run (rojo.rs)
+        // `r-interface rojo-mounts <file.project.json>`: the mounts a Rojo project gives a run (rojo.rs)
         Some("rojo-mounts") => {
-            rur_native::process::watch_parent("rojo-mounts");
-            std::process::exit(rur_native::rojo::mounts_cli(&argv[2..]));
+            r_interface::process::watch_parent("rojo-mounts");
+            std::process::exit(r_interface::rojo::mounts_cli(&argv[2..]));
         }
-        // `rur-native sequence ...`: a story captured frame by frame (sequence.rs)
+        // `r-interface sequence ...`: a story captured frame by frame (sequence.rs)
         Some("sequence") => {
-            rur_native::process::watch_parent("sequence");
-            std::process::exit(rur_native::story_render::sequence_cli(&argv[2..]));
+            r_interface::process::watch_parent("sequence");
+            std::process::exit(r_interface::story_render::sequence_cli(&argv[2..]));
         }
-        // `rur-native sweep ...` / `diff ...`: every story rendered and reported on (sweep.rs), a source rendered at a git
+        // `r-interface sweep ...` / `diff ...`: every story rendered and reported on (sweep.rs), a source rendered at a git
         // ref and in the working tree and compared (diff.rs); `rur sweep` and `rur diff` forward to them
         Some("sweep") => {
-            rur_native::process::watch_parent("sweep");
-            std::process::exit(rur_native::sweep::cli(&argv[2..]));
+            r_interface::process::watch_parent("sweep");
+            std::process::exit(r_interface::sweep::cli(&argv[2..]));
         }
         Some("diff") => {
-            rur_native::process::watch_parent("diff");
-            std::process::exit(rur_native::diff::cli(&argv[2..]));
+            r_interface::process::watch_parent("diff");
+            std::process::exit(r_interface::diff::cli(&argv[2..]));
         }
-        // `rur-native cost ...`: deterministic Roblox UI cost accounting and A/B diff (cost.rs); `rur cost` forwards here
+        // `r-interface cost ...`: deterministic Roblox UI cost accounting and A/B diff (cost.rs); `rur cost` forwards here
         Some("cost") => {
-            rur_native::process::watch_parent("cost");
-            std::process::exit(rur_native::cost::cli(&argv[2..]));
+            r_interface::process::watch_parent("cost");
+            std::process::exit(r_interface::cost::cli(&argv[2..]));
         }
-        // `rur-native git-ref ...`: a run's sources extracted at a git ref, for `rur render --git-ref` (gitref.rs)
+        // `r-interface git-ref ...`: a run's sources extracted at a git ref, for `rur render --git-ref` (gitref.rs)
         Some("git-ref") => {
-            rur_native::process::watch_parent("git-ref");
-            std::process::exit(rur_native::gitref::cli(&argv[2..]));
+            r_interface::process::watch_parent("git-ref");
+            std::process::exit(r_interface::gitref::cli(&argv[2..]));
         }
-        // `rur-native serve ...`: the render service cli/client.mjs starts (serve.rs)
-        Some("serve") => std::process::exit(rur_native::serve::cli(&argv[2..])),
-        // `rur-native record ...`: a harness run recorded as a 3D scene and a playback: the emulator's
+        // `r-interface serve ...`: the render service cli/client.mjs starts (serve.rs)
+        Some("serve") => std::process::exit(r_interface::serve::cli(&argv[2..])),
+        // `r-interface record ...`: a harness run recorded as a 3D scene and a playback: the emulator's
         // recorder (`ree record`) with rur's engines (the GUI layer installed)
         Some("record") => {
-            rur_native::process::watch_parent("record");
-            let args = rur_native::engine::cli::with_rojo_project(&argv[2..]).and_then(|args| rur_native::paths::record_arguments(&args)).map_err(anyhow::Error::msg)?;
-            std::process::exit(rur_native::engine::record::run::cli(&args, &rur_native::engine::host(), true));
+            r_interface::process::watch_parent("record");
+            let args = r_interface::engine::cli::with_rojo_project(&argv[2..]).and_then(|args| r_interface::paths::record_arguments(&args)).map_err(anyhow::Error::msg)?;
+            std::process::exit(r_interface::engine::record::run::cli(&args, &r_interface::engine::host(), true));
         }
-        // `rur-native profile diff <before> <after> | report <dir> | view <dir> [<dir2>] | render ...`: the emulator's
+        // `r-interface profile diff <before> <after> | report <dir> | view <dir> [<dir2>] | render ...`: the emulator's
         // `ree profile` on the profiles render, sequence and record write (`--profile`); view and render are its profile
         // viewer (the terminal UI, and its screens as PNG, SVG or text). A play window's profiles (play/profile/):
         // `report <dir>` of one, `replay <dir>` and `compare <a> <b>`
         Some("profile") => std::process::exit(match argv.get(2).map(String::as_str) {
-            Some("diff") => rur_native::profile_cli::diff(&argv[3..]),
-            Some("report") if argv.get(3).is_some_and(|dir| rur_native::play::profile::is_play_profile(std::path::Path::new(dir))) => rur_native::play::profile::report_cli(&argv[3..]),
-            Some("report") => rur_native::profile_cli::report(&argv[3..]),
+            Some("diff") => r_interface::profile_cli::diff(&argv[3..]),
+            Some("report") if argv.get(3).is_some_and(|dir| r_interface::play::profile::is_play_profile(std::path::Path::new(dir))) => r_interface::play::profile::report_cli(&argv[3..]),
+            Some("report") => r_interface::profile_cli::report(&argv[3..]),
             Some("replay") => {
-                rur_native::process::watch_parent("profile replay");
-                rur_native::play::profile::replay_cli(&argv[3..])
+                r_interface::process::watch_parent("profile replay");
+                r_interface::play::profile::replay_cli(&argv[3..])
             }
-            Some("compare") => rur_native::play::profile::compare_cli(&argv[3..]),
-            Some("view" | "render") => ree_profile_view::main("rur profile", &argv[2..]),
+            Some("compare") => r_interface::play::profile::compare_cli(&argv[3..]),
+            Some("view" | "render") => r_engine_profile_view::main("rur profile", &argv[2..]),
             _ => {
                 eprintln!(
-                    "usage: rur-native profile diff <before dir> <after dir> [--out <dir>] [--top <n>] | report <profile dir>\n       rur-native profile view <dir> [<dir2>] | render <dir> [<dir2>] --view <name|all> --out <file|dir|->\n       a play window's profile: rur-native profile report <dir> | replay <dir> [--frames ...] [--time] [--exe <exe>] | compare <a> <b>"
+                    "usage: r-interface profile diff <before dir> <after dir> [--out <dir>] [--top <n>] | report <profile dir>\n       r-interface profile view <dir> [<dir2>] | render <dir> [<dir2>] --view <name|all> --out <file|dir|->\n       a play window's profile: r-interface profile report <dir> | replay <dir> [--frames ...] [--time] [--exe <exe>] | compare <a> <b>"
                 );
                 2
             }
@@ -282,9 +282,9 @@ fn main() -> anyhow::Result<()> {
     }
     let options = NativeOptions::parse().resolve()?;
     if options.headless {
-        rur_native::process::watch_parent("headless");
-        rur_native::headless::run(options)
+        r_interface::process::watch_parent("headless");
+        r_interface::headless::run(options)
     } else {
-        rur_native::app::run(options)
+        r_interface::app::run(options)
     }
 }

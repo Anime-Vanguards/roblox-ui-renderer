@@ -2,7 +2,7 @@
 local CoreGui = game:GetService("CoreGui")
 local HttpService = game:GetService("HttpService")
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Input"
+Gui.Name = "__R_INTERFACE_Input"
 Gui.IgnoreGuiInset = true
 local Out = {}
 local function Scroller(Name, W, H, CW, CH, Props)

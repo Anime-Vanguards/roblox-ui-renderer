@@ -2,7 +2,7 @@
 -- (AutomaticSize X / Y / XY, holding a block), TextLabels with AutomaticSize, and controls whose centre is just inside
 -- or that are not automatic, along each of the four edges. "hold" frames are transparent and hold a child lying wholly
 -- on the screen. Which of them does a client draw?
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-offscreen.luau --viewport 1200x700 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-offscreen.luau --viewport 1200x700 --time 0.2 --background 20,20,26
 return function(Target)
 	local W, H = 1200, 700
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json", Enum.FontWeight.Bold)

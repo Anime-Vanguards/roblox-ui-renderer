@@ -16,7 +16,7 @@ const RECORDER = fs.readFileSync(path.join(HERE, "recorder.luau"), "utf8").repla
 export const DPI = 1.5;
 
 // Runs a chunk with the recorder in scope as `R`.
-const withRecorder = code => `local R = _G.__RUR_INPUT
+const withRecorder = code => `local R = _G.__R_INTERFACE_INPUT
 local HttpService = game:GetService("HttpService")
 local UIS = game:GetService("UserInputService")
 ${code}`;

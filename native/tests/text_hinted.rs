@@ -11,9 +11,9 @@
 use std::io::Read;
 use std::path::PathBuf;
 
-use rur_native::engine::text::hinted::sha256_hex;
-use rur_native::engine::text::{FaceId, FontPaths, FontRegistry};
-use rur_native::glyphs::{AtlasEntry, Rasterizer};
+use r_interface::engine::text::hinted::sha256_hex;
+use r_interface::engine::text::{FaceId, FontPaths, FontRegistry};
+use r_interface::glyphs::{AtlasEntry, Rasterizer};
 use serde_json::Value;
 
 fn repo() -> String {
@@ -205,7 +205,7 @@ fn hinted_cache() {
     let fonts = format!("{content}/fonts");
     let emoji = std::fs::read(format!("{fonts}/TwemojiMozilla.ttf"));
     if let Ok(bytes) = emoji {
-        let (glyph, advances) = rur_native::glyphs::truncation_advances(&bytes, 4).unwrap();
+        let (glyph, advances) = r_interface::glyphs::truncation_advances(&bytes, 4).unwrap();
         assert_eq!((glyph, advances.len()), (0, 4));
     }
 

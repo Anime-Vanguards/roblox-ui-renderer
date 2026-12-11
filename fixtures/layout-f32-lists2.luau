@@ -4,7 +4,7 @@
 -- set once the frame is parented). Each cell holds
 -- a frame H (its own UIScale) with the list L or the ScrollingFrame S, and a hidden label T whose Text reads the list's
 -- AbsoluteContentSize or the frame's AbsoluteCanvasSize and AbsoluteWindowSize (float32, %.9g). Compare bit for bit.
---   node cli/rur.mjs compare --fixture fixtures/layout-f32-lists2.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-f32-lists2.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local Reads = {}

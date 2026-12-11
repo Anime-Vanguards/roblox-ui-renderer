@@ -1,13 +1,13 @@
-//! `rur-native sweep` (`rur sweep`): every story of the project rendered and reported on.
+//! `r-interface sweep` (`rur sweep`): every story of the project rendered and reported on.
 //!
-//!   rur-native sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep] [--place <name>|all]
+//!   r-interface sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep] [--place <name>|all]
 //!                    [--failed] [--limit N] [--retries 1] [--summarize] [the render options below]
 //!
-//! The stories render in `--jobs` worker processes (a third of the CPUs, at most 8), each a `rur-native render --worker`
+//! The stories render in `--jobs` worker processes (a third of the CPUs, at most 8), each a `r-interface render --worker`
 //! that renders one story after another with its GPU device, fonts, glyphs, decoded images and draw caches kept: a
 //! story that runs away is killed with its worker and everything it started after `--timeout` seconds (90), and one
 //! that crashes its worker is recorded as a crash and, with `--retries` (1), run again at the end; the next story
-//! starts a new worker. `RUR_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `rur-native render` process
+//! starts a new worker. `RUR_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `r-interface render` process
 //! of its own instead. A story's output directory is
 //! `<out>/stories/<story>/` (what `rur render` writes, summary.json included). `report.json` holds a record per story
 //! and the totals (failure causes grouped, unemulated members, missing images and fonts, Studio-only instances, the
@@ -432,7 +432,7 @@ fn sweep_one(
         let clean = record.get("status").as_str() == Some("ok") && record.get("scriptErrors") == &Json::Number(0.0) && record.get("renderErrors").items().is_empty();
         record.set("clean", clean);
     } else {
-        // The run failed: the engine says why ("rur-native render: ..."), then the error it failed with
+        // The run failed: the engine says why ("r-interface render: ..."), then the error it failed with
         let lines: Vec<&str> = stderr
             .split('\n')
             .map(str::trim)
@@ -976,7 +976,7 @@ pub fn exit_code(totals: &Json) -> i32 {
     if count("clean") < count("stories") { 1 } else { 0 }
 }
 
-/// `rur-native sweep ...`: the sweep, then the totals' headline as JSON on stdout; returns the exit code (0 when every
+/// `r-interface sweep ...`: the sweep, then the totals' headline as JSON on stdout; returns the exit code (0 when every
 /// story is clean, 1 when one is not or the sweep could not run, 64 for a bad option)
 pub fn cli(argv: &[String]) -> i32 {
     let run = || -> Result<Json, Failure> {
@@ -1079,7 +1079,7 @@ mod tests {
             record("a", "ok", None, &[], 1.0),
             record("b", "error", Some("M:4: boom 1"), &["M:4: boom 1", "S:2: nil 5"], 3.0),
             record("c", "ok", None, &["S:9: nil 7", "S:9: nil 8"], 2.0),
-            record("d", "crash", Some("rur-native render: died"), &[], 4.0),
+            record("d", "crash", Some("r-interface render: died"), &[], 4.0),
         ];
         let totals = aggregate(&mut records, &HashMap::new());
         assert_eq!(totals.get("status").stringify(0), r#"{"ok":2,"error":1,"crash":1}"#);
@@ -1088,7 +1088,7 @@ mod tests {
             concat!(
                 r#"[{"cause":"script: nil N","stories":2,"sites":["S:9 (2)","S:2 (1)"],"examples":["b","c"]},"#,
                 r#"{"cause":"mount: boom N","stories":1,"sites":["M:4 (1)"],"examples":["b"]},"#,
-                r#"{"cause":"crash: rur-native render: died","stories":1,"sites":[],"examples":["d"]}]"#
+                r#"{"cause":"crash: r-interface render: died","stories":1,"sites":[],"examples":["d"]}]"#
             )
         );
         assert_eq!(totals.get("unemulated").stringify(0), r#"[{"member":"X.Y","stories":4,"calls":8}]"#);

@@ -1,6 +1,6 @@
 -- Path2D against its parent: scale and offset positions, handles as sizes, a turned parent and a parent turned
 -- inside it, a UIScale, a parent of negative size, a parent with no height, and a path of the story's own frame.
---   node cli/rur.mjs compare --fixture fixtures/path2d-layout.luau --viewport 800x480 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-layout.luau --viewport 800x480 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local Offset = UDim2.fromOffset

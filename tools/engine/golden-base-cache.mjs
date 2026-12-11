@@ -2,7 +2,7 @@
 // Shared commit-keyed cache for engine-against-engine golden base recordings.
 //
 // When verifying a change to the engine emulator against a base commit, every agent previously copied
-// `out/golden` into a scratch worktree, built `rur-native` pinned to the base engine, and re-recorded
+// `out/golden` into a scratch worktree, built `r-interface` pinned to the base engine, and re-recorded
 // every golden entry with `--write` before comparing against the new engine. This script caches the
 // base engine's recorded `golden.json` + `.json.gz` outputs (~25 MB) keyed by:
 //   (rur tree hash of fixtures/probes/data/golden.mjs, base engine commit/id, frozen inputs hash, corpus).
@@ -12,7 +12,7 @@
 //
 //   node tools/engine/golden-base-cache.mjs key --inputs <dir> --base-id <sha-or-id> [--all | --fast | --corpus ...]
 //   node tools/engine/golden-base-cache.mjs prepare --inputs <dir> --base-id <sha-or-id> [--all | --fast]
-//        [--engine <rur-native.exe>] [--jobs N] [--cache-dir <dir>]
+//        [--engine <r-interface.exe>] [--jobs N] [--cache-dir <dir>]
 //   node tools/engine/golden-base-cache.mjs compare --inputs <dir> --base-id <sha-or-id> [--all | --fast]
 //        [--base-engine <exe>] --new-engine <exe> [--out <dir>] [--jobs N] [--cache-dir <dir>]
 

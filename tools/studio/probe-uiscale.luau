@@ -1,7 +1,7 @@
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Probe"
+Gui.Name = "__R_INTERFACE_Probe"
 Gui.Parent = CoreGui
 local Out = {}
 local function Case(Name, Configure)

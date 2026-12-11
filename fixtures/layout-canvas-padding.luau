@@ -5,7 +5,7 @@
 -- five children: C1 anchored, scale + offset, C2 Size (1, 0, 1, 0), C3 C1's size at the canvas origin, C4 a quarter of
 -- the canvas at its middle, C5 10 x 6 at (5, 3); a hidden label T reads AbsoluteCanvasSize, AbsoluteWindowSize and
 -- CanvasPosition.
---   node cli/rur.mjs compare --fixture fixtures/layout-canvas-padding.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-canvas-padding.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
 return function(Target)
 	local Reads = {}
 	local function Cell(Name, X, Y, Scale)

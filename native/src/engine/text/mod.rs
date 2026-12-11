@@ -15,7 +15,7 @@ pub mod hinted;
 pub mod layout;
 pub mod measure;
 /// Luau number semantics (the engine's, which its layout follows too)
-pub use roblox_engine_emulator::gui::num;
+pub use r_engine::gui::num;
 pub mod opentype;
 pub mod reveal;
 pub mod richtext;

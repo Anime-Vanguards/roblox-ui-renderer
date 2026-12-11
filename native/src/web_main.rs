@@ -46,36 +46,36 @@ fn guarded(run: impl FnOnce() -> anyhow::Result<Value>) -> *const c_char {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rur_web_init(config: *const c_char) -> *const c_char {
+pub extern "C" fn r_interface_web_init(config: *const c_char) -> *const c_char {
     let config = text(config);
-    guarded(|| rur_native::web::init(&config))
+    guarded(|| r_interface::web::init(&config))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rur_web_frame(dt: f64, events: *const c_char, force: i32) -> *const c_char {
+pub extern "C" fn r_interface_web_frame(dt: f64, events: *const c_char, force: i32) -> *const c_char {
     let events = text(events);
-    guarded(|| rur_native::web::frame(dt, &events, force != 0))
+    guarded(|| r_interface::web::frame(dt, &events, force != 0))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rur_web_gpu() -> *const c_char {
-    guarded(rur_native::web::prepare_gpu)
+pub extern "C" fn r_interface_web_gpu() -> *const c_char {
+    guarded(r_interface::web::prepare_gpu)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rur_web_drop() -> *const c_char {
+pub extern "C" fn r_interface_web_drop() -> *const c_char {
     guarded(|| {
-        rur_native::web::drop_story();
+        r_interface::web::drop_story();
         Ok(Value::Null)
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rur_web_scene() -> *const c_char {
-    guarded(|| Ok(Value::String(rur_native::web::scene_json()?)))
+pub extern "C" fn r_interface_web_scene() -> *const c_char {
+    guarded(|| Ok(Value::String(r_interface::web::scene_json()?)))
 }
 
 fn main() {
-    // The page calls rur_web_init once its bundle is in the file system
-    eprintln!("rur-web ready");
+    // The page calls r_interface_web_init once its bundle is in the file system
+    eprintln!("r-interface-web ready");
 }

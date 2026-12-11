@@ -31,8 +31,8 @@ pub const PARTS: [(&str, Color32); 6] = [
 /// The parts of a frame's times in [`PARTS`]' order: of the world's draw, the part the frame waited for (`ror`), the
 /// draw's end first (beside the engine's step in a window's pipelined frame the rest of it took no time of the frame's).
 pub fn parts(times: &FrameTimes) -> [f64; 6] {
-    let draw = times.draw.min(times.ror);
-    [times.ree, times.bridge, times.ror - draw, draw, times.rur, times.present]
+    let draw = times.draw.min(times.r_object);
+    [times.r_engine, times.bridge, times.r_object - draw, draw, times.r_interface, times.present]
 }
 
 const SURFACE: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 225);
@@ -367,14 +367,14 @@ pub fn render_lines(history: &VecDeque<FrameRecord>) -> Vec<Line> {
     };
     let (p50, p95, _) = spread(recent.iter().map(|record| record.interval));
     lines.push(Line { swatch: None, label: "frame".into(), value: format!("{:>6.1}  {p50:>6.1}  {p95:>6.1}   100 %", last.interval), sub: false });
-    lines.push(row("ree", Some(PARTS[0].1), false, |times| times.ree));
+    lines.push(row("ree", Some(PARTS[0].1), false, |times| times.r_engine));
     lines.push(row("input", None, true, |times| times.input));
     lines.push(row("step (server, client)", None, true, |times| times.step));
     lines.push(row("GUI layout, export", None, true, |times| times.gui));
     lines.push(row("bridge", Some(PARTS[1].1), false, |times| times.bridge));
     lines.push(row("live scene", Some(PARTS[2].1), false, |times| times.live));
     lines.push(row("ror draw", Some(PARTS[3].1), false, |times| times.draw));
-    lines.push(row("rur GUI", Some(PARTS[4].1), false, |times| times.rur));
+    lines.push(row("rur GUI", Some(PARTS[4].1), false, |times| times.r_interface));
     lines.push(row("present", Some(PARTS[5].1), false, |times| times.present));
     lines
 }
@@ -480,7 +480,7 @@ pub fn breakdown(record: &FrameRecord) -> Vec<String> {
     let times = &record.times;
     let mut lines = vec![
         format!("frame {} at {:.2} s: {:.1} ms", record.frame, record.time, record.interval),
-        format!("ree         {:>7.1} ms", times.ree),
+        format!("ree         {:>7.1} ms", times.r_engine),
         format!("  input     {:>7.1}", times.input),
         format!("  step      {:>7.1}", times.step),
     ];
@@ -492,7 +492,7 @@ pub fn breakdown(record: &FrameRecord) -> Vec<String> {
         format!("bridge      {:>7.1} ms", times.bridge),
         format!("live scene  {:>7.1} ms", times.live),
         format!("ror draw    {:>7.1} ms", times.draw),
-        format!("rur GUI     {:>7.1} ms", times.rur),
+        format!("rur GUI     {:>7.1} ms", times.r_interface),
         format!("present     {:>7.1} ms", times.present),
         format!("deferred jobs {}", record.detail.deferred_jobs),
     ]);
@@ -521,7 +521,7 @@ mod tests {
     use super::*;
 
     fn record(frame: usize, interval: f64) -> FrameRecord {
-        let times = FrameTimes { ree: interval * 0.2, bridge: interval * 0.1, ror: interval * 0.5, live: interval * 0.3, draw: interval * 0.2, rur: interval * 0.1, present: interval * 0.1, ..Default::default() };
+        let times = FrameTimes { r_engine: interval * 0.2, bridge: interval * 0.1, r_object: interval * 0.5, live: interval * 0.3, draw: interval * 0.2, r_interface: interval * 0.1, present: interval * 0.1, ..Default::default() };
         FrameRecord { frame, time: frame as f64 / 60.0, interval, times, ..Default::default() }
     }
 

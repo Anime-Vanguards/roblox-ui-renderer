@@ -296,7 +296,7 @@ pub(crate) fn validate_arguments(argv: &[String]) -> Result<(), String> {
 /// The commands `main` dispatches before the storybook's own parser (NativeOptions) sees the arguments
 const COMMANDS: &[&str] = &["engine", "engine-batch", "render", "rojo-mounts", "sequence", "serve", "record", "profile", "assets", "doctor", "debug-report", "sweep", "diff", "cost", "play", "git-ref"];
 
-/// Refuses an empty project folder given to the storybook without an option name (`rur-native ""`), which would
+/// Refuses an empty project folder given to the storybook without an option name (`r-interface ""`), which would
 /// otherwise open the current folder. A blank word can only be that positional: a blank value of a path option is
 /// refused by [`validate_arguments`] (`--roots` takes an empty list), and any other option fails to parse one.
 pub(crate) fn validate_storybook_project(argv: &[String]) -> Result<(), String> {
@@ -315,23 +315,23 @@ pub(crate) fn validate_storybook_project(argv: &[String]) -> Result<(), String> 
 }
 
 /// `RUR_*` variables by name, as a batch runner has them or a batch job asks for them.
-pub(crate) type RurVariables = BTreeMap<OsString, OsString>;
+pub(crate) type RInterfaceVariables = BTreeMap<OsString, OsString>;
 
-fn is_rur_variable(name: &OsStr) -> bool {
+fn is_r_interface_variable(name: &OsStr) -> bool {
     name.to_string_lossy().starts_with("RUR_")
 }
 
 /// This process's `RUR_*` variables.
-pub(crate) fn rur_variables() -> RurVariables {
+pub(crate) fn r_interface_variables() -> RInterfaceVariables {
     std::env::vars_os()
-        .filter(|(name, _)| is_rur_variable(name))
+        .filter(|(name, _)| is_r_interface_variable(name))
         .collect()
 }
 
 /// The `RUR_*` variables a batch runner was started with, before [`initialize`] adds the state
 /// directory and repo it chose. Unset in every other process, and in a runner that could not
 /// choose a state directory: then every job runs in a child.
-static BATCH_STARTUP_VARIABLES: OnceLock<RurVariables> = OnceLock::new();
+static BATCH_STARTUP_VARIABLES: OnceLock<RInterfaceVariables> = OnceLock::new();
 
 /// Whether a release job's `--repo`, if it names one, is the repo this runner chose at startup. Another
 /// repo needs a process of its own (see the module comment).
@@ -345,14 +345,14 @@ pub(crate) fn batch_repo_matches(argv: &[String]) -> bool {
 /// The variables a release build's batch runner was started with (see [`BATCH_STARTUP_VARIABLES`]):
 /// a threaded runner compares a job's with them itself (engine/batch.rs), since a threaded job may
 /// set the variables that are held for its thread.
-pub(crate) fn batch_startup_variables() -> Option<&'static RurVariables> {
+pub(crate) fn batch_startup_variables() -> Option<&'static RInterfaceVariables> {
     BATCH_STARTUP_VARIABLES.get()
 }
 
 /// Whether a release job can run in this batch runner as it is. The job's `RUR_*` variables must be
 /// the ones the runner has, and `--repo` must be the repo the runner chose; anything else would
 /// need an environment change that only a child process can make safely (see the module comment).
-pub(crate) fn batch_environment_matches(job_variables: &RurVariables, argv: &[String]) -> bool {
+pub(crate) fn batch_environment_matches(job_variables: &RInterfaceVariables, argv: &[String]) -> bool {
     let Some(startup_variables) = BATCH_STARTUP_VARIABLES.get() else {
         return false;
     };
@@ -362,7 +362,7 @@ pub(crate) fn batch_environment_matches(job_variables: &RurVariables, argv: &[St
     // Startup adds RUR_STATE_DIR and RUR_REPO, so a job need not repeat them. A job may also name
     // exactly the values the runner now has.
     let as_the_runner_started = job_variables == startup_variables;
-    let as_the_runner_has_them = *job_variables == rur_variables();
+    let as_the_runner_has_them = *job_variables == r_interface_variables();
     as_the_runner_started || as_the_runner_has_them
 }
 
@@ -402,11 +402,11 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     if argv.get(1).is_some_and(|arg| arg == "play") {
         crate::play::validate_arguments(&argv[2..]).map_err(anyhow::Error::msg)?;
     }
-    // The storybook's project folder is a positional path too (`rur-native <project folder>`)
+    // The storybook's project folder is a positional path too (`r-interface <project folder>`)
     #[cfg(feature = "native")]
     validate_storybook_project(&argv).map_err(anyhow::Error::msg)?;
     let is_batch_runner = argv.get(1).is_some_and(|arg| arg == "engine-batch");
-    let startup_variables = is_batch_runner.then(rur_variables);
+    let startup_variables = is_batch_runner.then(r_interface_variables);
     let state = match standalone_state() {
         Ok(state) => std::path::absolute(state)?,
         // Without a state directory a runner can still serve jobs that name their own
@@ -429,14 +429,14 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
     unsafe {
         default_environment_profile_output(&argv);
     }
-    roblox_engine_emulator::set_default_repo(repo);
+    r_engine::set_default_repo(repo);
     if let Some(startup_variables) = startup_variables {
         let _ = BATCH_STARTUP_VARIABLES.set(startup_variables);
     }
     Ok(())
 }
 
-/// Gives `rur-native record` a standalone output for a profile that `REE_PROFILE` turns on.
+/// Gives `r-interface record` a standalone output for a profile that `REE_PROFILE` turns on.
 ///
 /// Such a profile needs its own default, apart from the `--profile-out` that [`record_arguments`]
 /// appends. When the environment enables a profile, the pinned recorder takes the output from
@@ -556,7 +556,7 @@ fn parse_engine_arguments(
     Ok((engine_args, roots_given))
 }
 
-/// The arguments for `rur-native record`. In standalone mode the pinned recorder would choose its
+/// The arguments for `r-interface record`. In standalone mode the pinned recorder would choose its
 /// own project, which could be a checkout's, so the project choice of the engine CLI
 /// (`prepare_project`) is made here and appended to the caller's arguments. The recorder then
 /// mounts the roots and reads their settings as it always does.
@@ -622,7 +622,7 @@ fn option_value<'a>(argv: &'a [String], key: &str) -> Option<&'a String> {
 /// by the boundary profiler. Left set while an engine profile runs, it must not suppress the
 /// engine profile's default.
 fn default_profile_out(argv: &[String]) -> Option<PathBuf> {
-    use roblox_engine_emulator::profiler;
+    use r_engine::profiler;
     if option_value(argv, "--profile-out").is_some() {
         return None;
     }
@@ -677,14 +677,14 @@ mod tests {
     #[test]
     fn an_empty_storybook_project_is_refused() {
         let argv = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
-        assert!(validate_storybook_project(&argv(&["rur-native", ""])).is_err());
-        assert!(validate_storybook_project(&argv(&["rur-native", "--vsync", " "])).is_err());
-        assert!(validate_storybook_project(&argv(&["rur-native", "."])).is_ok());
-        assert!(validate_storybook_project(&argv(&["rur-native", "--roots", ""])).is_ok());
-        assert!(validate_storybook_project(&argv(&["rur-native", "--roots="])).is_ok());
-        assert!(validate_storybook_project(&argv(&["rur-native"])).is_ok());
+        assert!(validate_storybook_project(&argv(&["r-interface", ""])).is_err());
+        assert!(validate_storybook_project(&argv(&["r-interface", "--vsync", " "])).is_err());
+        assert!(validate_storybook_project(&argv(&["r-interface", "."])).is_ok());
+        assert!(validate_storybook_project(&argv(&["r-interface", "--roots", ""])).is_ok());
+        assert!(validate_storybook_project(&argv(&["r-interface", "--roots="])).is_ok());
+        assert!(validate_storybook_project(&argv(&["r-interface"])).is_ok());
         // Another command's arguments are its own parser's
-        assert!(validate_storybook_project(&argv(&["rur-native", "render", "--roots", "", ""])).is_ok());
+        assert!(validate_storybook_project(&argv(&["r-interface", "render", "--roots", "", ""])).is_ok());
     }
 
     #[cfg(feature = "desktop")]
@@ -782,14 +782,14 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            repo_argument(&argv(&["rur-native", "--repo", "a"])),
+            repo_argument(&argv(&["r-interface", "--repo", "a"])),
             Some(PathBuf::from("a"))
         );
         assert_eq!(
-            repo_argument(&argv(&["rur-native", "--repo=b", "--repo", "a"])),
+            repo_argument(&argv(&["r-interface", "--repo=b", "--repo", "a"])),
             Some(PathBuf::from("b"))
         );
-        assert_eq!(repo_argument(&argv(&["rur-native", "--repo"])), None);
-        assert_eq!(repo_argument(&argv(&["rur-native", "render"])), None);
+        assert_eq!(repo_argument(&argv(&["r-interface", "--repo"])), None);
+        assert_eq!(repo_argument(&argv(&["r-interface", "render"])), None);
     }
 }

@@ -1,5 +1,5 @@
 //! Content URI -> local file, for `rur render` output directories (story_render.rs), the desktop app's
-//! asset worker (assets.rs) and the Node CLI (`rur-native assets fetch`, download.rs).
+//! asset worker (assets.rs) and the Node CLI (`r-interface assets fetch`, download.rs).
 //!
 //! `rbxasset://` comes from the local Studio install, `rbxassetid://N` (and `roblox.com/asset/?id=N`,
 //! bare ids) from the asset cache (`<state dir>/assets/<id>.<ext>` when its download record matches
@@ -687,7 +687,7 @@ pub fn sniff(bytes: &[u8]) -> Sniffed {
         return is(".rbxm", "model", "application/octet-stream");
     }
     // a Roblox archive: a ZIP holding a place or model (and the values it keeps outside the scene)
-    if ror_archive::is_archive(bytes) {
+    if r_object_archive::is_archive(bytes) {
         return is(".rbx", "model", "application/zip");
     }
     if head.starts_with("<roblox") || head.starts_with("<?xml") {
@@ -700,7 +700,7 @@ pub fn sniff(bytes: &[u8]) -> Sniffed {
 /// model it holds, with the values kept outside its scene put back (the engine reads it the same way: its
 /// project::decode_model). An archive the reader refuses is an error.
 pub(crate) fn model_text(bytes: &[u8]) -> Result<String, String> {
-    let scene = if ror_archive::is_archive(bytes) { ror_archive::unwrap(bytes).map_err(|error| format!("Roblox archive: {error}"))?.bytes } else { std::borrow::Cow::Borrowed(bytes) };
+    let scene = if r_object_archive::is_archive(bytes) { r_object_archive::unwrap(bytes).map_err(|error| format!("Roblox archive: {error}"))?.bytes } else { std::borrow::Cow::Borrowed(bytes) };
     Ok(scene.iter().map(|&byte| byte as char).collect())
 }
 
@@ -921,7 +921,7 @@ pub(crate) mod tests {
     /// The same checks with any download answered by a transport that fails: no network either way
     #[cfg(feature = "native")]
     #[test]
-    fn cached_assets_resolve_locally_only_as_rur_downloaded_them() {
+    fn cached_assets_resolve_locally_only_as_r_interface_downloaded_them() {
         use crate::download::tests::Fake;
         let assets = std::env::temp_dir().join(format!("rur-asset-records-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&assets);

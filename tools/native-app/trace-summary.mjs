@@ -25,7 +25,7 @@ const traceFile = fs.statSync(file).isDirectory()
 const budgetIndex = args.indexOf("--budget");
 const budget = budgetIndex >= 0 ? Number(args[budgetIndex + 1]) : 16.7;
 const trace = JSON.parse(fs.readFileSync(traceFile, "utf8"));
-const frames = trace.rur.frames.filter(frame => args.includes("--all") || frame.native?.scroll_active);
+const frames = trace["r-interface"].frames.filter(frame => args.includes("--all") || frame.native?.scroll_active);
 const percentile = (values, p) => {
 	const sorted = [...values].sort((a, b) => a - b);
 	return sorted.length ? sorted[Math.min(sorted.length - 1, Math.round((sorted.length - 1) * p))] : NaN;

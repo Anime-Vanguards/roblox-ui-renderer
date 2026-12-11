@@ -1,5 +1,5 @@
 // The CLI's side of assets, which the engine downloads (native/src/download.rs, whose own checks are
-// `cargo test --release download::`): `rur-native assets` answers the CLI (offline here, so no request goes
+// `cargo test --release download::`): `r-interface assets` answers the CLI (offline here, so no request goes
 // out) and reports the account and the Open Cloud API key without their secrets; child processes that
 // download nothing get no credentials; cli/assets.mjs reads content ids as the engine does (pinned versions
 // included). All credentials are synthetic.
@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { assetKey, assetKeyFromUri, assetKeyUri, isAssetKey, parseAssetUri, withoutCookie } from "../../cli/assets.mjs";
 import { ensureEngine } from "../../cli/engine.mjs";
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rur-native-assets-test-"));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-assets-test-"));
 const cache = path.join(directory, "assets");
 fs.mkdirSync(path.join(cache, "downloaded"), { recursive: true });
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==", "base64");
@@ -30,10 +30,10 @@ const noSecret = (text, what) => {
 	for (const secret of SECRETS) assert.ok(!text.includes(secret), `${what} must not contain a credential`);
 };
 
-// The engine for `rur-native assets` (RUR_NATIVE_ENGINE, as selftest sets it, else the current build)
+// The engine for `r-interface assets` (RUR_NATIVE_ENGINE, as selftest sets it, else the current build)
 const engine = await ensureEngine();
 
-// `rur-native assets` with this environment only (no account variable or file of this machine's) over
+// `r-interface assets` with this environment only (no account variable or file of this machine's) over
 // `repo`, a stand-in checkout whose .env a checkout build reads
 const home = path.join(directory, "home");
 const repo = path.join(directory, "checkout", "renderer");
@@ -46,8 +46,8 @@ function assets(args, { env = {}, input = "" } = {}) {
 		cwd: directory, encoding: "utf8", windowsHide: true, input, timeout: 60000,
 		env: { ...clean, RUR_STATE_DIR: directory, USERPROFILE: home, HOME: home, ROBLOX_BROKER_CREDENTIALS: path.join(directory, "absent.json"), RUR_COOKIE_ENV: path.join(directory, "absent.env"), RUR_PROJECT: path.join(directory, "no-project"), RUR_STUDIO_IMAGES: "0", ...env },
 	});
-	assert.ok(result.status === 0 || result.status === 1, `rur-native assets ${args.join(" ")}: exit ${result.status} ${result.stderr}`);
-	noSecret(result.stdout + result.stderr, "rur-native assets' output");
+	assert.ok(result.status === 0 || result.status === 1, `r-interface assets ${args.join(" ")}: exit ${result.status} ${result.stderr}`);
+	noSecret(result.stdout + result.stderr, "r-interface assets' output");
 	return result;
 }
 
@@ -68,7 +68,7 @@ try {
 	assert.deepEqual(["88", "88-v3"].map(key => assetKeyFromUri(assetKeyUri(key))), ["88", "88-v3"]);
 	assert.deepEqual(["88", "88-v3", "88-v", "thumb-Asset-1-150x150-webp", "1234"].map(isAssetKey), [true, true, false, false, true]);
 
-	// The account rur-native reports: which, never its value
+	// The account r-interface reports: which, never its value
 	const access = env => JSON.parse(assets(["account", "--json"], { env }).stdout).access;
 	assert.equal(access({}), null);
 	assert.equal(access({ ROBLOX_ASSET_DELIVERY_COOKIE: "dummy-env-cookie" }), "cookie");
@@ -136,10 +136,10 @@ try {
 	assert.ok(fs.readFileSync(pinned.get(versions[0]).file).equals(pinnedPng));
 
 	// Child processes that download nothing get neither the cookie, the token nor the API key
-	assert.deepEqual(withoutCookie({ ROBLOX_BROKER_TOKEN: "a", Roblox_Broker_Token: "b", ROBLOSECURITY: "c", ROBLOX_ASSET_DELIVERY_API_KEY: "d", roblox_asset_delivery_api_key: "e", ROR_STUDIO_COOKIE: "1", ror_studio_cookie: "1", ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" }), { ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" });
-	console.log("Native assets: content ids read alike in the CLI and the engine; rur-native assets reports the account and the API key without them and resolves offline (cache, pinned versions, thumbnails, files, decals, fonts) without a request; child environments carry no credential.");
+	assert.deepEqual(withoutCookie({ ROBLOX_BROKER_TOKEN: "a", Roblox_Broker_Token: "b", ROBLOSECURITY: "c", ROBLOX_ASSET_DELIVERY_API_KEY: "d", roblox_asset_delivery_api_key: "e", ROR_STUDIO_COOKIE: "1", r_object_studio_cookie: "1", ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" }), { ROBLOX_BROKER_URL: "https://env.example", PATH: "kept" });
+	console.log("Native assets: content ids read alike in the CLI and the engine; r-interface assets reports the account and the API key without them and resolves offline (cache, pinned versions, thumbnails, files, decals, fonts) without a request; child environments carry no credential.");
 } finally {
 	assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
-	assert.ok(path.basename(directory).startsWith("rur-native-assets-test-"));
+	assert.ok(path.basename(directory).startsWith("r-interface-assets-test-"));
 	fs.rmSync(directory, { recursive: true, force: true });
 }

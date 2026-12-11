@@ -4,7 +4,7 @@
 // disturbed measurement). With --before, another engine build runs alternately in its own column.
 //
 //   node tools/engine/bench/compare.mjs [--runs 5] [--fixture tools/engine/bench/api.luau]
-//        [--before <another rur-native build>] [--engine <rur-native build>] [--json out/engine-bench.json]
+//        [--before <another r-interface build>] [--engine <r-interface build>] [--json out/engine-bench.json]
 // --engine defaults to the current build (cli/engine.mjs); --before is e.g. the last commit's,
 // built in a worktree. (The Luau runtime column of the rewrite's log is gone with the runtime.)
 

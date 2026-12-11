@@ -1,6 +1,6 @@
 //! Runs the two build modes side by side (see `src/paths.rs`).
 //!
-//! The tests named `checkout_*` use Cargo's ordinary build of `rur-native`, which keeps its
+//! The tests named `checkout_*` use Cargo's ordinary build of `r-interface`, which keeps its
 //! checkout defaults wherever a copy of it sits. They run in every `cargo test`.
 //!
 //! The tests named `installed_*` use a release build, which is built with `RUR_RELEASE_BUILD=1`
@@ -127,7 +127,7 @@ fn assert_recording_ran(output: &std::process::Output, out: &Path, mode: &str) {
     assert_eq!(saved, summary);
 }
 
-/// A copy of `rur-native` placed the way a release leaves it: alone in `dir/bin`, with a project
+/// A copy of `r-interface` placed the way a release leaves it: alone in `dir/bin`, with a project
 /// and a redirected per-user cache beside it. The folder is removed when this is dropped.
 struct Installation {
     dir: std::path::PathBuf,
@@ -152,15 +152,15 @@ impl Installation {
 
     /// An installation of Cargo's ordinary build, a copy of a checkout build.
     fn checkout(name: &str) -> Self {
-        Self::with_binary(name, Path::new(env!("CARGO_BIN_EXE_rur-native")))
+        Self::with_binary(name, Path::new(env!("CARGO_BIN_EXE_r-interface")))
     }
 
     fn with_binary(name: &str, binary: &Path) -> Self {
         let dir = std::env::temp_dir().join(format!("rur-{name}-{}", std::process::id()));
         let exe = dir.join("bin").join(if cfg!(windows) {
-            "rur-native.exe"
+            "r-interface.exe"
         } else {
-            "rur-native"
+            "r-interface"
         });
         let project = dir.join("project");
         let cache = dir.join("cache");
@@ -330,7 +330,7 @@ fn installed_studio_textures_keep_checkout_priority() {
 
     for use_explicit in [false, true] {
         let checkout = render_textures(
-            Path::new(env!("CARGO_BIN_EXE_rur-native")),
+            Path::new(env!("CARGO_BIN_EXE_r-interface")),
             "checkout",
             use_explicit,
         );
@@ -382,10 +382,10 @@ fn write_stand_in_checkout(repo: &Path) {
     std::fs::create_dir_all(repo.join("cli")).unwrap();
     std::fs::write(
         repo.join("native/Cargo.toml"),
-        "[package]\nname = \"rur-native\"\n",
+        "[package]\nname = \"r-interface\"\n",
     )
     .unwrap();
-    std::fs::write(repo.join("cli/rur.mjs"), "").unwrap();
+    std::fs::write(repo.join("cli/r-interface.mjs"), "").unwrap();
 }
 
 /// Puts a copy of `exe` where the Node CLI keeps its build, `<cache>/native-app`, and lists it in
@@ -413,7 +413,7 @@ fn batch_answers(output: &std::process::Output) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Starts `rur-native engine-batch` from `command`, sends one job per line and checks that every
+/// Starts `r-interface engine-batch` from `command`, sends one job per line and checks that every
 /// job answered with exit code 0. Release jobs can share the runner when their variables match.
 fn run_batch(mut command: Command, jobs: &[serde_json::Value]) {
     use std::io::Write;
@@ -1018,7 +1018,7 @@ fn installed_missing_user_cache_reports_an_error_without_panicking() {
 fn cached_cli_binary_keeps_the_checkouts_project_defaults() {
     let install = Installation::checkout("cached-cli");
     let checkout = build_checkout();
-    let built = Path::new(env!("CARGO_BIN_EXE_rur-native"));
+    let built = Path::new(env!("CARGO_BIN_EXE_r-interface"));
     let cached = install_cached_copy(&install, built);
 
     let mut scenes = Vec::new();
@@ -1071,7 +1071,7 @@ fn proof_lines(port: u16, nonce: &str) -> Vec<String> {
     for installation in INSTALLATIONS.lock().unwrap().iter() {
         tokens(installation, 6, &mut found);
     }
-    found.iter().map(|token| format!("X-RUR-Token: {}\r\n", rur_native::serve::token::proof(token, port, nonce))).collect()
+    found.iter().map(|token| format!("X-RUR-Token: {}\r\n", r_interface::serve::token::proof(token, port, nonce))).collect()
 }
 
 /// The nonce a refusal names, when it is the service's refusal of a request without its proof
@@ -1079,7 +1079,7 @@ fn named_nonce(status: u16, body: &serde_json::Value) -> Option<String> {
     (status == 403).then(|| body["nonce"].as_str().map(str::to_string)).flatten()
 }
 
-/// A running `rur-native serve`, stopped when dropped.
+/// A running `r-interface serve`, stopped when dropped.
 struct Service(std::process::Child);
 
 impl Drop for Service {
@@ -1185,7 +1185,7 @@ fn installed_copy_uses_user_cache_and_current_project_without_node() {
     assert!(version.status.success());
     assert_eq!(
         String::from_utf8(version.stdout).unwrap().trim(),
-        concat!("rur-native ", env!("CARGO_PKG_VERSION"))
+        concat!("r-interface ", env!("CARGO_PKG_VERSION"))
     );
 
     // The project is the current directory when nothing names one
@@ -1374,7 +1374,7 @@ fn installed_default_captures_and_batch_summaries_stay_in_state() {
 
     // A checkout build resolves a relative output against --repo. With the (linked) working
     // directory as that repo, it reports the same folder as the installed build does.
-    let checkout = Path::new(env!("CARGO_BIN_EXE_rur-native"));
+    let checkout = Path::new(env!("CARGO_BIN_EXE_r-interface"));
     let output = installed(checkout, &cwd, &install.cache)
         .env("RUR_STATE_DIR", &state)
         .args([
@@ -1492,7 +1492,7 @@ fn assert_binary_mode(install: &Installation, binary: &Path, mode: &str) {
 /// first so compiling both binaries with the release marker cannot turn a comparison into a pass.
 fn comparison_binaries(install: &Installation) -> [(&'static str, &Path); 2] {
     let binaries = [
-        ("checkout", Path::new(env!("CARGO_BIN_EXE_rur-native"))),
+        ("checkout", Path::new(env!("CARGO_BIN_EXE_r-interface"))),
         ("installed", install.exe.as_path()),
     ];
     for (mode, binary) in binaries {
@@ -1675,8 +1675,8 @@ fn installed_data_roots_match_checkout() {
     std::fs::create_dir_all(external.join("ReplicatedStorage")).unwrap();
     std::fs::write(data.join("Value.luau"), "return 99").unwrap();
     std::fs::write(
-        install.project.join(rur_native::engine::project::DATA_ROOTS_FILE),
-        serde_json::json!({(rur_native::engine::project::DATA_ROOTS_KEY): ["ReplicatedStorage/Data"]}).to_string(),
+        install.project.join(r_interface::engine::project::DATA_ROOTS_FILE),
+        serde_json::json!({(r_interface::engine::project::DATA_ROOTS_KEY): ["ReplicatedStorage/Data"]}).to_string(),
     ).unwrap();
     let story = install.project.join("story.luau");
     std::fs::write(
@@ -3373,7 +3373,7 @@ fn installed_batch_reuses_matching_environments_and_preserves_job_errors() {
     std::fs::write(
         &fixture,
         format!(
-            "return function() assert(rur.processId == {}) end",
+            "return function() assert(rInterface.processId == {}) end",
             runner.id()
         ),
     )
@@ -3529,7 +3529,7 @@ struct ThreadedBatch {
     errors: String,
 }
 
-/// Starts `rur-native engine-batch --threads <threads>` from `command` and sends it the jobs that
+/// Starts `r-interface engine-batch --threads <threads>` from `command` and sends it the jobs that
 /// `jobs` makes for the runner's process id, one line each, every one with an `id`. Once each job
 /// has answered it sends `requests` (what becomes of the scenes the runner kept), ends the input
 /// and reads what the runner still writes. Lines of different jobs come in any order.
@@ -3708,7 +3708,7 @@ fn checkout_threaded_batch_answers_every_job_by_its_id() {
     }
     assert_eq!(batch.sent_answers[&5], json!({"id": 5, "code": 0, "sent": true}));
     assert_story_ran(&batch.sent_scenes[&5]);
-    let normalizer = rur_native::engine::golden::Normalizer::from_job(&digest).unwrap();
+    let normalizer = r_interface::engine::golden::Normalizer::from_job(&digest).unwrap();
     assert_eq!(
         answers[&5]["digest"].as_str(),
         normalizer.scene_digest(&batch.sent_scenes[&5]).ok().as_deref(),
@@ -3760,7 +3760,7 @@ fn installed_threaded_batch_checks_paths_and_variables_before_work() {
             // The fixture fails unless the job runs in the runner's own process
             std::fs::write(
                 &fixture,
-                format!("return function() assert(rur.processId == {runner}) end"),
+                format!("return function() assert(rInterface.processId == {runner}) end"),
             )
             .unwrap();
             let arguments = json!(["--fixture", fixture, "--test-hooks", "1", "--out", scene_path, "--time", "0"]);

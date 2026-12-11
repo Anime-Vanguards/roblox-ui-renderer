@@ -1,6 +1,6 @@
 -- Wheel scrolling. Studio reference: tools/interaction/experiments/wheel2.mjs (S1:
 -- 300x300 frame, CanvasSize 300x3000; Outer/Inner nesting). The label logs CanvasPosition.Y changes.
---   node cli/rur.mjs render --fixture fixtures/interaction-scroll.luau --viewport 900x600 --time 1
+--   node cli/r-interface.mjs render --fixture fixtures/interaction-scroll.luau --viewport 900x600 --time 1
 --     --actions '[{"t":0.2,"type":"wheel","notches":-1,"x":200,"y":200}]'
 return function(Target)
 	local function Scroller(Name, X, Y, W, H, CW, CH, Parent)

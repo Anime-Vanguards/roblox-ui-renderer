@@ -467,15 +467,15 @@ pub fn frame_line(seg: u32, record: &flag::FrameRecord, wall: f64, profiler_ms: 
         "time": (record.time * 1e4).round() / 1e4,
         "w": (wall * 1e3).round() / 1e3,
         "ms": round2(record.interval),
-        "ree": round2(times.ree),
+        "ree": round2(times.r_engine),
         "input": round2(times.input),
         "step": round2(times.step),
         "gui": round2(times.gui),
         "bridge": round2(times.bridge),
-        "ror": round2(times.ror),
+        "ror": round2(times.r_object),
         "live": round2(times.live),
         "draw": round2(times.draw),
-        "rur": round2(times.rur),
+        "rur": round2(times.r_interface),
         "guiDrawn": round2(times.gui_drawn),
         "present": round2(times.present),
         "prof": round2(profiler_ms),
@@ -496,7 +496,7 @@ replays it exactly.
                                                    checkpoint and screenshot, names the first frame that differs
   rur profile replay <this folder> --frames 1200,3400 --out <dir>    also writes those frames as PNGs
   rur profile replay <this folder> --time --out <dir>                times each replayed frame (an A/B's arm)
-  rur profile replay <this folder> --exe <other rur-native.exe> --time --out <dir>   the same with another build
+  rur profile replay <this folder> --exe <other r-interface.exe> --time --out <dir>   the same with another build
   rur profile compare <a> <b>                      two runs' frame times by stage (a profile or a replay's --out)
 
 Files: play-profile.json (start, end, command line, build), segments.jsonl (each place), inputs.jsonl (the input log),

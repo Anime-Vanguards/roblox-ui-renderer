@@ -77,6 +77,12 @@ impl History {
 /// the executable, and `RUR_BUILD_COMMIT` when the launcher that started it names rur's commit.
 pub fn build_info() -> Value {
     const LOCK: &str = include_str!("../../Cargo.lock");
+    const MANIFEST: &str = include_str!("../../Cargo.toml");
+    // The package a dependency of Cargo.toml names (`r-engine = { package = "...", ... }`), else the dependency's own name
+    let package_of = |key: &str| -> String {
+        let line = MANIFEST.lines().find(|line| line.starts_with(&format!("{key} = {{")));
+        line.and_then(|line| line.split("package = \"").nth(1)).and_then(|rest| rest.split('"').next()).unwrap_or(key).to_string()
+    };
     let commit_of = |name: &str| -> Option<String> {
         let block = LOCK.split("[[package]]").find(|block| block.lines().any(|line| line.trim() == format!("name = \"{name}\"")))?;
         let source = block.lines().find_map(|line| line.trim().strip_prefix("source = \""))?;
@@ -87,9 +93,9 @@ pub fn build_info() -> Value {
     let modified = meta.as_ref().and_then(|meta| meta.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_secs());
     json!({
         "rur": env!("CARGO_PKG_VERSION"),
-        "rurCommit": std::env::var("RUR_BUILD_COMMIT").ok(),
-        "engine": commit_of("roblox-engine-emulator"),
-        "ror": commit_of("ror"),
+        "rInterfaceCommit": std::env::var("RUR_BUILD_COMMIT").ok(),
+        "engine": commit_of(&package_of("r-engine")),
+        "ror": commit_of(&package_of("r-object")),
         "exe": exe.map(|exe| exe.to_string_lossy().into_owned()),
         "exeBytes": meta.map(|meta| meta.len()),
         "exeModified": modified,
@@ -396,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn the_build_names_the_engine_and_ror_commits() {
+    fn the_build_names_the_engine_and_r_object_commits() {
         let build = build_info();
         assert!(build["engine"].as_str().is_some_and(|commit| commit.len() == 40), "{build}");
         assert!(build["ror"].as_str().is_some_and(|commit| commit.len() == 40), "{build}");

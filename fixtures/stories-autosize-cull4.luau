@@ -1,7 +1,7 @@
 -- Repro, fourth round of fixtures/stories-autosize-cull.luau: AutomaticSize objects in
 -- ScrollingFrames. Every card's centre lies below the 150 px window; the canvas size, scrolling and
 -- nesting vary.
---   node cli/rur.mjs compare --fixture fixtures/stories-autosize-cull4.luau --viewport 1200x520 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-autosize-cull4.luau --viewport 1200x520 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Make(ClassName, Properties, Parent)
 		local Object = Instance.new(ClassName)

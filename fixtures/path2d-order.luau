@@ -1,6 +1,6 @@
 -- Path2D among its parent's children and under clips: draw order by child order and ZIndex, ClipsDescendants (plain,
 -- rotated, an ancestor's), a CanvasGroup, a scrolled ScrollingFrame, hidden parents, a UIScale, padding and text.
---   node cli/rur.mjs compare --fixture fixtures/path2d-order.luau --viewport 800x480 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-order.luau --viewport 800x480 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local RED, BLUE, GREEN, WHITE = Color3.new(1, 0, 0), Color3.new(0, 0, 1), Color3.new(0, 1, 0), Color3.new(1, 1, 1)

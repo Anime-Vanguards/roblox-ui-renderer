@@ -2,7 +2,7 @@
 -- or the padded size, on each axis, with offset, scale and mixed padding, a border inset, a UIScale, a list, a
 -- UITextSizeConstraint beside the size constraint, and for comparison objects without AutomaticSize. Each cell holds
 -- one object E (a Frame holding C, or a TextLabel), some inside an AutomaticSize parent P.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-constraint.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-constraint.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
 	local Count = 0

@@ -14,13 +14,13 @@ local function Add(...)
 	table.insert(Log, table.concat(Parts, " "))
 end
 
-local Old = CoreGui:FindFirstChild("__RUR_Input")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Input")
 if Old then
 	Old:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Input"
+Gui.Name = "__R_INTERFACE_Input"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling

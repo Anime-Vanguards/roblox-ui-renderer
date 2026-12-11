@@ -34,17 +34,17 @@ mod test_dirs;
 
 // The text module (compiled here by path) resolves the state directory through the crate root
 pub fn state_dir(repo: &std::path::Path) -> std::path::PathBuf {
-    rur_native::state_dir(repo)
+    r_interface::state_dir(repo)
 }
 pub fn shared_state_path(repo: &std::path::Path, relative: &str) -> std::path::PathBuf {
-    rur_native::shared_state_path(repo, relative)
+    r_interface::shared_state_path(repo, relative)
 }
 // ... and generates hinted metrics with the crate's FreeType
-pub use rur_native::glyphs;
+pub use r_interface::glyphs;
 // ... and counts its caches with the crate's counters (a profile's `caches`)
-pub use rur_native::cache_counts;
+pub use r_interface::cache_counts;
 // ... and reads cloud font ids with the crate's content id reader
-pub use rur_native::resolve;
+pub use r_interface::resolve;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

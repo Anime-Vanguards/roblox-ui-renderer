@@ -1,7 +1,7 @@
 -- AutomaticSize frames with a UIAspectRatioConstraint, continued from layout-autosize-aspect2.luau: the frame's own
 -- padding (offsets on either axis, with and without a base height) and children at offset positions. Each cell holds
 -- one automatic frame H with the constraint, a box B and sometimes a (1, 1) frame F.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect3.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect3.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

@@ -1,5 +1,5 @@
 // Scene diagnostics derived from a rendered scene.json (no engine or renderer changes): what the
-// render left out or could not draw, for the render summary (cli/rur.mjs) and cli/inspect.mjs.
+// render left out or could not draw, for the render summary (cli/r-interface.mjs) and cli/inspect.mjs.
 //
 //   culled nodes     `culled: true` (native export.rs): Studio's AutomaticSize culling (an AutomaticSize
 //                    object whose centre is not strictly inside its clip is not drawn, nor its subtree),

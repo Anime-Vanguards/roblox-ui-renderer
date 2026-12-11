@@ -169,7 +169,7 @@ export async function collect(records, { repo, commit, measured = new Date().toI
 		if (!siblings && Object.keys(causes).length) throw new Error('collect: --siblings (or GITHUB_REPOSITORY_OWNER in CI) is needed to check tools/play/causes.json');
 		sites = siblings ? await siblingSites(siblings) : {};
 	}
-	sites = { ...sites, rur: { categories } };
+	sites = { ...sites, "r-interface": { categories } };
 	const play = playCategory(records, sites, { scenarios, causes });
 	categories.push(play.category);
 	const data = { schema: 1, engine: 'rur', repo, commit, version, measured, categories };

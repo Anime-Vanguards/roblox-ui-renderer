@@ -26,12 +26,12 @@
 	const canvas = $("canvas");
 	const params = new URLSearchParams(location.search);
 	const log = text => ($("status").textContent = text);
-	window.rur = { frames: [] };
+	window.rInterface = { frames: [] };
 	try {
 		const started = performance.now();
-		const host = await RurHost.load({ canvas, onStatus: (text, fraction) => log(`${text} ${Math.round(fraction * 100)}%`) });
-		window.rur.host = host;
-		window.rur.loadMs = performance.now() - started;
+		const host = await RInterfaceHost.load({ canvas, onStatus: (text, fraction) => log(`${text} ${Math.round(fraction * 100)}%`) });
+		window.rInterface.host = host;
+		window.rInterface.loadMs = performance.now() - started;
 		const size = () => {
 			canvas.style.width = `${canvas.width / devicePixelRatio}px`;
 			canvas.style.height = `${canvas.height / devicePixelRatio}px`;
@@ -39,8 +39,8 @@
 		const mount = index => {
 			const ready = host.mount(index, { firstDraw: !params.has("manual") });
 			size();
-			window.rur.ready = ready;
-			log(`${host.story.path}: ${ready.nodes} nodes, ${ready.adapter}; mounted in ${ready.timings.totalMs.toFixed(0)} ms (load ${window.rur.loadMs.toFixed(0)} ms)`);
+			window.rInterface.ready = ready;
+			log(`${host.story.path}: ${ready.nodes} nodes, ${ready.adapter}; mounted in ${ready.timings.totalMs.toFixed(0)} ms (load ${window.rInterface.loadMs.toFixed(0)} ms)`);
 			return ready;
 		};
 		if (host.stories.length > 1) {
@@ -51,7 +51,7 @@
 		}
 		mount(Number(params.get("story") || 0));
 		if (params.has("manual")) {
-			window.rur.state = "ready";
+			window.rInterface.state = "ready";
 			return;
 		}
 		const logical = event => {
@@ -70,29 +70,29 @@
 		canvas.addEventListener("contextmenu", event => event.preventDefault());
 		canvas.addEventListener("wheel", event => {
 			event.preventDefault();
-			const notches = RurHost.wheelNotches(event, host.ready.viewport.height);
+			const notches = RInterfaceHost.wheelNotches(event, host.ready.viewport.height);
 			if (notches) host.queue({ type: "wheel", ...logical(event), dx: event.deltaX, dy: event.deltaY, notches, shift: Boolean(event.shiftKey) });
 		}, { passive: false });
 		canvas.addEventListener("keydown", event => {
-			RurHost.keyEvents(event, true).forEach(e => host.queue(e));
+			RInterfaceHost.keyEvents(event, true).forEach(e => host.queue(e));
 			event.preventDefault();
 		});
-		canvas.addEventListener("keyup", event => RurHost.keyEvents(event, false).forEach(e => host.queue(e)));
+		canvas.addEventListener("keyup", event => RInterfaceHost.keyEvents(event, false).forEach(e => host.queue(e)));
 		const recent = [];
 		host.start(stats => {
 			if (stats.error) return log(`Frame failed: ${stats.error.message}`);
-			window.rur.frames.push(stats);
-			if (window.rur.frames.length > 2000) window.rur.frames.shift();
+			window.rInterface.frames.push(stats);
+			if (window.rInterface.frames.length > 2000) window.rInterface.frames.shift();
 			recent.push(stats.wallMs);
 			if (recent.length > 120) recent.shift();
 			const sorted = [...recent].sort((a, b) => a - b);
 			$("stats").textContent = `frame ${stats.wallMs.toFixed(1)} ms (engine ${stats.engineMs.toFixed(1)}, draw ${stats.drawMs.toFixed(1)}${stats.drawn ? "" : ", unchanged"}) | p50 ${sorted[sorted.length >> 1].toFixed(1)} ms, max ${sorted[sorted.length - 1].toFixed(1)} ms`;
 		});
-		window.rur.state = "running";
+		window.rInterface.state = "running";
 	} catch (error) {
 		log(`Failed: ${error.message}`);
-		window.rur.state = "failed";
-		window.rur.error = String(error && error.stack || error);
+		window.rInterface.state = "failed";
+		window.rInterface.error = String(error && error.stack || error);
 		console.error(error);
 	}
 })();

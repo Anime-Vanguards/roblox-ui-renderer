@@ -3,7 +3,7 @@
 -- AutomaticSize Y frame, UICorner 6, UIStroke 1 @ 0.52, BackgroundTransparency
 -- 0.34, UIPadding, UIListLayout). Studio drew the partly visible third card's children but not the
 -- card's own background and stroke. Columns vary one ingredient each.
---   node cli/rur.mjs compare --fixture fixtures/stories-clipped-cards.luau --viewport 1260x560 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-clipped-cards.luau --viewport 1260x560 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Card(Parent, Order, Options)
 		local Card = Instance.new("Frame")

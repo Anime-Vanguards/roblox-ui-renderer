@@ -17,7 +17,7 @@ export function version(root = ROOT, tag) {
 	const lock = JSON.parse(readText(root, "package-lock.json"));
 	const cargoVersion = readText(root, "native/Cargo.toml").match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 	// The lockfile entry for the binary's own crate (\r? for a checkout with Windows line endings)
-	const cargoLockVersion = readText(root, "native/Cargo.lock").match(/name = "rur-native"\r?\nversion = "([^"]+)"/)?.[1];
+	const cargoLockVersion = readText(root, "native/Cargo.lock").match(/name = "r-interface"\r?\nversion = "([^"]+)"/)?.[1];
 
 	const others = [cargoVersion, cargoLockVersion, lock.version, lock.packages[""].version];
 	if (!/^\d+\.\d+\.\d+$/.test(packageVersion) || others.some(other => other !== packageVersion)) {

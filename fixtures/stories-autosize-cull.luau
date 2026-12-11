@@ -3,7 +3,7 @@
 -- fixtures/stories-clipped-cards2.luau). Each case sits in its own 150x150 clipping container; the card
 -- is a red frame sized by AutomaticSize around a 100 px tall child, with a small green marker child at
 -- its top-left corner (children always draw).
---   node cli/rur.mjs compare --fixture fixtures/stories-autosize-cull.luau --viewport 1200x520 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-autosize-cull.luau --viewport 1200x520 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Make(ClassName, Properties, Parent)
 		local Object = Instance.new(ClassName)

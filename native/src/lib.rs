@@ -11,22 +11,22 @@ pub mod assets;
 pub mod backdrop;
 #[cfg(feature = "native")]
 pub mod catalog;
-/// `rur cost` (`rur-native cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
+/// `rur cost` (`r-interface cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
 /// hidden-in-shown DOM accounting, multi-frame layout churn, and calibrated/refused timing estimates
 #[cfg(feature = "native")]
 pub mod cost;
 /// Scripted cursor compositing for `rur sequence --cursor`
 #[cfg(feature = "native")]
 pub mod cursor;
-/// Asset downloads, the account and Studio reads (`rur-native assets`); the web build only draws its bundle
+/// Asset downloads, the account and Studio reads (`r-interface assets`); the web build only draws its bundle
 #[cfg(feature = "native")]
 pub mod download;
 #[cfg(feature = "native")]
 pub mod doctor;
-/// `rur diff` (rur-native diff): a source rendered at a git ref and in the working tree, compared
+/// `rur diff` (r-interface diff): a source rendered at a git ref and in the working tree, compared
 #[cfg(feature = "native")]
 pub mod diff;
-/// `rur-native debug-report`: a shareable report of the project's stories (report.rs)
+/// `r-interface debug-report`: a shareable report of the project's stories (report.rs)
 #[cfg(feature = "native")]
 pub mod report;
 pub mod engine;
@@ -85,7 +85,7 @@ pub mod story_render;
 /// A render's summary.json and scene diagnostics
 #[cfg(feature = "native")]
 pub mod summary;
-/// `rur sweep` (rur-native sweep): every story of a project rendered and reported on
+/// `rur sweep` (r-interface sweep): every story of a project rendered and reported on
 #[cfg(feature = "native")]
 pub mod sweep;
 #[cfg(feature = "native")]
@@ -99,12 +99,12 @@ pub mod web;
 /// Shared launch configuration for the desktop app and native headless renderer.
 #[derive(Clone, Debug, Parser)]
 #[command(
-    name = "rur-native",
+    name = "r-interface",
     version,
     about = "Render Roblox UI natively: the desktop storybook, headless captures, rur render and its service"
 )]
 pub struct NativeOptions {
-    /// The project to open, as the folder you would run rur-native from (`rur-native ../my-game`, `.` for the
+    /// The project to open, as the folder you would run r-interface from (`r-interface ../my-game`, `.` for the
     /// current one) or a Rojo project file; relative to the current directory. It replaces `--project`.
     #[arg(value_name = "PROJECT", conflicts_with_all = ["rojo", "roots"])]
     pub path: Option<PathBuf>,
@@ -298,12 +298,12 @@ impl NativeOptions {
                 Err(several) => self.notes.push(format!("rur: {}", rojo::several_projects(&several))),
             }
         }
-        // A project at a drive or filesystem root (`rur-native /`, `--project \`) would make the whole drive its
+        // A project at a drive or filesystem root (`r-interface /`, `--project \`) would make the whole drive its
         // root: the storybook would look for stories on all of it and never finish
         let full = std::path::absolute(&self.project).unwrap_or_else(|_| self.project.clone());
         if self.roots.is_none() && full.parent().is_none() && !rojo::declares_places(&full) {
             bail!(
-                "{} is the root of the drive, not a project folder. Run rur-native from the project folder, or name the folder: rur-native <project folder> (rur-native . for the current one)",
+                "{} is the root of the drive, not a project folder. Run r-interface from the project folder, or name the folder: r-interface <project folder> (r-interface . for the current one)",
                 full.display()
             );
         }
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn checkout_project_and_output_defaults_stay_relative_to_the_checkout() {
-        let options = NativeOptions::try_parse_from(["rur-native"]).unwrap().resolve().unwrap();
+        let options = NativeOptions::try_parse_from(["r-interface"]).unwrap().resolve().unwrap();
         assert_eq!(options.repo, Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap());
         assert!(!paths::is_standalone());
         let state_dir_is_redirected =
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn scene_preview_stays_interactive_and_benchmark_is_headless() {
         let preview = NativeOptions::try_parse_from([
-            "rur-native",
+            "r-interface",
             "--scene",
             "scene.json",
             "--viewport",
@@ -408,13 +408,13 @@ mod tests {
         assert_eq!(preview.viewport, [800, 600]);
         assert_eq!(preview.scale, 1.5);
         let benchmark =
-            NativeOptions::try_parse_from(["rur-native", "--scene", "scene.json", "--benchmark"])
+            NativeOptions::try_parse_from(["r-interface", "--scene", "scene.json", "--benchmark"])
                 .unwrap()
                 .resolve()
                 .unwrap();
         assert!(benchmark.headless);
         assert_eq!(benchmark.benchmark, Some(120));
-        let batch = NativeOptions::try_parse_from(["rur-native", "--batch", "batch.json"])
+        let batch = NativeOptions::try_parse_from(["r-interface", "--batch", "batch.json"])
             .unwrap()
             .resolve()
             .unwrap();
@@ -422,7 +422,7 @@ mod tests {
         assert!(batch.batch.unwrap().is_absolute());
         assert!(
             NativeOptions::try_parse_from([
-                "rur-native",
+                "r-interface",
                 "--batch",
                 "batch.json",
                 "--story",
@@ -435,11 +435,11 @@ mod tests {
     /// `--host` is the desktop window's: a headless capture, batch or benchmark has no window and no channel
     #[test]
     fn the_host_channel_is_the_desktop_window_s() {
-        let host = NativeOptions::try_parse_from(["rur-native", "--host", "--story", "story.luau"]).unwrap();
+        let host = NativeOptions::try_parse_from(["r-interface", "--host", "--story", "story.luau"]).unwrap();
         assert!(host.host);
-        assert!(!NativeOptions::try_parse_from(["rur-native", "--story", "story.luau"]).unwrap().host);
+        assert!(!NativeOptions::try_parse_from(["r-interface", "--story", "story.luau"]).unwrap().host);
         for other in [&["--headless"][..], &["--batch", "batch.json"], &["--benchmark"]] {
-            let args = ["rur-native", "--host"].iter().chain(other).copied();
+            let args = ["r-interface", "--host"].iter().chain(other).copied();
             assert!(NativeOptions::try_parse_from(args).is_err(), "--host with {other:?}");
         }
     }
@@ -447,7 +447,7 @@ mod tests {
     /// `--app` needs the story it shows, and is the desktop window's, as its window's own flags are
     #[test]
     fn app_mode_needs_a_story_and_the_desktop_window() {
-        let app = NativeOptions::try_parse_from(["rur-native", "--app", "--story", "story.luau", "--title", "Tool", "--icon", "icon.png", "--maximized"])
+        let app = NativeOptions::try_parse_from(["r-interface", "--app", "--story", "story.luau", "--title", "Tool", "--icon", "icon.png", "--maximized"])
             .unwrap()
             .resolve()
             .unwrap();
@@ -455,17 +455,17 @@ mod tests {
         assert_eq!(app.title.as_deref(), Some("Tool"));
         assert!(app.icon.as_ref().unwrap().is_absolute());
         assert_eq!(app.story_margin(), 0, "the story target is the whole window");
-        let plain = NativeOptions::try_parse_from(["rur-native", "--story", "story.luau"]).unwrap().resolve().unwrap();
+        let plain = NativeOptions::try_parse_from(["r-interface", "--story", "story.luau"]).unwrap().resolve().unwrap();
         assert!(!plain.app && !plain.maximized && plain.title.is_none() && plain.icon.is_none());
         assert_eq!(plain.story_margin(), 48);
-        let error = NativeOptions::try_parse_from(["rur-native", "--app"]).unwrap_err().to_string();
+        let error = NativeOptions::try_parse_from(["r-interface", "--app"]).unwrap_err().to_string();
         assert!(error.contains("--story"), "{error}");
         for other in [&["--headless"][..], &["--batch", "batch.json"], &["--benchmark"], &["--scene", "scene.json"]] {
-            let args = ["rur-native", "--app", "--story", "story.luau"].iter().chain(other).copied();
+            let args = ["r-interface", "--app", "--story", "story.luau"].iter().chain(other).copied();
             assert!(NativeOptions::try_parse_from(args).is_err(), "--app with {other:?}");
         }
         for flag in [&["--title", "x"][..], &["--icon", "x.png"], &["--maximized"]] {
-            let args = ["rur-native", "--headless", "--story", "story.luau"].iter().chain(flag).copied();
+            let args = ["r-interface", "--headless", "--story", "story.luau"].iter().chain(flag).copied();
             assert!(NativeOptions::try_parse_from(args).is_err(), "--headless with {flag:?}");
         }
     }
@@ -473,15 +473,15 @@ mod tests {
     #[test]
     fn a_project_folder_named_on_its_own_opens_like_running_from_it() {
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("examples/rojo-wally");
-        let options = NativeOptions::try_parse_from(["rur-native".as_ref(), example.as_os_str()]).unwrap().resolve().unwrap();
+        let options = NativeOptions::try_parse_from(["r-interface".as_ref(), example.as_os_str()]).unwrap().resolve().unwrap();
         assert_eq!(options.project, example);
         assert_eq!(options.rojo, Some(example.join("default.project.json")));
         // A Rojo project file names its folder as the project
         let file = example.join("default.project.json");
-        let options = NativeOptions::try_parse_from(["rur-native".as_ref(), file.as_os_str()]).unwrap().resolve().unwrap();
+        let options = NativeOptions::try_parse_from(["r-interface".as_ref(), file.as_os_str()]).unwrap().resolve().unwrap();
         assert_eq!((options.project, options.rojo), (example.clone(), Some(file)));
-        assert!(NativeOptions::try_parse_from(["rur-native".as_ref(), example.as_os_str(), "--rojo".as_ref(), "x.project.json".as_ref()]).is_err());
-        let missing = NativeOptions::try_parse_from(["rur-native".as_ref(), example.join("missing").as_os_str()]).unwrap().resolve().unwrap_err();
+        assert!(NativeOptions::try_parse_from(["r-interface".as_ref(), example.as_os_str(), "--rojo".as_ref(), "x.project.json".as_ref()]).is_err());
+        let missing = NativeOptions::try_parse_from(["r-interface".as_ref(), example.join("missing").as_os_str()]).unwrap().resolve().unwrap_err();
         assert!(missing.to_string().contains("is not a project folder"), "{missing}");
     }
 
@@ -502,7 +502,7 @@ mod tests {
         }
         let story = dir.join("src/Components/Thing.story.lua");
         for args in [vec![dir.as_os_str(), "--story".as_ref(), story.as_os_str(), "--headless".as_ref()], vec![dir.as_os_str()]] {
-            let mut argv: Vec<&std::ffi::OsStr> = vec!["rur-native".as_ref()];
+            let mut argv: Vec<&std::ffi::OsStr> = vec!["r-interface".as_ref()];
             argv.extend(&args);
             let options = NativeOptions::try_parse_from(argv).unwrap().resolve().unwrap();
             assert_eq!(options.rojo, Some(dir.join("dev.project.json")), "{args:?}");
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn a_drive_root_is_refused_rather_than_searched_for_stories() {
-        for args in [&["rur-native", "/"][..], &["rur-native", "--project", "/"]] {
+        for args in [&["r-interface", "/"][..], &["r-interface", "--project", "/"]] {
             let error = NativeOptions::try_parse_from(args).unwrap().resolve().unwrap_err();
             assert!(error.to_string().contains("is the root of the drive, not a project folder"), "{error}");
         }
@@ -527,24 +527,24 @@ mod tests {
     #[test]
     fn rejects_invalid_headless_and_timing_requests() {
         assert!(
-            NativeOptions::try_parse_from(["rur-native", "--headless"])
+            NativeOptions::try_parse_from(["r-interface", "--headless"])
                 .unwrap()
                 .resolve()
                 .is_err()
         );
         assert!(
-            NativeOptions::try_parse_from(["rur-native", "--dt", "NaN"])
+            NativeOptions::try_parse_from(["r-interface", "--dt", "NaN"])
                 .unwrap()
                 .resolve()
                 .is_err()
         );
         assert!(
-            NativeOptions::try_parse_from(["rur-native", "--dt", "0.5"])
+            NativeOptions::try_parse_from(["r-interface", "--dt", "0.5"])
                 .unwrap()
                 .resolve()
                 .is_err()
         );
-        assert!(NativeOptions::try_parse_from(["rur-native", "--controls", "[]"]).is_err());
-        assert!(NativeOptions::try_parse_from(["rur-native", "--viewport", "0x900"]).is_err());
+        assert!(NativeOptions::try_parse_from(["r-interface", "--controls", "[]"]).is_err());
+        assert!(NativeOptions::try_parse_from(["r-interface", "--viewport", "0x900"]).is_err());
     }
 }

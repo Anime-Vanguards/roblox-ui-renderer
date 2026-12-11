@@ -1,8 +1,8 @@
-//! Headless runner for the engine: `rur-native engine ...` (the golden check, engine-oracle tests, story
-//! controls and ad-hoc runs spawn it), plus the in-process forms `rur-native render` / the render
+//! Headless runner for the engine: `r-interface engine ...` (the golden check, engine-oracle tests, story
+//! controls and ad-hoc runs spawn it), plus the in-process forms `r-interface render` / the render
 //! service (story_render.rs, serve.rs: [`run_once`], [`Preloaded`]) and the desktop app ([`Host`]) use:
 //!
-//!   rur-native engine --fixture <file.luau> --out <scene.json>
+//!   r-interface engine --fixture <file.luau> --out <scene.json>
 //!       [--module <file>] [--story <file>] [--model <file.rbxm|.rbxmx|.rbx>] [--roots "<dir>;<dir>"]
 //!       [--project <dir>] [--place <name>] (the engine's launch options)
 //!       [--viewport WxH] [--scale S] [--time T] [--mode edit|play] [--player Name] [--place-id N]
@@ -30,10 +30,10 @@
 //! `--out` (alias `--dump-scene`) writes the scene JSON (else stdout) and a
 //! `rur: <status>; <n> nodes; <n> output lines; <s>s -> <out>` line on stderr.
 //!
-//!   rur-native engine-batch
+//!   r-interface engine-batch
 //!
 //! runs such engine runs one after another in one process ([`batch`]), each exactly as a process of
-//! its own would; `rur-native engine-batch --threads N` runs them side by side on N threads of one
+//! its own would; `r-interface engine-batch --threads N` runs them side by side on N threads of one
 //! process (batch.rs: tools/engine/golden.mjs sends its entries so).
 //!
 //! Mounts the project, mounts the story, runs virtual time, lays out and exports (story.rs holds
@@ -57,7 +57,7 @@ use mlua::prelude::*;
 use serde_json::{Map, Value as Json, json};
 
 use super::{Engine, Options, export, launch, project, story};
-use crate::paths::RurVariables;
+use crate::paths::RInterfaceVariables;
 
 /// The engine CLI's arguments: the emulator's engine options (launch.rs; read through `Deref`, so
 /// `args.roots`, `args.mode`, ... are theirs) and what a story render adds.
@@ -137,7 +137,7 @@ impl DerefMut for Args {
     }
 }
 
-/// Runs the engine CLI for `rur-native engine ...`; returns the exit code. Other command lines are
+/// Runs the engine CLI for `r-interface engine ...`; returns the exit code. Other command lines are
 /// the native app's (lib.rs NativeOptions).
 pub fn dispatch() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
@@ -152,7 +152,7 @@ pub fn dispatch() -> Option<i32> {
         return Some(match options.get(at + 1).and_then(|count| count.parse::<usize>().ok()).filter(|count| (1..=256).contains(count)) {
             Some(threads) => super::batch::run(frozen, threads),
             None => {
-                eprintln!("rur-native engine-batch: --threads needs a count from 1 to 256");
+                eprintln!("r-interface engine-batch: --threads needs a count from 1 to 256");
                 2
             }
         });
@@ -166,14 +166,14 @@ pub fn dispatch() -> Option<i32> {
     let parsed = match with_rojo_project(&args[2..]).and_then(|args| parse_command(&args)) {
         Ok(parsed) => parsed,
         Err(error) => {
-            eprintln!("rur-native engine: {error}");
+            eprintln!("r-interface engine: {error}");
             return Some(2);
         }
     };
     let code = match run(parsed) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("rur-native engine: {error}");
+            eprintln!("r-interface engine: {error}");
             1
         }
     };
@@ -266,7 +266,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     Ok(result)
 }
 
-/// [`parse`] for a command line someone typed (`rur-native engine`, `render`, `sequence`): an argument it does not
+/// [`parse`] for a command line someone typed (`r-interface engine`, `render`, `sequence`): an argument it does not
 /// know is an error, not skipped
 pub fn parse_command(args: &[String]) -> Result<Args, String> {
     let result = parse(args)?;
@@ -331,12 +331,12 @@ pub const BATCH_ANSWER: &str = "@@RUR-BATCH ";
 /// An inline scene of [`batch`] (`{"inline": true}`) starts with this on a line of stdout
 pub const BATCH_SCENE: &str = "@@RUR-SCENE ";
 
-/// The command a release batch runner starts a child with: `rur-native engine-batch-job <engine
+/// The command a release batch runner starts a child with: `r-interface engine-batch-job <engine
 /// arguments>` runs one job and answers it like [`batch`] does.
 pub const BATCH_JOB_COMMAND: &str = "engine-batch-job";
 
-/// `rur-native engine-batch`: engine runs one after another in this process, each exactly as a
-/// `rur-native engine <arguments>` process of its own would make it (the golden check sends its scene
+/// `r-interface engine-batch`: engine runs one after another in this process, each exactly as a
+/// `r-interface engine <arguments>` process of its own would make it (the golden check sends its scene
 /// entries so: a process start, its exit and the reflection load were most of a small run). A job is a
 /// line on stdin, `{"argv": [engine arguments], "env": {"RUR_…": value}, "id"?: n}`; its variables replace every
 /// RUR_* variable of the job before. Each run has an engine and a VM of its own, freed after it; what
@@ -568,7 +568,7 @@ pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Js
         Ok(args) if !args.session || commands.is_some() => args,
         Ok(_) => return json!({"code": 2, "error": "live sessions are not batched"}),
         Err(error) => {
-            eprintln!("rur-native engine: {error}");
+            eprintln!("r-interface engine: {error}");
             return json!({"code": 2, "error": error});
         }
     };
@@ -587,7 +587,7 @@ pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Js
         return match outcome {
             Ok(Ok(code)) => json!({"code": code, "stderr": captured}),
             Ok(Err(error)) => {
-                eprintln!("rur-native engine: {error}");
+                eprintln!("r-interface engine: {error}");
                 json!({"code": 1, "error": error, "stderr": captured})
             }
             Err(_) => json!({"code": 101, "error": "the run panicked", "stderr": captured}),
@@ -602,7 +602,7 @@ pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Js
             Json::Object(answer)
         }
         Ok(Err(error)) => {
-            eprintln!("rur-native engine: {error}");
+            eprintln!("r-interface engine: {error}");
             json!({"code": 1, "error": error})
         }
         Err(_) => json!({"code": 101, "error": "the run panicked"}),
@@ -610,7 +610,7 @@ pub(super) fn run_batch_job(argv: &[String], inline: bool, commands: Option<&[Js
 }
 
 /// The `RUR_*` variables a job asks for; other names in its `env` are ignored.
-pub(super) fn job_variables(job: &Json) -> RurVariables {
+pub(super) fn job_variables(job: &Json) -> RInterfaceVariables {
     let requested = job["env"].as_object().into_iter().flatten();
     requested
         .filter(|(name, _)| name.starts_with("RUR_"))
@@ -620,7 +620,7 @@ pub(super) fn job_variables(job: &Json) -> RurVariables {
 
 /// A release job whose variables differ from this process's runs in a child that starts with
 /// exactly those variables, so this process's environment never changes.
-fn batch_job_process(variables: &RurVariables, argv: &[String]) -> Json {
+fn batch_job_process(variables: &RInterfaceVariables, argv: &[String]) -> Json {
     // Answer bad arguments from here, as the in-process path does, without starting a child
     match parse(argv) {
         Ok(args) if args.session => return json!({"code": 2, "error": "live sessions are not batched"}),
@@ -634,7 +634,7 @@ fn batch_job_process(variables: &RurVariables, argv: &[String]) -> Json {
 }
 
 /// Runs the job in a child and returns its answer.
-fn run_job_process(variables: &RurVariables, argv: &[String]) -> std::io::Result<Json> {
+fn run_job_process(variables: &RInterfaceVariables, argv: &[String]) -> std::io::Result<Json> {
     let mut child = spawn_job_child(variables, argv)?;
     // The child ends itself when this pipe closes (see `batch_job_child`), so keep it open until
     // the child has answered. `Child::wait` would close it first.
@@ -647,14 +647,14 @@ fn run_job_process(variables: &RurVariables, argv: &[String]) -> std::io::Result
     answer
 }
 
-/// Starts `rur-native engine-batch-job <arguments>` with the job's variables and no other `RUR_*`
+/// Starts `r-interface engine-batch-job <arguments>` with the job's variables and no other `RUR_*`
 /// variable of this runner. The child finds its state directory and repo itself, as any release
 /// process does (`paths::initialize`).
-fn spawn_job_child(variables: &RurVariables, argv: &[String]) -> std::io::Result<std::process::Child> {
+fn spawn_job_child(variables: &RInterfaceVariables, argv: &[String]) -> std::io::Result<std::process::Child> {
     use std::process::{Command, Stdio};
     let mut command = Command::new(std::env::current_exe()?);
     command.arg(BATCH_JOB_COMMAND).args(argv).stdin(Stdio::piped()).stdout(Stdio::piped());
-    for name in crate::paths::rur_variables().into_keys() {
+    for name in crate::paths::r_interface_variables().into_keys() {
         command.env_remove(name);
     }
     command.envs(variables);
@@ -686,7 +686,7 @@ fn read_job_answer(child: &mut std::process::Child) -> std::io::Result<Json> {
     Ok(answer.unwrap_or_else(|| json!({"code": code, "error": "batch child exited without a result"})))
 }
 
-/// `rur-native engine-batch-job <engine arguments>`: one job of a release batch runner, run here
+/// `r-interface engine-batch-job <engine arguments>`: one job of a release batch runner, run here
 /// as a process of its own. It answers on stdout as [`batch`] does and exits with the job's code.
 fn batch_job_child(argv: &[String]) -> i32 {
     // The runner holds the write end of our stdin and never writes to it, so stdin reaches its end
@@ -742,29 +742,29 @@ fn run_with_mode(args: Args, free: bool, mode: BatchMode<'_>) -> Result<i32, Str
     result
 }
 
-/// `--test-hooks 1`: a global `rur` table for engine-oracle test scripts (tools/tests/*.luau run as
-/// fixtures by their .mjs drivers): `rur.processId` (release builds only: this process's id, which shows
-/// whether a batch job ran in the runner or in a child), `rur.layout()` (a layout pass),
-/// `rur.scene(roots, presentation)`
+/// `--test-hooks 1`: a global `rInterface` table for engine-oracle test scripts (tools/tests/*.luau run as
+/// fixtures by their .mjs drivers): `rInterface.processId` (release builds only: this process's id, which shows
+/// whether a batch job ran in the runner or in a child), `rInterface.layout()` (a layout pass),
+/// `rInterface.scene(roots, presentation)`
 /// (the scene a fresh retained export cache builds, as Scene.Build with a new cache: clipped-node
-/// culling, or presentation fields when `presentation`), `rur.id(instance)` (the node id),
-/// `rur.flush()` (deferred events), `rur.input.dispatch(event)` / `snapshot()` /
-/// `applyPresentation(packet, phase)` / `enablePresentation(on)`, and `rur.emit(prefix, value)`
+/// culling, or presentation fields when `presentation`), `rInterface.id(instance)` (the node id),
+/// `rInterface.flush()` (deferred events), `rInterface.input.dispatch(event)` / `snapshot()` /
+/// `applyPresentation(packet, phase)` / `enablePresentation(on)`, and `rInterface.emit(prefix, value)`
 /// (prints `<prefix> <json>` on stdout).
 fn install_test_hooks(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     use super::{input, layout, scheduler};
     let shared = engine.lua.borrow().shared_globals().ok_or_else(|| LuaError::runtime("engine not started"))?;
-    let rur = lua.create_table()?;
+    let r_interface = lua.create_table()?;
     let e = engine.clone();
     if crate::paths::is_standalone() {
-        rur.set("processId", std::process::id())?;
+        r_interface.set("processId", std::process::id())?;
     }
-    rur.set("layout", lua.create_function(move |_, ()| {
+    r_interface.set("layout", lua.create_function(move |_, ()| {
         layout::update_all(&e);
         Ok(())
     })?)?;
     let e = engine.clone();
-    rur.set("scene", lua.create_function(move |lua, (roots, presentation): (LuaTable, Option<bool>)| {
+    r_interface.set("scene", lua.create_function(move |lua, (roots, presentation): (LuaTable, Option<bool>)| {
         let roots: Vec<_> = roots.sequence_values::<LuaValue>().filter_map(|v| v.ok()).filter_map(|v| super::lua::instance_id(&v)).collect();
         let mut cache = export::retained::Retained::new(&e);
         cache.set_presentation(presentation.unwrap_or(false));
@@ -779,12 +779,12 @@ fn install_test_hooks(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         lua.to_value(&Json::Object(scene))
     })?)?;
     let e = engine.clone();
-    rur.set("id", lua.create_function(move |_, value: LuaValue| {
-        let id = super::lua::instance_id(&value).ok_or_else(|| LuaError::runtime("rur.id: not an Instance"))?;
+    r_interface.set("id", lua.create_function(move |_, value: LuaValue| {
+        let id = super::lua::instance_id(&value).ok_or_else(|| LuaError::runtime("rInterface.id: not an Instance"))?;
         Ok(e.state.borrow().dom.at(id).serial)
     })?)?;
     let e = engine.clone();
-    rur.set("flush", lua.create_function(move |lua, ()| scheduler::flush_deferred(lua, &e))?)?;
+    r_interface.set("flush", lua.create_function(move |lua, ()| scheduler::flush_deferred(lua, &e))?)?;
     let hooks = lua.create_table()?;
     let e = engine.clone();
     hooks.set("dispatch", lua.create_function(move |lua, event: LuaValue| {
@@ -817,13 +817,13 @@ fn install_test_hooks(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         }
         Ok(())
     })?)?;
-    rur.set("input", hooks)?;
-    rur.set("emit", lua.create_function(|lua, (prefix, value): (String, LuaValue)| {
+    r_interface.set("input", hooks)?;
+    r_interface.set("emit", lua.create_function(|lua, (prefix, value): (String, LuaValue)| {
         let value: Json = lua.from_value(value)?;
         println!("{prefix} {}", serde_json::to_string(&value).map_err(LuaError::external)?);
         Ok(())
     })?)?;
-    shared.raw_set("rur", rur)
+    shared.raw_set("rInterface", r_interface)
 }
 
 /// GuiService's top inset in a play run unless `--topbar-inset` or the client profile gives one: the height of a client's
@@ -1243,7 +1243,7 @@ impl SceneOutput {
         Ok(())
     }
 
-    /// Writes `--dependencies` and `--out`, for a command that reports the run itself (`rur-native render`)
+    /// Writes `--dependencies` and `--out`, for a command that reports the run itself (`r-interface render`)
     pub fn save(&self, args: &Args) -> Result<(), String> {
         if let Some(path) = &args.dependencies {
             std::fs::write(path, serde_json::to_string(&json!({ "files": self.dependencies })).map_err(|e| e.to_string())?)
@@ -1264,7 +1264,7 @@ impl SceneOutput {
 }
 
 /// A one-shot run in a VM of its own: the engine and the project of `args`, the story, virtual time,
-/// layout and export (what `rur-native engine --out` does, without writing anything).
+/// layout and export (what `r-interface engine --out` does, without writing anything).
 pub fn run_once(args: &Args) -> Result<SceneOutput, String> {
     if let Some(output) = try_run_static_model(args, true)? {
         return Ok(output);
@@ -1274,7 +1274,7 @@ pub fn run_once(args: &Args) -> Result<SceneOutput, String> {
 
 /// Fast pure-Rust path for static `--model` renders in edit mode at `--time 0` with empty roots and
 /// no scripts, mounts, snapshots, controls, actions, plugin, profile, or special engine hooks: builds the
-/// DataModel, standard services, `RURStory`/`StoryTarget`, loads the `.rbxm`/`.rbxmx`, runs layout
+/// DataModel, standard services, `RInterfaceStory`/`StoryTarget`, loads the `.rbxm`/`.rbxmx`, runs layout
 /// and exports the scene without creating a Luau VM. Returns `Ok(None)` whenever any option requires
 /// the full Luau VM path so callers fall back seamlessly.
 pub fn try_run_static_model(args: &Args, need_text: bool) -> Result<Option<SceneOutput>, String> {
@@ -1418,7 +1418,7 @@ fn try_run_static(args: &Args, need_text: bool, model: Option<&[u8]>) -> Result<
             let mut state = engine.state.borrow_mut();
             super::instance::set_parent(&mut state, &reflection, &hooks, child, parent).map_err(|e| e.message)
         };
-        let gui_id = super::instance::create_named(&mut engine.state.borrow_mut(), &reflection, class("ScreenGui")?, "RURStory");
+        let gui_id = super::instance::create_named(&mut engine.state.borrow_mut(), &reflection, class("ScreenGui")?, "RInterfaceStory");
         set_prop(gui_id, "IgnoreGuiInset", super::Value::Bool(true))?;
         if let Some(sibling) = reflection.enum_item("ZIndexBehavior", "Sibling") {
             set_prop(gui_id, "ZIndexBehavior", super::Value::EnumItem(sibling))?;
@@ -1552,7 +1552,7 @@ fn run_once_with(args: &Args, ready: impl FnOnce(&Engine)) -> Result<SceneOutput
     interpret(&lua, &engine);
     let result = (|| {
         let project = mount_story_project(&lua, &engine, args, &spec, started, server)?;
-        // A profile of the run (`rur-native render --profile`, the emulator's profiler) hooks the VM once the project
+        // A profile of the run (`r-interface render --profile`, the emulator's profiler) hooks the VM once the project
         // is mounted, as `ree record` does, and reads it after the last frame and the export; nothing without one
         super::luau_profile::install(&lua);
         run_scene(&lua, &engine, args, &project, target, true)
@@ -1580,7 +1580,7 @@ fn interpret(lua: &Lua, engine: &Engine) {
 }
 
 /// A session of several clients renders the moment its run reaches, in a VM of its own: not a live session or sequence
-const ROSTER_ONE_MOMENT: &str = "a --client-profile roster of several clients renders one moment (rur-native engine, rur render), not a live session or a sequence";
+const ROSTER_ONE_MOMENT: &str = "a --client-profile roster of several clients renders one moment (r-interface engine, rur render), not a live session or a sequence";
 
 /// A loopback run's server, started before its client, and the run's options as prepared: a roster's other clients start from
 /// them (roster.rs)
@@ -1886,7 +1886,7 @@ impl Preloaded {
                 return Err(error);
             }
         };
-        // (a profile running on this thread hooks the VM once the project is mounted: `rur-native sequence --profile`;
+        // (a profile running on this thread hooks the VM once the project is mounted: `r-interface sequence --profile`;
         // nothing without one)
         super::luau_profile::install(&lua);
         Ok(Preloaded { project: Some(project), lua: Some(lua), engine, target })
@@ -3006,7 +3006,7 @@ mod work_clock_tests {
         let (plain, native) = (numbers[0], numbers[1]);
         assert!(plain > 50e-6 && native > 0.0 && native < plain / 1.5, "plain {plain} s, native {native} s");
         assert_eq!(standby, once, "a standby VM");
-        assert_eq!(engine_run, once, "rur-native engine");
+        assert_eq!(engine_run, once, "r-interface engine");
         assert_eq!(app, once, "the desktop app's session");
     }
 }
@@ -3164,7 +3164,7 @@ mod background_tests {
         assert!(own["properties"].get("SkyboxBackContent").is_some() && own["properties"].get("StarCount").is_some(), "{own}");
         #[cfg(feature = "desktop")]
         for instance in instances {
-            serde_json::from_value::<ror::viewport::Instance>(instance.clone()).unwrap_or_else(|error| panic!("{error}: {instance}"));
+            serde_json::from_value::<r_object::viewport::Instance>(instance.clone()).unwrap_or_else(|error| panic!("{error}: {instance}"));
         }
         // the sky alone tells a backdrop from another (the Grey fill stays the frame's clear colour)
         let grey = args(&["--background", "51,102,153"]);
@@ -3211,11 +3211,11 @@ mod layer_tests {
         let fixture = crate::engine::default_repo().join("fixtures/screen-layers.luau");
         let all = run_once(&args(&fixture, &["--all-layers", "1"])).unwrap();
         assert_eq!(all.status, "ok");
-        assert_eq!(drawn(&all.scene), ["Mid", "Nested", "Low", "High", "Core", "RURStory"]);
+        assert_eq!(drawn(&all.scene), ["Mid", "Nested", "Low", "High", "Core", "RInterfaceStory"]);
         let player_gui: Vec<bool> = all.scene["layers"].as_array().unwrap().iter().map(|l| l["playerGui"] == Json::Bool(true)).collect();
         assert_eq!(player_gui.iter().filter(|&&p| p).count(), 4);
         let story = run_once(&args(&fixture, &[])).unwrap();
-        assert_eq!(drawn(&story.scene), ["RURStory"]);
+        assert_eq!(drawn(&story.scene), ["RInterfaceStory"]);
         assert!(story.scene["layers"][0].get("playerGui").is_none());
         let all_args = args(&fixture, &["--all-layers", "1"]);
         assert_eq!(startup_key(&all_args), startup_key(&args(&fixture, &[])));
@@ -3265,7 +3265,7 @@ end
         let _ = std::fs::remove_dir_all(&directory);
         assert!(["LateBox", "OffBox"].iter().all(|name| sent.iter().any(|item| item.as_str() == *name)), "the frames sent {sent:?}");
         let drawn = drawn(&scene["scene"]);
-        assert!(["Early", "Late", "Off", "RURStory"].iter().all(|name| drawn.iter().any(|layer| layer.as_str() == *name)), "{drawn:?}");
+        assert!(["Early", "Late", "Off", "RInterfaceStory"].iter().all(|name| drawn.iter().any(|layer| layer.as_str() == *name)), "{drawn:?}");
     }
 
     /// A tab is four spaces of its run's face and size, drawn as nothing (a 0.747 client: fixtures/text-probe-tabs.luau):
@@ -3322,7 +3322,7 @@ end
         let load = format!("ServerStorage/Saved/Blob={}", model.to_string_lossy());
         let output = run_once(&args(&fixture, &["--all-layers", "1", "--load", &load])).unwrap();
         assert_eq!(output.status, "ok", "{}", output.text);
-        assert_eq!(drawn(&output.scene), ["First", "Second", "RURStory"]);
+        assert_eq!(drawn(&output.scene), ["First", "Second", "RInterfaceStory"]);
         let bad = format!("Saved/Blob={}", model.to_string_lossy());
         assert!(run_once(&args(&fixture, &["--load", &bad])).err().unwrap().contains("not a service"));
         std::fs::remove_dir_all(directory).unwrap();
@@ -3342,7 +3342,7 @@ end
             let mut bytes = Vec::new();
             rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
             let file = directory.join(file);
-            std::fs::write(&file, ror_archive::Builder::model(bytes).externalize(256).build().unwrap()).unwrap();
+            std::fs::write(&file, r_object_archive::Builder::model(bytes).externalize(256).build().unwrap()).unwrap();
             file
         };
         let model = archive(WeakDom::new(InstanceBuilder::new("DataModel").with_child(InstanceBuilder::new("ScreenGui").with_name("Saved").with_child(label()))), "blob.rbx");
@@ -4006,8 +4006,8 @@ end
         assert_eq!(
             output.scene["diagnostics"]["styleLinks"],
             serde_json::json!([
-                "StyleLink CoreGui.RURStory.StoryTarget.Root.Empty has no StyleSheet, so it styles nothing",
-                "StyleLink CoreGui.RURStory.StoryTarget.Holder.Away links StyleSheet StyleSheet, which is not in the DataModel, so it styles nothing",
+                "StyleLink CoreGui.RInterfaceStory.StoryTarget.Root.Empty has no StyleSheet, so it styles nothing",
+                "StyleLink CoreGui.RInterfaceStory.StoryTarget.Holder.Away links StyleSheet StyleSheet, which is not in the DataModel, so it styles nothing",
             ])
         );
         std::fs::write(out.join("scene.json"), &output.text).unwrap();

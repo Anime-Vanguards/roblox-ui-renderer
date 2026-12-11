@@ -1,5 +1,5 @@
 // Pixel regression check for the native renderer: draws saved scenes (render output directories holding
-// scene.json + manifest.json + their assets and glyph atlas) with `rur-native --batch`
+// scene.json + manifest.json + their assets and glyph atlas) with `r-interface --batch`
 // (tools/native-app/batch.mjs) and compares a hash of every frame's RGBA bytes with a baseline, so
 // refactors and speed-ups can be proven bit-identical.
 //

@@ -2,7 +2,7 @@
 -- the ratio, AspectType, DominantAxis, padding, a UISizeConstraint and the automatic axes combine with what the frame
 -- holds. Each cell holds one automatic frame H with the constraint, around a box B, a scale leaf S, a scale container
 -- M holding a box, a (1, 1) frame F or a wrapped label T.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Count = 0

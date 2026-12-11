@@ -1,4 +1,4 @@
-//! `rur-native engine-batch --threads N`: the batch runner's jobs side by side on N threads of one
+//! `r-interface engine-batch --threads N`: the batch runner's jobs side by side on N threads of one
 //! process (cli.rs [`batch`](super::cli::batch) runs them one after another).
 //!
 //! Each job still has an engine and a Luau VM of its own, made, run and freed on one thread. What the
@@ -20,7 +20,7 @@
 //! thread, and the ones only the process environment can give must be this process's. A job that
 //! names another value for one of those is not run: its answer is code [`CODE_ENVIRONMENT`] with
 //! `"environment": [names]`, and the caller sends it to a runner started with those variables
-//! (tools/engine/golden.mjs keeps one runner per such set). `rur-native engine-batch --describe` prints
+//! (tools/engine/golden.mjs keeps one runner per such set). `r-interface engine-batch --describe` prints
 //! which names are which, so a caller can sort its jobs before it starts a runner.
 //!
 //! A scene job that asks for the digest of its scene and for the scene to be kept (`"digest": {...,
@@ -68,7 +68,7 @@ const STACK: usize = 64 * 1024 * 1024;
 /// What a session reply line starts with on a threaded job's stdout, before its id
 pub const SESSION_TAG: &str = "@@RUR#";
 
-/// `rur-native engine-batch --describe`: what this runner offers, for a caller that sorts its jobs
+/// `r-interface engine-batch --describe`: what this runner offers, for a caller that sorts its jobs
 /// before it starts one. `jobScoped` and `given` are the `RUR_*` names a threaded job may set freely;
 /// any other must be the runner's own (env.rs). `digest`: an inline scene job may ask for the golden
 /// check's digest of its scene instead of the scene (golden.rs); `keep`: and for the scene to be kept;
@@ -117,7 +117,7 @@ pub fn run(frozen: bool, threads: usize) -> i32 {
     let watchdog = match Watchdog::start() {
         Ok(watchdog) => watchdog,
         Err(error) => {
-            eprintln!("rur-native engine-batch: the time limit watchdog did not start: {error}");
+            eprintln!("r-interface engine-batch: the time limit watchdog did not start: {error}");
             return 1;
         }
     };
@@ -138,7 +138,7 @@ pub fn run(frozen: bool, threads: usize) -> i32 {
         match worker {
             Ok(worker) => workers.push(worker),
             Err(error) => {
-                eprintln!("rur-native engine-batch: worker thread {index} did not start: {error}");
+                eprintln!("r-interface engine-batch: worker thread {index} did not start: {error}");
                 break;
             }
         }
@@ -167,7 +167,7 @@ pub fn run(frozen: bool, threads: usize) -> i32 {
                 .copied()
                 .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                 .unwrap_or("non-string panic payload");
-            eprintln!("rur-native engine-batch: worker thread {index} panicked: {msg}");
+            eprintln!("r-interface engine-batch: worker thread {index} panicked: {msg}");
             exit_code = 1;
         }
     }
@@ -485,7 +485,7 @@ impl Watchdog {
                     .copied()
                     .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                     .unwrap_or("non-string panic payload");
-                eprintln!("rur-native engine-batch: watchdog thread panicked: {msg}");
+                eprintln!("r-interface engine-batch: watchdog thread panicked: {msg}");
             }
         }
     }

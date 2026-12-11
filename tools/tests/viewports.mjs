@@ -15,7 +15,7 @@ try {
 	const out = path.join(directory, "out");
 	// a state dir of its own, so no picture kept by an earlier render stands in for the worker's
 	const env = { ...process.env, RUR_STATE_DIR: path.join(directory, "state") };
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", "fixtures/viewport-models.luau", "--viewport", "820x360",
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", "fixtures/viewport-models.luau", "--viewport", "820x360",
 		"--scale", "1", "--offline", "--no-service", "--json", "--out", out], { cwd: ROOT, env, encoding: "utf8", windowsHide: true });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8"));

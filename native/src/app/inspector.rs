@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn an_answer_reads_and_a_click_pins_and_lets_go() {
         let mut inspector = Inspector { on: true, ..Default::default() };
-        let element = json!({"id": 7, "name": "Button", "class": "TextButton", "path": "CoreGui.RURStory.StoryTarget.Button",
+        let element = json!({"id": 7, "name": "Button", "class": "TextButton", "path": "CoreGui.RInterfaceStory.StoryTarget.Button",
             "position": [10, 20], "size": [100, 40], "quad": [[10, 20], [110, 20], [110, 60], [10, 60]]});
         inspector.receive(&json!({"type": "frame", "inspected": {"hovered": element, "pinned": null}}));
         assert_eq!(inspector.hovered.as_ref().map(|e| e.bounds()), Some(rect(10.0, 20.0, 100.0, 40.0)));

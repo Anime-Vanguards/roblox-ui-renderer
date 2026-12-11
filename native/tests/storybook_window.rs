@@ -65,7 +65,7 @@ impl Running {
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&stderr).unwrap())
             .spawn()
-            .expect("rur-native starts");
+            .expect("r-interface starts");
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (send, lines) = mpsc::channel();
@@ -125,7 +125,7 @@ impl Drop for Running {
 fn storybook(dir: &Path, story: &Path, args: &[&str], script: &Value, window: &str) -> Running {
     let script_file = dir.join("script.json");
     std::fs::write(&script_file, serde_json::to_vec(script).unwrap()).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rur-native"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-interface"));
     command
         .current_dir(repo())
         .arg("--repo")
@@ -234,7 +234,7 @@ fn the_host_channel_says_when_the_story_fails() {
 #[test]
 fn the_engine_session_sends_output_only_to_a_frame_that_asks() {
     let dir = scratch("session");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rur-native"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-interface"));
     command
         .current_dir(repo())
         .arg("engine")

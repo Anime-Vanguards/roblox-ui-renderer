@@ -30,7 +30,7 @@ export function notes(root, tag) {
 	const range = previousTag ? `${previousTag}..HEAD` : "HEAD";
 	const subjects = git(["log", "--format=%s", range]).split("\n").filter(Boolean);
 
-	return `# rur-native ${tag}
+	return `# r-interface ${tag}
 
 ${subjects.map(subject => `- ${subject}`).join("\n")}
 
@@ -38,7 +38,7 @@ ${subjects.map(subject => `- ${subject}`).join("\n")}
 
 Download the zip for your platform from this release, or put this entry in rokit.toml:
 
-rur-native = "Anime-Vanguards/roblox-ui-renderer@${tag.slice(1)}"
+r-interface = "Anime-Vanguards/roblox-ui-renderer@${tag.slice(1)}"
 
 Rokit 1.0+ is required on Linux and macOS; 0.2.x cannot select this binary's name there.
 The executable runs on local content; downloads require the rur CLI from a checkout with Node.js.
@@ -96,7 +96,7 @@ ${count} since ${latest} ([compare](${REPOSITORY}/compare/${latest}...${commit})
 
 ${listed.join("\n")}`;
 
-	return `# rur-native canary
+	return `# r-interface canary
 
 This is a build of main, not a release, and it may break: for a release, see [Releases](${REPOSITORY}/releases).
 
@@ -109,12 +109,12 @@ ${changes}
 
 Download the zip for your platform from this release and check its SHA-256 against SHA256SUMS. The
 assets keep their names when the canary moves to a newer commit of main, so a link such as
-${REPOSITORY}/releases/download/${CANARY}/rur-native-canary-windows-x86_64.zip always gets the newest one.
-\`rur-native --version\` prints the version in main's manifests; SOURCE.md in the zip names the commit.
+${REPOSITORY}/releases/download/${CANARY}/r-interface-canary-windows-x86_64.zip always gets the newest one.
+\`r-interface --version\` prints the version in main's manifests; SOURCE.md in the zip names the commit.
 
 ## Source
 
-This rur-native binary is distributed under GPL-3.0-or-later. Its source is the commit above:
+This r-interface binary is distributed under GPL-3.0-or-later. Its source is the commit above:
 ${REPOSITORY}/tree/${commit}
 The exact SHA-256-checked freetype-2.14.2.tar.gz used for the build is attached to this release.
 SOURCE.md in each zip lists the git dependencies and how to rebuild.

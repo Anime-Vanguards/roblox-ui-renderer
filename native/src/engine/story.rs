@@ -30,7 +30,7 @@ use super::{
 
 const HOST: &str = include_str!("story/host.luau");
 const PLUGIN: &str = include_str!("story/plugin.luau");
-const FIXTURE_FOLDER: &str = "local Folder = Instance.new('Folder') Folder.Name = 'RURFixtures' Folder.Parent = game:GetService('ReplicatedStorage') return Folder";
+const FIXTURE_FOLDER: &str = "local Folder = Instance.new('Folder') Folder.Name = 'RInterfaceFixtures' Folder.Parent = game:GetService('ReplicatedStorage') return Folder";
 const ACTIONS_SORT: &str = "local List = ... table.sort(List, function(A, B) return (A.t or 0) < (B.t or 0) end) return List";
 
 fn host_bytecode() -> &'static [u8] {
@@ -311,7 +311,7 @@ struct Pending {
 
 /// The mounted story and its outcome so far.
 pub struct Story {
-    /// Exported roots: the story gui (RURStory), plus a model's own LayerCollectors
+    /// Exported roots: the story gui (RInterfaceStory), plus a model's own LayerCollectors
     pub roots: Vec<InstanceId>,
     /// `--all-layers`: the roots the run was given, from which [`Story::find_layers`] finds the screen's layers again (a
     /// ScreenGui that comes into the PlayerGui later, or is enabled later, draws as a client draws it)
@@ -596,7 +596,7 @@ pub(crate) fn story_container(engine: &Rc<Engine>) -> Result<InstanceId, String>
     services::get_service(engine, engine.world().game, "CoreGui").map_err(|_| "CoreGui".to_string())
 }
 
-/// MakeStoryGui: the ScreenGui (RURStory in [`story_container`]) and target frame a story mounts into.
+/// MakeStoryGui: the ScreenGui (RInterfaceStory in [`story_container`]) and target frame a story mounts into.
 fn make_story_gui(lua: &Lua, engine: &Rc<Engine>, project: &Project, margin: f64, target: (f64, f64)) -> Result<(LuaValue, LuaValue, InstanceId, InstanceId), String> {
     let make_gui: LuaFunction = project.host.get("MakeStoryGui").map_err(lua_error)?;
     let container = instance_value(lua, engine, story_container(engine)?).map_err(lua_error)?;
@@ -612,7 +612,7 @@ fn make_story_gui(lua: &Lua, engine: &Rc<Engine>, project: &Project, margin: f64
 }
 
 /// Fixtures: standalone modules (outside the project roots) returning function(target), mounted
-/// as a ModuleScript under ReplicatedStorage.RURFixtures. Stories and modules outside the mounted
+/// as a ModuleScript under ReplicatedStorage.RInterfaceFixtures. Stories and modules outside the mounted
 /// roots are mounted there too (their requires must not depend on where the file sits on disk).
 fn mount_fixture(lua: &Lua, engine: &Rc<Engine>, fixture: &str) -> Result<(), String> {
     let source = std::fs::read(fixture).map_err(|e| format!("{fixture}: {e}"))?;
@@ -621,7 +621,7 @@ fn mount_fixture(lua: &Lua, engine: &Rc<Engine>, fixture: &str) -> Result<(), St
     let game = engine.world().game;
     let existing = {
         let state = engine.state.borrow();
-        state.dom.find_child(game, b"ReplicatedStorage").and_then(|storage| state.dom.find_child(storage, b"RURFixtures"))
+        state.dom.find_child(game, b"ReplicatedStorage").and_then(|storage| state.dom.find_child(storage, b"RInterfaceFixtures"))
     };
     let folder = match existing {
         Some(folder) => folder,

@@ -607,7 +607,7 @@ mod tests {
 
     /// A worker that answers without `background: true` has its picture laid over the fill by rur
     #[test]
-    fn an_older_workers_picture_gets_the_fill_from_rur() {
+    fn an_older_workers_picture_gets_the_fill_from_r_interface() {
         let root = folder("older");
         let picture = root.join("picture.png");
         image::RgbaImage::from_raw(1, 1, vec![0, 0, 0, 0]).unwrap().save(&picture).unwrap();

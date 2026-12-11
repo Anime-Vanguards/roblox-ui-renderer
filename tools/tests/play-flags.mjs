@@ -59,7 +59,7 @@ try {
 	const ready = await run.ready;
 	assert.equal(ready.type, "ready", JSON.stringify(ready));
 	if (!ready.features?.includes("flag")) {
-		console.log("play-flags: this rur-native has no flags; skipped");
+		console.log("play-flags: this r-interface has no flags; skipped");
 		await run.close();
 		process.exit(0);
 	}

@@ -109,7 +109,7 @@ function realCacheFolders(homes, env) {
 
 // The entries named "rur…" (any case) directly in the real temporary folders, other than the sandbox
 // itself, which the run writes to. Symbolic links are left out, as they are while walking.
-function rurTemporaryEntries(sandbox, env, temp) {
+function rInterfaceTemporaryEntries(sandbox, env, temp) {
 	const excludedSandbox = fs.realpathSync(sandbox);
 	const entries = [];
 	for (const folder of new Set([temp, env.TMPDIR, env.TMP, env.TEMP].filter(Boolean))) {
@@ -157,6 +157,6 @@ function windowsProfileFile(name) {
 // options let a test stand in for the runner without reading the real user's folders.
 export function outsideFileStates(roots, sandbox, { env = process.env, home = os.homedir(), temp = os.tmpdir(), platform = process.platform } = {}) {
 	const homes = [...new Set([home, env.HOME, env.USERPROFILE].filter(Boolean))];
-	const watched = [...roots, ...realCacheFolders(homes, env), ...rurTemporaryEntries(sandbox, env, temp)];
+	const watched = [...roots, ...realCacheFolders(homes, env), ...rInterfaceTemporaryEntries(sandbox, env, temp)];
 	return fileStates(watched, sandbox, homes, platform === "win32" ? windowsProfileFile : undefined);
 }

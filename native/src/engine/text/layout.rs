@@ -96,7 +96,7 @@ pub struct TextLayout {
 }
 
 /// Enum.TextTruncate (the engine's: its layout passes it on)
-pub use roblox_engine_emulator::gui::text::Truncate;
+pub use r_engine::gui::text::Truncate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XAlign {

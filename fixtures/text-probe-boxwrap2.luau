@@ -1,7 +1,7 @@
 -- Wrap whitespace in a TextBox, part 2: what the whitespace a TextBox carries to a new line changes beyond drawing
 -- (TextScaled, AutomaticSize, truncation, LineHeight, a rich box's placeholder) and the TextBounds of a paragraph that
 -- ends in spaces before a newline. "one two three four" is exactly 200 px in SourceSans 32 at 1x (a space 5).
---   node cli/rur.mjs compare --fixture fixtures/text-probe-boxwrap2.luau --viewport 1760x560 --dpi 1 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-boxwrap2.luau --viewport 1760x560 --dpi 1 --time 0.2 --background 0,0,0
 return function(Target)
 	local TextService = game:GetService("TextService")
 	local function Width(Text)

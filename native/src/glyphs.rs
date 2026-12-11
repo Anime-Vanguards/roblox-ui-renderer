@@ -1,9 +1,9 @@
 //! Glyph atlases in process: FreeType 2.14.2 compiled into the crate (build.rs) through
-//! glyphs/rur_glyph.c, the C port of tools/glyphs/rasterize.py, so no Python is needed for glyphs.
+//! glyphs/r_interface_glyph.c, the C port of tools/glyphs/rasterize.py, so no Python is needed for glyphs.
 //! The coverage bitmaps, atlas packing and JSON are byte-identical to the Python pipeline's
-//! (cli/rur.mjs buildAtlas).
+//! (cli/r-interface.mjs buildAtlas).
 //!
-//! - [`atlas_entries`]: the glyphs a scene draws, a port of cli/rur.mjs `atlasEntries` (same order)
+//! - [`atlas_entries`]: the glyphs a scene draws, a port of cli/r-interface.mjs `atlasEntries` (same order)
 //! - [`Rasterizer`]: one FreeType library with its open faces and a bitmap cache; not shared between
 //!   threads (FreeType objects are not thread-safe), each thread can own one
 //! - [`Atlas`] / [`write_atlas`]: rasterize.py's shelf-packed RGBA atlas and its glyphs.json
@@ -24,7 +24,7 @@ pub const ATLAS_WIDTH: u32 = 2048;
 pub const PADDING: u32 = 1;
 
 #[repr(C)]
-struct RurGlyph {
+struct RInterfaceGlyph {
     width: c_int,
     rows: c_int,
     left: c_int,
@@ -33,12 +33,12 @@ struct RurGlyph {
 }
 
 unsafe extern "C" {
-    fn rur_glyph_context_new() -> *mut c_void;
-    fn rur_glyph_context_free(context: *mut c_void);
-    fn rur_glyph_version(context: *mut c_void, major: *mut c_int, minor: *mut c_int, patch: *mut c_int);
-    fn rur_glyph_face_open_borrowed(context: *mut c_void, bytes: *const u8, length: usize) -> *mut c_void;
-    fn rur_glyph_face_close(face: *mut c_void);
-    fn rur_glyph_render(
+    fn r_interface_glyph_context_new() -> *mut c_void;
+    fn r_interface_glyph_context_free(context: *mut c_void);
+    fn r_interface_glyph_version(context: *mut c_void, major: *mut c_int, minor: *mut c_int, patch: *mut c_int);
+    fn r_interface_glyph_face_open_borrowed(context: *mut c_void, bytes: *const u8, length: usize) -> *mut c_void;
+    fn r_interface_glyph_face_close(face: *mut c_void);
+    fn r_interface_glyph_render(
         face: *mut c_void,
         ppem: f64,
         glyph: c_uint,
@@ -48,10 +48,10 @@ unsafe extern "C" {
         italic: c_int,
         light: c_int,
         shift: c_long,
-        out: *mut RurGlyph,
+        out: *mut RInterfaceGlyph,
     ) -> c_int;
-    fn rur_glyph_free(buffer: *mut u8);
-    fn rur_glyph_layers(
+    fn r_interface_glyph_free(buffer: *mut u8);
+    fn r_interface_glyph_layers(
         face: *mut c_void,
         glyph: c_uint,
         maximum: c_int,
@@ -59,9 +59,9 @@ unsafe extern "C" {
         rgba: *mut u8,
         foreground: *mut c_int,
     ) -> c_int;
-    fn rur_glyph_truncation_advances(face: *mut c_void, maximum: c_int, glyph: *mut c_uint, advances: *mut f64) -> c_int;
+    fn r_interface_glyph_truncation_advances(face: *mut c_void, maximum: c_int, glyph: *mut c_uint, advances: *mut f64) -> c_int;
     #[cfg(test)]
-    fn rur_glyph_face_units(face: *mut c_void, real_units: *mut c_long, height_units: *mut c_long);
+    fn r_interface_glyph_face_units(face: *mut c_void, real_units: *mut c_long, height_units: *mut c_long);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -187,7 +187,7 @@ fn js_round(value: f64) -> f64 {
 // ---------------------------------------------------------------------------------------------
 // atlasEntries
 
-/// One glyph variant a scene draws (cli/rur.mjs atlasEntries' `[file, ppem, glyphId, strokePx,
+/// One glyph variant a scene draws (cli/r-interface.mjs atlasEntries' `[file, ppem, glyphId, strokePx,
 /// fontIndex, style]`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtlasEntry {
@@ -262,7 +262,7 @@ pub fn text_stroke_radius(thickness: f64, scale: f64) -> f64 {
 /// 24 px as given (fixtures/stroke-text-probe-cap.luau, stroke-text-a)
 pub const TEXT_STROKE_REACH: f64 = 25.5;
 
-/// cli/rur.mjs textStrokeJoin: "miter" / "bevel", round (None) otherwise
+/// cli/r-interface.mjs textStrokeJoin: "miter" / "bevel", round (None) otherwise
 fn text_stroke_join(stroke: &Value) -> Option<&'static str> {
     let joins = stroke.get("joins");
     let text = match joins {
@@ -277,7 +277,7 @@ fn text_stroke_join(stroke: &Value) -> Option<&'static str> {
     }
 }
 
-/// cli/rur.mjs textBoldStrength: 2 * S (26.6 units) when a weight of 600 or more is asked of a lighter face
+/// cli/r-interface.mjs textBoldStrength: 2 * S (26.6 units) when a weight of 600 or more is asked of a lighter face
 pub(crate) fn text_bold_strength(text: &Value, run: Option<&Value>, font: &Value, ppem: f64) -> f64 {
     let requested = match run {
         Some(run) => match run.get("weight") {
@@ -504,7 +504,7 @@ pub fn text_glow(node: &Value) -> bool {
     })
 }
 
-/// cli/rur.mjs textGlyphStyle
+/// cli/r-interface.mjs textGlyphStyle
 pub(crate) fn text_glyph_style(join: Option<&str>, bold: f64, quarter: Option<u8>) -> Option<String> {
     let bold = (bold != 0.0 && !bold.is_nan()).then(|| format!("b{}", js_number_string(bold)));
     let quarter = quarter.map(|quarter| format!("q{quarter}"));
@@ -512,7 +512,7 @@ pub(crate) fn text_glyph_style(join: Option<&str>, bold: f64, quarter: Option<u8
     if parts.is_empty() { None } else { Some(parts.join("+")) }
 }
 
-/// The glyphs a scene draws, in cli/rur.mjs atlasEntries' order (a JS Map: the first insertion of a
+/// The glyphs a scene draws, in cli/r-interface.mjs atlasEntries' order (a JS Map: the first insertion of a
 /// key keeps its position). Stroked variants: every Contextual UIStroke for the glyphs of runs
 /// without a `<stroke>` tag, the run's own `<stroke>` otherwise.
 ///
@@ -709,7 +709,7 @@ fn stamp(path: &str) -> Option<Stamp> {
 /// (ppem bits, glyph, stroke bits, style) within one font file
 type BitmapKey = (u64, u32, u64, Option<String>);
 
-/// Owns an open `RurFace` borrowing a pinned `Arc<[u8]>` font buffer; `Drop` closes the FreeType
+/// Owns an open `RInterfaceFace` borrowing a pinned `Arc<[u8]>` font buffer; `Drop` closes the FreeType
 /// face strictly before `_bytes` is dropped so the borrowed pointer is always valid.
 struct FaceHandle {
     face: *mut c_void,
@@ -719,7 +719,7 @@ struct FaceHandle {
 impl Drop for FaceHandle {
     fn drop(&mut self) {
         if !self.face.is_null() {
-            unsafe { rur_glyph_face_close(self.face) };
+            unsafe { r_interface_glyph_face_close(self.face) };
             self.face = std::ptr::null_mut();
         }
     }
@@ -752,12 +752,12 @@ unsafe impl Send for Rasterizer {}
 
 impl Rasterizer {
     pub fn new() -> Result<Rasterizer> {
-        let context = unsafe { rur_glyph_context_new() };
+        let context = unsafe { r_interface_glyph_context_new() };
         if context.is_null() {
             bail!("FreeType initialization failed");
         }
         let (mut major, mut minor, mut patch) = (0, 0, 0);
-        unsafe { rur_glyph_version(context, &mut major, &mut minor, &mut patch) };
+        unsafe { r_interface_glyph_version(context, &mut major, &mut minor, &mut patch) };
         Ok(Rasterizer { context, fonts: HashMap::new(), bytes: 0, version: format!("{major}.{minor}.{patch}") })
     }
 
@@ -794,7 +794,7 @@ impl Rasterizer {
         if !self.fonts.contains_key(file) {
             let before = stamp(file);
             let bytes: Arc<[u8]> = std::fs::read(file).with_context(|| format!("cannot open font {file}"))?.into();
-            let face = unsafe { rur_glyph_face_open_borrowed(self.context, bytes.as_ptr(), bytes.len()) };
+            let face = unsafe { r_interface_glyph_face_open_borrowed(self.context, bytes.as_ptr(), bytes.len()) };
             if face.is_null() {
                 bail!("FreeType cannot open font {file}");
             }
@@ -818,14 +818,14 @@ impl Rasterizer {
         if let Some(layers) = font.layers.get(&glyph) {
             return Ok(layers.clone());
         }
-        let count = unsafe { rur_glyph_layers(font.handle.face, glyph, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        let count = unsafe { r_interface_glyph_layers(font.handle.face, glyph, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
         let count = count.max(0) as usize;
         let mut glyphs = vec![0 as c_uint; count];
         let mut rgba = vec![0u8; count * 4];
         let mut foreground = vec![0 as c_int; count];
         if count > 0 {
             unsafe {
-                rur_glyph_layers(font.handle.face, glyph, count as c_int, glyphs.as_mut_ptr(), rgba.as_mut_ptr(), foreground.as_mut_ptr())
+                r_interface_glyph_layers(font.handle.face, glyph, count as c_int, glyphs.as_mut_ptr(), rgba.as_mut_ptr(), foreground.as_mut_ptr())
             };
         }
         let layers: Layers = (0..count)
@@ -907,9 +907,9 @@ impl Rasterizer {
         }
         let unhinted = style.is_some_and(|style| style.split('+').any(|token| token == UNHINTED));
         let font = self.font(file)?;
-        let mut out = RurGlyph { width: 0, rows: 0, left: 0, top: 0, buffer: std::ptr::null_mut() };
+        let mut out = RInterfaceGlyph { width: 0, rows: 0, left: 0, top: 0, buffer: std::ptr::null_mut() };
         let status = unsafe {
-            rur_glyph_render(
+            r_interface_glyph_render(
                 font.handle.face,
                 ppem,
                 glyph,
@@ -930,7 +930,7 @@ impl Rasterizer {
             Box::new([])
         } else {
             let copy = unsafe { std::slice::from_raw_parts(out.buffer, length) }.into();
-            unsafe { rur_glyph_free(out.buffer) };
+            unsafe { r_interface_glyph_free(out.buffer) };
             copy
         };
         let bitmap = Arc::new(GlyphBitmap {
@@ -1026,7 +1026,7 @@ impl Rasterizer {
 impl Drop for Rasterizer {
     fn drop(&mut self) {
         self.fonts.clear();
-        unsafe { rur_glyph_context_free(self.context) };
+        unsafe { r_interface_glyph_context_free(self.context) };
     }
 }
 
@@ -1034,14 +1034,14 @@ fn truncation_advances_in(context: *mut c_void, bytes: &[u8], maximum: u32) -> R
     if maximum == 0 || maximum > c_int::MAX as u32 {
         bail!("maxSize must be a positive integer");
     }
-    let face = unsafe { rur_glyph_face_open_borrowed(context, bytes.as_ptr(), bytes.len()) };
+    let face = unsafe { r_interface_glyph_face_open_borrowed(context, bytes.as_ptr(), bytes.len()) };
     if face.is_null() {
         bail!("FreeType cannot open the font");
     }
     let mut glyph: c_uint = 0;
     let mut advances = vec![0.0f64; maximum as usize];
-    let status = unsafe { rur_glyph_truncation_advances(face, maximum as c_int, &mut glyph, advances.as_mut_ptr()) };
-    unsafe { rur_glyph_face_close(face) };
+    let status = unsafe { r_interface_glyph_truncation_advances(face, maximum as c_int, &mut glyph, advances.as_mut_ptr()) };
+    unsafe { r_interface_glyph_face_close(face) };
     if status != 0 {
         bail!("FreeType failed to load the truncation glyph (error {status})");
     }
@@ -1051,12 +1051,12 @@ fn truncation_advances_in(context: *mut c_void, bytes: &[u8], maximum: u32) -> R
 /// metrics.py generate: `(glyph, advances)` of a font file's bytes, with a FreeType library of its own
 /// (any thread).
 pub fn truncation_advances(bytes: &[u8], maximum: u32) -> Result<(u32, Vec<f64>)> {
-    let context = unsafe { rur_glyph_context_new() };
+    let context = unsafe { r_interface_glyph_context_new() };
     if context.is_null() {
         bail!("FreeType initialization failed");
     }
     let result = truncation_advances_in(context, bytes, maximum);
-    unsafe { rur_glyph_context_free(context) };
+    unsafe { r_interface_glyph_context_free(context) };
     result
 }
 
@@ -1160,7 +1160,7 @@ impl Atlas {
     }
 
     /// glyphs.json's text: `{"width","height","freetype","glyphs":[{"key","x","y","w","h","left","top"(,"layers")}]}`
-    /// in cli/rur.mjs buildAtlas' field order
+    /// in cli/r-interface.mjs buildAtlas' field order
     pub fn json_text(&self) -> String {
         let mut out = format!(
             "{{\"width\":{},\"height\":{},\"freetype\":{},\"glyphs\":[",
@@ -1215,7 +1215,7 @@ impl Atlas {
     }
 }
 
-/// Writes glyphs.png and glyphs.json (cli/rur.mjs buildAtlas' files) and returns the manifest's
+/// Writes glyphs.png and glyphs.json (cli/r-interface.mjs buildAtlas' files) and returns the manifest's
 /// `atlas` value.
 pub fn write_atlas(atlas: &Atlas, png_path: &Path, json_path: &Path) -> Result<Value> {
     std::fs::write(png_path, atlas.png()?).with_context(|| format!("writing {}", png_path.display()))?;
@@ -1223,7 +1223,7 @@ pub fn write_atlas(atlas: &Atlas, png_path: &Path, json_path: &Path) -> Result<V
     Ok(atlas.manifest())
 }
 
-/// cli/rur.mjs buildAtlas: the scene's atlas written to `out_dir`/glyphs.png + glyphs.json, or None
+/// cli/r-interface.mjs buildAtlas: the scene's atlas written to `out_dir`/glyphs.png + glyphs.json, or None
 /// when the scene draws no glyphs. Returns the manifest's `atlas` value with the atlas itself, for a caller that
 /// draws the scene next (story_render.rs: the page is not read back from glyphs.png).
 pub fn build_scene_atlas(rasterizer: &mut Rasterizer, scene: &Value, out_dir: &Path) -> Result<Option<(Value, Atlas)>> {
@@ -1354,7 +1354,7 @@ mod tests {
         let mut rasterizer = Rasterizer::new().unwrap();
         let face = rasterizer.font(&file).unwrap().handle.face;
         let (mut real, mut height) = (0 as c_long, 0 as c_long);
-        unsafe { rur_glyph_face_units(face, &mut real, &mut height) };
+        unsafe { r_interface_glyph_face_units(face, &mut real, &mut height) };
         assert_eq!((real, height), (566, 612));
     }
 

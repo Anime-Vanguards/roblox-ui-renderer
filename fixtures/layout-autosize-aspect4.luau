@@ -3,7 +3,7 @@
 -- full-width underlays), in a list panel, a plain panel and directly in the frame, and (1, 1) frames in frames
 -- automatic on both axes or on X. Each cell holds one automatic frame H with the constraint; most are 240 x 40 of
 -- ratio 3, fitted to 120 x 40, so what the content counts between 120 and 240 shows in H's width.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect4.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect4.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

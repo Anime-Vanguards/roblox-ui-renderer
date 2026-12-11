@@ -12,35 +12,35 @@ repository = "https://github.com/Anime-Vanguards/roblox-ui-renderer"
 resolver = "3"
 
 [lib]
-name = "rur_native"
+name = "r_interface"
 path = "src/lib.rs"
 
 [[bin]]
-name = "rur-native"
+name = "r-interface"
 path = "src/main.rs"
 required-features = ["desktop"]
 
-# Generic zero-dependency Win32/native launcher for packaged `rur play` apps (reads launch.json + options.txt)
+# Generic zero-dependency Win32/native launcher for packaged `r-interface play` apps (reads launch.json + options.txt)
 [[bin]]
-name = "rur-launch"
-path = "src/bin/rur_launch.rs"
+name = "r-interface-launch"
+path = "src/bin/r_interface_launch.rs"
 
 # The browser module (src/web.rs, native/web): wasm32-unknown-emscripten with
 # `--no-default-features --features web --profile web`; `node tools/native-app/build.mjs --wasm`
 [[bin]]
-name = "rur-web"
+name = "r-interface-web"
 path = "src/web_main.rs"
 required-features = ["web"]
 
 [features]
 default = ["desktop"]
 # The egui desktop app (the storybook viewer) and everything `native` has
-desktop = ["native", "dep:eframe", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:winit", "dep:ror", "dep:gilrs"]
+desktop = ["native", "dep:eframe", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:winit", "dep:r-object", "dep:gilrs"]
 # Everything but the egui viewer: headless captures, the render service, the runtime worker thread,
 # asset downloads, the profile viewer, the Luau JIT and the native GPU backends. A program that
 # embeds rur without the viewer takes `default-features = false, features = ["native"]`
 # (docs/how-it-works.md "Using rur from another crate")
-native = ["dep:tokio", "dep:ree-profile-view", "dep:ureq", "dep:flate2", "dep:md-5", "mlua/luau-jit", "roblox-engine-emulator/jit", "roblox-engine-emulator/bundles", "roblox-engine-emulator/meshes", "wgpu/dx12", "wgpu/vulkan", "wgpu/metal"]
+native = ["dep:tokio", "dep:r-engine-profile-view", "dep:ureq", "dep:flate2", "dep:md-5", "mlua/luau-jit", "r-engine/jit", "r-engine/bundles", "r-engine/meshes", "wgpu/dx12", "wgpu/vulkan", "wgpu/metal"]
 # The engine and renderer in a browser: WebGL2 through wgpu's GLES backend, single-threaded, files
 # from the page's bundle (src/web.rs)
 web = []
@@ -55,7 +55,7 @@ memtrace = []
 anyhow = "1.0.100"
 bytemuck = { version = "1.24.0", features = ["derive"] }
 clap = { version = "4.5.50", features = ["derive"] }
-# Colors on rur-native's own stderr lines (term.rs); both already came with clap
+# Colors on r-interface's own stderr lines (term.rs); both already came with clap
 anstream = "0.6.21"
 anstyle = "1.0.14"
 eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"], optional = true }
@@ -69,14 +69,14 @@ image = { version = "0.25.8", default-features = false, features = ["png", "jpeg
 # 3D world, the recorder) with its patched Luau VM: roblox-engine-emulator at a pinned commit. Its
 # features follow ours (native: Luau native code, manifest bundles, meshes). Building against a local checkout
 # instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: roblox-engine-emulator").
-roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", default-features = false }
+roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", default-features = false }
 # The emulator's profile viewer (`rur-native profile view|render`, the native build): its crate in the same
 # repository, at the same commit (tools/emulator.mjs pins and links both)
-ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", optional = true }
+ree-profile-view = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", optional = true }
 # `rur play`'s world (src/play/): roblox-object-renderer's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
-ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "862c581605adefddf36baba32e69c76447bde231", default-features = false, optional = true }
+ror = { git = "https://github.com/Anime-Vanguards/r-object", rev = "862c581605adefddf36baba32e69c76447bde231", default-features = false, optional = true }
 # `rur play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
 gilrs = { version = "0.11.0", optional = true }
 rbx_binary = "3.0.1"
@@ -84,7 +84,7 @@ rbx_dom_weak = "4.2.0"
 # Roblox archives (.rbx) among downloaded assets: a decal model's texture read from the model an archive holds
 # (resolve.rs model_text). roblox-object-renderer's reader, at the commit the emulator depends on (which reads every
 # model file through it), so cargo checks the repository out once; `node tools/emulator.mjs pin` moves it with the engine.
-ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
+r-object-archive = { package = "ror-archive", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
 rustc-hash = "2.1.3"
 chrono = "0.4.45"
 # Rust engine text (native/src/engine/text): Studio content lookup like Lune's roblox.studioContentPath,
@@ -121,7 +121,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 [target.'cfg(target_os = "emscripten")'.dependencies]
 raw-window-handle = "0.6.2"
 
-# The rur-native binary's allocator (src/main.rs): the engine's Luau VM allocates through Rust's global
+# The r-interface binary's allocator (src/main.rs): the engine's Luau VM allocates through Rust's global
 # allocator, and a story that builds thousands of Instances spends much of that in the system heap
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
@@ -129,7 +129,7 @@ mimalloc = { version = "0.1.52", default-features = false }
 # reports where it is: src/serve.rs)
 libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
 
-# build.rs: FreeType 2.14.2 and src/glyphs/rur_glyph.c (the in-process glyph rasterizer, src/glyphs.rs)
+# build.rs: FreeType 2.14.2 and src/glyphs/r_interface_glyph.c (the in-process glyph rasterizer, src/glyphs.rs)
 [build-dependencies]
 cc = { version = "1.5.1", features = ["parallel"] }
 
@@ -141,8 +141,8 @@ flate2 = "1.1.10"
 # (vendor/mlua-sys), at the same commit as the dependency above (only the workspace root's [patch] applies;
 # tools/emulator.mjs pin moves them all)
 [patch.crates-io]
-luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
-mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
+luau0-src = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
 
 # `--release` is the everyday build (the app, agents, tests): full optimisation, incremental, many codegen
 # units, so an edit rebuilds in seconds. `lto = false` keeps cargo's ThinLTO across each crate's own codegen
@@ -168,7 +168,7 @@ lto = "off"
 debug-assertions = false
 overflow-checks = false
 
-[profile.iter.package.rur-native]
+[profile.iter.package.r-interface]
 opt-level = 1
 
 [profile.iter.package."*"]

@@ -184,7 +184,7 @@ return function(Target)
 	end))
 	-- Play from a render-step binding, before the tween step of the same frame (frame 3)
 	local BindFrame = 0
-	RunService:BindToRenderStep("__rur_anim_bind", 0, function()
+	RunService:BindToRenderStep("__r_interface_anim_bind", 0, function()
 		BindFrame += 1
 		if BindFrame == 3 then
 			BindTween:Play()
@@ -197,7 +197,7 @@ return function(Target)
 	for _, Connection in Connections do
 		Connection:Disconnect()
 	end
-	RunService:UnbindFromRenderStep("__rur_anim_bind")
+	RunService:UnbindFromRenderStep("__r_interface_anim_bind")
 	for _, Scenario in Scenarios do
 		pcall(function()
 			Scenario.Tween:Cancel()

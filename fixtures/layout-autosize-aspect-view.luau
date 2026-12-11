@@ -1,7 +1,7 @@
 -- An item view's frame (the shape behind two item view stories): a (0.999, 0, 0, 800) AutomaticSize Y frame of ratio
 -- 2.1362 centred in a 1200 x 900 cell, with a UIScale, holding a 500 x 292 AutomaticSize Y holder at a scale position (its
 -- (1, 0) AutomaticSize Y panel holding a 400 x 150 box) and a scale-sized notice label.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect-view.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect-view.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Cell = Instance.new("Frame")
 	Cell.Name = "Cell"

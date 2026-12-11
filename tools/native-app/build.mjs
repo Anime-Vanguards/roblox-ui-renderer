@@ -76,19 +76,19 @@ async function buildOnce({ profile, prepareOnly, verifyOnly, stdio, log }) {
 		const profileArgs = profile === "debug" ? [] : ["--release"];
 		if (verifyOnly) {
 			runNativeCommand("cargo", ["test", ...locked()], CRATE_DIRECTORY, env);
-			// The binary `cargo test` built for its integration tests: the check runs `rur-native assets`, and
+			// The binary `cargo test` built for its integration tests: the check runs `r-interface assets`, and
 			// asking cli/engine.mjs for a build would wait on this build's own lock
-			const tested = path.join(TARGET_DIRECTORY, "debug", process.platform === "win32" ? "rur-native.exe" : "rur-native");
+			const tested = path.join(TARGET_DIRECTORY, "debug", process.platform === "win32" ? "r-interface.exe" : "r-interface");
 			runNativeCommand(process.execPath, [path.join(CRATE_DIRECTORY, "../tools/tests/native-assets.mjs")], CRATE_DIRECTORY, { ...env, RUR_NATIVE_ENGINE: tested });
 			if (appFingerprint(profile) !== fingerprint) throw new SourcesChanged("native sources changed during the tests");
 			return null;
 		}
 		runNativeCommand("cargo", ["build", ...locked(), ...profileArgs], CRATE_DIRECTORY, env, stdio);
 		if (appFingerprint(profile) !== fingerprint) throw new SourcesChanged("native sources changed during the build");
-		const built = path.join(TARGET_DIRECTORY, profile, process.platform === "win32" ? "rur-native.exe" : "rur-native");
+		const built = path.join(TARGET_DIRECTORY, profile, process.platform === "win32" ? "r-interface.exe" : "r-interface");
 		const binary = fs.readFileSync(built);
 		const sha256 = digest(binary);
-		const executable = `rur-native-${sha256}${process.platform === "win32" ? ".exe" : ""}`;
+		const executable = `r-interface-${sha256}${process.platform === "win32" ? ".exe" : ""}`;
 		const installed = path.join(APP_DIRECTORY, executable);
 		if (!fs.existsSync(installed)) fs.writeFileSync(installed, binary, { mode: 0o755 });
 		if (digest(fs.readFileSync(installed)) !== sha256) throw new Error("Native app executable checksum mismatch");
@@ -106,7 +106,7 @@ async function buildOnce({ profile, prepareOnly, verifyOnly, stdio, log }) {
 // The browser module (native/src/web.rs, `--wasm`): the same crate for wasm32-unknown-emscripten with
 // feature "web" at the `web` profile, built with the Emscripten SDK (EMSDK, else an `emsdk` directory
 // beside this checkout or one of its parents; `rustup target add wasm32-unknown-emscripten`). Writes
-// <state dir>/native-app/web/{rur-web.js, rur_web.wasm, manifest.json}; tools/web/bundle.mjs packs a
+// <state dir>/native-app/web/{r-interface-web.js, r_interface_web.wasm, manifest.json}; tools/web/bundle.mjs packs a
 // story with it.
 export const WEB_DIRECTORY = path.join(APP_DIRECTORY, "web");
 
@@ -185,17 +185,17 @@ export async function buildWebModule({ stdio = "inherit" } = {}) {
 		await prepareNativeSource(SOURCE_DIRECTORY, { stdio });
 		const env = { ...emsdkEnvironment(emsdk), CARGO_TARGET_DIR: TARGET_DIRECTORY, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(os.availableParallelism()), RUR_FREETYPE_SRC: freetypeSource() };
 		dropObjectsOfOtherFlags(env, log);
-		runNativeCommand("cargo", ["build", ...locked(), "--target", "wasm32-unknown-emscripten", "--no-default-features", "--features", "web", "--profile", "web", "--bin", "rur-web"], CRATE_DIRECTORY, env, stdio);
+		runNativeCommand("cargo", ["build", ...locked(), "--target", "wasm32-unknown-emscripten", "--no-default-features", "--features", "web", "--profile", "web", "--bin", "r-interface-web"], CRATE_DIRECTORY, env, stdio);
 		const built = path.join(TARGET_DIRECTORY, "wasm32-unknown-emscripten", "web");
 		const files = {};
-		for (const name of ["rur-web.js", "rur_web.wasm"]) {
+		for (const name of ["r-interface-web.js", "r_interface_web.wasm"]) {
 			const bytes = fs.readFileSync(path.join(built, name));
 			fs.writeFileSync(path.join(WEB_DIRECTORY, name), bytes);
 			files[name] = { bytes: bytes.length, sha256: digest(bytes) };
 		}
 		const manifest = { schema: 1, profile: "web", buildFingerprint: fingerprint, emscripten: fs.readFileSync(path.join(emsdk, "upstream", "emscripten", "emscripten-version.txt"), "utf8").trim().replace(/"/g, ""), files, sources: hashes };
 		fs.writeFileSync(path.join(WEB_DIRECTORY, "manifest.json"), JSON.stringify(manifest, null, "\t") + "\n");
-		log(`Built web module: ${WEB_DIRECTORY} (rur_web.wasm ${(files["rur_web.wasm"].bytes / 1048576).toFixed(1)} MB)`);
+		log(`Built web module: ${WEB_DIRECTORY} (r_interface_web.wasm ${(files["r_interface_web.wasm"].bytes / 1048576).toFixed(1)} MB)`);
 		return WEB_DIRECTORY;
 	} finally {
 		await releaseLock();

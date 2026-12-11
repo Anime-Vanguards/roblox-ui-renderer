@@ -1,7 +1,7 @@
 {
 	"captured": "2026-12-01 (layout-canvas-window and layout-canvas-rescroll 2026-12-03)",
 	"studio": "Roblox 0.747.0.7471481 client, device scale 1, FFlagLegacyTextSubpixelRendering off, graphics quality level 21",
-	"how": "the fixture mounted as node cli/rur.mjs compare mounts it (a CoreGui ScreenGui with IgnoreGuiInset, the target frame at 0, 0 the size of the viewport in its header) in a rendered client at device scale 1, captured twice (identical): each GuiObject's AbsolutePosition from the target's and AbsoluteSize as [x, y, w, h] in float32 (9 significant digits), and the Text the fixture writes into its labels named T",
+	"how": "the fixture mounted as node cli/r-interface.mjs compare mounts it (a CoreGui ScreenGui with IgnoreGuiInset, the target frame at 0, 0 the size of the viewport in its header) in a rendered client at device scale 1, captured twice (identical): each GuiObject's AbsolutePosition from the target's and AbsoluteSize as [x, y, w, h] in float32 (9 significant digits), and the Text the fixture writes into its labels named T",
 	"fixtures": {
 		"layout-canvas-basis": {
 			"rects": {

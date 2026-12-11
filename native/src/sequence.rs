@@ -4,7 +4,7 @@
 //! frame's scene delta; this half applies them to a scene, draws it on the GPU, reads back the crop and
 //! hands the pixels to PNG writers and ffmpeg, so simulation, drawing, encoding and the disk overlap.
 //!
-//! Output directory (summary.json is cli/rur.mjs's, from the result [`StoryRenderer::sequence`] returns):
+//! Output directory (summary.json is cli/r-interface.mjs's, from the result [`StoryRenderer::sequence`] returns):
 //!   frames/00000.png ...   one per frame, cropped (`--crop`), straight alpha as render.png
 //!   trace.json             every node's AbsolutePosition / AbsoluteSize / Rotation at each change ([`Trace`])
 //!   video.mp4              the frames at `fps` (H.264, BT.709), video-quarter.mp4 the same at a quarter of it
@@ -81,9 +81,9 @@ impl Crop {
     }
 }
 
-/// The story target every story's nodes sit under, left off the trace's paths: `CoreGui.RURStory.StoryTarget` in edit
-/// mode, `Players.<player>.PlayerGui.RURStory.StoryTarget` in play mode (engine/story.rs `story_container`)
-const STORY_TARGET: &str = "RURStory.StoryTarget";
+/// The story target every story's nodes sit under, left off the trace's paths: `CoreGui.RInterfaceStory.StoryTarget` in edit
+/// mode, `Players.<player>.PlayerGui.RInterfaceStory.StoryTarget` in play mode (engine/story.rs `story_container`)
+const STORY_TARGET: &str = "RInterfaceStory.StoryTarget";
 
 /// The path of the story target `path` is under (or is), if any
 fn story_root(path: &str) -> Option<&str> {
@@ -148,7 +148,7 @@ pub fn start_fresh(args: &Args, spec: &SequenceSpec) -> Result<mpsc::Receiver<Se
     start_fresh_profiled(args, spec, None)
 }
 
-/// [`start_fresh`], with a profile of the engine half when `profile` asks for one (`rur-native sequence --profile`, the
+/// [`start_fresh`], with a profile of the engine half when `profile` asks for one (`r-interface sequence --profile`, the
 /// emulator's profiling suite): it runs on the engine's thread from before the VM starts, reads the VM after the last
 /// frame, and is written before the end goes out, so its files are there by the time the sequence's result is. A run
 /// that stops early (a fresh start once cloud fonts arrived) writes none: the next one does.
@@ -181,7 +181,7 @@ pub fn start_fresh_profiled(args: &Args, spec: &SequenceSpec, profile: Option<pr
                     };
                     match session.finish(run) {
                         Ok(summary) => eprint!("{summary}"),
-                        Err(error) => eprintln!("rur-native sequence: profile: {error}"),
+                        Err(error) => eprintln!("r-interface sequence: profile: {error}"),
                     }
                 }
                 send.send(message).is_ok()
@@ -330,7 +330,7 @@ impl Trace {
     pub fn to_value(&self, header: Value) -> Value {
         let mut value = header;
         value["units"] = json!("rows [frame, x, y, width, height, rotation]: AbsolutePosition and AbsoluteSize in logical pixels, Rotation in degrees, written at each frame they change (a node keeps its last row until its next); [frame, null]: not drawn from that frame (gone, invisible or culled)");
-        value["root"] = json!(self.root.as_deref().unwrap_or("CoreGui.RURStory.StoryTarget"));
+        value["root"] = json!(self.root.as_deref().unwrap_or("CoreGui.RInterfaceStory.StoryTarget"));
         value["nodes"] = Value::Array(self.nodes.iter().map(|node| json!({"path": node.path, "class": node.class, "id": node.id, "rows": node.rows})).collect());
         value
     }
@@ -640,7 +640,7 @@ fn composite_cursor_frame(
 }
 
 /// The draw half: every frame of `frames` (the first already received) applied, drawn, read back and
-/// written into `out`. Returns the result cli/rur.mjs makes summary.json from.
+/// written into `out`. Returns the result cli/r-interface.mjs makes summary.json from.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_frames(
     gpu: &mut GpuRenderer,
@@ -1039,7 +1039,7 @@ mod tests {
         (hits, misses)
     }
 
-    /// A profiled sequence (`rur-native sequence --profile`) profiles its engine thread, and the profile is written by
+    /// A profiled sequence (`r-interface sequence --profile`) profiles its engine thread, and the profile is written by
     /// the time its end message arrives: the process may exit as soon as the frames are drawn
     #[test]
     fn a_profiled_sequence_writes_its_profile_before_it_ends() {
@@ -1069,7 +1069,7 @@ mod tests {
         assert!(hits > 0 && misses > 0, "{hits} hits, {misses} misses");
     }
 
-    /// A profiled render (`rur-native render --profile`): run_once reads the VM after the last frame and the export, and
+    /// A profiled render (`r-interface render --profile`): run_once reads the VM after the last frame and the export, and
     /// gives the run's clock (engine frames, seconds, rate) for the profile's frames
     #[test]
     fn a_profiled_render_reads_the_vm_after_its_last_frame() {
@@ -1176,12 +1176,12 @@ mod tests {
     #[test]
     fn a_crop_is_the_node_in_even_device_pixels() {
         let scene = scene_of(json!([
-            {"id": 1, "class": "Frame", "name": "Stage", "path": "CoreGui.RURStory.StoryTarget.Stage", "rect": [10, 20, 101, 51], "visible": true},
-            {"id": 2, "class": "Frame", "name": "Edge", "path": "CoreGui.RURStory.StoryTarget.Edge", "rect": [350, 250, 50, 50], "visible": true},
+            {"id": 1, "class": "Frame", "name": "Stage", "path": "CoreGui.RInterfaceStory.StoryTarget.Stage", "rect": [10, 20, 101, 51], "visible": true},
+            {"id": 2, "class": "Frame", "name": "Edge", "path": "CoreGui.RInterfaceStory.StoryTarget.Edge", "rect": [350, 250, 50, 50], "visible": true},
         ]));
         let (pixels, node) = crop_box(&scene, &Crop::Node("Stage".into()), 0.0, (600, 450)).unwrap();
         assert_eq!(pixels, [15, 30, 152, 78]);
-        assert_eq!(node.as_deref(), Some("CoreGui.RURStory.StoryTarget.Stage"));
+        assert_eq!(node.as_deref(), Some("CoreGui.RInterfaceStory.StoryTarget.Stage"));
         assert_eq!(crop_box(&scene, &Crop::Node("Stage".into()), 4.0, (600, 450)).unwrap().0, [9, 24, 164, 90]);
         // At the frame's edge an odd size gives up a pixel instead
         assert_eq!(crop_box(&scene, &Crop::Node("Edge".into()), 1.0, (600, 450)).unwrap().0, [523, 373, 76, 76]);
@@ -1194,7 +1194,7 @@ mod tests {
     /// names instances of one path apart, and leaves the story target off their paths
     #[test]
     fn the_trace_keeps_changes_only() {
-        let node = |id: u64, name: &str, x: f64, visible: bool| json!({"id": id, "class": "Frame", "name": name, "path": format!("CoreGui.RURStory.StoryTarget.Root.{name}"), "rect": [x, 5, 10, 10], "rotation": 0, "visible": visible});
+        let node = |id: u64, name: &str, x: f64, visible: bool| json!({"id": id, "class": "Frame", "name": name, "path": format!("CoreGui.RInterfaceStory.StoryTarget.Root.{name}"), "rect": [x, 5, 10, 10], "rotation": 0, "visible": visible});
         let mut trace = Trace::default();
         trace.record(0, &scene_of(json!([node(1, "Bar", 0.0, true), node(2, "Spark", 3.0, true)])));
         trace.record(1, &scene_of(json!([node(1, "Bar", 0.0, true), node(2, "Spark", 4.0, true)])));
@@ -1213,13 +1213,13 @@ mod tests {
     fn the_trace_root_follows_the_story_container() {
         let node = |id: u64, path: &str| json!({"id": id, "class": "Frame", "name": "X", "path": path, "rect": [0, 0, 10, 10], "rotation": 0, "visible": true});
         let mut trace = Trace::default();
-        trace.record(0, &scene_of(json!([node(1, "Players.Player1.PlayerGui.RURStory.StoryTarget.Root"), node(2, "Players.Player1.PlayerGui.RURStory.StoryTarget[\"Item.Name\"]")])));
+        trace.record(0, &scene_of(json!([node(1, "Players.Player1.PlayerGui.RInterfaceStory.StoryTarget.Root"), node(2, "Players.Player1.PlayerGui.RInterfaceStory.StoryTarget[\"Item.Name\"]")])));
         let value = trace.to_value(json!({"version": 1}));
-        assert_eq!(value["root"], "Players.Player1.PlayerGui.RURStory.StoryTarget");
+        assert_eq!(value["root"], "Players.Player1.PlayerGui.RInterfaceStory.StoryTarget");
         let paths: Vec<&str> = value["nodes"].as_array().unwrap().iter().map(|node| node["path"].as_str().unwrap()).collect();
         assert_eq!(paths, ["Root", "[\"Item.Name\"]"]);
-        assert_eq!(story_root("CoreGui.RURStoryX.StoryTarget.A"), None);
-        assert_eq!(story_root("CoreGui.RURStory.StoryTargets"), None);
+        assert_eq!(story_root("CoreGui.RInterfaceStoryX.StoryTarget.A"), None);
+        assert_eq!(story_root("CoreGui.RInterfaceStory.StoryTargets"), None);
     }
 
     /// `--cursor` captures the platform pointer state on every sequence frame (including unchanged UI

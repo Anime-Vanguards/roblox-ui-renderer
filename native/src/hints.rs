@@ -3,7 +3,7 @@
 //! say about it, against what the run mounted. A hint names the cause rur checked and the change that fixes it; when
 //! rur finds no cause there is no hint.
 //!
-//! The engine puts the hint in a scene's `diagnostics.hint` (`rur-native render` prints it), and the storybook shows
+//! The engine puts the hint in a scene's `diagnostics.hint` (`r-interface render` prints it), and the storybook shows
 //! it under a failed or waiting story.
 use std::path::{Path, PathBuf};
 
@@ -49,8 +49,8 @@ pub struct Sources {
 
 impl Sources {
     /// From the engine's `--roots` and `--mount` / `--instance` (instances hold no files)
-    pub fn new(roots: &[String], mounts: &[roblox_engine_emulator::project::Mount]) -> Sources {
-        use roblox_engine_emulator::project::MountTarget;
+    pub fn new(roots: &[String], mounts: &[r_engine::project::Mount]) -> Sources {
+        use r_engine::project::MountTarget;
         Sources {
             roots: roots.iter().filter(|root| !root.is_empty()).map(PathBuf::from).collect(),
             mounts: mounts
@@ -546,7 +546,7 @@ pub fn waiting_hint(sources: &Sources, story: Option<&Path>, cause: Option<&Wait
 }
 
 /// A traceback frame (`<chunk>:<line> [function <name>]`) as a person finds it: the story's own chunk as its file name
-/// (`ReplicatedStorage.RURFixtures.Button.story:5` is `Button.story.luau:5`), other chunks as they are
+/// (`ReplicatedStorage.RInterfaceFixtures.Button.story:5` is `Button.story.luau:5`), other chunks as they are
 pub fn story_frame(frame: &str, story: Option<&Path>) -> String {
     let location = frame.split(' ').next().unwrap_or(frame);
     let name = story.and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
@@ -640,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn several_project_files_name_the_ones_rur_would_not_choose_between() {
+    fn several_project_files_name_the_ones_r_interface_would_not_choose_between() {
         let (dir, story) = game("several", "place.project.json");
         write(&dir.join("dev.project.json"), PROJECT);
         let none = Sources::default();
@@ -758,7 +758,7 @@ mod tests {
         write(&dir.join("Packages/Fusion.lua"), "return {}");
         let hint = missing_child_hint(MISSING, &Sources::default(), Some(&story)).unwrap();
         assert!(hint.starts_with("No Rojo project file maps ReplicatedStorage.Packages, but the folder") && hint.contains("pass --mount ReplicatedStorage/Packages="), "{hint}");
-        assert_eq!(story_frame("ReplicatedStorage.RURFixtures.Button.story:5", Some(&story)), "Button.story.luau:5");
+        assert_eq!(story_frame("ReplicatedStorage.RInterfaceFixtures.Button.story:5", Some(&story)), "Button.story.luau:5");
         assert_eq!(story_frame("ReplicatedStorage.Shared.Theme:3 function Get", Some(&story)), "ReplicatedStorage.Shared.Theme:3");
         // The name after a line of its own (React's "------ Error caught by React ------")
         let caught = "------ Error caught by React ------\nPackages is not a valid member of ReplicatedStorage \"ReplicatedStorage\"";

@@ -24,17 +24,17 @@ import { isMain } from "../../cli/entry.mjs";
 import { placeRoots } from "../../cli/places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MARKER = "__RURANIM__";
+const MARKER = "__R_INTERFACE_ANIM__";
 
 const STUDIO_WRAPPER = source => `
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
-local Old = CoreGui:FindFirstChild("__RUR_AnimProbe")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_AnimProbe")
 if Old then
 	Old:Destroy()
 end
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_AnimProbe"
+Gui.Name = "__R_INTERFACE_AnimProbe"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling

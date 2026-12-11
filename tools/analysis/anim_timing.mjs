@@ -75,7 +75,7 @@ async function main() {
 			entry = {
 				...entry,
 				studio: report.studio.status,
-				rur: report.rur.status,
+				"r-interface": report["r-interface"].status,
 				frozen: report.clock.frozen,
 				mountMs: report.clock.mountMs,
 				waited: report.clock.waited,

@@ -38,7 +38,7 @@ use super::{
 
 /// Opens the window `viewport` describes and plays `app` (made once the window is open) in it until it closes.
 /// `own_desktop`: the window runs on a desktop of its own (play/desktop.rs).
-pub(super) fn run(gpu: Arc<ror::render::gpu::Gpu>, viewport: egui::ViewportBuilder, vsync: bool, own_desktop: Option<OwnDesktop>, app: impl FnOnce() -> PlayApp + 'static) -> Result<()> {
+pub(super) fn run(gpu: Arc<r_object::render::gpu::Gpu>, viewport: egui::ViewportBuilder, vsync: bool, own_desktop: Option<OwnDesktop>, app: impl FnOnce() -> PlayApp + 'static) -> Result<()> {
     let event_loop = EventLoop::new().context("rur play's window")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut window = DirectWindow { start: Some(Start { gpu, viewport, vsync, own_desktop, app: Box::new(app) }), running: None, failed: None, ended: false };
@@ -82,7 +82,7 @@ impl DirectWindow {
 }
 
 struct Start {
-    gpu: Arc<ror::render::gpu::Gpu>,
+    gpu: Arc<r_object::render::gpu::Gpu>,
     viewport: egui::ViewportBuilder,
     vsync: bool,
     own_desktop: Option<OwnDesktop>,
@@ -335,7 +335,7 @@ impl Running {
 
 /// The window's swapchain and what copies the frame into it.
 struct Screen {
-    gpu: Arc<ror::render::gpu::Gpu>,
+    gpu: Arc<r_object::render::gpu::Gpu>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
@@ -447,7 +447,7 @@ fn fs_linear(in: Varyings) -> @location(0) vec4<f32> {
 ";
 
 impl Screen {
-    fn new(gpu: Arc<ror::render::gpu::Gpu>, window: Arc<Window>, width: u32, height: u32, vsync: bool) -> Result<Self> {
+    fn new(gpu: Arc<r_object::render::gpu::Gpu>, window: Arc<Window>, width: u32, height: u32, vsync: bool) -> Result<Self> {
         let surface = gpu.instance.create_surface(window).context("rur play's window surface")?;
         let capabilities = surface.get_capabilities(&gpu.adapter);
         // (egui-wgpu's preferred_framebuffer_format and its surface configuration)

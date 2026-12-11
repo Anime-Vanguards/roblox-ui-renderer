@@ -1,4 +1,4 @@
-use rur_native::{
+use r_interface::{
     assets::{AssetId, TextureAsset},
     render::{images::*, sampling::*},
 };
@@ -110,7 +110,7 @@ fn canonical_js_image_goldens() {
                 if hashes[j].is_null() {
                     continue;
                 }
-                let vertices = rur_native::render::gradients::gradient_vertex_field(
+                let vertices = r_interface::render::gradients::gradient_vertex_field(
                     &c["node"]["gradient"],
                     array(&c["raw"]),
                     [q.x0, q.y0, q.x1, q.y1].map(|v| snap_device(v, f(&c["scale"]))),
@@ -213,7 +213,7 @@ fn canonical_js_image_goldens() {
             nh: u(&s["nh"]) as u32,
         };
         // The group reference derives its physical rect from the logical node rect.
-        let p = rur_native::render::geometry::physical_rect(node, scale);
+        let p = r_interface::render::geometry::physical_rect(node, scale);
         let group_rect = ImageRect {
             x: p.rect.x,
             y: p.rect.y,

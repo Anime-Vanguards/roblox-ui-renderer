@@ -3,7 +3,7 @@
 -- deeper, turned children, turned cards and the classes that keep themselves (a client's hit test skips only the
 -- culled object's own children: notes/interaction.md). Cards (red) sit at y = 110 in a 150 px clip (centre outside)
 -- unless noted; middle frames are yellow or clear, markers green.
---   node cli/rur.mjs compare --fixture fixtures/stories-autosize-cull6.luau --viewport 1200x700 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-autosize-cull6.luau --viewport 1200x700 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Make(ClassName, Properties, Parent)
 		local Object = Instance.new(ClassName)

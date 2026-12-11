@@ -1,5 +1,5 @@
 //! The storybook's look: its fonts, colours, sizes and the few widgets every panel shares. A story's own pixels never
-//! pass through here (the preview is the renderer's texture as `rur-native render` draws it).
+//! pass through here (the preview is the renderer's texture as `r-interface render` draws it).
 //!
 //! - **Type:** the system's UI font (Segoe UI, Arial, DejaVu Sans), else egui's own, in Regular and Bold only. Never a
 //!   font from the Studio install: Roblox licenses Builder Sans for what is made for Roblox, and this window is not (a

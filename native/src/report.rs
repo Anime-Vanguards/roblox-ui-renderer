@@ -1,5 +1,5 @@
-//! `rur-native debug-report [<story>...]`: a report to send rur's maintainers when stories fail. It renders each story as
-//! `rur-native render --story <file>` would, in a child process of its own (so a crash or a hang is reported too), and
+//! `r-interface debug-report [<story>...]`: a report to send rur's maintainers when stories fail. It renders each story as
+//! `r-interface render --story <file>` would, in a child process of its own (so a crash or a hang is reported too), and
 //! writes one Markdown file: the setup, and per story its status, failure, traceback, errors and warnings, the engine
 //! members it used that rur doesn't emulate, the images and fonts that failed, drawing errors and what rur printed.
 //!
@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-const USAGE: &str = "usage: rur-native debug-report [<story file>...] [--out <file>] [--source] [--prints] [--limit <n>]
+const USAGE: &str = "usage: r-interface debug-report [<story file>...] [--out <file>] [--source] [--prints] [--limit <n>]
                                [--timeout <seconds>] [--offline] [--time <s>] [--viewport WxH]
                                [--rojo <file>] [--project <dir>] [--roots <list>] [--place <name>] [--mount <spec>]...
 
-Renders each story (every story of the project when none is named) as `rur-native render` does, each in a process
+Renders each story (every story of the project when none is named) as `r-interface render` does, each in a process
 of its own, and writes a Markdown report to send rur's maintainers (default rur-report.md). Paths are made relative to
 the project and your user name, home folder and computer name are replaced; no source code, print output or
 credentials are included unless asked:
@@ -213,7 +213,7 @@ impl Run {
                 format!("ok, with {} script error{}", self.script_errors(), if self.script_errors() == 1 { "" } else { "s" })
             }
             (Some(scene), Some(0)) => scene["status"].as_str().unwrap_or("?").to_string(),
-            (Some(scene), _) => format!("{} (rur-native exited with {})", scene["status"].as_str().unwrap_or("?"), self.exit.map_or("no code".into(), |code| code.to_string())),
+            (Some(scene), _) => format!("{} (r-interface exited with {})", scene["status"].as_str().unwrap_or("?"), self.exit.map_or("no code".into(), |code| code.to_string())),
             (None, Some(code)) => format!("crashed (exit code {code})"),
             (None, None) => "crashed".into(),
         }
@@ -227,7 +227,7 @@ impl Run {
 fn render(story: &Path, dir: &Path, options: &Options) -> Run {
     let started = Instant::now();
     let _ = std::fs::create_dir_all(dir);
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rur-native"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("r-interface"));
     let mut command = Command::new(exe);
     command.arg("render").arg("--story").arg(story).arg("--dir").arg(dir).args(&options.forwarded);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("NO_COLOR", "1");
@@ -237,7 +237,7 @@ fn render(story: &Path, dir: &Path, options: &Options) -> Run {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            run.stderr = format!("could not start rur-native render: {error}");
+            run.stderr = format!("could not start r-interface render: {error}");
             return run;
         }
     };
@@ -435,7 +435,7 @@ fn story_section(run: &Run, name: &str, options: &Options, redact: &Redactor) ->
         out.push_str(&format!("Timings (s): project {:.2}, story {:.2}, run {:.2}; the whole render took {:.1} s.\n\n", timings["mount"].as_f64().unwrap_or(0.0), timings["story"].as_f64().unwrap_or(0.0), timings["run"].as_f64().unwrap_or(0.0), run.seconds));
     }
     if !run.ok() || run.stderr.lines().count() > 2 {
-        out.push_str("<details><summary>What rur-native render printed</summary>\n\n");
+        out.push_str("<details><summary>What r-interface render printed</summary>\n\n");
         code_block(&mut out, &redact.apply(&run.stderr));
         out.push_str("\n</details>\n\n");
     }
@@ -446,7 +446,7 @@ fn story_section(run: &Run, name: &str, options: &Options, redact: &Redactor) ->
 fn setup_section(redact: &Redactor, project: &Path, options: &Options) -> String {
     let mut out = String::from("## Setup\n\n");
     let build = if crate::paths::is_standalone() { "release build" } else { "checkout build" };
-    out.push_str(&format!("- rur-native {} ({build}), {} {}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    out.push_str(&format!("- r-interface {} ({build}), {} {}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
     for (name, value, problem) in crate::doctor::checks() {
         if name == "rur" || name == "state" {
             continue;
@@ -488,35 +488,35 @@ pub fn cli(args: &[String]) -> i32 {
     let options = match parse(args) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("rur-native debug-report: {error}\n\n{USAGE}");
+            eprintln!("r-interface debug-report: {error}\n\n{USAGE}");
             return 2;
         }
     };
     let Ok(cwd) = std::env::current_dir() else {
-        eprintln!("rur-native debug-report: no current directory");
+        eprintln!("r-interface debug-report: no current directory");
         return 1;
     };
     let project = project_dir(&options, &cwd);
     let mut stories: Vec<PathBuf> = options.stories.iter().map(|story| cwd.join(story)).collect();
     if let Some(missing) = stories.iter().find(|story| !story.is_file()) {
-        eprintln!("rur-native debug-report: {} is not a file", missing.display());
+        eprintln!("r-interface debug-report: {} is not a file", missing.display());
         return 2;
     }
     let listed = stories.is_empty();
     if listed {
         if project.parent().is_none() {
-            eprintln!("rur-native debug-report: {} is the root of a drive; run it in your project folder, or name stories", project.display());
+            eprintln!("r-interface debug-report: {} is the root of a drive; run it in your project folder, or name stories", project.display());
             return 2;
         }
         match crate::catalog::scan(&project, forwarded(&options, "--roots")) {
             Ok(entries) => stories = entries.into_iter().map(|entry| entry.file).collect(),
             Err(error) => {
-                eprintln!("rur-native debug-report: {error}");
+                eprintln!("r-interface debug-report: {error}");
                 return 1;
             }
         }
         if stories.is_empty() {
-            eprintln!("rur-native debug-report: no *.story.luau or *.story.lua files in {}; run it in your project folder, or name stories", project.display());
+            eprintln!("r-interface debug-report: no *.story.luau or *.story.lua files in {}; run it in your project folder, or name stories", project.display());
             return 2;
         }
     }
@@ -539,7 +539,7 @@ pub fn cli(args: &[String]) -> i32 {
 
     let mut report = String::from("# rur debug report\n\n");
     report.push_str(&format!(
-        "Written by `rur-native debug-report`. Paths are relative to the project (`<project>`), and the user name, home folder (`~`) and computer name are replaced. It holds no source code{}, no `print` output{} and no credentials. Read it before you share it.\n\n",
+        "Written by `r-interface debug-report`. Paths are relative to the project (`<project>`), and the user name, home folder (`~`) and computer name are replaced. It holds no source code{}, no `print` output{} and no credentials. Read it before you share it.\n\n",
         if options.source { " except the traceback lines --source asked for" } else { "" },
         if options.prints { " except what --prints asked for" } else { "" },
     ));
@@ -580,7 +580,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let out = cwd.join(&options.out);
     if let Err(error) = std::fs::write(&out, &report) {
-        eprintln!("rur-native debug-report: {}: {error}", out.display());
+        eprintln!("r-interface debug-report: {}: {error}", out.display());
         return 1;
     }
     crate::term::note(&format!("{} stories, {failed} not ok -> {}", runs.len(), out.display()));
@@ -634,8 +634,8 @@ mod tests {
         let story = dir.join("Button.story.luau");
         std::fs::write(&story, "return 1\n").unwrap();
         let mounts = vec![("ReplicatedStorage/Packages".to_string(), dir.join("Packages"))];
-        let out = with_source("ReplicatedStorage.Packages.Lib:2 function f\nrur.prelude:10\nReplicatedStorage.RURFixtures.Button.story:1\n", &story, &mounts, &[]);
-        assert_eq!(out, "ReplicatedStorage.Packages.Lib:2 function f\n    | return a < nil\nrur.prelude:10\nReplicatedStorage.RURFixtures.Button.story:1\n    | return 1\n");
+        let out = with_source("ReplicatedStorage.Packages.Lib:2 function f\nrur.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n", &story, &mounts, &[]);
+        assert_eq!(out, "ReplicatedStorage.Packages.Lib:2 function f\n    | return a < nil\nrur.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n    | return 1\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

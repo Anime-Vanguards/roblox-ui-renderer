@@ -1,38 +1,45 @@
-// tools/emulator.mjs pin: rur's own ror-archive entry follows the commit the pinned engine reads archives with,
-// and this checkout's does
+// tools/emulator.mjs pin: r-interface's own r-object-archive entry follows the reader the pinned engine reads archives
+// with, and this checkout's does; a pin with --url moves the entries on the engine's repository
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { ROOT, archiveReaderWithEngine, emulatorLink, engineHasCommit, pinnedCommit } from "../emulator.mjs";
+import { ROOT, archiveReaderWithEngine, dependency, emulatorLink, engineHasCommit, movedRepository, pinnedCommit } from "../emulator.mjs";
 
 const OLD = "1".repeat(40);
 const NEW = "2".repeat(40);
 const ENGINE = "e".repeat(40);
 const URL = "https://example.test/renderer";
 
-const manifest = (rev) => [
+// A manifest whose dependencies are named after their packages, or (`aliases`) name other packages
+const manifest = (rev, { aliases = false, url = URL } = {}) => [
 	"[dependencies]",
-	`roblox-engine-emulator = { git = "https://example.test/engine", rev = "${ENGINE}", default-features = false }`,
+	`r-engine = { ${aliases ? 'package = "engine-crate", ' : ""}git = "https://example.test/engine", rev = "${ENGINE}", default-features = false }`,
 	"# the archive reader, at the commit the engine depends on",
-	`ror-archive = { git = "${URL}", rev = "${rev}" }`,
+	`r-object-archive = { ${aliases ? 'package = "archive-crate", ' : ""}git = "${url}", rev = "${rev}" }`,
 	'rustc-hash = "=2.1.3"',
 	"",
 ].join("\n");
 const RENDERER = "3".repeat(40);
-const archive = rev => `git+${URL}?rev=${rev}#${rev}`;
-// A settled lock: ror-archive at each commit (the engine's first), and the engine's package depending on its own; the
+const archive = (rev, url = URL) => `git+${url}?rev=${rev}#${rev}`;
+// A settled lock: the reader at each commit (the engine's first), and the engine's package depending on its own; the
 // lock names a dependency by its name alone while one package has it, else with its version and source
-const locked = (engine, ...others) => {
+const locked = (engine, ...others) => lockOf({ engine, others });
+function lockOf({ engine, others = [], enginePackage = "r-engine", readerPackage = "r-object-archive", url = URL }) {
 	const revs = [...new Set([engine, ...others])];
-	const reader = revs.length === 1 ? "ror-archive" : `ror-archive 0.10.0 (${archive(engine)})`;
+	const reader = revs.length === 1 ? readerPackage : `${readerPackage} 0.10.0 (${archive(engine, url)})`;
 	return [
-		...revs.map(rev => ["[[package]]", 'name = "ror-archive"', 'version = "0.10.0"', `source = "${archive(rev)}"`, "dependencies = [", ' "blake3",', "]", ""].join("\n")),
-		["[[package]]", 'name = "roblox-engine-emulator"', 'version = "0.19.0"', `source = "git+https://example.test/engine?rev=${ENGINE}#${ENGINE}"`, "dependencies = [", ` "${reader}",`, ' "rustc-hash",', "]", ""].join("\n"),
-		["[[package]]", 'name = "ror-mesh"', 'version = "0.10.0"', `source = "${archive(revs.at(-1))}"`, ""].join("\n"),
+		...revs.map(rev => ["[[package]]", `name = "${readerPackage}"`, 'version = "0.10.0"', `source = "${archive(rev, url)}"`, "dependencies = [", ' "blake3",', "]", ""].join("\n")),
+		["[[package]]", `name = "${enginePackage}"`, 'version = "0.19.0"', `source = "git+https://example.test/engine?rev=${ENGINE}#${ENGINE}"`, "dependencies = [", ` "${reader}",`, ' "rustc-hash",', "]", ""].join("\n"),
+		["[[package]]", 'name = "r-object-mesh"', 'version = "0.10.0"', `source = "${archive(revs.at(-1), url)}"`, ""].join("\n"),
 	].join("\n");
-};
+}
+
+// A dependency line: its URL, commit and package (its own name unless it names another)
+assert.deepEqual(dependency(manifest(OLD), "r-object-archive"), { line: `r-object-archive = { git = "${URL}", rev = "${OLD}" }`, url: URL, rev: OLD, package: "r-object-archive" });
+assert.equal(dependency(manifest(OLD, { aliases: true }), "r-engine").package, "engine-crate");
+assert.equal(dependency(manifest(OLD), "r-object"), null);
 
 // The engine reads with the commit the manifest names: nothing to move
 assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD)), null);
@@ -47,7 +54,43 @@ assert.equal(archiveReaderWithEngine(moved.manifest, locked(NEW)), null, "and th
 assert.equal(archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).replaceAll("\n", "\r\n")).to, NEW);
 
 // A manifest that does not depend on the reader itself is left alone
-assert.equal(archiveReaderWithEngine(manifest(OLD).replace(/^ror-archive.*\n/m, ""), locked(NEW)), null);
+assert.equal(archiveReaderWithEngine(manifest(OLD).replace(/^r-object-archive.*\n/m, ""), locked(NEW)), null);
+
+// Dependencies that name other packages: the lock's names are the packages', and only the commit moves
+{
+	const old = lockOf({ engine: OLD, enginePackage: "engine-crate", readerPackage: "archive-crate" });
+	const both = lockOf({ engine: NEW, others: [OLD], enginePackage: "engine-crate", readerPackage: "archive-crate" });
+	assert.equal(archiveReaderWithEngine(manifest(OLD, { aliases: true }), old), null);
+	assert.equal(archiveReaderWithEngine(manifest(OLD, { aliases: true }), both).manifest, manifest(NEW, { aliases: true }));
+}
+
+// An engine that moved to the renamed reader (its own name, another repository) takes the manifest's entry with it
+{
+	const MOVED = "https://example.test/renamed-renderer";
+	const lock = lockOf({ engine: NEW, enginePackage: "engine-crate", url: MOVED }) + "\n" + lockOf({ engine: OLD, readerPackage: "archive-crate" }).split("\n\n")[0];
+	const followed = archiveReaderWithEngine(manifest(OLD, { aliases: true }), lock);
+	assert.deepEqual({ from: followed.from, to: followed.to }, { from: OLD, to: NEW });
+	assert.equal(dependency(followed.manifest, "r-object-archive").line, `r-object-archive = { git = "${MOVED}", rev = "${NEW}" }`);
+}
+
+// --url: every entry on the engine's repository takes the new URL, and the engine and its viewer the new commit's
+// package names (a package named as its key drops the alias)
+{
+	const before = [
+		`r-engine = { package = "old-engine", git = "https://example.test/engine", rev = "${ENGINE}", default-features = false }`,
+		`r-engine-profile-view = { package = "old-viewer", git = "https://example.test/engine", rev = "${ENGINE}", optional = true }`,
+		"[patch.crates-io]",
+		`luau0-src = { git = "https://example.test/engine", rev = "${ENGINE}" }`,
+		"",
+	].join("\n");
+	assert.equal(movedRepository(before, "https://example.test/engine", "https://example.test/r-engine", { "r-engine": "r-engine", "r-engine-profile-view": "new-viewer" }), [
+		`r-engine = { git = "https://example.test/r-engine", rev = "${ENGINE}", default-features = false }`,
+		`r-engine-profile-view = { package = "new-viewer", git = "https://example.test/r-engine", rev = "${ENGINE}", optional = true }`,
+		"[patch.crates-io]",
+		`luau0-src = { git = "https://example.test/r-engine", rev = "${ENGINE}" }`,
+		"",
+	].join("\n"));
+}
 
 // The renderer `rur play` draws with brings the reader at a commit of its own: the engine's is still the one followed
 const third = archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD, RENDERER));
@@ -55,8 +98,8 @@ assert.deepEqual({ from: third.from, to: third.to }, { from: OLD, to: NEW });
 assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD, RENDERER)), null, "and agreeing with the engine is left alone");
 
 // An engine that depends on no reader leaves the manifest alone; one whose reader the lock lacks is an error
-assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD).replace(/^ "ror-archive",\n/m, "")), null);
-assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).replace(`rev=${NEW}#${NEW}"\n`, `rev=${RENDERER}#${RENDERER}"\n`)), /matches 0 ror-archive packages/);
+assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD).replace(/^ "r-object-archive",\n/m, "")), null);
+assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).replace(`rev=${NEW}#${NEW}"\n`, `rev=${RENDERER}#${RENDERER}"\n`)), /matches 0 r-object-archive packages/);
 
 // A pin takes only a commit on a branch of the engine's repository: a mistyped hash is refused, asked of a checkout of it or
 // of its URL alone
@@ -91,7 +134,7 @@ assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).repl
 // is being worked on there; the pin that ends the link settles it.)
 if (!emulatorLink()) {
 	const here = archiveReaderWithEngine(fs.readFileSync(path.join(ROOT, "native/Cargo.toml"), "utf8"), fs.readFileSync(path.join(ROOT, "native/Cargo.lock"), "utf8"));
-	assert.ok(!here, here && `native/Cargo.toml has ror-archive at ${here.from.slice(0, 12)} and the pinned engine reads archives with ${here.to.slice(0, 12)}: node tools/emulator.mjs pin ${pinnedCommit()} moves it`);
+	assert.ok(!here, here && `native/Cargo.toml has r-object-archive at ${here.from.slice(0, 12)} and the pinned engine reads archives with ${here.to.slice(0, 12)}: node tools/emulator.mjs pin ${pinnedCommit()} moves it`);
 }
 
 console.log("emulator pin: ok");

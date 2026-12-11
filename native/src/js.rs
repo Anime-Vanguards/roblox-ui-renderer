@@ -1,4 +1,4 @@
-//! What the Node CLI's JavaScript did with values, for the commands that moved from it into rur-native (`sweep`,
+//! What the Node CLI's JavaScript did with values, for the commands that moved from it into r-interface (`sweep`,
 //! `diff`): JSON whose objects keep their keys in file order and are written as `JSON.stringify` writes them,
 //! `Number(text)`, `Number#toFixed`, `String#slice` (UTF-16 units), `String#localeCompare`'s order and JavaScript's
 //! truthiness. Their outputs (report.json, summary.md, summary.json, the result on stdout) read as they did.
@@ -30,7 +30,7 @@ impl Json {
         serde_json::from_str::<Json>(text.trim_start_matches('\u{feff}')).map_err(|error| error.to_string())
     }
 
-    /// The file's JSON, or None when it can't be read or parsed (cli/rur.mjs readJson)
+    /// The file's JSON, or None when it can't be read or parsed (cli/r-interface.mjs readJson)
     pub fn read(file: &std::path::Path) -> Option<Json> {
         Json::parse(&std::fs::read_to_string(file).ok()?).ok()
     }

@@ -7,7 +7,7 @@ local CoreGui = game:GetService("CoreGui")
 local HttpService = game:GetService("HttpService")
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_CloneOrderProbe"
+Gui.Name = "__R_INTERFACE_CloneOrderProbe"
 
 local function Names(Node)
 	local Result = {}
@@ -96,7 +96,7 @@ end
 local PlainCopy = Plain:Clone()
 Result.PlainInner = { original = Names(Plain:FindFirstChild("C3")), clone = Names(PlainCopy:FindFirstChild("C3")) }
 
--- Whole-GUI clone (what __RUR_Freeze does with the story target)
+-- Whole-GUI clone (what __R_INTERFACE_Freeze does with the story target)
 local GuiCopy = Gui:Clone()
 Result.Gui = { original = Names(Gui), clone = Names(GuiCopy) }
 GuiCopy:Destroy()

@@ -2,24 +2,24 @@
 // Plays the Play scenarios (tools/play/README.md) in rur play and writes what each step read, for the parity page's
 // Play category (tools/parity-page/collect.mjs compares it with the client's captures):
 //
-//   node tools/play/run.mjs --engine <rur-native> --out <records>/play.json [--only <group/name>,...]
-//       [--roblox-content <Studio's content folder>] [--ror <ror>] [--keep <dir>] [--online]
+//   node tools/play/run.mjs --engine <r-interface> --out <records>/play.json [--only <group/name>,...]
+//       [--roblox-content <Studio's content folder>] [--r-object <ror>] [--keep <dir>] [--online]
 //
-// Each scenario is a `rur-native play <place> --headless --session` of its own at 60 frames a second, offline unless
+// Each scenario is a `r-interface play <place> --headless --session` of its own at 60 frames a second, offline unless
 // --online. Frame 0 is the first frame after which Probe.ready() holds; then each frame's events go in with its step and
 // each step's probe is read after its frame (the session's eval on the client), as the capture's job (scenarios.mjs clientJob) reads them on a client;
 // both logs are marked read after frame 0's steps.
 // A scenario that needs what this run lacks (Roblox's player scripts without --roblox-content, ror's video without
-// --ror, a feature rur play does not have yet) gets a note, or its first step says what is missing.
+// --r-object, a feature rur play does not have yet) gets a note, or its first step says what is missing.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { HERE, NEEDS, PLACES, ROOT, SAME_FRAME, id, loadScenarios, rurEvent, stepLine } from './scenarios.mjs';
+import { HERE, NEEDS, PLACES, ROOT, SAME_FRAME, id, loadScenarios, rInterfaceEvent, stepLine } from './scenarios.mjs';
 
-const USAGE = 'usage: run.mjs --engine <rur-native> --out <play.json> [--only <group/name>,...] [--roblox-content <dir>] [--ror <ror>] [--keep <dir>] [--online]';
+const USAGE = 'usage: run.mjs --engine <r-interface> --out <play.json> [--only <group/name>,...] [--roblox-content <dir>] [--r-object <ror>] [--keep <dir>] [--online]';
 const READY_FRAMES = 1800;
 const TIMEOUT_MS = 240_000;
 
@@ -67,8 +67,8 @@ function session(engine, argv, env) {
 
 const lastLine = (text) => String(text).trim().split(/\r?\n/).filter(Boolean).at(-1)?.slice(0, 300) ?? '';
 
-// Whether this rur-native has `play` at all: rur play answers `play --help` as "rur play: ...", a build before it with
-// rur-native's own usage
+// Whether this r-interface has `play` at all: rur play answers `play --help` as "rur play: ...", a build before it with
+// r-interface's own usage
 export function hasPlay(engine) {
 	const result = spawnSync(engine, ['play', '--help'], { cwd: ROOT, encoding: 'utf8', timeout: 60_000, windowsHide: true });
 	return !result.error && /\brur play\b/.test(`${result.stdout}\n${result.stderr}`);
@@ -86,7 +86,7 @@ const short = (text) => String(text).replace(/\s+/g, ' ').slice(0, 240);
 // Plays one scenario; returns its steps' lines (null for a step never reached) or { note } / { error }
 async function play(s, opts, probes) {
 	if (s.needs === 'studio' && !opts.robloxContent) return { note: NEEDS.studio };
-	if (s.needs === 'ror' && !opts.ror) return { note: NEEDS.ror };
+	if (s.needs === 'ror' && !opts.rObject) return { note: NEEDS["r-object"] };
 	const viewport = (s.viewport ?? [1280, 720]).join('x');
 	const out = mkdtempSync(join(opts.keep ?? tmpdir(), 'play-'));
 	const argv = [PLACES[s.place ?? 'playground'], '--headless', '--session', '--fps', '60', '--viewport', viewport, '--out', out];
@@ -134,7 +134,7 @@ async function play(s, opts, probes) {
 		for (let frame = 1; frame <= s.frames; frame++) {
 			const now = (s.events ?? []).filter((e) => e.f === frame);
 			for (const e of now.filter((e) => e.act)) await probe(`Probe.act(${JSON.stringify(e.act)})`);
-			const reply = await game.send({ cmd: 'step', frames: 1, events: now.map(rurEvent).filter(Boolean) });
+			const reply = await game.send({ cmd: 'step', frames: 1, events: now.map(rInterfaceEvent).filter(Boolean) });
 			if (reply.type === 'error') throw new Error(reply.message);
 			await read(frame);
 		}
@@ -158,7 +158,7 @@ async function compareFrames(game, shots, s, lines, out, opts) {
 	const viewport = (s.viewport ?? [1280, 720]).join('x');
 	const video = join(out, 'video');
 	mkdirSync(video, { recursive: true });
-	const result = spawnSync(opts.ror, ['video', join(recording, 'scene.rbxm'), '--playback', join(recording, 'playback.json'), '--camera-track', join(recording, 'camera.json'),
+	const result = spawnSync(opts.rObject, ['video', join(recording, 'scene.rbxm'), '--playback', join(recording, 'playback.json'), '--camera-track', join(recording, 'camera.json'),
 		'--keep-default-camera', '--times', shots.map((shot) => shot.time).join(','), '--size', viewport, '--format', 'png', '--no-service', '--out', video],
 	{ env: { ...process.env, ROR_NO_GUIS: 'screen' }, encoding: 'utf8', timeout: 600_000, windowsHide: true });
 	const frames = result.status === 0 ? listPngs(join(video, 'frames')) : [];

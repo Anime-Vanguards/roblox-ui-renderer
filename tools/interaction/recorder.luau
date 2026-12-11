@@ -1,6 +1,6 @@
 -- Studio-side input recorder (installed by tools/interaction/studio.mjs). Owns a temporary ScreenGui
 -- under CoreGui, logs every input event of the watched objects and of UserInputService with frame
--- numbers, and polls watched properties every frame (logging changes only). _G.__RUR_INPUT holds it.
+-- numbers, and polls watched properties every frame (logging changes only). _G.__R_INTERFACE_INPUT holds it.
 local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
@@ -13,18 +13,18 @@ local _, History = pcall(function()
 end)
 local HttpService = game:GetService("HttpService")
 
-local Previous = _G.__RUR_INPUT
+local Previous = _G.__R_INTERFACE_INPUT
 if Previous and Previous.Destroy then
 	pcall(Previous.Destroy)
 end
-local Old = CoreGui:FindFirstChild("__RUR_Input")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Input")
 if Old then
 	Old:Destroy()
 end
 
 local Recorder = { Log = {}, Watched = {}, Frame = 0, Start = os.clock(), Connections = {}, Polls = {}, NextInputId = 0 }
 Recorder.InputIds = setmetatable({}, { __mode = "k" })
-_G.__RUR_INPUT = Recorder
+_G.__R_INTERFACE_INPUT = Recorder
 
 local function InputId(Input: Instance): number
 	local Existing = Recorder.InputIds[Input]
@@ -195,7 +195,7 @@ function Recorder.Safety(): { [string]: any }
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Input"
+Gui.Name = "__R_INTERFACE_Input"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -247,8 +247,8 @@ function Recorder.Destroy()
 	if Recorder.Gui then
 		Recorder.Gui:Destroy()
 	end
-	if _G.__RUR_INPUT == Recorder then
-		_G.__RUR_INPUT = nil
+	if _G.__R_INTERFACE_INPUT == Recorder then
+		_G.__R_INTERFACE_INPUT = nil
 	end
 end
 

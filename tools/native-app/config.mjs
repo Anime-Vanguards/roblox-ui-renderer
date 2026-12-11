@@ -80,7 +80,7 @@ export function appSourceHashes() {
 }
 
 export function appFingerprint(profile = "release", hashes = appSourceHashes()) {
-	const hash = createHash("sha256").update("rur-native-app/2\0").update(profile).update("\0");
+	const hash = createHash("sha256").update("r-interface-app/2\0").update(profile).update("\0");
 	for (const name of Object.keys(hashes).sort()) hash.update(name).update("\0").update(hashes[name]).update("\n");
 	return hash.digest("hex");
 }

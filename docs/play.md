@@ -11,7 +11,7 @@ rur play path/to/place.rbxl                  # a place file
 rur play --project <dir> --place <name>      # a project's place (rur.json), as rur render takes it
 ```
 
-`node cli/rur.mjs play ...` and `rur-native play ...` are the same command.
+`node cli/r-interface.mjs play ...` and `r-interface play ...` are the same command.
 
 ## What runs
 
@@ -245,7 +245,7 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 rur profile report <profile>                  # p50/p95/p99 by stage, the worst frames and the PC then, errors; report.txt, report.json
 rur profile replay <profile>                  # from boot through the span, headless; every checkpoint and screenshot checked
 rur profile replay <profile> --frames 0:900,1:120 --to 1:4000 --out <dir>   # PNGs of chosen frames, stop early
-rur profile replay <profile> --exe <other rur-native.exe> --time          # another build, timed per frame (frames.jsonl)
+rur profile replay <profile> --exe <other r-interface.exe> --time          # another build, timed per frame (frames.jsonl)
 rur profile compare <a> <b>                   # two profiles or replays, by stage
 ```
 
@@ -315,20 +315,20 @@ ROR_NO_GUIS=screen ror video <out>/scene.rbxm --playback <out>/playback.json --c
 ```
 
 compared with `{"cmd":"screenshot","layer":"world"}` at those frames. `ROR_NO_GUIS=screen` leaves out the PlayerGui and
-Roblox's own GUI, which play draws with rur (the `"layer":"gui"` screenshot is `rur-native render`'s frame), and
+Roblox's own GUI, which play draws with rur (the `"layer":"gui"` screenshot is `r-interface render`'s frame), and
 `--keep-default-camera` keeps a new Camera's first key, which play draws too. SurfaceGuis and BillboardGuis can differ
 by a few levels here and there: ror draws the world GUIs a frame lacks together, and a GUI's pixels depend on what it
 was drawn with, which differs between a frame drawn live and a video of several moments. With `ROR_NO_GUIS=1` on both sides
 the two are the same pixel for pixel.
 
-## Library: `rur_native::play`
+## Library: `r_interface::play`
 
 A program that embeds rur (the `desktop` feature) plays a place with [`Play`](../native/src/play/mod.rs):
 
 ```rust
-let options = rur_native::play::Options::parse(&["path/to/default.project.json".into()])?;
-let gpu = std::sync::Arc::new(ror::render::gpu::Gpu::new()?);
-let mut play = rur_native::play::Play::open(&options, gpu)?;
+let options = r_interface::play::Options::parse(&["path/to/default.project.json".into()])?;
+let gpu = std::sync::Arc::new(r_object::render::gpu::Gpu::new()?);
+let mut play = r_interface::play::Play::open(&options, gpu)?;
 play.input(serde_json::json!({"type": "key", "key": "W", "down": true}));
 play.step(1.0 / 60.0, false)?;
 let drawn = play.draw()?;            // the world and the GUI, textures on the device

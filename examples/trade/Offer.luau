@@ -1,6 +1,6 @@
 -- examples/trade: the offering player's trade window, the story of the run's own client (the first of the roster in
 -- players.json). It offers the item to the other player; the server answers with the trade's state.
---   node cli/rur.mjs render --fixture examples/trade/Offer.luau --roots examples/trade/src --mode play --run-context loopback
+--   node cli/r-interface.mjs render --fixture examples/trade/Offer.luau --roots examples/trade/src --mode play --run-context loopback
 --     --server-harness examples/trade/trade.harness.luau --client-profile examples/trade/players.json
 --     --actions examples/trade/actions.json --time 1.2 [--render-client 93]
 local Players = game:GetService("Players")

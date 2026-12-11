@@ -2,7 +2,7 @@
 -- scrolled ScrollingFrames (cull4's s2 / s4 scrolled after layout and drew their centre-outside cards).
 -- Here CanvasPosition is set during the build, before layout, or later; cards' centres are outside the
 -- 150 px window once scrolled.
---   node cli/rur.mjs compare --fixture fixtures/stories-autosize-cull5.luau --viewport 1200x520 --time 0.5 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-autosize-cull5.luau --viewport 1200x520 --time 0.5 --background 20,20,26
 return function(Target)
 	local function Make(ClassName, Properties, Parent)
 		local Object = Instance.new(ClassName)

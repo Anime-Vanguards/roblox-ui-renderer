@@ -2,7 +2,7 @@
 -- layout-autosize-constraint2.luau (cell fx_size50_max30_scale): what box their scale children are sized against.
 -- Each cell holds one automatic Frame E holding an offset child C and a scale child S (or SY on the Y axis), swept
 -- over E's Size, MaxSize, MinSize, the padding, C's size and S's scale.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-constraint3.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-constraint3.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Cell(Name)

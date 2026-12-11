@@ -1,5 +1,5 @@
-// The native binary every host runs: `rur-native render` (rur render without the service, the sweep,
-// rur compare), `rur-native serve` (the render service, cli/client.mjs), `rur-native engine` (the
+// The native binary every host runs: `r-interface render` (rur render without the service, the sweep,
+// rur compare), `r-interface serve` (the render service, cli/client.mjs), `r-interface engine` (the
 // engine CLI, native/src/engine/cli.rs: golden checks, story controls, tests) and the desktop app.
 //
 // The binary is the native app's build (tools/native-app/build.mjs, located by findNativeApp): a
@@ -87,7 +87,7 @@ export function findEngine() {
 		}
 		throw new Error(
 			`RUR_NATIVE_ENGINE=${given} does not exist (or is not a file). `
-			+ "Point RUR_NATIVE_ENGINE at an existing rur-native binary, or unset RUR_NATIVE_ENGINE to use the checkout's build."
+			+ "Point RUR_NATIVE_ENGINE at an existing r-interface binary, or unset RUR_NATIVE_ENGINE to use the checkout's build."
 		);
 	}
 	// None yet: the build of ensureEngine makes one, and findEngine after it finds it current
@@ -136,5 +136,5 @@ export async function ensureEngine() {
 	return building;
 }
 
-// `rur-native engine` arguments common to every run: the renderer checkout (data/, the asset cache)
+// `r-interface engine` arguments common to every run: the renderer checkout (data/, the asset cache)
 export const engineBaseArgs = () => ["engine", "--repo", ROOT];

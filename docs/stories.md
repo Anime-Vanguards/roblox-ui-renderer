@@ -14,12 +14,12 @@ This page explains the input formats `rur` can mount, how UI Labs and Flipbook s
 
 A Roblox archive (`.rbx`, the save format that holds a place or model with its content beside it) is read wherever a model file is (`--model`, `--load`, `--snapshot-dir`, `--mount`), as the model it holds, with the values that its writer kept outside the scene (script sources, long text) put back. An archive that cannot be read makes `--model` and `--load` fail with the reason; elsewhere it is a warning that names the file. Rojo project trees mount only what Rojo reads, so a `.rbx` inside one is left out. roblox-object-renderer's `docs/archives.md` describes the format.
 
-UI mounts into a `Frame` named `StoryTarget` inside a `ScreenGui` named `RURStory`, sized to `--viewport WxH` (logical pixels at `--scale`, default `1.5`) minus `--margin` on each side. Where `RURStory` sits depends on the mode:
+UI mounts into a `Frame` named `StoryTarget` inside a `ScreenGui` named `RInterfaceStory`, sized to `--viewport WxH` (logical pixels at `--scale`, default `1.5`) minus `--margin` on each side. Where `RInterfaceStory` sits depends on the mode:
 
-- **Edit mode** (the default): `CoreGui.RURStory`, where UI Labs mounts a story in Studio. Styles reach it, as they reach `CoreGui` and a plugin's widget in Studio's edit session.
-- **Play mode** (`--mode play`): the local player's `PlayerGui` (`Players.<player>.PlayerGui.RURStory`), where a client's own code puts its GUI. A client gives a game script no `CoreGui`, and code that looks for its GUI under the `PlayerGui` finds it there, as it would in a client: `PlayerGui:GetGuiObjectsAtPosition` lists the story's objects and `FindFirstAncestorOfClass("PlayerGui")` finds the `PlayerGui`. The story draws in Roblox's `PlayerGui` pass (its layer is `playerGui: true` in `scene.json`), ordered by `DisplayOrder` and then by when each `ScreenGui` came in. `RURStory` comes in before the story runs, so a `ScreenGui` the story parents to the `PlayerGui` later draws above it at the same `DisplayOrder`. Over all of it a play render draws Roblox's own GUI: the top bar's buttons, the player list and the health bar ([render.md](render.md#robloxs-own-gui)); `RURStory` ignores the 58 px top-bar inset, so the story's own frames start at the screen's top under them.
+- **Edit mode** (the default): `CoreGui.RInterfaceStory`, where UI Labs mounts a story in Studio. Styles reach it, as they reach `CoreGui` and a plugin's widget in Studio's edit session.
+- **Play mode** (`--mode play`): the local player's `PlayerGui` (`Players.<player>.PlayerGui.RInterfaceStory`), where a client's own code puts its GUI. A client gives a game script no `CoreGui`, and code that looks for its GUI under the `PlayerGui` finds it there, as it would in a client: `PlayerGui:GetGuiObjectsAtPosition` lists the story's objects and `FindFirstAncestorOfClass("PlayerGui")` finds the `PlayerGui`. The story draws in Roblox's `PlayerGui` pass (its layer is `playerGui: true` in `scene.json`), ordered by `DisplayOrder` and then by when each `ScreenGui` came in. `RInterfaceStory` comes in before the story runs, so a `ScreenGui` the story parents to the `PlayerGui` later draws above it at the same `DisplayOrder`. Over all of it a play render draws Roblox's own GUI: the top bar's buttons, the player list and the health bar ([render.md](render.md#robloxs-own-gui)); `RInterfaceStory` ignores the 58 px top-bar inset, so the story's own frames start at the screen's top under them.
 
-A `--model`'s top-level `ScreenGui`s go beside `RURStory`. rur's own engine code puts `RURStory` in its container; the story host never asks for `CoreGui` itself. Action targets and `--crop` match node paths by their end (`StoryTarget.Stack.Button`, `Button`), so they work in both modes.
+A `--model`'s top-level `ScreenGui`s go beside `RInterfaceStory`. rur's own engine code puts `RInterfaceStory` in its container; the story host never asks for `CoreGui` itself. Action targets and `--crop` match node paths by their end (`StoryTarget.Stack.Button`, `Button`), so they work in both modes.
 
 ## Supported story formats
 
@@ -106,7 +106,7 @@ Fixtures are minimal, single-rule scenes used to measure and lock in Roblox Stud
 
 ```lua
 -- UIStroke on rounded frames at fractional sizes: where the stroke band starts and ends.
---   node cli/rur.mjs compare --fixture fixtures/stroke-radius.luau --viewport 900x400 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stroke-radius.luau --viewport 900x400 --time 0.2 --background 20,20,26
 return function(Target)
 	...
 end

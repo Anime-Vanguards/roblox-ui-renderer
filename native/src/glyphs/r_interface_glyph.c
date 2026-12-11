@@ -1,21 +1,21 @@
 /* In-process glyph rasterizer: a C port of tools/glyphs/rasterize.py (and metrics.py's hinted
  * truncation advances) on the FreeType 2.14.2 build.rs compiles. Same size request, hinting mode,
  * synthetic bold / italic and stroker settings as the Python tools, so the coverage bitmaps are
- * byte-identical to theirs. Shared with the web build (rur-wasm's native/web/rur_glyph.c is the origin).
+ * byte-identical to theirs. Shared with the web build (rur-wasm's native/web/r_interface_glyph.c is the origin).
  *
- * FreeType objects are not thread-safe: every RurContext owns its FT_Library, and its faces are used
+ * FreeType objects are not thread-safe: every RInterfaceContext owns its FT_Library, and its faces are used
  * by one thread at a time (src/glyphs.rs keeps a context and its faces in one Rasterizer).
  *
- *   rur_glyph_context_new() / rur_glyph_context_free(context)   (free the faces first)
- *   rur_glyph_face_open(context, bytes, length) -> face or NULL  (copies the font bytes)
- *   rur_glyph_face_close(face)
- *   rur_glyph_render(face, ppem, glyph, stroke_px, join, bold, italic, &out) -> 0 on success; out holds a
- *       malloc'd width * rows coverage buffer (tightly packed), left and top; rur_glyph_free(buffer)
- *   rur_glyph_layers(face, glyph, maximum, glyphs, rgba, foreground) -> the glyph's COLR layer count (0: not
+ *   r_interface_glyph_context_new() / r_interface_glyph_context_free(context)   (free the faces first)
+ *   r_interface_glyph_face_open(context, bytes, length) -> face or NULL  (copies the font bytes)
+ *   r_interface_glyph_face_close(face)
+ *   r_interface_glyph_render(face, ppem, glyph, stroke_px, join, bold, italic, &out) -> 0 on success; out holds a
+ *       malloc'd width * rows coverage buffer (tightly packed), left and top; r_interface_glyph_free(buffer)
+ *   r_interface_glyph_layers(face, glyph, maximum, glyphs, rgba, foreground) -> the glyph's COLR layer count (0: not
  *       a colour glyph), the first `maximum` written: layer glyph, straight RGBA from palette 0, and whether
  *       the layer takes the text colour (palette index 0xFFFF)
- *   rur_glyph_truncation_advances(face, maximum, &glyph, advances) -> 0 on success
- *   rur_glyph_version(context, &major, &minor, &patch)
+ *   r_interface_glyph_truncation_advances(face, maximum, &glyph, advances) -> 0 on success
+ *   r_interface_glyph_version(context, &major, &minor, &patch)
  */
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -34,7 +34,7 @@
 typedef struct {
     int width, rows, left, top;
     unsigned char *buffer;
-} RurGlyph;
+} RInterfaceGlyph;
 
 typedef struct {
     FT_Library library;
@@ -43,10 +43,10 @@ typedef struct {
     FT_Fixed last_radius;
     FT_Stroker_LineJoin last_join;
     FT_Fixed last_miter;
-} RurContext;
+} RInterfaceContext;
 
 typedef struct {
-    RurContext *context;
+    RInterfaceContext *context;
     FT_Face face;
     unsigned char *bytes;
     int own_bytes;
@@ -57,10 +57,10 @@ typedef struct {
     long upm;
     int has_scale;
     long long last_scale;
-} RurFace;
+} RInterfaceFace;
 
-RurContext *rur_glyph_context_new(void) {
-    RurContext *context = calloc(1, sizeof(RurContext));
+RInterfaceContext *r_interface_glyph_context_new(void) {
+    RInterfaceContext *context = calloc(1, sizeof(RInterfaceContext));
     if (!context) return NULL;
     if (FT_Init_FreeType(&context->library) != 0) {
         free(context);
@@ -69,7 +69,7 @@ RurContext *rur_glyph_context_new(void) {
     return context;
 }
 
-void rur_glyph_context_free(RurContext *context) {
+void r_interface_glyph_context_free(RInterfaceContext *context) {
     if (!context) return;
     if (context->stroker) FT_Stroker_Done(context->stroker);
     FT_Done_FreeType(context->library);
@@ -77,7 +77,7 @@ void rur_glyph_context_free(RurContext *context) {
 }
 
 /* The FreeType version compiled in (the atlas JSON's "freetype" field) */
-void rur_glyph_version(RurContext *context, int *major, int *minor, int *patch) {
+void r_interface_glyph_version(RInterfaceContext *context, int *major, int *minor, int *patch) {
     FT_Library_Version(context->library, major, minor, patch);
 }
 
@@ -115,9 +115,9 @@ static void unmapped_glyphs_to_fallback_style(FT_Library library, FT_Face face) 
     free(mapped);
 }
 
-static RurFace *face_open_inner(RurContext *context, const unsigned char *bytes, size_t length, int own_bytes) {
+static RInterfaceFace *face_open_inner(RInterfaceContext *context, const unsigned char *bytes, size_t length, int own_bytes) {
     if (!context || !bytes || length == 0) return NULL;
-    RurFace *face = calloc(1, sizeof(RurFace));
+    RInterfaceFace *face = calloc(1, sizeof(RInterfaceFace));
     if (!face) return NULL;
     const unsigned char *buffer = bytes;
     if (own_bytes) {
@@ -152,16 +152,16 @@ static RurFace *face_open_inner(RurContext *context, const unsigned char *bytes,
     return face;
 }
 
-RurFace *rur_glyph_face_open(RurContext *context, const unsigned char *bytes, size_t length) {
+RInterfaceFace *r_interface_glyph_face_open(RInterfaceContext *context, const unsigned char *bytes, size_t length) {
     return face_open_inner(context, bytes, length, 1);
 }
 
-/* Borrows caller-owned font bytes (must remain immutable & pinned until rur_glyph_face_close). */
-RurFace *rur_glyph_face_open_borrowed(RurContext *context, const unsigned char *bytes, size_t length) {
+/* Borrows caller-owned font bytes (must remain immutable & pinned until r_interface_glyph_face_close). */
+RInterfaceFace *r_interface_glyph_face_open_borrowed(RInterfaceContext *context, const unsigned char *bytes, size_t length) {
     return face_open_inner(context, bytes, length, 0);
 }
 
-void rur_glyph_face_close(RurFace *face) {
+void r_interface_glyph_face_close(RInterfaceFace *face) {
     if (!face) return;
     FT_Done_Face(face->face);
     if (face->own_bytes) free(face->bytes);
@@ -176,7 +176,7 @@ static long long floor_div(long long a, long long b) {
 /* rasterize.py set_ppem: the line height S + 1 requested as exact 16.16 scales. Python's round() is
  * round-half-even, like nearbyint in the default rounding mode. A face with a line gap gets its
  * ascender - descender requested at its share of the line, cut to 26.6 (layout.rs scales). */
-static int set_ppem(RurFace *face, double ppem) {
+static int set_ppem(RInterfaceFace *face, double ppem) {
     long long hu = face->height_units;
     long long real = face->real_units;
     if (hu == 0 || real == 0 || face->upm == 0) return -1;
@@ -200,7 +200,7 @@ static int set_ppem(RurFace *face, double ppem) {
 
 static const FT_Matrix OBLIQUE = {0x10000, 0x0366A, 0, 0x10000};
 
-static int copy_bitmap(const FT_Bitmap *bitmap, int left, int top, RurGlyph *out) {
+static int copy_bitmap(const FT_Bitmap *bitmap, int left, int top, RInterfaceGlyph *out) {
     out->left = left;
     out->top = top;
     out->width = 0;
@@ -223,8 +223,8 @@ static int copy_bitmap(const FT_Bitmap *bitmap, int left, int top, RurGlyph *out
 /* join: 0 round, 1 miter (MITER_VARIABLE, limit 2.0), 2 bevel. bold: strength in 26.6 units (0: none).
  * light: 0 the face's own hinting, 1 light hinting (quarter-pixel text), 2 unhinted.
  * A glyph FreeType cannot load or stroke is empty (rasterize.py's FT_Exception), not an error. */
-int rur_glyph_render(RurFace *face, double ppem, unsigned glyph, double stroke_px, int join, long bold, int italic,
-                     int light, long shift, RurGlyph *out) {
+int r_interface_glyph_render(RInterfaceFace *face, double ppem, unsigned glyph, double stroke_px, int join, long bold, int italic,
+                     int light, long shift, RInterfaceGlyph *out) {
     memset(out, 0, sizeof(*out));
     if (!face) return -1;
     if (set_ppem(face, ppem) != 0) return -2;
@@ -239,7 +239,7 @@ int rur_glyph_render(RurFace *face, double ppem, unsigned glyph, double stroke_p
         if (italic) FT_Outline_Transform(&ft->glyph->outline, &OBLIQUE);
         FT_Glyph copy;
         if (FT_Get_Glyph(ft->glyph, &copy) != 0) return 0;
-        RurContext *ctx = face->context;
+        RInterfaceContext *ctx = face->context;
         if (!ctx->stroker) {
             if (FT_Stroker_New(ctx->library, &ctx->stroker) != 0) {
                 FT_Done_Glyph(copy);
@@ -277,10 +277,10 @@ int rur_glyph_render(RurFace *face, double ppem, unsigned glyph, double stroke_p
     return copy_bitmap(&ft->glyph->bitmap, ft->glyph->bitmap_left, ft->glyph->bitmap_top, out);
 }
 
-void rur_glyph_free(unsigned char *buffer) { free(buffer); }
+void r_interface_glyph_free(unsigned char *buffer) { free(buffer); }
 
 /* The units a face's size request spreads (set_ppem): ascender - descender, the same with the line gap */
-void rur_glyph_face_units(RurFace *face, long *real_units, long *height_units) {
+void r_interface_glyph_face_units(RInterfaceFace *face, long *real_units, long *height_units) {
     *real_units = face ? face->real_units : 0;
     *height_units = face ? face->height_units : 0;
 }
@@ -290,7 +290,7 @@ void rur_glyph_face_units(RurFace *face, long *real_units, long *height_units) {
  * like any other glyph: Studio draws the layers as separate glyph quads, each blended on its own
  * (fixtures/text-probe-emoji.luau "Half": an eye over the face at TextTransparency 0.5 is the face's half
  * blend blended again, not half of the opaque emoji). */
-int rur_glyph_layers(RurFace *face, unsigned glyph, int maximum, unsigned *glyphs, unsigned char *rgba, int *foreground) {
+int r_interface_glyph_layers(RInterfaceFace *face, unsigned glyph, int maximum, unsigned *glyphs, unsigned char *rgba, int *foreground) {
     if (!face) return 0;
     FT_Face ft = face->face;
     if (!FT_HAS_COLOR(ft)) return 0;
@@ -325,7 +325,7 @@ int rur_glyph_layers(RurFace *face, unsigned glyph, int maximum, unsigned *glyph
 /* metrics.py generate: the hinted advance (26.6 / 64) of the truncation glyph (U+2026, else ".") at the
  * physical sizes 1..maximum, the size requested like the renderer's (S + 1) * upm / (ascender - descender + lineGap).
  * advances holds maximum doubles. */
-int rur_glyph_truncation_advances(RurFace *face, int maximum, unsigned *glyph_out, double *advances) {
+int r_interface_glyph_truncation_advances(RInterfaceFace *face, int maximum, unsigned *glyph_out, double *advances) {
     if (!face || maximum < 1) return -1;
     FT_Face ft = face->face;
     FT_UInt glyph = FT_Get_Char_Index(ft, 0x2026);

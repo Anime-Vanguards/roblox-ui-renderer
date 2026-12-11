@@ -1,5 +1,5 @@
 // A story's UI Labs controls, as the desktop app lists them: the story mounted in an engine session
-// (`rur-native engine ... --session 1`, native/src/engine/session.rs) whose first reply carries them.
+// (`r-interface engine ... --session 1`, native/src/engine/session.rs) whose first reply carries them.
 //
 //   const { storyControls } = await import("<renderer>/cli/controls.mjs");
 //   await storyControls({ story, place, project, viewport, scale })   → [{ path, kind, value, ... }]
@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ensureEngine } from "./engine.mjs";
-import { runtimeArgs, snapshotDir } from "./rur.mjs";
+import { runtimeArgs, snapshotDir } from "./r-interface.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PREFIX = "@@RUR ";

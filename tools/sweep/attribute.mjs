@@ -8,7 +8,7 @@
 //
 // How a differing pixel (largest channel difference > threshold) is attributed:
 //
-// 1. Paint masks: the offline scene is drawn again by the native renderer (`rur-native --batch`) with one
+// 1. Paint masks: the offline scene is drawn again by the native renderer (`r-interface --batch`) with one
 //    kind of visual removed at a time (text incl. text strokes, border strokes, images, shadows,
 //    gradients, fills, scroll bars); a pixel belongs to a kind when removing it changes the pixel. This
 //    gives exact ink masks.

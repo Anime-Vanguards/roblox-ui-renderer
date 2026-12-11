@@ -1,9 +1,9 @@
 //! The render service: `rur render` without the start-up costs.
 //!
-//!   rur-native serve --repo <renderer checkout> --port <port> [--idle 300] [--code <stamp>]
+//!   r-interface serve --repo <renderer checkout> --port <port> [--idle 300] [--code <stamp>]
 //!
 //! cli/client.mjs starts it (detached) on first use and talks to it over HTTP on 127.0.0.1. It keeps
-//! warm what a one-shot `rur-native render` would start every time: a headless GPU device with the
+//! warm what a one-shot `r-interface render` would start every time: a headless GPU device with the
 //! renderer's pipelines, the glyph rasterizer's fonts and bitmaps, the image resolver, and one standby
 //! VM per recently used startup configuration (engine + project already loaded, engine/cli.rs
 //! [`Preloaded`] on a thread of its own): a render only mounts its story, runs, exports, writes and
@@ -296,7 +296,7 @@ pub fn cli(argv: &[String]) -> i32 {
     let repo = option("--repo").map(PathBuf::from).unwrap_or_else(crate::engine::default_repo);
     let repo = std::path::absolute(&repo).unwrap_or(repo);
     let Some(port) = option("--port").and_then(|port| port.parse::<u16>().ok()) else {
-        eprintln!("rur-native serve: --port <port> is required");
+        eprintln!("r-interface serve: --port <port> is required");
         return 2;
     };
     let idle = Duration::from_secs_f64(option("--idle").and_then(|value| value.parse().ok()).unwrap_or(IDLE_EXIT.as_secs_f64()));
@@ -310,7 +310,7 @@ pub fn cli(argv: &[String]) -> i32 {
     let (nonce, proof) = match token::ensure(&state_dir.join("services")).and_then(|secret| Ok((token::nonce()?, secret))) {
         Ok((nonce, secret)) => (nonce.clone(), token::proof(&secret, port, &nonce)),
         Err(error) => {
-            eprintln!("rur-native serve: {error}");
+            eprintln!("r-interface serve: {error}");
             return 1;
         }
     };
@@ -1120,7 +1120,7 @@ pub fn fingerprint(repo: &Path, state_dir: &Path, args: &Args) -> u64 {
         .fold(0, |a, b| a ^ b)
 }
 
-/// cli/rur.mjs storyEntries for `--place all`: every story under the roots of each of the project's
+/// cli/r-interface.mjs storyEntries for `--place all`: every story under the roots of each of the project's
 /// places (src/places.rs); a story under a root two places share belongs to the first.
 pub fn story_entries(project: &Path) -> Vec<Value> {
     use rayon::prelude::*;
@@ -1173,7 +1173,7 @@ pub fn story_entries(project: &Path) -> Vec<Value> {
     entries.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// cli/rur.mjs storyEntries' output directory name of a story key
+/// cli/r-interface.mjs storyEntries' output directory name of a story key
 fn story_slug(key: &str) -> String {
     let mut slug = key.to_string();
     if slug.len() > 1 && slug.as_bytes()[1] == b':' && slug.as_bytes()[0].is_ascii_alphabetic() {
@@ -1414,7 +1414,7 @@ mod tests {
     }
 }
 
-/// mimalloc's own counters and its collection (the rur-native binary's allocator, src/main.rs)
+/// mimalloc's own counters and its collection (the r-interface binary's allocator, src/main.rs)
 mod allocator {
     use libmimalloc_sys as mi;
     use serde_json::{Value, json};

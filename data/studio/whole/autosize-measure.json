@@ -1,7 +1,7 @@
 {
 	"captured": "2026-11-26",
 	"studio": "Roblox 0.747.0.7471481 client, device scale 1.5 (layout-autotext-linefit@1x: 1), FFlagLegacyTextSubpixelRendering off",
-	"how": "node cli/rur.mjs compare --fixture fixtures/<name>.luau with the arguments in its header: each element below a cell as [x, y, w, h] (AbsolutePosition minus the cell's, AbsoluteSize), text objects with TextBounds [.., tbx, tby]",
+	"how": "node cli/r-interface.mjs compare --fixture fixtures/<name>.luau with the arguments in its header: each element below a cell as [x, y, w, h] (AbsolutePosition minus the cell's, AbsoluteSize), text objects with TextBounds [.., tbx, tby]",
 	"fixtures": {
 		"layout-autosize-constraint3": {
 			"/x_s20_max30_c10/E": [4, 4, 22, 10],

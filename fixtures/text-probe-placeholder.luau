@@ -1,7 +1,7 @@
 -- MaxVisibleGraphemes on an empty TextBox's placeholder: whether N cuts the PlaceholderText the way it cuts Text.
 -- Empty TextBoxes with a placeholder at N -1, 0, 1, 4, 9, 40; the same with TextTruncate AtEnd in a narrow box,
 -- wrapped, rich (tags in the placeholder) and centred; TextBoxes with text at the same N beside them as a reference.
---   node cli/rur.mjs compare --fixture fixtures/text-probe-placeholder.luau --viewport 900x720 --time 0.2 --background 30,30,40
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-placeholder.luau --viewport 900x720 --time 0.2 --background 30,30,40
 return function(Target)
 	local Placeholder = "Search for items here"
 	local function Box(Name, Column, Row, Props)

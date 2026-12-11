@@ -7,21 +7,21 @@ Instructions for AI coding agents working in this repository; humans may find th
 rur renders Roblox UI offline: it runs a story (UI Labs / Vide), a Luau module, a saved `.rbxm` tree or a
 fixture in an emulated engine ([roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator),
 a Cargo git dependency), lays it out as Roblox does and draws it at Studio's device scale. The layout and
-raster rules are measured against Roblox Studio; `docs/` summarizes them. The Node CLI (`cli/rur.mjs`) drives a
-Rust binary (`native/`, `rur-native`) that is also the desktop storybook and a local render service.
+raster rules are measured against Roblox Studio; `docs/` summarizes them. The Node CLI (`cli/r-interface.mjs`) drives a
+Rust binary (`native/`, `r-interface`) that is also the desktop storybook and a local render service.
 
 ## Commands
 
 ```powershell
 npm install
-node tools/native-app/build.mjs              # build rur-native (FreeType is downloaded first)
+node tools/native-app/build.mjs              # build r-interface (FreeType is downloaded first)
 npm test                                     # selftest: engine goldens, CLI, assets, places, examples
 cd native; cargo test --release; cd ..       # Rust unit and integration tests
 cd native; cargo test --profile iter <filter>; cd ..   # iterating on tests: rur's crate at opt-level 1, release semantics (goldens stay on --release)
-node cli/rur.mjs render --story <file> --viewport 1200x900 --time 1 --out out/x
-node cli/rur.mjs cost --story <file> --viewport 1920x1080 --out out/x-cost    # deterministic Roblox UI cost (docs/cost.md)
+node cli/r-interface.mjs render --story <file> --viewport 1200x900 --time 1 --out out/x
+node cli/r-interface.mjs cost --story <file> --viewport 1920x1080 --out out/x-cost    # deterministic Roblox UI cost (docs/cost.md)
 node cli/inspect.mjs tree out/x --depth 6    # the laid-out tree; also node / at / crop / diff
-node cli/rur.mjs doctor                      # toolchain, build, service and Studio lock state
+node cli/r-interface.mjs doctor                      # toolchain, build, service and Studio lock state
 ```
 
 Useful loop: render, look at `render.png` or `inspect crop`, query the tree for the element that looks
@@ -30,13 +30,13 @@ engine binary frozen while `native/` is being edited; `--no-service` skips the r
 
 ## Layout
 
-- `cli/`: the command line. `rur.mjs` (commands), `client.mjs` (render service client), `engine.mjs` (finds and
+- `cli/`: the command line. `r-interface.mjs` (commands), `client.mjs` (render service client), `engine.mjs` (finds and
   builds the binary), `assets.mjs` (the asset cache's records and Studio reads; downloads go through
-  `rur-native assets`), `places.mjs` (projects and places), `compare.mjs` / `studio.mjs` / `clock.mjs` (Studio comparisons),
+  `r-interface assets`), `places.mjs` (projects and places), `compare.mjs` / `studio.mjs` / `clock.mjs` (Studio comparisons),
   `inspect.mjs`, `rojo.mjs`, `gitref.mjs`.
 - `native/src/engine/`: the GUI layer over the emulator: `layout/`, `text/`, `input/`, `export.rs`, `story.rs`,
   `session.rs`, `cli.rs`. `native/src/render/`: the wgpu renderer and the uber shader. `native/src/glyphs.rs`
-  and `glyphs/rur_glyph.c`: FreeType glyphs. `resolve.rs` and `download.rs`: content URIs, asset downloads and
+  and `glyphs/r_interface_glyph.c`: FreeType glyphs. `resolve.rs` and `download.rs`: content URIs, asset downloads and
   the Roblox cookie (keep cookie handling there). `serve.rs`: the render service. `app.rs`: the storybook.
   `sweep.rs`, `diff.rs`, `cost.rs`, `gitref.rs`: `rur sweep`, `rur diff`, `rur cost` and `--git-ref` (the Node CLI forwards to them).
 - `fixtures/`: measurement scenes, each run by the golden suite. `tools/engine/golden.mjs` and `golden.json`:
@@ -82,11 +82,11 @@ on a figure over its budget; the job summary explains each figure in plain words
   pin counts: the engine's module store and workers are measured here.
 
   ```powershell
-  node tools/resources/measure.mjs --suite full --out ..\before.json       # with the base commit's rur-native
+  node tools/resources/measure.mjs --suite full --out ..\before.json       # with the base commit's r-interface
   node tools/resources/measure.mjs --suite full --compare ..\before.json   # with the change's
   ```
 
-  `--engine <rur-native>` picks the binary (default: `RUR_NATIVE_ENGINE`, else native/target), `--workload <id,...>`
+  `--engine <r-interface>` picks the binary (default: `RUR_NATIVE_ENGINE`, else native/target), `--workload <id,...>`
   some workloads (`--list` names them), `--repeat 3` checks medians. The `ci` workloads are held to 4 CPUs, as on a
   runner.
 - Over budget: find what made the run do more work and fix it. Only an increase the change means to make goes into the

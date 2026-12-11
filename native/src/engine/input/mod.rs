@@ -1044,7 +1044,7 @@ impl Cx<'_> {
         }
         let shared = self.engine.lua.borrow().shared.clone();
         let Some(shared) = shared else { return Ok(None) };
-        let LuaValue::Table(mouse) = shared.raw_get::<LuaValue>("__rurMouse")? else { return Ok(None) };
+        let LuaValue::Table(mouse) = shared.raw_get::<LuaValue>("__rInterfaceMouse")? else { return Ok(None) };
         let mut signals = FxHashMap::default();
         for name in ["Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "WheelForward", "WheelBackward", "KeyDown", "KeyUp"] {
             if let LuaValue::UserData(ud) = mouse.raw_get::<LuaValue>(name)?

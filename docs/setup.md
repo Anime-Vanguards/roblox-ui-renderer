@@ -1,15 +1,15 @@
 # Setup, release binaries, and state directories
 
-This page covers installing prebuilt `rur-native` binaries, building from source, verifying downloads, running diagnostics, and configuring cache/output paths.
+This page covers installing prebuilt `r-interface` binaries, building from source, verifying downloads, running diagnostics, and configuring cache/output paths.
 
 ## Release binaries
 
 Each [GitHub Release](https://github.com/Anime-Vanguards/roblox-ui-renderer/releases) includes flat zip archives for:
-- `rur-native-<version>-windows-x86_64.zip`
-- `rur-native-<version>-linux-x86_64.zip`
-- `rur-native-<version>-macos-aarch64.zip`
+- `r-interface-<version>-windows-x86_64.zip`
+- `r-interface-<version>-linux-x86_64.zip`
+- `r-interface-<version>-macos-aarch64.zip`
 
-Extract `rur-native` onto your `PATH` or install it via `rokit.toml` (see [README](../README.md)). On Linux and macOS, use Rokit 1.0+; Rokit 0.2.x cannot select `rur-native` because the executable name differs from the repository name.
+Extract `r-interface` onto your `PATH` or install it via `rokit.toml` (see [README](../README.md)). On Linux and macOS, use Rokit 1.0+; Rokit 0.2.x cannot select `r-interface` because the executable name differs from the repository name.
 
 ### Runtime requirements
 
@@ -20,7 +20,7 @@ Release binaries require no Rust, C++ compiler, or Node.js.
 
 ### Running without a checkout
 
-- **Desktop storybook:** `rur-native` opens the storybook on `--project <dir>`, else `RUR_PROJECT`, else the current working directory. Relative `--project` and explicit output paths resolve against your current directory; the Open field inside the GUI resolves relative to the selected project. Both `rur.json` places and Rojo projects (`--rojo`, `--project <file.project.json>`, or auto-detected `default.project.json` / sole `*.project.json`) are supported ([projects.md](projects.md#rojo-projects-and-explicit-mounts)).
+- **Desktop storybook:** `r-interface` opens the storybook on `--project <dir>`, else `RUR_PROJECT`, else the current working directory. Relative `--project` and explicit output paths resolve against your current directory; the Open field inside the GUI resolves relative to the selected project. Both `rur.json` places and Rojo projects (`--rojo`, `--project <file.project.json>`, or auto-detected `default.project.json` / sole `*.project.json`) are supported ([projects.md](projects.md#rojo-projects-and-explicit-mounts)).
 - **Standalone CLI subcommands:** `engine`, `render`, `sequence`, `serve`, `record`, `profile`, `sweep`, and `diff` all run directly without Node or a checkout (`render` and `sequence` require `--dir <output>`; `sequence` video export needs `ffmpeg`; `diff --git-ref` needs `git`). `sweep` and `diff` match `rur sweep` / `rur diff` ([render.md](render.md#sweep)): colored human summary on stderr (`NO_COLOR` disables, `CLICOLOR_FORCE=1` forces in pipes) and single-line JSON on stdout when piped or redirected.
 - **Unqualified outputs:** Anything without an explicit output path writes under `<state dir>` so a release binary never litters your current directory (for example, desktop/headless captures go to `<state dir>/out/native`).
 - **Assets and 3D viewports:** Local files, Studio `rbxasset://`, cached assets, uncached `rbxassetid://` assets, thumbnails, and cloud fonts resolve natively into `<state dir>/assets` (`--offline` disables HTTP). Release binaries never read `.env`; pass an Open Cloud API key, cookie or broker credentials via environment variables ([assets.md](assets.md)). `rur` launches `ror` for `ViewportFrame`s automatically if it is installed ([viewports.md](viewports.md)). Reading private images directly from an open Studio still requires a checkout with Node (`RUR_ASSET_REPO` or `--repo <checkout>`); Studio comparisons (`rur compare`), fixtures, and build scripts also require a checkout.
@@ -44,13 +44,13 @@ Notes on profile outputs:
 - **Source-checkout differences for `record`:** `--profile` ignores `REE_PROFILE_OUT`; `REE_PROFILE` ignores `--profile-out`; unnamed engine profiles default to `<output>/profile` if `--out`/`--dir` is set, else `./ree-profile` (same for `--dump-scene`); unnamed boundary profiles default to `./ree-boundary.json`.
 - **`profile diff` and `profile report`:** Release builds write to `<state dir>/out/profile-diff` and `<state dir>/out/profile-report` (override with `--out <dir>`). Checkout builds default `profile diff` to the second input's directory (override with `--out`), while `profile report` always writes `report.html` beside its input `profile.json`.
 
-### When stories fail: `rur-native debug-report`
+### When stories fail: `r-interface debug-report`
 
-Run `rur-native debug-report` inside your project folder (optionally naming specific stories, e.g. `rur-native debug-report src/Button.story.luau`) to render each story in an isolated process and generate `rur-report.md`.
+Run `r-interface debug-report` inside your project folder (optionally naming specific stories, e.g. `r-interface debug-report src/Button.story.luau`) to render each story in an isolated process and generate `rur-report.md`.
 
 The report includes your `rur` version and environment plus each story's status, failure message, traceback, errors/warnings, unemulated Roblox members used, failed images/fonts, draw errors, and logs.
 
-By default, the report is safe to share in public issues: paths are relativized to the project, your username/home/hostname are redacted, and source code, `print` logs, and credentials are excluded. Pass `--source` to include traceback source lines, or `--prints` to include `print` output (review the file before sharing). See `rur-native debug-report --help` for `--out`, `--limit`, `--timeout`, and project flags.
+By default, the report is safe to share in public issues: paths are relativized to the project, your username/home/hostname are redacted, and source code, `print` logs, and credentials are excluded. Pass `--source` to include traceback source lines, or `--prints` to include `print` output (review the file before sharing). See `r-interface debug-report --help` for `--out`, `--limit`, `--timeout`, and project flags.
 
 ### State directory and build modes
 
@@ -86,12 +86,12 @@ Each zip bundles GPL-3.0-or-later license texts, notices, platform third-party l
 ## Building from source
 
 Requirements for developing `rur` or running the Node CLI:
-- **Rust 1.90+** + C++ toolchain (Visual Studio C++ Build Tools on Windows), **Git**, and **`tar`**. On Windows, run from PowerShell or Command Prompt (Git Bash's GNU `tar` mishandles `C:\...` paths). The first render automatically runs `node tools/native-app/build.mjs`, which downloads pinned FreeType sources into `<state dir>/native-app/source` and compiles `rur-native` (including `roblox-engine-emulator` at the commit pinned in `native/Cargo.toml`). Subsequent edits to `native/` trigger incremental rebuilds automatically.
+- **Rust 1.90+** + C++ toolchain (Visual Studio C++ Build Tools on Windows), **Git**, and **`tar`**. On Windows, run from PowerShell or Command Prompt (Git Bash's GNU `tar` mishandles `C:\...` paths). The first render automatically runs `node tools/native-app/build.mjs`, which downloads pinned FreeType sources into `<state dir>/native-app/source` and compiles `r-interface` (including `roblox-engine-emulator` at the commit pinned in `native/Cargo.toml`). Subsequent edits to `native/` trigger incremental rebuilds automatically.
 - **Node 18+** (`npm install`; Node 22+ for browser checks).
 - **Roblox Studio installed** (or `RUR_ROBLOX_CONTENT` pointing at a copied Studio `content` folder).
 - **Optional:** an Open Cloud API key, Roblox cookie (or, with `ROR_STUDIO_COOKIE=1`, the account signed in to Roblox Studio) or account broker for private `rbxassetid://` assets ([assets.md](assets.md)); `ffmpeg` (`RUR_FFMPEG`) for `rur sequence` video output; Python 3 + Pillow for `tools/analysis/`; Lune 0.10.4 (`rokit` or `RUR_LUNE`) for `tools/sweep/studio-assets.mjs`.
 
-Run `node cli/rur.mjs doctor` to check all prerequisites (it warns when no Studio is found, or when `RUR_ROBLOX_CONTENT` names a folder that doesn't exist or lacks `fonts/` or `textures/`), missing npm packages, native build status, render service health, Studio locks, and stale state files (`doctor --fix` cleans up stale artifacts).
+Run `node cli/r-interface.mjs doctor` to check all prerequisites (it warns when no Studio is found, or when `RUR_ROBLOX_CONTENT` names a folder that doesn't exist or lacks `fonts/` or `textures/`), missing npm packages, native build status, render service health, Studio locks, and stale state files (`doctor --fix` cleans up stale artifacts).
 
 
 ## State and output directories (source checkouts)

@@ -2,7 +2,7 @@
 -- from the text's bounds through float32 local units and the UIScale and can land a few float32 ulps under the last
 -- line's bottom. Does the client keep that line (TextBounds.Y, drawn lines)? Each holder (one per UIScale) holds
 -- labels of three sizes and two texts; holders overlap, only the layout and the text are compared.
---   node cli/rur.mjs compare --fixture fixtures/layout-autotext-linefit.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autotext-linefit.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Texts = { "Claim your daily reward before it expires", "Which units would you like to unequip now" }

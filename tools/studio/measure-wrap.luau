@@ -14,7 +14,7 @@ end
 task.wait(0.3)
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Measure"
+Gui.Name = "__R_INTERFACE_Measure"
 Gui.Parent = CoreGui
 local Label = Instance.new("TextLabel")
 Label.Parent = Gui

@@ -1,7 +1,7 @@
 {
 	"captured": "2026-11-27 (layout-canvas-window and layout-canvas-rescroll 2026-12-03)",
 	"studio": "Roblox 0.747.0.7471481 client, device scale 1.5, FFlagLegacyTextSubpixelRendering off, graphics quality level 21",
-	"how": "node cli/rur.mjs compare --fixture fixtures/<name>.luau with the arguments in its header, captured twice (identical): each GuiObject's (and nested ScreenGui's) AbsolutePosition and AbsoluteSize as [x, y, w, h] in float32 (9 significant digits), and the Text the fixture writes into its labels named T (or U_*)",
+	"how": "node cli/r-interface.mjs compare --fixture fixtures/<name>.luau with the arguments in its header, captured twice (identical): each GuiObject's (and nested ScreenGui's) AbsolutePosition and AbsoluteSize as [x, y, w, h] in float32 (9 significant digits), and the Text the fixture writes into its labels named T (or U_*)",
 	"fixtures": {
 		"layout-f32-lists": {
 			"rects": {

@@ -79,25 +79,25 @@ test("pruning leaves only the dependencies' outputs", () => {
 		const host = path.join(dir, "target/dist");
 		const target = path.join(dir, "target/x86_64-pc-windows-msvc/dist");
 		const own = [
-			"target/dist/build/rur-native-0a1b/build-script-build.exe",
-			"target/dist/.fingerprint/rur-native-0a1b/build-script",
-			"target/x86_64-pc-windows-msvc/dist/rur-native.exe",
-			"target/x86_64-pc-windows-msvc/dist/rur-native.d",
+			"target/dist/build/r-interface-0a1b/build-script-build.exe",
+			"target/dist/.fingerprint/r-interface-0a1b/build-script",
+			"target/x86_64-pc-windows-msvc/dist/r-interface.exe",
+			"target/x86_64-pc-windows-msvc/dist/r-interface.d",
 			"target/x86_64-pc-windows-msvc/dist/workspace.txt",
 			"target/x86_64-pc-windows-msvc/dist/incremental/x/y",
-			"target/x86_64-pc-windows-msvc/dist/deps/rur_native-1111.exe",
-			"target/x86_64-pc-windows-msvc/dist/deps/rur_native-1111.d",
-			"target/x86_64-pc-windows-msvc/dist/deps/librur_native-2222.rlib",
+			"target/x86_64-pc-windows-msvc/dist/deps/r_interface-1111.exe",
+			"target/x86_64-pc-windows-msvc/dist/deps/r_interface-1111.d",
+			"target/x86_64-pc-windows-msvc/dist/deps/libr_interface-2222.rlib",
 			"target/x86_64-pc-windows-msvc/dist/deps/standalone-3333.exe",
-			"target/x86_64-pc-windows-msvc/dist/build/rur-native-4444/out/ft.o",
-			"target/x86_64-pc-windows-msvc/dist/.fingerprint/rur-native-5555/lib-rur_native",
+			"target/x86_64-pc-windows-msvc/dist/build/r-interface-4444/out/ft.o",
+			"target/x86_64-pc-windows-msvc/dist/.fingerprint/r-interface-5555/lib-r_interface",
 		];
 		const kept = [
 			"target/dist/deps/serde_derive-aaaa.dll",
 			"target/dist/build/mlua-sys-bbbb/build-script-build.exe",
 			"target/dist/.fingerprint/mlua-sys-bbbb/build-script",
 			"target/x86_64-pc-windows-msvc/dist/deps/libserde-cccc.rlib",
-			"target/x86_64-pc-windows-msvc/dist/deps/librur_nativeish-dddd.rlib",
+			"target/x86_64-pc-windows-msvc/dist/deps/libr_interfaceish-dddd.rlib",
 			"target/x86_64-pc-windows-msvc/dist/build/mlua-sys-eeee/out/lvm.o",
 			"target/x86_64-pc-windows-msvc/dist/.fingerprint/serde-ffff/lib-serde",
 		];
@@ -105,7 +105,7 @@ test("pruning leaves only the dependencies' outputs", () => {
 			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
 			fs.writeFileSync(path.join(dir, file), "x");
 		}
-		const result = spawnSync(process.execPath, [SCRIPT, "--prune", host, target, path.join(dir, "missing"), "--names", "rur-native,standalone"], { encoding: "utf8" });
+		const result = spawnSync(process.execPath, [SCRIPT, "--prune", host, target, path.join(dir, "missing"), "--names", "r-interface,standalone"], { encoding: "utf8" });
 		assert.equal(result.status, 0, result.stderr);
 		for (const file of own) assert.ok(!fs.existsSync(path.join(dir, file)), `${file} was left`);
 		for (const file of kept) assert.ok(fs.existsSync(path.join(dir, file)), `${file} was deleted`);

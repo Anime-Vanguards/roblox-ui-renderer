@@ -1,6 +1,6 @@
 # How rur works
 
-Everything that executes Luau, lays out UI, rasterizes glyphs, and draws pixels runs natively in Rust (`native/`). A single binary (`rur-native`) powers the desktop storybook, headless CLI renders, the background render service, and the engine CLI. The Node layer (`cli/`) handles CLI argument parsing, project/Rojo helpers, Studio comparisons, inspection commands, and reports.
+Everything that executes Luau, lays out UI, rasterizes glyphs, and draws pixels runs natively in Rust (`native/`). A single binary (`r-interface`) powers the desktop storybook, headless CLI renders, the background render service, and the engine CLI. The Node layer (`cli/`) handles CLI argument parsing, project/Rojo helpers, Studio comparisons, inspection commands, and reports.
 
 ## Architecture and source layout
 
@@ -13,9 +13,9 @@ Everything that executes Luau, lays out UI, rasterizes glyphs, and draws pixels 
   - `styled.rs`: UI styling as a client draws it. The engine resolves StyleSheets; the layout, export, hit testing and input read each property's styled value, and lay out and draw a rule's pseudo-instances (`::UICorner`, `::UIPadding`, ...) as children of the object, while scripts read the object's own values.
   - `story.rs`, `session.rs`, `cli.rs`: story mounting (into `CoreGui` in edit mode, the local player's `PlayerGui` in play mode: [stories.md](stories.md)), live stdio sessions, and one-shot/standby/in-process hosts.
 - **GPU renderer (`native/src/render/`):** wgpu renderer with `shaders/uber.*.glsl`, `scene_draw.rs`, and Studio-measured raster rules (`coverage.rs`, `geometry.rs`, `sampling.rs`, `images.rs`, `groups.rs`, `text.rs`).
-- **Glyphs and assets:** `native/src/glyphs.rs` + `glyphs/rur_glyph.c` (compiled-in FreeType 2.14.2), `assets.rs` (decoded texture/atlas store, see [native/ASSETS.md](../native/ASSETS.md)), `resolve.rs` (URI resolution), and `download.rs` (HTTP downloads, auth, `rur-native assets`).
+- **Glyphs and assets:** `native/src/glyphs.rs` + `glyphs/r_interface_glyph.c` (compiled-in FreeType 2.14.2), `assets.rs` (decoded texture/atlas store, see [native/ASSETS.md](../native/ASSETS.md)), `resolve.rs` (URI resolution), and `download.rs` (HTTP downloads, auth, `r-interface assets`).
 - **App, service, and CLI commands:** `story_render.rs`, `serve.rs`, `headless.rs`, `app.rs` (desktop storybook), `places.rs`, `sweep.rs`, `diff.rs`, `story_args.rs`, `summary.rs`, and `gitref.rs`.
-- **Node CLI & test tooling:** `cli/` (`rur.mjs`, `compare.mjs`, `studio.mjs`, `clock.mjs`, `inspect.mjs`, `assets.mjs`, `places.mjs`, `rojo.mjs`, `gitref.mjs`), `fixtures/` (measurement scenes), `tools/analysis/` (curve fitting), `tools/studio/` & `tools/interaction/` (Studio probes), and `data/studio/` (frozen Studio measurements).
+- **Node CLI & test tooling:** `cli/` (`r-interface.mjs`, `compare.mjs`, `studio.mjs`, `clock.mjs`, `inspect.mjs`, `assets.mjs`, `places.mjs`, `rojo.mjs`, `gitref.mjs`), `fixtures/` (measurement scenes), `tools/analysis/` (curve fitting), `tools/studio/` & `tools/interaction/` (Studio probes), and `data/studio/` (frozen Studio measurements).
 
 ## The `roblox-engine-emulator` dependency
 
@@ -37,13 +37,13 @@ node tools/emulator.mjs unlink     # Remove local path override
 
 ### Using rur from another crate
 
-A Rust program can link rur as the `rur-native` library. The `native` feature has everything but the egui desktop
+A Rust program can link rur as the `r-interface` library. The `native` feature has everything but the egui desktop
 viewer: headless renders, the render service, asset downloads, the profile viewer, the Luau JIT and the GPU backends.
 The default feature, `desktop`, is `native` plus the viewer (egui and eframe).
 
 ```toml
 [dependencies]
-rur-native = { git = "https://github.com/Anime-Vanguards/roblox-ui-renderer", rev = "<commit>", default-features = false, features = ["native"] }
+r-interface = { git = "https://github.com/Anime-Vanguards/roblox-ui-renderer", rev = "<commit>", default-features = false, features = ["native"] }
 
 # Cargo only applies [patch.crates-io] from the workspace root, so repeat native/Cargo.toml's two entries:
 # the patched Luau VM and mlua-sys, at the engine commit rur pins there
@@ -63,7 +63,7 @@ mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", 
 
 ### How scripts run
 
-Every host executes Luau identically (`native/src/engine/cli.rs`, `interpret`): one-shot `rur-native engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook.
+Every host executes Luau identically (`native/src/engine/cli.rs`, `interpret`): one-shot `r-interface engine`, the golden check's batch runner, `rur render`, `rur sequence`, the render service, and the desktop storybook.
 
 - Every chunk runs in the Luau **interpreter** with client-safe globals, resolved module imports (`game`, `script.Parent.Child`, `math.floor`), and fastcall builtins.
 - Luau execution advances the emulator's virtual work clock (`os.clock`) at Roblox client prices (charging `--!native` modules at native-code prices; see `ree`'s `docs/engine.md`). Because every host uses the same interpreter and clock, frame budgets driven by `os.clock` behave identically across renders, services, and `record`.

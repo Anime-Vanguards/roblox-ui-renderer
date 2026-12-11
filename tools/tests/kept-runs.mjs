@@ -43,7 +43,7 @@ const scene = out => {
 const fresh = (time, name) => {
 	const out = path.join(dir, "fresh", name);
 	const args = Object.entries({ ...base, time, out }).flatMap(([key, value]) => (value === true ? [`--${key}`] : [`--${key}`, String(value)]));
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", ...args, "--no-png", "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NO_SERVICE: "1" } });
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", ...args, "--no-png", "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	return out;
 };

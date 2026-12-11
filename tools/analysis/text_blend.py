@@ -2,7 +2,7 @@
 labels whose own background is opaque): per channel samples (text colour c, background d, glyph
 coverage g from FreeType, TextTransparency T) -> Studio's value, scored against candidate blend models.
 
-usage: python tools/analysis/text_blend.py <out/compare/name> [--rur dir] [--dump samples.npz]
+usage: python tools/analysis/text_blend.py <out/compare/name> [--r-interface dir] [--dump samples.npz]
 """
 
 import json
@@ -27,10 +27,10 @@ def quantize(c):
     return min(255, math.floor(c * 256))
 
 
-def samples(compare, rur):
-    scene = json.load(open(os.path.join(rur, "scene.json"), encoding="utf8"))
+def samples(compare, r_interface):
+    scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(np.int64)
-    ours = np.asarray(Image.open(os.path.join(rur, "render.png")).convert("RGB")).astype(np.int64)
+    ours = np.asarray(Image.open(os.path.join(r_interface, "render.png")).convert("RGB")).astype(np.int64)
     rows = []
     for node in scene["nodes"]:
         text = node.get("text")
@@ -84,8 +84,8 @@ def out_gpu(x):
 
 def main():
     compare = sys.argv[1]
-    rur = arg("--rur", os.path.join(compare, "rur"))
-    c, d, g, T, s, o = samples(compare, rur)
+    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    c, d, g, T, s, o = samples(compare, r_interface)
     print(f"{len(s)} samples; ours exact {100 * (o == s).mean():.3f}%")
     edge = (g > 0) & (g < 255)
     print(f"  edge samples {edge.sum()}; ours exact on edges {100 * (o == s)[edge].mean():.3f}%")

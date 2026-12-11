@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { recordSummary, renderOutDir, snapshotDir } from "../../cli/rur.mjs";
+import { recordSummary, renderOutDir, snapshotDir } from "../../cli/r-interface.mjs";
 import { luauString } from "../../cli/studio.mjs";
 import { fileName } from "../../cli/paths.mjs";
 
@@ -62,7 +62,7 @@ console.log("CLI snapshot isolation: PASS (project, environment, roots, place, e
 // Rojo projects, stories outside the mounted roots, fixture --controls, physical viewports,
 // --json output, --git-ref, the plugin stand-in and `inspect tree --filter` ancestry.
 {
-	const { parseArgs, resolveViewport } = await import("../../cli/rur.mjs");
+	const { parseArgs, resolveViewport } = await import("../../cli/r-interface.mjs");
 	const { rojoMounts } = await import("../../cli/rojo.mjs");
 	const { treeLines } = await import("../../cli/inspect.mjs");
 	const os = await import("node:os");
@@ -206,7 +206,7 @@ end
 
 	// `$properties` and `$attributes` change no mount's text (the engine gives them to the instances: the emulator's
 	// rojo_tests.rs); a project whose values Rojo can't parse is refused in the engine's words, as rojo build 7.6.1 refuses it
-	// (they join `refused`, which rur-native is checked against too). A folder's own default.project.json of that kind is no
+	// (they join `refused`, which r-interface is checked against too). A folder's own default.project.json of that kind is no
 	// project: the folder mounts as it is (the engine's nested_project).
 	const valued = (file, tree) => write(path.join("nested", file), JSON.stringify({ name: "v", tree: { $className: "DataModel", ...tree } }));
 	valued("values.project.json", { Workspace: { $properties: { Gravity: 100 } }, ReplicatedStorage: { Shared: { $path: "src/shared", $properties: { Tags: ["a"] }, $attributes: { n: 1 } }, Kit: { $className: "Folder", $properties: { Size: { UDim2: [[0, 1], [0, 2]] } } } } });
@@ -236,7 +236,7 @@ end
 	}
 	// A node whose optional $path is missing: with a $className (or as a place's own instance) it is still built, with its
 	// children; with neither it is left out with its children (rojo build 7.6.1; the engine from d58e8b93 on, which
-	// rur-native rojo-mounts is checked against below)
+	// r-interface rojo-mounts is checked against below)
 	writeProject("optional.project.json", { $className: "DataModel",
 		ReplicatedStorage: {
 			Kept: { $className: "Folder", $path: { optional: "nowhere" }, Inner: { $className: "Model" } },
@@ -274,7 +274,7 @@ end
 		assert.ok(isDataModel(path.join(packageDir, "dev.project.json")) && !isDataModel(path.join(packageDir, "default.project.json")));
 	}
 
-	// native/src/rojo.rs gives the same mounts as cli/rojo.mjs (`rur-native rojo-mounts`), in the same order, and refuses
+	// native/src/rojo.rs gives the same mounts as cli/rojo.mjs (`r-interface rojo-mounts`), in the same order, and refuses
 	// the same projects with the same reasons
 	{
 		const { ensureEngine } = await import("../../cli/engine.mjs");
@@ -290,13 +290,13 @@ end
 		for (const [file, reason] of Object.entries(refused)) {
 			const result = spawnSync(engine, ["rojo-mounts", path.join(nested, file)], { encoding: "utf8", windowsHide: true });
 			assert.equal(result.status, 1, result.stderr);
-			assert.equal(result.stderr.trim(), `rur-native rojo-mounts: ${path.join(nested, file)}: ${reason}`);
+			assert.equal(result.stderr.trim(), `r-interface rojo-mounts: ${path.join(nested, file)}: ${reason}`);
 		}
 	}
 
 	// `rur render --json`: stdout is exactly one JSON document
 	const render = (...extra) => {
-		const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--rojo", path.join(dir, "plugin.project.json"), "--viewport", "600x450@physical", "--no-png", "--offline", "--json", ...extra],
+		const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--rojo", path.join(dir, "plugin.project.json"), "--viewport", "600x450@physical", "--no-png", "--offline", "--json", ...extra],
 			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 		assert.equal(result.status, 0, result.stderr);
 		const summary = JSON.parse(result.stdout);
@@ -309,7 +309,7 @@ end
 	const story = render("--story", path.join(dir, "stories/App.story.luau"), "--out", path.join(dir, "out/story"));
 	assert.equal(story.text("Title"), "Story");
 	assert.deepEqual(treeLines(story.summary.out, { filter: "Title" }).map(line => line.trim().split(" ").slice(0, 3).join(" ")),
-		["ScreenGui RURStory [0,", "Frame StoryTarget [0,", "* TextLabel Title"]);
+		["ScreenGui RInterfaceStory [0,", "Frame StoryTarget [0,", "* TextLabel Title"]);
 	const fixture = render("--fixture", path.join(dir, "stories/fixture.luau"), "--controls", '{"Title": "Controlled"}', "--out", path.join(dir, "out/fixture"));
 	assert.equal(fixture.text("Title"), "Controlled");
 	const widget = render("--story", path.join(dir, "stories/Widget.story.luau"), "--plugin", '{"Theme": "Dark"}', "--out", path.join(dir, "out/widget"));
@@ -328,9 +328,9 @@ end
 		// store's journal, which every run that compiles a module appends to)
 		assert.match(git("status", "--short", "--untracked-files=no", "--", ".", ":(exclude)state").stdout, /^ M stories\/App\.story\.luau\s*$/);
 
-		// `rur diff` (rur-native diff): the committed story before, the edited one after, the label's change named and its
+		// `rur diff` (r-interface diff): the committed story before, the edited one after, the label's change named and its
 		// pixels counted; a folder git ignores that the project maps (an installed package) comes from the working tree
-		const cli =(...extra) => spawnSync(process.execPath, ["cli/rur.mjs", ...extra],
+		const cli =(...extra) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...extra],
 			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 		const diffed = cli("diff", "--git-ref", "HEAD", "--rojo", path.join(dir, "plugin.project.json"), "--story", path.join(dir, "stories/App.story.luau"),
 			"--viewport", "600x450@physical", "--offline", "--json", "--out", path.join(dir, "out/diff"));
@@ -357,7 +357,7 @@ return function(Target) local Label = Instance.new("TextLabel"); Label.Name = "T
 		assert.match(packages.stderr, /Packages does not exist at [0-9a-f]{10}; using the working tree's/);
 		assert.equal(JSON.parse(packages.stdout).before.status, "ok");
 
-		// `rur sweep` (rur-native sweep): the stories beside the Rojo project, each in a process of its own, reported (the
+		// `rur sweep` (r-interface sweep): the stories beside the Rojo project, each in a process of its own, reported (the
 		// filter leaves out the copy --git-ref extracted into the state dir, which is in the project's folder here); every
 		// story is clean, so it exits 0
 		const swept =cli("sweep", "--rojo", path.join(dir, "plugin.project.json"), "--filter", path.join(dir, "stories", "App.story"), "--no-png", "--offline", "--jobs", "2", "--out", path.join(dir, "out/sweep"));
@@ -370,7 +370,7 @@ return function(Target) local Label = Instance.new("TextLabel"); Label.Name = "T
 
 		// A story that fails makes the sweep exit 1, with the headline on stdout and report.json, summary.md and every
 		// story's output written as for a clean sweep: the exit code agrees with the report's clean count, and `rur sweep`
-		// hands on rur-native's code
+		// hands on r-interface's code
 		write("stories/Broken.story.luau", `return function(Target)
 	local Label = Instance.new("TextLabel")
 	Label.Name = "Partial"
@@ -440,7 +440,7 @@ diagnostics: {
 	Arrow.Parent = Dotted
 end
 `);
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "diag.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", path.join(dir, "out")],
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "diag.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", path.join(dir, "out")],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
@@ -468,7 +468,7 @@ end
 		break diagnostics;
 	}
 	assert.equal(summary.missingGlyphs[0].code, "U+25BE");
-	assert.equal(summary.missingGlyphs[0].paths[0], 'CoreGui.RURStory.StoryTarget["Item.Name"].Arrow');
+	assert.equal(summary.missingGlyphs[0].paths[0], 'CoreGui.RInterfaceStory.StoryTarget["Item.Name"].Arrow');
 	assert.deepEqual(summary.output, { total: 2, lines: ["print: hello", "warn: careful"] });
 	assert.match(result.stderr, /rur: culled: 2 \(4 nodes;/);
 	assert.match(result.stderr, /rur: text lines dropped: 1/);
@@ -487,11 +487,11 @@ end
 	}
 	const scene = JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
 	const paths = nodePaths(scene.nodes);
-	assert.equal(paths.get(scene.nodes.find(node => node.name === "Arrow").id), 'CoreGui.RURStory.StoryTarget["Item.Name"].Arrow');
-	assert.equal(paths.get(scene.nodes.find(node => node.name === "Wrapped").id), "CoreGui.RURStory.StoryTarget.Wrapped");
+	assert.equal(paths.get(scene.nodes.find(node => node.name === "Arrow").id), 'CoreGui.RInterfaceStory.StoryTarget["Item.Name"].Arrow');
+	assert.equal(paths.get(scene.nodes.find(node => node.name === "Wrapped").id), "CoreGui.RInterfaceStory.StoryTarget.Wrapped");
 	const nodeJson = spawnSync(process.execPath, ["cli/inspect.mjs", "node", out, '["Item.Name"].Arrow'], { cwd: root, encoding: "utf8", windowsHide: true });
 	const [arrow] = JSON.parse(nodeJson.stdout);
-	assert.equal(arrow.unambiguousPath, 'CoreGui.RURStory.StoryTarget["Item.Name"].Arrow');
+	assert.equal(arrow.unambiguousPath, 'CoreGui.RInterfaceStory.StoryTarget["Item.Name"].Arrow');
 	assert.match(arrow.diagnostics[0], /^missing glyph/);
 	fs.rmSync(dir, { recursive: true, force: true });
 	console.log("CLI render diagnostics: PASS (culled rows, dropped lines, missing glyphs, script output, dotted paths)");
@@ -515,7 +515,7 @@ noFonts: {
 end
 `);
 	const out = path.join(dir, "out");
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "button.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "button.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1", RUR_FONT_ROOT: path.join(dir, "fonts") } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
@@ -552,13 +552,13 @@ styleLinks: {
 end
 `);
 	const out = path.join(dir, "out");
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", "400x200", "--offline", "--json", "--out", out],
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", "400x200", "--offline", "--json", "--out", out],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const summary = JSON.parse(result.stdout);
 	assert.equal(summary.status, "ok");
-	assert.deepEqual(summary.styleLinks, ["StyleLink CoreGui.RURStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]);
-	assert.match(result.stderr, /rur: style: StyleLink CoreGui\.RURStory\.StoryTarget\.Bar\.Theme has no StyleSheet, so it styles nothing/);
+	assert.deepEqual(summary.styleLinks, ["StyleLink CoreGui.RInterfaceStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]);
+	assert.match(result.stderr, /rur: style: StyleLink CoreGui\.RInterfaceStory\.StoryTarget\.Bar\.Theme has no StyleSheet, so it styles nothing/);
 	assert.match(result.stderr, /rur: missing images: rbxassetid:\/\/1 \(\S[^)]*\)/);
 	fs.rmSync(dir, { recursive: true, force: true });
 	console.log("CLI render of what a story draws without: PASS (a StyleLink with no StyleSheet and an image that failed, each on stderr)");
@@ -585,7 +585,7 @@ end
 end
 `);
 	const out = path.join(dir, "out");
-	const render = viewport => spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", viewport, "--scale", "1", "--offline", "--json", "--out", out],
+	const render = viewport => spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "bar.luau"), "--viewport", viewport, "--scale", "1", "--offline", "--json", "--out", out],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 	const drawn = render("400x200");
 	assert.equal(drawn.status, 0, drawn.stderr);
@@ -658,7 +658,7 @@ end
 end
 `);
 	const out = path.join(dir, "out");
-	const result = spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "crop.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
+	const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "crop.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json", "--out", out],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 	assert.equal(result.status, 0, result.stderr);
 	const scene = JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
@@ -678,7 +678,7 @@ end
 	}
 	const outside = crop("Item14", "item14.png");
 	assert.equal(outside.status, 1, outside.stderr);
-	assert.match(outside.stderr, /^CoreGui\.RURStory\.StoryTarget\.Strip\.Item14 is outside the image: rect \[520, 0, 40, 40\], image 400x200 \(logical px; render\.png \d+x\d+\)\n$/);
+	assert.match(outside.stderr, /^CoreGui\.RInterfaceStory\.StoryTarget\.Strip\.Item14 is outside the image: rect \[520, 0, 40, 40\], image 400x200 \(logical px; render\.png \d+x\d+\)\n$/);
 	assert.equal(fs.existsSync(path.join(dir, "item14.png")), false);
 	// Without --out the crop is crop-<name>.png beside render.png, named so every OS keeps it as one file of that name
 	// (a colon made Windows write the PNG to an alternate stream of "crop-H", a slash a missing folder)
@@ -741,7 +741,7 @@ end
 	end)
 end
 `);
-	const render = (out, actions, extra = []) => spawnSync(process.execPath, ["cli/rur.mjs", "render", "--fixture", path.join(dir, "toggle.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json",
+	const render = (out, actions, extra = []) => spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--fixture", path.join(dir, "toggle.luau"), "--viewport", "400x200", "--no-png", "--offline", "--json",
 		"--out", path.join(dir, out), "--actions", actions, ...extra], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" } });
 
 	const refused = render("bad", '[{"t":0.1,"type":"move","x":250,"y":250');
@@ -805,7 +805,7 @@ end
 import http from 'node:http';
 let contacted = false;
 http.request = () => { contacted = true; throw new Error('contacted a service'); };
-const { render } = await import('./cli/rur.mjs');
+const { render } = await import('./cli/r-interface.mjs');
 const summary = await render(${JSON.stringify(args)}, { service: true });
 console.log(JSON.stringify({ summary, contacted }));
 `], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_ISOLATED: "", RUR_NO_SERVICE: "" } });
@@ -823,12 +823,12 @@ console.log(JSON.stringify({ summary, contacted }));
 	assert.ok(profile.emulator.caches.some(cache => cache.name === "layout records" && cache.hits + cache.misses > 0), JSON.stringify(profile.emulator));
 	assert.match(result.stderr, /heap at end: .* reachable in /);
 	// the profile viewer reads it: the Caches view as text lists the layout's caches; every view as a PNG
-	const viewer = spawnSync(process.execPath, [path.join("cli", "rur.mjs"), "profile", "render", summary.profile, "--view", "caches", "--out", "-"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
+	const viewer = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "caches", "--out", "-"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
 	assert.equal(viewer.status, 0, viewer.stderr);
 	assert.match(viewer.stdout, /ree's caches/);
 	assert.match(viewer.stdout, /layout records/);
 	const shots = path.join(dir, "views");
-	const all = spawnSync(process.execPath, [path.join("cli", "rur.mjs"), "profile", "render", summary.profile, "--view", "all", "--out", shots, "--size", "100x30"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
+	const all = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "all", "--out", shots, "--size", "100x30"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, RUR_STATE_DIR: path.join(dir, "state") } });
 	assert.equal(all.status, 0, all.stderr);
 	for (const view of ["overview", "flame", "calls", "source", "heap", "caches", "issues"]) {
 		assert.ok(fs.existsSync(path.join(shots, `${view}.png`)), `${view}.png`);
@@ -847,15 +847,15 @@ console.log(JSON.stringify({ summary, contacted }));
 	fs.symlinkSync(path.resolve(root), link, "junction");
 	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state") };
 	try {
-		const usage = spawnSync(process.execPath, [path.join(link, "cli", "rur.mjs")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
+		const usage = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(usage.status, 0, usage.stderr);
 		assert.match(usage.stdout, /rur render --story/);
-		const unknown = spawnSync(process.execPath, [path.join(link, "cli", "rur.mjs"), "no-such-command"], { cwd: dir, encoding: "utf8", windowsHide: true, env });
+		const unknown = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs"), "no-such-command"], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(unknown.status, 1, "an unknown command fails through a link too");
 		const inspect = spawnSync(process.execPath, [path.join(link, "cli", "inspect.mjs"), "tree", path.join(dir, "no-such-render")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.notEqual(inspect.status, 0, "inspect reports a missing render through a link too");
 		// --state-dir is an option of the entry scripts under the checkout, which the link's path still names
-		const stated = spawnSync(process.execPath, [path.join(link, "cli", "rur.mjs"), "--state-dir", path.join(dir, "other-state")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
+		const stated = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs"), "--state-dir", path.join(dir, "other-state")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(stated.status, 0, stated.stderr);
 		assert.match(stated.stdout, /rur render --story/);
 	} finally {
@@ -869,7 +869,7 @@ console.log(JSON.stringify({ summary, contacted }));
 {
 	const os = await import("node:os");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-missing-engine-"));
-	const missingPath = path.join(dir, "no-such-rur-native.exe");
+	const missingPath = path.join(dir, "no-such-r-interface.exe");
 	const stateDir = path.join(dir, "state");
 	const env = { ...process.env, RUR_NATIVE_ENGINE: missingPath, RUR_STATE_DIR: stateDir, RUR_NO_SERVICE: "1" };
 	try {
@@ -891,14 +891,14 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		assert.equal(checkDir.status, 0, checkDir.stderr);
 
 		// End-to-end CLI invocation refuses and never starts a build into RUR_STATE_DIR
-		const cliRes = spawnSync(process.execPath, ["cli/rur.mjs", "cost", "--help"], { cwd: root, encoding: "utf8", windowsHide: true, env });
+		const cliRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "cost", "--help"], { cwd: root, encoding: "utf8", windowsHide: true, env });
 		assert.notEqual(cliRes.status, 0, "rur with missing RUR_NATIVE_ENGINE must exit non-zero");
 		assert.ok(cliRes.stderr.includes(missingPath), `expected missing path in stderr, got: ${cliRes.stderr}`);
 		assert.match(cliRes.stderr, /unset RUR_NATIVE_ENGINE/i);
 		assert.equal(fs.existsSync(path.join(stateDir, "native-app")), false, "missing RUR_NATIVE_ENGINE must never trigger a native-app build");
 
 		// `rur doctor` still runs and reports the missing RUR_NATIVE_ENGINE
-		const docRes = spawnSync(process.execPath, ["cli/rur.mjs", "doctor"], { cwd: root, encoding: "utf8", windowsHide: true, env });
+		const docRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "doctor"], { cwd: root, encoding: "utf8", windowsHide: true, env });
 		assert.equal(docRes.status, 0, docRes.stderr);
 		const doc = JSON.parse(docRes.stdout);
 		assert.ok(doc.engine.includes(missingPath) && doc.engine.includes("missing"), doc.engine);
@@ -914,9 +914,9 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 	const os = await import("node:os");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cost-cli-"));
 	const env = { ...process.env, RUR_NO_SERVICE: "1" };
-	const runRur = (...argv) => spawnSync(process.execPath, ["cli/rur.mjs", ...argv], { cwd: root, encoding: "utf8", windowsHide: true, env });
+	const runRInterface = (...argv) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...argv], { cwd: root, encoding: "utf8", windowsHide: true, env });
 	try {
-		const help = runRur("cost", "--help");
+		const help = runRInterface("cost", "--help");
 		assert.equal(help.status, 0, help.stderr);
 		assert.match(help.stdout, /rur cost/);
 
@@ -924,9 +924,9 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		// and bit-identical output across repeats
 		const outA = path.join(dir, "cg-a");
 		const outB = path.join(dir, "cg-b");
-		const rA = runRur("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--json", "--out", outA);
+		const rA = runRInterface("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--json", "--out", outA);
 		assert.equal(rA.status, 0, rA.stderr);
-		const rB = runRur("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--json", "--out", outB);
+		const rB = runRInterface("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--json", "--out", outB);
 		assert.equal(rB.status, 0, rB.stderr);
 		const rawA = fs.readFileSync(path.join(outA, "cost.json"), "utf8");
 		const rawB = fs.readFileSync(path.join(outB, "cost.json"), "utf8");
@@ -962,7 +962,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		assert.equal(costA.predicted["phone-mid"].gpuUiMs.ms, null);
 
 		// `rur cost compare`: identical reports -> unchanged; equivalence gate refuses incomparable reports
-		const sameCmp = runRur("cost", "compare", outA, outB, "--json");
+		const sameCmp = runRInterface("cost", "compare", outA, outB, "--json");
 		assert.equal(sameCmp.status, 0, sameCmp.stderr);
 		const sameJson = JSON.parse(sameCmp.stdout);
 		assert.equal(sameJson.verdict, "unchanged");
@@ -970,34 +970,34 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 
 		// Non-cost file (scene.json) passed to compare -> non-zero error identifying scene.json
 		const scenePath = path.join(dir, "cg.scene.json");
-		const rEng = runRur("render", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--no-png", "--out", path.join(dir, "cg-render"));
+		const rEng = runRInterface("render", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--no-png", "--out", path.join(dir, "cg-render"));
 		assert.equal(rEng.status, 0, rEng.stderr);
 		fs.copyFileSync(path.join(dir, "cg-render", "scene.json"), scenePath);
-		const badSceneCmp = runRur("cost", "compare", scenePath, outA);
+		const badSceneCmp = runRInterface("cost", "compare", scenePath, outA);
 		assert.notEqual(badSceneCmp.status, 0, "scene.json must be rejected by cost compare");
 		assert.match(badSceneCmp.stderr, /scene\.json/i);
 
 		// Live vs --scene -> refused (non-zero)
 		const outSceneCost = path.join(dir, "cg-scene-cost");
-		const rSceneCost = runRur("cost", "--scene", scenePath, "--out", outSceneCost);
+		const rSceneCost = runRInterface("cost", "--scene", scenePath, "--out", outSceneCost);
 		assert.equal(rSceneCost.status, 0, rSceneCost.stderr);
-		const liveVsScene = runRur("cost", "compare", outA, outSceneCost, "--json");
+		const liveVsScene = runRInterface("cost", "compare", outA, outSceneCost, "--json");
 		assert.notEqual(liveVsScene.status, 0, "live vs --scene must be refused");
 		assert.equal(JSON.parse(liveVsScene.stdout).verdict, "refused");
 		assert.match(liveVsScene.stderr, /hiddenInShown\.complete|--scene/i);
 
 		// Different viewport -> refused (non-zero)
 		const outSmallVp = path.join(dir, "cg-small-vp");
-		const rSmallVp = runRur("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--viewport", "800x400", "--out", outSmallVp);
+		const rSmallVp = runRInterface("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--viewport", "800x400", "--out", outSmallVp);
 		assert.equal(rSmallVp.status, 0, rSmallVp.stderr);
-		const vpMismatch = runRur("cost", "compare", outA, outSmallVp, "--json");
+		const vpMismatch = runRInterface("cost", "compare", outA, outSmallVp, "--json");
 		assert.notEqual(vpMismatch.status, 0, "viewport mismatch must be refused");
 		assert.equal(JSON.parse(vpMismatch.stdout).verdict, "refused");
 		assert.match(vpMismatch.stderr, /viewport/i);
 
 		// Sequence cost mode: static fixture incurs 0 layout churn on frames 1..N
 		const outSeq = path.join(dir, "seq-cost");
-		const rSeq = runRur("cost", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--json", "--out", outSeq);
+		const rSeq = runRInterface("cost", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--json", "--out", outSeq);
 		assert.equal(rSeq.status, 0, rSeq.stderr);
 		const seqCost = JSON.parse(fs.readFileSync(path.join(outSeq, "cost.json"), "utf8"));
 		assert.equal(seqCost.mode, "sequence");
@@ -1009,14 +1009,14 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		}
 
 		// Single vs sequence -> refused (non-zero)
-		const singleVsSeq = runRur("cost", "compare", outA, outSeq, "--json");
+		const singleVsSeq = runRInterface("cost", "compare", outA, outSeq, "--json");
 		assert.notEqual(singleVsSeq.status, 0, "single vs sequence must be refused");
 		assert.equal(JSON.parse(singleVsSeq.stdout).verdict, "refused");
 		assert.match(singleVsSeq.stderr, /mode/i);
 
 		// `rur sequence --cost --no-png --no-video`: writes cost.json alongside trace.json (edit mode -> refuses per-frame layoutCpuMs and says so on screen)
 		const outSeqFlag = path.join(dir, "seq-with-cost");
-		const rSeqFlag = runRur("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqFlag);
+		const rSeqFlag = runRInterface("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqFlag);
 		assert.equal(rSeqFlag.status, 0, rSeqFlag.stderr);
 		assert.match(rSeqFlag.stderr, /per-frame layoutCpuMs is refused in edit mode/);
 		assert.match(rSeqFlag.stderr, /--mode play/);
@@ -1032,7 +1032,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 
 		// `rur sequence --cost --mode play`: no edit-mode refusal on stderr or summary.costNote
 		const outSeqPlay = path.join(dir, "seq-with-cost-play");
-		const rSeqPlay = runRur("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--mode", "play", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqPlay);
+		const rSeqPlay = runRInterface("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--mode", "play", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqPlay);
 		assert.equal(rSeqPlay.status, 0, rSeqPlay.stderr);
 		assert.doesNotMatch(rSeqPlay.stderr, /per-frame layoutCpuMs is refused in edit mode/);
 		const seqPlaySummary = JSON.parse(rSeqPlay.stdout);
@@ -1071,7 +1071,7 @@ end
 `);
 		const outPlay = path.join(dir, "counter-play");
 		const outEdit = path.join(dir, "counter-edit");
-		const rPlay = runRur("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "5", "--fps", "60", "--json", "--out", outPlay);
+		const rPlay = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "5", "--fps", "60", "--json", "--out", outPlay);
 		assert.equal(rPlay.status, 0, rPlay.stderr);
 		assert.match(rPlay.stderr, /mode=play/);
 		const cPlay = JSON.parse(fs.readFileSync(path.join(outPlay, "cost.json"), "utf8"));
@@ -1082,7 +1082,7 @@ end
 		assert.equal(cPlay.predicted["phone-mid"].layoutCpuMs.factors.liveFrameWeight.value, 0.77);
 		assert.equal(cPlay.predicted["phone-mid"].layoutCpuMs.factors.liveFrameWeight.basis, "recorded_phone_gui_category");
 
-		const rEdit = runRur("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "5", "--fps", "60", "--mode", "edit", "--json", "--out", outEdit);
+		const rEdit = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "5", "--fps", "60", "--mode", "edit", "--json", "--out", outEdit);
 		assert.equal(rEdit.status, 0, rEdit.stderr);
 		assert.match(rEdit.stderr, /mode=edit/);
 		assert.match(rEdit.stderr, /--mode play/);
@@ -1093,7 +1093,7 @@ end
 		assert.equal(cEdit.sequence.summary.steadyStateLayoutCpuMs.status, "refused");
 		assert.equal(cEdit.sequence.summary.steadyStateLayoutCpuMs["desktop-ref"], null);
 
-		const playVsEdit = runRur("cost", "compare", outPlay, outEdit, "--json");
+		const playVsEdit = runRInterface("cost", "compare", outPlay, outEdit, "--json");
 		assert.notEqual(playVsEdit.status, 0, "play vs edit comparison must be refused");
 		assert.equal(JSON.parse(playVsEdit.stdout).verdict, "refused");
 		assert.match(playVsEdit.stderr, /runMode/i);
@@ -1102,7 +1102,7 @@ end
 		// Without --json, stdout is a one-screen summary (<= 40 non-empty lines, <= 4096 bytes) naming the report file
 		// and exact RT bytes; with --json, stdout equals cost.json.
 		const outPlainSingle = path.join(dir, "plain-single");
-		const rPlainSingle = runRur("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--out", outPlainSingle);
+		const rPlainSingle = runRInterface("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--out", outPlainSingle);
 		assert.equal(rPlainSingle.status, 0, rPlainSingle.stderr);
 		const plainSingleLines = rPlainSingle.stdout.split(/\r?\n/).filter(l => l.trim().length > 0);
 		assert.ok(!rPlainSingle.stdout.trimStart().startsWith("{"), "plain `rur cost` must not dump raw JSON to stdout");
@@ -1116,7 +1116,7 @@ end
 		assert.equal(rA.stdout, rawA, "`rur cost --json` stdout must be byte-for-byte identical to cost.json");
 
 		const outPlainSeq = path.join(dir, "plain-seq");
-		const rPlainSeq = runRur("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", "60", "--out", outPlainSeq);
+		const rPlainSeq = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", "60", "--out", outPlainSeq);
 		assert.equal(rPlainSeq.status, 0, rPlainSeq.stderr);
 		const plainSeqLines = rPlainSeq.stdout.split(/\r?\n/).filter(l => l.trim().length > 0);
 		assert.ok(!rPlainSeq.stdout.trimStart().startsWith("{"), "plain sequence `rur cost` must not dump raw JSON to stdout");
@@ -1132,7 +1132,7 @@ end
 		assert.ok(seqObjLines.some(l => /#\d+ \(Frame\) @-?\d+,-?\d+/.test(l)), `expected disambiguated Frame (#index @x,y):\n${rPlainSeq.stdout}`);
 		assert.match(rPlainSeq.stdout, /cost\.json/);
 
-		const rPlainCmp = runRur("cost", "compare", outA, outB);
+		const rPlainCmp = runRInterface("cost", "compare", outA, outB);
 		assert.equal(rPlainCmp.status, 0, rPlainCmp.stderr);
 		assert.ok(!rPlainCmp.stdout.trimStart().startsWith("{"), "plain `rur cost compare` must print a summary, not raw JSON");
 		assert.ok(rPlainCmp.stdout.split(/\r?\n/).filter(l => l.trim().length > 0).length <= 40);
@@ -1150,7 +1150,7 @@ end
 end
 `);
 		const outErrPlay = path.join(dir, "err-play");
-		const rErrPlay = runRur("cost", "--fixture", editOnlyAssert, "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--out", outErrPlay);
+		const rErrPlay = runRInterface("cost", "--fixture", editOnlyAssert, "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--out", outErrPlay);
 		assert.equal(rErrPlay.status, 2, `failing play story must exit 2, got ${rErrPlay.status}`);
 		assert.match(rErrPlay.stdout, /edit-only story assertion/);
 		assert.match(rErrPlay.stdout, /--mode edit/);
@@ -1172,7 +1172,7 @@ end
 end
 `);
 		const outEmptyPlay = path.join(dir, "empty-play");
-		const rEmptyPlay = runRur("cost", "--fixture", earlyReturn, "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--out", outEmptyPlay);
+		const rEmptyPlay = runRInterface("cost", "--fixture", earlyReturn, "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--out", outEmptyPlay);
 		assert.equal(rEmptyPlay.status, 2, `empty-mount play story must exit 2, got ${rEmptyPlay.status}`);
 		assert.match(rEmptyPlay.stdout, /rur cost: empty/);
 		assert.match(rEmptyPlay.stdout, /mounted nothing/);
@@ -1186,7 +1186,7 @@ end
 		// Per-frame figure is always one client frame at --fps 30, 60, and 120 (60 Hz default, or --client-hz).
 		for (const fps of [30, 60, 120]) {
 			const outFps = path.join(dir, `counter-fps-${fps}`);
-			const rFps = runRur("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", String(fps), "--out", outFps);
+			const rFps = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", String(fps), "--out", outFps);
 			assert.equal(rFps.status, 0, rFps.stderr);
 			assert.match(rFps.stdout, /mode=play 60 Hz client/);
 			assert.match(rFps.stdout, /0\.0414 ms/);
@@ -1198,7 +1198,7 @@ end
 			assert.ok(Math.abs(cFps.predicted["desktop-ref"].layoutCpuMs.ms - 0.0414) < 1e-9, `fps=${fps} expected 0.0414, got ${cFps.predicted["desktop-ref"].layoutCpuMs.ms}`);
 		}
 		const out120Client = path.join(dir, "counter-client-120");
-		const r120Client = runRur("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", "120", "--client-hz", "120", "--out", out120Client);
+		const r120Client = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", "120", "--client-hz", "120", "--out", out120Client);
 		assert.equal(r120Client.status, 0, r120Client.stderr);
 		assert.match(r120Client.stdout, /mode=play 120 Hz client/);
 		assert.doesNotMatch(r120Client.stdout, /mode=play 60 Hz/);
@@ -1208,10 +1208,10 @@ end
 		assert.ok(Math.abs(c120Client.predicted["desktop-ref"].layoutCpuMs.ms - 0.0414) < 1e-9);
 
 		// Native binary called directly without Node: --device touch is really run and recorded,
-		// and `rur-native cost compare` refuses desktop vs touch live arms.
+		// and `r-interface cost compare` refuses desktop vs touch live arms.
 		const { findEngine } = await import("../../cli/engine.mjs");
 		const nativeExe = findEngine();
-		assert.ok(nativeExe, "expected native rur-native binary");
+		assert.ok(nativeExe, "expected native r-interface binary");
 		const touchFixture = path.join(dir, "touch-device-probe.luau");
 		fs.writeFileSync(touchFixture, [
 			'local UserInputService = game:GetService("UserInputService")',
@@ -1252,7 +1252,7 @@ end
 		assert.equal(nativeCmp.verdict, "refused");
 		assert.match(nativeCmp.reason, /device/i);
 
-		// Closed stdout pipe (e.g. `| head -c 0`): `rur-native cost` must exit 0 quietly, never panic (101).
+		// Closed stdout pipe (e.g. `| head -c 0`): `r-interface cost` must exit 0 quietly, never panic (101).
 		const { spawn } = await import("node:child_process");
 		const runClosedStdout = (args) => new Promise((resolve, reject) => {
 			const child = spawn(nativeExe, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
@@ -1321,7 +1321,7 @@ end
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-seq-cursor-"));
 	const env = { ...process.env, RUR_STATE_DIR: path.join(dir, "state"), RUR_NO_SERVICE: "1" };
 	const runSeq = (outDir, extra = []) => spawnSync(process.execPath, [
-		"cli/rur.mjs", "sequence", "--fixture", path.join(dir, "cursor-story.luau"),
+		"cli/r-interface.mjs", "sequence", "--fixture", path.join(dir, "cursor-story.luau"),
 		"--viewport", "400x240", "--scale", "1.5", "--no-snapshots", "--no-video", "--offline", "--json",
 		"--from", "0", "--frames", "8", "--fps", "10", "--actions", actions, "--out", outDir, ...extra,
 	], { cwd: root, encoding: "utf8", windowsHide: true, env });

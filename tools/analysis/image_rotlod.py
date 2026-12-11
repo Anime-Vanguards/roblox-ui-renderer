@@ -1,11 +1,11 @@
 # The mip level of turned images, read from a compare of fixtures/image-probe-rotlod.luau.
 #
-#   python tools/analysis/image_rotlod.py out/compare/image-probe-rotlod [--rur] [--fit]
+#   python tools/analysis/image_rotlod.py out/compare/image-probe-rotlod [--r-interface] [--fit]
 #
 # The fixture's texture is 16 x 16 with one opaque white row over clear ones. At mip level k its edge texel is
 # 2^-k opaque and as bright (straight alpha is filtered channel by channel), so a pixel whose centre lies in the
 # first half texel inside the top edge shows (edge value)^2 over the black backdrop, and the level follows from
-# its red channel alone. Per image the script prints the level Studio (or, with --rur, the render) shows, and
+# its red channel alone. Per image the script prints the level Studio (or, with --r-interface, the render) shows, and
 # what the renderer's rule gives (native/src/render/sampling.rs footprint_length). --fit scans the rule's two
 # constants over all readings.
 import json
@@ -74,8 +74,8 @@ def readings(directory, rendered):
 def main():
     arguments = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not arguments:
-        raise SystemExit(__doc__ or "usage: image_rotlod.py <compare dir> [--rur] [--fit]")
-    rows = readings(arguments[0], "--rur" in sys.argv)
+        raise SystemExit(__doc__ or "usage: image_rotlod.py <compare dir> [--r-interface] [--fit]")
+    rows = readings(arguments[0], "--r-interface" in sys.argv)
     worst = 0.0
     for name, su, sv, angle, level, spread, count in rows:
         rule = max(0.0, math.log2(footprint(su, sv, angle)))

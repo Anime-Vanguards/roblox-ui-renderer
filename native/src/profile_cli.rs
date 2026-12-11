@@ -85,7 +85,7 @@ pub(crate) fn validate_arguments(command: &str, argv: &[String]) -> Result<(), S
     Ok(())
 }
 
-/// `rur-native profile diff <before> <after> [--out <dir>] [--top <n>]`. Only the output default
+/// `r-interface profile diff <before> <after> [--out <dir>] [--top <n>]`. Only the output default
 /// differs from the engine's, so the engine's own command does the work.
 pub fn diff(argv: &[String]) -> i32 {
     if !paths::is_standalone() {
@@ -93,7 +93,7 @@ pub fn diff(argv: &[String]) -> i32 {
     }
     let mut argv = crate::engine::launch::split_equals(argv);
     if let Err(error) = paths::validate_arguments(&argv) {
-        eprintln!("rur-native profile diff: {error}");
+        eprintln!("r-interface profile diff: {error}");
         return 2;
     }
     if !argv.iter().any(|arg| arg == "--out") {
@@ -103,7 +103,7 @@ pub fn diff(argv: &[String]) -> i32 {
     profiler::diff::cli(&argv)
 }
 
-/// `rur-native profile report <profile dir|file> [--out <dir>]`. The engine's report command has
+/// `r-interface profile report <profile dir|file> [--out <dir>]`. The engine's report command has
 /// no output option, so in standalone mode this runs its steps with one.
 pub fn report(argv: &[String]) -> i32 {
     if !paths::is_standalone() {
@@ -120,7 +120,7 @@ pub fn report(argv: &[String]) -> i32 {
     match write_report(&input, &out) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("rur-native profile report: {error}");
+            eprintln!("r-interface profile report: {error}");
             1
         }
     }
@@ -137,7 +137,7 @@ fn report_arguments(argv: &[String]) -> Result<(PathBuf, PathBuf), String> {
         if argv[index] == "--out" {
             let path = argv
                 .get(index + 1)
-                .ok_or("rur-native profile report: --out needs a directory")?;
+                .ok_or("r-interface profile report: --out needs a directory")?;
             out = PathBuf::from(path);
             index += 2;
         } else {
@@ -146,7 +146,7 @@ fn report_arguments(argv: &[String]) -> Result<(PathBuf, PathBuf), String> {
         }
     }
     let input = input
-        .ok_or("usage: rur-native profile report <profile dir|file> [--out <dir>]")?
+        .ok_or("usage: r-interface profile report <profile dir|file> [--out <dir>]")?
         .to_path_buf();
     Ok((input, out))
 }

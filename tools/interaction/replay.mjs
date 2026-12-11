@@ -21,7 +21,7 @@ import { luauString } from "../../cli/studio.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
-const MARKER = "__RURREPLAY__";
+const MARKER = "__R_INTERFACE_REPLAY__";
 
 const file = process.argv[2];
 if (!file) {

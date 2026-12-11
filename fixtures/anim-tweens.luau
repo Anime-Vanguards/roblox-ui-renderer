@@ -4,7 +4,7 @@
 -- UIStroke, UIGradient, TextSize (integer steps), text colour, ZIndex, Visible, CanvasPosition,
 -- UIListLayout padding, UIScale, delayed repeats). Every tween repeats forever, so any --time shows
 -- motion; it is also a steady load for the live preview.
---   node cli/rur.mjs render --fixture fixtures/anim-tweens.luau --viewport 800x520 --time 1.25
+--   node cli/r-interface.mjs render --fixture fixtures/anim-tweens.luau --viewport 800x520 --time 1.25
 -- Studio captures are only approximate mid-animation (its clock is not controllable); values are
 -- verified by the probes in tools/studio/anim-probe-*.luau instead (notes/animation.md).
 return function(Target)

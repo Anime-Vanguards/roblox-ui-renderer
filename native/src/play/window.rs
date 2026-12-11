@@ -804,7 +804,7 @@ impl PlayApp {
         let (stepped, drawn) = if self.play.halted().is_some() {
             // (no engine frame: none of its parts took time)
             let times = &mut self.play.times;
-            (times.ree, times.input, times.step, times.gui, times.bridge) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            (times.r_engine, times.input, times.step, times.gui, times.bridge) = (0.0, 0.0, 0.0, 0.0, 0.0);
             (Ok(Value::Null), self.play.draw())
         } else if self.pipelined && self.play.frame() > 0 {
             // (the first frame steps, then draws: the place's opening moment is never a drawn frame of its log)

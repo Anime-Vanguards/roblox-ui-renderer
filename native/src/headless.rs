@@ -756,7 +756,7 @@ mod tests {
         }
         let story = dir.join("src/Components/Thing.story.lua");
         let rojo = dir.join("default.project.json");
-        let args = ["rur-native".as_ref(), "--project".as_ref(), dir.as_os_str(), "--rojo".as_ref(), rojo.as_os_str(), "--story".as_ref(), story.as_os_str(), "--headless".as_ref()];
+        let args = ["r-interface".as_ref(), "--project".as_ref(), dir.as_os_str(), "--rojo".as_ref(), rojo.as_os_str(), "--story".as_ref(), story.as_os_str(), "--headless".as_ref()];
         let options = NativeOptions::try_parse_from(args)
             .unwrap()
             .resolve()

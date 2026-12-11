@@ -2,7 +2,7 @@
 -- handler that sets another object's property, and task.defer callbacks that fire a BindableEvent.
 -- Nothing is parented to the place.
 --   node tools/studio-lock.mjs node tools/studio-mcp.cjs luau tools/sweep/probe-defer-chain.luau
--- Offline: node cli/rur.mjs render --fixture fixtures/stories-defer-chain.luau prints the same counts.
+-- Offline: node cli/r-interface.mjs render --fixture fixtures/stories-defer-chain.luau prints the same counts.
 
 local HttpService = game:GetService("HttpService")
 

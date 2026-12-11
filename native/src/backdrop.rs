@@ -187,7 +187,7 @@ mod draw {
     /// ror's renderer, made for the first picture and kept (made again for another repo or offline mode)
     #[derive(Default)]
     pub(super) struct Drawer {
-        renderer: Option<(ror::render::Renderer, PathBuf, bool)>,
+        renderer: Option<(r_object::render::Renderer, PathBuf, bool)>,
     }
 
     impl Drawer {
@@ -201,22 +201,22 @@ mod draw {
         }
     }
 
-    fn renderer(repo: &Path, offline: bool) -> anyhow::Result<ror::render::Renderer> {
+    fn renderer(repo: &Path, offline: bool) -> anyhow::Result<r_object::render::Renderer> {
         // ror's caches beside rur's (as `rur play`'s): the content store every build shares holds the assets
         if std::env::var_os("ROR_STATE_DIR").is_none() {
-            ror::output::set_state_dir(crate::engine::state_dir(repo).join("ror"));
+            r_object::output::set_state_dir(crate::engine::state_dir(repo).join("ror"));
         }
-        let state_dir = ror::output::state_dir();
-        let mut config = ror::output::asset_config(state_dir.clone(), offline);
+        let state_dir = r_object::output::state_dir();
+        let mut config = r_object::output::asset_config(state_dir.clone(), offline);
         // Roblox's built-in content (the default sky's textures, the sun and the moon) from the install
         // rur reads Studio's fonts from; none when rur finds none (ror would otherwise look further)
         config.studio_content = Some(crate::engine::text::fonts::discover_content_root().map(PathBuf::from).unwrap_or_else(|| state_dir.join("no-studio")));
-        let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
-        ror::render::Renderer::new(gpu, ror::ror_assets::Assets::new(config))
+        let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
+        r_object::render::Renderer::new(gpu, r_object::ror_assets::Assets::new(config))
     }
 
     /// The descriptor's instances (`parent` another's `id`, or 0 for the place) as a place
-    fn place(instances: &[ror::viewport::Instance]) -> Result<WeakDom, String> {
+    fn place(instances: &[r_object::viewport::Instance]) -> Result<WeakDom, String> {
         let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
         let mut refs = HashMap::new();
         for instance in instances {
@@ -229,18 +229,18 @@ mod draw {
         Ok(dom)
     }
 
-    pub(super) fn draw(renderer: &ror::render::Renderer, descriptor: &Value, width: u32, height: u32) -> Result<Arc<[u8]>, String> {
+    pub(super) fn draw(renderer: &r_object::render::Renderer, descriptor: &Value, width: u32, height: u32) -> Result<Arc<[u8]>, String> {
         let version = descriptor["version"].as_u64().unwrap_or(0);
         if version != u64::from(crate::engine::sky::VERSION) {
             return Err(format!("sky descriptor version {version} (this build reads {})", crate::engine::sky::VERSION));
         }
-        let instances: Vec<ror::viewport::Instance> = serde_json::from_value(descriptor["instances"].clone()).map_err(|error| format!("reading the sky's instances: {error}"))?;
-        let camera: ror::render::camera::CameraSpec = serde_json::from_value(descriptor["camera"].clone()).map_err(|error| format!("reading the sky's camera: {error}"))?;
-        let document = ror::scene::load::Document::new(place(&instances)?);
-        let environment = ror::scene::extract::environment(&document).ok_or("the sky's place has no Lighting")?;
-        let scene = ror::scene::Scene { environment, ..Default::default() };
-        let view = ror::render::ViewRequest { width, height, camera, ..Default::default() };
-        renderer.assets.warm(&ror::render::downloads(&scene), &ror::render::transcode_packs);
+        let instances: Vec<r_object::viewport::Instance> = serde_json::from_value(descriptor["instances"].clone()).map_err(|error| format!("reading the sky's instances: {error}"))?;
+        let camera: r_object::render::camera::CameraSpec = serde_json::from_value(descriptor["camera"].clone()).map_err(|error| format!("reading the sky's camera: {error}"))?;
+        let document = r_object::scene::load::Document::new(place(&instances)?);
+        let environment = r_object::scene::extract::environment(&document).ok_or("the sky's place has no Lighting")?;
+        let scene = r_object::scene::Scene { environment, ..Default::default() };
+        let view = r_object::render::ViewRequest { width, height, camera, ..Default::default() };
+        renderer.assets.warm(&r_object::render::downloads(&scene), &r_object::render::transcode_packs);
         let (images, stats) = renderer.render(&scene, std::slice::from_ref(&view)).map_err(|error| format!("ror could not draw the sky: {error:#}"))?;
         if !stats.missing.is_empty() {
             return Err(format!("the sky's textures are unavailable: {}", stats.missing.join("; ")));

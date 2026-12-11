@@ -122,7 +122,7 @@ def main():
         if node is None:
             print(f"  {count:6d} ({severe:5d} >32)  (background)")
             continue
-        path = node["path"].replace("CoreGui.RURStory.StoryTarget.", "")
+        path = node["path"].replace("CoreGui.RInterfaceStory.StoryTarget.", "")
         print(f"  {count:6d} ({severe:5d} >32)  {node['class']} {path}  [{visuals(node)}]")
 
     if crops:

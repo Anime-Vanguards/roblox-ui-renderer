@@ -2,7 +2,7 @@
 -- structure of a missions list (its window code sets
 -- ClipsDescendants = false on its ScrollingFrame, and Studio draws the third mission card below the
 -- list's bottom edge where the offline export clipped it).
---   node cli/rur.mjs compare --fixture fixtures/stories-scroll-noclip.luau --viewport 1000x620 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-scroll-noclip.luau --viewport 1000x620 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Box(Name, Parent, X, Y, W, H, Color)
 		local Box = Instance.new("Frame")

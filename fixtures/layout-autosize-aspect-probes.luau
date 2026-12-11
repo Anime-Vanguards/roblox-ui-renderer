@@ -3,7 +3,7 @@
 -- a label or a box, AutoX, AutoXY and ScaleWithParentSize variants) and layout-probe-autoaspect4.luau (cells w_*: which
 -- children decide the width of a Size (300, 0) AutoY frame of ratio 4). Each cell is the probe's 390 x 290 holder;
 -- the holders overlap (transparent), the frames they hold do not.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect-probes.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect-probes.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local function Frame(Name, Parent, Size, Props)

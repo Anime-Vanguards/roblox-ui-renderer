@@ -1,5 +1,5 @@
 -- A story that reaches its Wally package and shared modules through ReplicatedStorage, as game code does.
--- It needs the Rojo project mounted: `rur-native render --story <this file> --dir out/SmokeTest` from the project
+-- It needs the Rojo project mounted: `r-interface render --story <this file> --dir out/SmokeTest` from the project
 -- folder finds default.project.json by itself.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TinyFusion = require(ReplicatedStorage.Packages.TinyFusion)

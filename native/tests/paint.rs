@@ -1,4 +1,4 @@
-use rur_native::render::{geometry::Rect, paint::*};
+use r_interface::render::{geometry::Rect, paint::*};
 use serde_json::Value;
 fn f(v: &Value) -> f64 {
     v.as_f64().unwrap()

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::{Input, MANIFEST, Segment, VERSION, frame_line, full_checkpoint, read_lines};
 use crate::play::{Options, Play, clock_tape, flag};
 
-const USAGE: &str = "usage: rur profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <rur-native.exe>]
+const USAGE: &str = "usage: rur profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <r-interface.exe>]
   a frame is a place's (0 the first, a teleport the next) and its number there; a bare number is in the place the profile started in";
 
 /// A frame of the run: its place (`seg`) and its number there ([`Play::frame`]).
@@ -92,7 +92,7 @@ pub fn cli(argv: &[String]) -> i32 {
     }
 }
 
-/// The same replay with another build's `rur-native.exe`: its exit.
+/// The same replay with another build's `r-interface.exe`: its exit.
 fn with_exe(exe: &Path, argv: &[String]) -> i32 {
     let mut rest = Vec::new();
     let mut skip = false;

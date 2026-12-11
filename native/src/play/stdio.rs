@@ -100,10 +100,10 @@ impl Stats {
         type PartOf = fn(&(FrameTimes, f64)) -> f64;
         let parts: [(&str, PartOf); 12] = [
             ("frame", |(_, frame)| *frame),
-            ("ree", |(times, _)| times.ree),
+            ("ree", |(times, _)| times.r_engine),
             ("bridge", |(times, _)| times.bridge),
-            ("ror", |(times, _)| times.ror),
-            ("rur", |(times, _)| times.rur),
+            ("ror", |(times, _)| times.r_object),
+            ("rur", |(times, _)| times.r_interface),
             ("present", |(times, _)| times.present),
             ("input", |(times, _)| times.input),
             ("step", |(times, _)| times.step),

@@ -8,26 +8,26 @@ Every `cost.json` output contains zero wall-clock fields and zero output-directo
 
 ```powershell
 # Single-moment UI cost (fixture, story, module, or model)
-node cli/rur.mjs cost --story path/to/Hud.story.luau --viewport 1920x1080 --scale 1.5 --out out/hud-cost
+node cli/r-interface.mjs cost --story path/to/Hud.story.luau --viewport 1920x1080 --scale 1.5 --out out/hud-cost
 
 # Full PlayerGui + CoreGui cost across every enabled ScreenGui
-node cli/rur.mjs cost --fixture path/to/hud.luau --all-layers --out out/hud-all
+node cli/r-interface.mjs cost --fixture path/to/hud.luau --all-layers --out out/hud-all
 
 # Multi-frame sequence layout churn (CPU-only, no GPU/PNG/video)
-node cli/rur.mjs cost --story path/to/Anim.story.luau --from 0.5 --frames 60 --fps 60 --out out/anim-cost
+node cli/r-interface.mjs cost --story path/to/Anim.story.luau --from 0.5 --frames 60 --fps 60 --out out/anim-cost
 
 # Capture frames/video AND deterministic cost.json in one pass (pass --mode play for per-frame layoutCpuMs; default edit mode refuses it on screen)
-node cli/rur.mjs sequence --story path/to/Anim.story.luau --mode play --from 0 --frames 60 --fps 60 --cost --out out/anim-seq
+node cli/r-interface.mjs sequence --story path/to/Anim.story.luau --mode play --from 0 --frames 60 --fps 60 --cost --out out/anim-seq
 
 # Analyze a saved scene.json (note: hiddenInShown.complete is false without a live DOM)
-node cli/rur.mjs cost --scene out/hud/scene.json --out out/hud-cost
+node cli/r-interface.mjs cost --scene out/hud/scene.json --out out/hud-cost
 
 # Deterministic A/B diff between two cost.json reports
-node cli/rur.mjs cost compare out/before/cost.json out/after/cost.json --json
-node cli/rur.mjs cost --story path/to/Hud.story.luau --compare out/before/cost.json --out out/after
+node cli/r-interface.mjs cost compare out/before/cost.json out/after/cost.json --json
+node cli/r-interface.mjs cost --story path/to/Hud.story.luau --compare out/before/cost.json --out out/after
 ```
 
-`rur cost` delegates directly to `rur-native cost`, so standalone release binaries support every flag without Node. Without `--json`, stdout prints a compact one-screen summary while the full deterministic JSON is written to `<out>/cost.json`; pass `--json` to print the exact pretty-printed JSON bytes written to `cost.json`. The summary states the two defaults `single=edit, seq=play`; labels sequence headlines as `headline=last sample`, with peak quads/glyphs/RT/overdraw printed beside them; notes on static sequences that opening/full-tree cost is on the single-moment screen; suggests a later `--time` when a single-moment `--time 0` run is empty; disambiguates repeating printed paths by keeping the distinguishing middle segments (and appends `#index @x,y` when printed text or full paths still repeat); names the changed objects behind per-frame layout cost in `top layout`, with each driver's attributed ancestor/descendant share and the listed share of total churn; and points to `cost.json`. `--out` accepts either a directory (writes `<dir>/cost.json`) or a `.json` file path.
+`rur cost` delegates directly to `r-interface cost`, so standalone release binaries support every flag without Node. Without `--json`, stdout prints a compact one-screen summary while the full deterministic JSON is written to `<out>/cost.json`; pass `--json` to print the exact pretty-printed JSON bytes written to `cost.json`. The summary states the two defaults `single=edit, seq=play`; labels sequence headlines as `headline=last sample`, with peak quads/glyphs/RT/overdraw printed beside them; notes on static sequences that opening/full-tree cost is on the single-moment screen; suggests a later `--time` when a single-moment `--time 0` run is empty; disambiguates repeating printed paths by keeping the distinguishing middle segments (and appends `#index @x,y` when printed text or full paths still repeat); names the changed objects behind per-frame layout cost in `top layout`, with each driver's attributed ancestor/descendant share and the listed share of total churn; and points to `cost.json`. `--out` accepts either a directory (writes `<dir>/cost.json`) or a `.json` file path.
 
 ## What `rur cost` counts
 

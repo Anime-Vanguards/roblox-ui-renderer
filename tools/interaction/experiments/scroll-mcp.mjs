@@ -21,7 +21,7 @@ function call(name, args = {}) {
 const setup = `
 local Players, UIS, Run = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("RunService")
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_McpScroll"
+Gui.Name = "__R_INTERFACE_McpScroll"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 1000000
 Gui.ResetOnSpawn = false
@@ -37,7 +37,7 @@ Scroll.BackgroundColor3 = Color3.fromRGB(30, 60, 90)
 Scroll.Parent = Gui
 Gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 local C = { gui = Gui, scroll = Scroll, connections = {}, samples = {}, inputs = {}, pointers = {}, frame = 0, start = os.clock() }
-_G.__RUR_MCP_SCROLL = C
+_G.__R_INTERFACE_MCP_SCROLL = C
 table.insert(C.connections, Run.PreRender:Connect(function(Dt)
 	C.frame += 1
 	local P, V = Scroll.CanvasPosition, Scroll:GetScrollVelocity()
@@ -66,14 +66,14 @@ try {
 			await new Promise(resolve => setTimeout(resolve, 10000));
 			console.log(call("execute_luau", { datamodel_type: "Client", code: setup }));
 			console.log(call("user_mouse_input", { datamodel_type: "Client", actions: [
-				{ action: "moveTo", instance_path: "LocalPlayer.PlayerGui.__RUR_McpScroll.MeasuredScroll" },
+				{ action: "moveTo", instance_path: "LocalPlayer.PlayerGui.__R_INTERFACE_McpScroll.MeasuredScroll" },
 				{ action: "wait", wait_time_ms: 250 },
 				{ action: "scrollDown" }, { action: "wait", wait_time_ms: 1000 },
 				{ action: "scrollUp" }, { action: "wait", wait_time_ms: 1000 },
 				{ action: "scrollDown" }, { action: "scrollDown" }, { action: "wait", wait_time_ms: 1000 },
 			] }));
 			const capture = JSON.parse(call("execute_luau", { datamodel_type: "Client", code: `
-local C = _G.__RUR_MCP_SCROLL
+local C = _G.__R_INTERFACE_MCP_SCROLL
 for _, Connection in C.connections do Connection:Disconnect() end
 return game:GetService("HttpService"):JSONEncode({ version = version(), samples = C.samples, inputs = C.inputs, pointers = C.pointers,
 	window = { C.scroll.AbsoluteWindowSize.X, C.scroll.AbsoluteWindowSize.Y },
@@ -89,8 +89,8 @@ return game:GetService("HttpService"):JSONEncode({ version = version(), samples 
 			console.log(JSON.stringify({ output, frames: capture.samples.length, inputs: capture.inputs, pointers: capture.pointers }));
 		} finally {
 			try {
-				call("execute_luau", { datamodel_type: "Client", code: `local C = _G.__RUR_MCP_SCROLL
-if C then for _, V in C.connections do V:Disconnect() end C.gui:Destroy() _G.__RUR_MCP_SCROLL = nil end return true` });
+				call("execute_luau", { datamodel_type: "Client", code: `local C = _G.__R_INTERFACE_MCP_SCROLL
+if C then for _, V in C.connections do V:Disconnect() end C.gui:Destroy() _G.__R_INTERFACE_MCP_SCROLL = nil end return true` });
 			} catch (error) { console.error("Fixture cleanup:", error.message); }
 			console.log(call("start_stop_play", { is_start: false }));
 			console.log(call("get_studio_state"));

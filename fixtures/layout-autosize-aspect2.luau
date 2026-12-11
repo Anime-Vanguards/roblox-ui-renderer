@@ -1,7 +1,7 @@
 -- AutomaticSize frames with a UIAspectRatioConstraint, continued from layout-autosize-aspect.luau: the frame's padding,
 -- scale-width content (a prompt's 0.95 header bar), the room automatic children get to grow into, content wider than
 -- the base Size, MaxSize, and wrapped text. Each cell holds one automatic frame H with the constraint.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect2.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect2.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Count = 0

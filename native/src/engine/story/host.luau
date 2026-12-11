@@ -8,7 +8,7 @@ local Host = {}
 -- MakeStoryGui: the ScreenGui and target frame a story mounts into, in Container (story.rs story_container).
 function Host.MakeStoryGui(Margin, TargetWidth, TargetHeight, Container)
 	local Gui = Instance.new("ScreenGui")
-	Gui.Name = "RURStory"
+	Gui.Name = "RInterfaceStory"
 	Gui.IgnoreGuiInset = true
 	Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	Gui.ResetOnSpawn = false

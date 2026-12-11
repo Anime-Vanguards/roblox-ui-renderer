@@ -1,5 +1,5 @@
 //! Asset downloads: the network half of the asset cache, for the desktop app, headless renders, the
-//! render service and the Node CLI (`rur-native assets`). The web build has none (it draws its bundle).
+//! render service and the Node CLI (`r-interface assets`). The web build has none (it draws its bundle).
 //!
 //! - `rbxassetid://N` (and `roblox.com/asset/?id=N`, bare ids) from asset delivery: the public route
 //!   first; for an asset it refuses with 401 or 403, Open Cloud's asset delivery route with the API key
@@ -20,7 +20,7 @@
 //! `https://assetdelivery.roblox.com`, the broker's token only in the Authorization header of requests to
 //! that broker, the API key only in the `x-api-key` header of requests to
 //! `https://apis.roblox.com/asset-delivery-api/v1/assetId/<id>[/version/<version>]`. None of them is printed,
-//! logged, cached or written anywhere, sent across a redirect or passed to a child process that downloads nothing; rur-native
+//! logged, cached or written anywhere, sent across a redirect or passed to a child process that downloads nothing; r-interface
 //! takes the API key out of its environment at startup, so only its own render processes get it back.
 //!
 //! The cache is cli/assets.mjs's layout, so caches it filled stay valid: `<state dir>/assets/<id>.<ext>`
@@ -501,17 +501,17 @@ impl ApiKey {
     }
 }
 
-/// The API key's variable as rur-native started with it, once [`take_api_key_from_environment`] has taken it
+/// The API key's variable as r-interface started with it, once [`take_api_key_from_environment`] has taken it
 /// out of the environment: Some(None) when it was unset
 static TAKEN_API_KEY: OnceLock<Option<String>> = OnceLock::new();
 
 /// Takes the API key's variable (any case) out of this process's environment and keeps its value here, so no
 /// child process inherits it: not the ViewportFrame worker, git, ffmpeg or Node, nor a process the engine
-/// library starts. rur-native's own render processes get it back ([`with_api_key`]).
+/// library starts. r-interface's own render processes get it back ([`with_api_key`]).
 ///
 /// # Safety
 ///
-/// Changes the environment: call it before any other thread can read it (rur-native's `main` does).
+/// Changes the environment: call it before any other thread can read it (r-interface's `main` does).
 pub unsafe fn take_api_key_from_environment() {
     let _ = TAKEN_API_KEY.set(std::env::var(API_KEY_VARIABLE).ok());
     for (name, _) in std::env::vars_os() {
@@ -522,7 +522,7 @@ pub unsafe fn take_api_key_from_environment() {
     }
 }
 
-/// The environment as the downloader reads it: the API key's variable as rur-native started with it, any
+/// The environment as the downloader reads it: the API key's variable as r-interface started with it, any
 /// other as it is now
 pub(crate) fn env_variable(name: &str) -> Option<String> {
     match TAKEN_API_KEY.get() {
@@ -536,7 +536,7 @@ pub(crate) fn configured_api_key() -> Option<Result<ApiKey, String>> {
     ApiKey::load(&env_variable)
 }
 
-/// Gives a child that is rur-native rendering (a batch job, a story's render) the API key's variable as this
+/// Gives a child that is r-interface rendering (a batch job, a story's render) the API key's variable as this
 /// process started with it; the key in a RUR_COOKIE_ENV file the child reads itself
 pub fn with_api_key(command: &mut Command) -> &mut Command {
     if let Some(Some(key)) = TAKEN_API_KEY.get() {
@@ -1566,14 +1566,14 @@ impl Downloader {
 
 // The command
 
-const USAGE: &str = "usage: rur-native assets fetch [--repo <dir>] [--offline] [--fonts] [--no-studio] [--json] [--stdin] <uri>...\n       rur-native assets account [--repo <dir>] [--json]";
+const USAGE: &str = "usage: r-interface assets fetch [--repo <dir>] [--offline] [--fonts] [--no-studio] [--json] [--stdin] <uri>...\n       r-interface assets account [--repo <dir>] [--json]";
 
-/// `rur-native assets fetch <uri>...`: resolves content URIs as a render does (the asset cache, downloads,
+/// `r-interface assets fetch <uri>...`: resolves content URIs as a render does (the asset cache, downloads,
 /// Studio's install, local files, Studio reads), and prints each one's file or error. `--fonts`: the
 /// arguments are cloud font asset ids (a run's missingFontAssets). `--stdin`: more URIs, one per line.
 /// `--json`: an array of `{uri, file, kind, mime}` / `{uri, error}`. Exits 1 when any failed.
 ///
-/// `rur-native assets account`: how private assets are asked for: "broker", "cookie", "studio (<store>)" (the cookie
+/// `r-interface assets account`: how private assets are asked for: "broker", "cookie", "studio (<store>)" (the cookie
 /// of Roblox Studio's signed-in account, `ROR_STUDIO_COOKIE=1`) or "none", after "api key, then " when an Open Cloud
 /// API key comes first. `--json`: `{"access": "broker" | "cookie" | null, "apiKey": true | false, "source": "broker" |
 /// "cookie" | "studio (<store>)" | null, "studio": <Studio's account: "off (set ROR_STUDIO_COOKIE=1)", "not found",
@@ -1598,7 +1598,7 @@ pub fn cli(args: &[String]) -> i32 {
             "--json" => json_output = true,
             "--stdin" => stdin = true,
             value if value.starts_with("--") => {
-                eprintln!("rur-native assets: unknown option {value}\n{USAGE}");
+                eprintln!("r-interface assets: unknown option {value}\n{USAGE}");
                 return 2;
             }
             uri => uris.push(uri.to_string()),
@@ -1627,7 +1627,7 @@ pub fn cli(args: &[String]) -> i32 {
             if stdin {
                 let mut text = String::new();
                 if std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).is_err() {
-                    eprintln!("rur-native assets: reading stdin failed");
+                    eprintln!("r-interface assets: reading stdin failed");
                     return 1;
                 }
                 uris.extend(text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string));
@@ -2396,7 +2396,7 @@ pub(crate) mod tests {
         assert_eq!(removed(&worker), [API_KEY_VARIABLE]);
     }
 
-    /// rur-native takes the key's variable out of its environment at startup, so no child inherits it; its own
+    /// r-interface takes the key's variable out of its environment at startup, so no child inherits it; its own
     /// render processes get it back. Run in a child test process, since it changes the environment.
     #[test]
     fn the_api_key_leaves_the_environment_at_startup() {
@@ -2416,7 +2416,7 @@ pub(crate) mod tests {
         unsafe { take_api_key_from_environment() };
         assert_eq!(std::env::var_os(API_KEY_VARIABLE), None, "a child inherits nothing");
         assert_eq!(configured_api_key(), Some(Ok(ApiKey("dummy-startup-key".into()))), "the downloader still reads it");
-        let mut render = Command::new("rur-native");
+        let mut render = Command::new("r-interface");
         with_api_key(&mut render);
         assert_eq!(render.get_envs().map(|(name, value)| (name.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned()))).collect::<Vec<_>>(), [(API_KEY_VARIABLE.to_string(), Some("dummy-startup-key".to_string()))]);
     }
@@ -2709,7 +2709,7 @@ pub(crate) mod tests {
             "/v1/assetId/9" => ok(r#"{"location":"https://cdn.example/9"}"#),
             "/8" => ok(gzip(b"<roblox><Content name=\"Texture\"><url>http://www.roblox.com/asset/?id=9</url></Content></roblox>")),
             "/v1/assetId/11" => ok(r#"{"location":"https://cdn.example/11"}"#),
-            "/11" => ok(ror_archive::Builder::model(b"<roblox><Content name=\"Texture\"><url>http://www.roblox.com/asset/?id=9</url></Content></roblox>".to_vec()).build().unwrap()),
+            "/11" => ok(r_object_archive::Builder::model(b"<roblox><Content name=\"Texture\"><url>http://www.roblox.com/asset/?id=9</url></Content></roblox>".to_vec()).build().unwrap()),
             "/9" => ok(png()),
             other => panic!("unexpected request {other}"),
         });
@@ -2734,7 +2734,7 @@ pub(crate) mod tests {
         // A decal model that arrives as an archive: kept as one, and read as the model it holds
         let archived = downloader.fetch_asset_id("11", true, false, None).unwrap();
         assert_eq!((archived.file.clone(), archived.via.as_deref()), (assets.join("9.png"), Some("11")));
-        assert!(ror_archive::is_archive(&std::fs::read(assets.join("11.rbx")).unwrap()));
+        assert!(r_object_archive::is_archive(&std::fs::read(assets.join("11.rbx")).unwrap()));
         let mut damaged = std::fs::read(assets.join("11.rbx")).unwrap();
         let at = damaged.windows(7).position(|window| window == b"<roblox").unwrap();
         damaged[at + 1] ^= 1;

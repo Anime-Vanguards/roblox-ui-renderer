@@ -1,5 +1,5 @@
 // The native renderer against the retired Canvas2D reference renderer (viewer/renderer.js, removed
-// 2026-09-30): saved scenes are drawn with `rur-native --batch` (tools/native-app/batch.mjs) and
+// 2026-09-30): saved scenes are drawn with `r-interface --batch` (tools/native-app/batch.mjs) and
 // compared with the reference's last PNG of the same scene. The native renderer replaced it within 2
 // channel levels on every frozen scene; a change that moves pixels further shows up here, with a diff.
 //

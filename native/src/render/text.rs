@@ -243,7 +243,7 @@ fn placements(text: &Value, fonts: &Value, rotated: bool, device_scale: f64) -> 
             let face = info
                 .map(|r| n(&r["face"], "weight", n(font, "weight", 400.0)))
                 .unwrap_or(n(font, "weight", 400.0));
-            // cli/rur.mjs textSyntheticItalic
+            // cli/r-interface.mjs textSyntheticItalic
             let italic_requested =
                 info.is_some_and(|r| r["italic"] == true) || text["style"] == "italic";
             let face_italic = info
@@ -524,7 +524,7 @@ fn glyph_draws<'a>(
 /// Each row is one required glyph variant, with acceptable atlas keys in lookup order.
 /// The optional second key is precisely the renderer's pre-synthetic-bold atlas fallback.
 /// This examines exported layout only; it never copies coverage or rasterizes a glyph.
-/// As in cli/rur.mjs atlasEntries, intrinsic requirements ignore opacity and visibility.
+/// As in cli/r-interface.mjs atlasEntries, intrinsic requirements ignore opacity and visibility.
 pub fn glyph_requirements(node: &Value, fonts: &Value, scale: f64) -> Vec<Vec<GlyphKey>> {
     let (placements, _) = placements(&node["text"], fonts, node["matrix"].is_array(), scale);
     let mut seen = std::collections::HashSet::new();

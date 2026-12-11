@@ -120,7 +120,7 @@ export function source(root, tag, commit) {
 	const git = gitDependencies(root);
 	return `# Corresponding Source
 
-This rur-native binary is distributed under GPL-3.0-or-later.
+This r-interface binary is distributed under GPL-3.0-or-later.
 
 Source: https://github.com/Anime-Vanguards/roblox-ui-renderer/tree/${commit}
 Commit: ${commit} (version ${tag})
@@ -133,7 +133,7 @@ ${git.map(value => "- " + value).join("\n")}
 
 FreeType 2.14.2: the exact SHA-256-checked freetype-2.14.2.tar.gz used for the build is attached to this release.
 
-Rebuild with Rust 1.90.0 and a C++ toolchain: npm ci; node tools/native-app/build.mjs --prepare; then, in native/, cargo build --profile dist --locked --bin rur-native --target <triple>.
+Rebuild with Rust 1.90.0 and a C++ toolchain: npm ci; node tools/native-app/build.mjs --prepare; then, in native/, cargo build --profile dist --locked --bin r-interface --target <triple>.
 Set RUR_RELEASE_BUILD=1 for that cargo build, which makes the binary use standalone defaults, and set RUR_FREETYPE_SRC to the prepared freetype-2.14.2 directory. The public default features are used.
 Target triples: x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu, aarch64-apple-darwin. On Windows set RUSTFLAGS=-C target-feature=+crt-static before building, to include the C runtime. See .github/workflows/release.yml at that commit for system build packages.
 `;
@@ -151,7 +151,7 @@ export function packageRelease({ root = ROOT, binary, os, arch, out, licenses, t
 	const releaseVersion = version(root);
 	if (!["windows", "linux", "macos"].includes(os) || !["x86_64", "aarch64"].includes(arch)) throw new Error(`unknown platform ${os} ${arch}`);
 
-	const executable = "rur-native" + (os === "windows" ? ".exe" : "");
+	const executable = "r-interface" + (os === "windows" ? ".exe" : "");
 	const sourceNotes = Buffer.from(source(root, tag || `v${releaseVersion}`, commit));
 	const entries = [{ name: executable, bytes: fs.readFileSync(binary), mode: 0o755 }];
 	for (const [name, file] of SHIPPED_FILES) entries.push({ name, bytes: fs.readFileSync(path.join(root, file)) });
@@ -164,7 +164,7 @@ export function packageRelease({ root = ROOT, binary, os, arch, out, licenses, t
 
 	const bytes = zip(entries);
 	checkInstallerContract(inspect(bytes), executable);
-	const file = path.join(out, `rur-native-${releaseVersion}-${os}-${arch}.zip`);
+	const file = path.join(out, `r-interface-${releaseVersion}-${os}-${arch}.zip`);
 	fs.writeFileSync(file, bytes);
 	return file;
 }

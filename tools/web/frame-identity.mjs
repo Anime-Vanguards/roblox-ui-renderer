@@ -1,4 +1,4 @@
-// Frame identity of the browser build: replays scripted input on a story natively (rur-native
+// Frame identity of the browser build: replays scripted input on a story natively (r-interface
 // --headless --benchmark --frame-hashes) and in headless Chrome / Edge through the web module
 // (native/web/host.js, the same frame commands), and compares every frame's pixels (FNV-1a of the RGBA
 // render.png would hold).
@@ -6,7 +6,7 @@
 //   node tools/web/frame-identity.mjs --story <file> --replay name=<file>:<frames> [--replay ...]
 //       [--bundle <dir>] [--out <dir>] [--only name,name]
 //
-// A replay file is a timed input list as `rur-native --actions` takes it. --out defaults to a folder in the
+// A replay file is a timed input list as `r-interface --actions` takes it. --out defaults to a folder in the
 // system temp directory: the bundle holds Roblox Studio's fonts, so it never goes inside this checkout.
 // Needs a current native build and web module (node tools/native-app/build.mjs [--wasm]). Exit code 1
 // when any frame differs; <out>/report.json holds per-script results and browser timings.
@@ -28,7 +28,7 @@ function parseArgs(argv) {
 	const args = {
 		story: null,
 		replays: [],
-		out: path.join(os.tmpdir(), "rur-web-identity"),
+		out: path.join(os.tmpdir(), "r-interface-web-identity"),
 		project: defaultProject(),
 	};
 	let custom = false;
@@ -139,20 +139,20 @@ async function main() {
 	let failed = false;
 	try {
 		await browser.goto(`${url}index.html?manual`);
-		await browser.waitFor("window.rur && (window.rur.state === 'ready' || window.rur.state === 'failed') && window.rur.state");
-		const state = await browser.evaluate("window.rur.state");
-		if (state !== "ready") throw new Error(`the page failed: ${await browser.evaluate("window.rur.error")}\n${browser.console.join("\n")}`);
-		report.adapter = await browser.evaluate("window.rur.ready.adapter");
-		report.loadMs = await browser.evaluate("window.rur.loadMs");
-		report.mountMs = await browser.evaluate("window.rur.ready.timings.totalMs");
-		report.mountTimings = await browser.evaluate("window.rur.ready.timings");
+		await browser.waitFor("window.rInterface && (window.rInterface.state === 'ready' || window.rInterface.state === 'failed') && window.rInterface.state");
+		const state = await browser.evaluate("window.rInterface.state");
+		if (state !== "ready") throw new Error(`the page failed: ${await browser.evaluate("window.rInterface.error")}\n${browser.console.join("\n")}`);
+		report.adapter = await browser.evaluate("window.rInterface.ready.adapter");
+		report.loadMs = await browser.evaluate("window.rInterface.loadMs");
+		report.mountMs = await browser.evaluate("window.rInterface.ready.timings.totalMs");
+		report.mountTimings = await browser.evaluate("window.rInterface.ready.timings");
 		console.error(`browser: ${report.adapter}; load ${report.loadMs.toFixed(0)} ms, mount ${report.mountMs.toFixed(0)} ms`);
 		for (const [name, file, frames] of args.replays) {
 			const commands = frameCommands(JSON.parse(fs.readFileSync(file, "utf8")), frames);
 			const expected = native[name];
 			const started = Date.now();
 			const result = await browser.evaluate(`(async () => {
-				const host = window.rur.host;
+				const host = window.rInterface.host;
 				const commands = ${JSON.stringify(commands)};
 				const expected = ${JSON.stringify(expected)};
 				const ready = host.mount(0, { firstDraw: false });
@@ -165,7 +165,7 @@ async function main() {
 					engine.push(stats.engineMs);
 					draw.push(stats.drawMs);
 					const pixels = host.readPixels();
-					const hash = RurHost.fnv1a(pixels.rgba);
+					const hash = RInterfaceHost.fnv1a(pixels.rgba);
 					hashes.push(hash);
 					if (first === null && hash !== expected[i]) {
 						let binary = "";

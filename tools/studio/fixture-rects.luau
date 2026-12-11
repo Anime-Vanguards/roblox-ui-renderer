@@ -1,13 +1,13 @@
 -- Rect rasterization probe: white frames at fractional absolute positions/sizes on black.
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
-local Old = CoreGui:FindFirstChild("__RUR_Fixture")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Fixture")
 if Old then
 	Old:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Fixture"
+Gui.Name = "__R_INTERFACE_Fixture"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 1000000
 local Background = Instance.new("Frame")

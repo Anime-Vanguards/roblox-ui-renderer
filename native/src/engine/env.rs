@@ -1,6 +1,6 @@
 //! A batch job's `RUR_*` variables, held for the thread that runs the job.
 //!
-//! `rur-native engine-batch` gives every job the `RUR_*` environment a process of its own would have
+//! `r-interface engine-batch` gives every job the `RUR_*` environment a process of its own would have
 //! (cli.rs [`batch`](super::cli::batch)). One job at a time, a checkout build does that by changing the
 //! process environment between jobs. Jobs that run side by side on threads (`engine-batch --threads N`)
 //! cannot share one environment, and a release build never changes its environment once threads exist
@@ -88,7 +88,7 @@ impl JobEnv {
     /// [`unmet`](Self::unmet) with `variables` in place of the process environment: a release build's
     /// runner as it was started (paths.rs). Startup adds the state directory and repo it chose to the
     /// environment, and a job need not repeat them, as in a serial batch.
-    pub fn unmet_among(&self, variables: &crate::paths::RurVariables) -> Vec<String> {
+    pub fn unmet_among(&self, variables: &crate::paths::RInterfaceVariables) -> Vec<String> {
         let names: Vec<String> = variables.keys().filter_map(|name| name.to_str().map(str::to_string)).collect();
         self.unmet_with(&|name| variables.get(std::ffi::OsStr::new(name)).and_then(|value| value.to_str().map(str::to_string)), &names)
     }
@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn only_rur_string_variables_are_a_jobs() {
+    fn only_r_interface_string_variables_are_a_jobs() {
         let env = serde_json::json!({ "RUR_ORDER": "a.json", "PATH": "x", "RUR_NUMBER": 3, "RUR_EPOCH": "1" });
         let job = JobEnv::from_job(env.as_object());
         assert_eq!(job.get("RUR_ORDER"), Some("a.json"));
@@ -327,7 +327,7 @@ mod tests {
     /// A release build's runner as it started: a job names those variables and its own job-scoped ones
     #[test]
     fn a_job_may_name_the_variables_its_runner_started_with() {
-        let started: crate::paths::RurVariables = [("RUR_EPOCH", "1790460000"), ("RUR_ROBLOX_CONTENT", "content")].iter().map(|(name, value)| (OsString::from(name), OsString::from(value))).collect();
+        let started: crate::paths::RInterfaceVariables = [("RUR_EPOCH", "1790460000"), ("RUR_ROBLOX_CONTENT", "content")].iter().map(|(name, value)| (OsString::from(name), OsString::from(value))).collect();
         let named = job(&[("RUR_EPOCH", "1790460000"), ("RUR_FONT_ROOT", "fonts"), ("RUR_CLOCK", "clock.json")]);
         assert!(named.unmet_among(&started).is_empty());
         assert_eq!(job(&[("RUR_EPOCH", "5")]).unmet_among(&started), ["RUR_EPOCH"]);
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn a_threads_job_answers_for_every_rur_variable() {
+    fn a_threads_job_answers_for_every_r_interface_variable() {
         // (a name no process sets)
         let name = "RUR_ENV_TEST_UNSET_VARIABLE";
         assert_eq!(var(name), None);

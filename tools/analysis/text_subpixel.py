@@ -2,7 +2,7 @@
 the renderer places it, at whole pixels) shifted by (dx, dy) with linear interpolation, for plain
 solid-colour labels over a flat background.
 
-usage: python tools/analysis/text_subpixel.py <out/compare/name> [--rur dir] [--filter text] [--step 0.0625]
+usage: python tools/analysis/text_subpixel.py <out/compare/name> [--r-interface dir] [--filter text] [--step 0.0625]
 Prints per label: the line top / pen x fractions, the best (dx, dy) and the error at (0, 0) vs best.
 """
 
@@ -98,8 +98,8 @@ def coverage(pieces, box, dx, dy):
 
 def main():
     compare = sys.argv[1]
-    rur = arg("--rur", os.path.join(compare, "rur"))
-    scene = json.load(open(os.path.join(rur, "scene.json"), encoding="utf8"))
+    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(float)
     background = np.array(scene.get("background") or [0, 0, 0]) * 255
     step = float(arg("--step", "0.0625"))

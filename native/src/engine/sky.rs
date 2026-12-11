@@ -6,7 +6,7 @@
 //!
 //! Every property Studio saves is written, a class default too: ror reads a missing one as its own
 //! capture place has it, not as Roblox's default. The instances are written as a recording's scene file
-//! writes them (ree's record::encode), in the format of ror's ViewportFrame snapshots (ror::viewport::Instance).
+//! writes them (ree's record::encode), in the format of ror's ViewportFrame snapshots (r_object::viewport::Instance).
 use super::*;
 use rbx_dom_weak::types::Variant;
 use serde_json::{Map, Value as Json, json};
@@ -27,7 +27,7 @@ fn skipped(property: &str) -> bool {
     matches!(property, "Parent" | "Name" | "ClassName" | "Tags" | "Attributes" | "Source" | "ClockTime" | "UniqueId" | "HistoryId" | "Technology")
 }
 
-/// `id`'s saved properties as ror::viewport::Instance properties (rbx-dom variants)
+/// `id`'s saved properties as r_object::viewport::Instance properties (rbx-dom variants)
 fn properties(engine: &Engine, state: &State, id: InstanceId) -> Map<String, Json> {
     let class = state.dom.at(id).class;
     let class_name = &*engine.reflection.class(class).name;

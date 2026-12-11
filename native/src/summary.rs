@@ -1,6 +1,6 @@
 //! What a render reports about itself (summary.json, and what `rur diff` and `rur sweep` read): the scene's status, its
 //! counts, the images and fonts it lacked, and the scene diagnostics, which are what the render left out or could not
-//! draw. The Node CLI's `rur render` writes the same summary (cli/rur.mjs render, cli/diagnostics.mjs).
+//! draw. The Node CLI's `rur render` writes the same summary (cli/r-interface.mjs render, cli/diagnostics.mjs).
 //!
 //!   culled nodes     `culled: true` (export.rs): Studio's AutomaticSize culling (an AutomaticSize object whose centre
 //!                    is not strictly inside its clip is not drawn, nor its subtree), or a rotated node wholly outside
@@ -363,10 +363,10 @@ fn side_prefix(entry: &Json) -> String {
     }
 }
 
-/// What a render wrote, as summary.json holds it (cli/rur.mjs render): `result` is what `rur-native render` printed,
+/// What a render wrote, as summary.json holds it (cli/r-interface.mjs render): `result` is what `r-interface render` printed,
 /// `seconds` the render's time; `git_ref` and the result's profile are added when there are any
 /// What a render whose drawing failed (its renderErrors: story_render.rs png_into) gives as its failure: it wrote no
-/// render.png, so it reports status "error" and no png (cli/rur.mjs render reports it the same way)
+/// render.png, so it reports status "error" and no png (cli/r-interface.mjs render reports it the same way)
 pub fn drawing_failure(render_errors: &[Json]) -> Option<String> {
     (!render_errors.is_empty()).then(|| format!("drawing failed: {}", render_errors.iter().map(Json::text).collect::<Vec<_>>().join("; ")))
 }

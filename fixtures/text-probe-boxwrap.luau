@@ -1,7 +1,7 @@
 -- Wrap whitespace in a TextBox against a TextLabel: a client TextBox keeps the whitespace at a wrap on the line only
 -- while it fits and starts the next line with the rest. "one two three four" is exactly 200 px in SourceSans 32 at 1x
 -- (a space 5); box widths are taken from TextService so the cells hold at any scale. Names: g<group>_<kind>_w<box>.
---   node cli/rur.mjs compare --fixture fixtures/text-probe-boxwrap.luau --viewport 1760x1200 --dpi 1 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-boxwrap.luau --viewport 1760x1200 --dpi 1 --time 0.2 --background 0,0,0
 return function(Target)
 	local TextService = game:GetService("TextService")
 	local function Width(Text)

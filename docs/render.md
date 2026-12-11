@@ -1,6 +1,6 @@
 # Rendering from the command line
 
-CLI reference for `node cli/rur.mjs` (or `npm run rur -- <command>`), standalone `rur-native` subcommands, frame-by-frame sequences, Git diffs, sweeps, profiling, and text-first inspection.
+CLI reference for `node cli/r-interface.mjs` (or `npm run rur -- <command>`), standalone `r-interface` subcommands, frame-by-frame sequences, Git diffs, sweeps, profiling, and text-first inspection.
 
 ## Command overview
 
@@ -21,14 +21,14 @@ CLI reference for `node cli/rur.mjs` (or `npm run rur -- <command>`), standalone
 | `rur native` | Launch the interactive desktop storybook ([storybook.md](storybook.md)) |
 | `rur doctor [--fix]` / `rur clean` / `rur selftest` | Check environment, prune output dir, run offline selftests |
 
-`rur sweep`, `rur diff`, and `rur cost` delegate directly to `rur-native sweep`, `rur-native diff`, and `rur-native cost`, so release binaries support them identically without Node.
+`rur sweep`, `rur diff`, and `rur cost` delegate directly to `r-interface sweep`, `r-interface diff`, and `r-interface cost`, so release binaries support them identically without Node.
 
 **Global flags & environment:** `--state-dir <dir>` (`RUR_STATE_DIR`), `RUR_OUT_DIR`, `--json` (JSON-only stdout), `--isolated`, and `--no-service` ([live-preview.md](live-preview.md#how-a-render-runs)).
 
 ## Render
 
 ```powershell
-node cli/rur.mjs render --story path/to/Button.story.luau --viewport 1200x900 --time 1
+node cli/r-interface.mjs render --story path/to/Button.story.luau --viewport 1200x900 --time 1
 ```
 
 ### Key options
@@ -36,7 +36,7 @@ node cli/rur.mjs render --story path/to/Button.story.luau --viewport 1200x900 --
 | Option | Description |
 |---|---|
 | `--story`, `--module`, `--model`, `--fixture`, `--scene` | Input source ([stories.md](stories.md)). `--scene` renders a saved `scene.json` without running Luau. |
-| `--project`, `--place`, `--roots`, `--rojo`, `--mount` | Project mounting ([projects.md](projects.md)). Defaults to `RUR_PROJECT` or `examples/project`; stories outside mounted roots mount under `ReplicatedStorage.RURFixtures`. |
+| `--project`, `--place`, `--roots`, `--rojo`, `--mount` | Project mounting ([projects.md](projects.md)). Defaults to `RUR_PROJECT` or `examples/project`; stories outside mounted roots mount under `ReplicatedStorage.RInterfaceFixtures`. |
 | `--viewport WxH`, `--scale N` | Logical viewport size (default `1920x1080`) and DPI scale (default `1.5`). Append `@physical` (e.g., `1800x1350@physical`) or use `--viewport-from <ref.png>` to divide physical pixels by `--scale`. |
 | `--glyph-scale R` | Lay the UI out and rasterize its text at `R` device pixels per GUI pixel, and draw the picture at `--scale` with the text magnified from those rasters (bilinear), the way a Roblox client draws a `SurfaceGui` (`R = 1`: one texel per canvas pixel). Frames, images and strokes stay sharp at `--scale`. Use it for an image of a `SurfaceGui` seen magnified, e.g. `--scale 12 --glyph-scale 1` ([text.md](text.md#text-on-a-surfacegui)). `scene.json` then holds `viewport.glyphScale` beside `scale`. Off by default. |
 | `--time S` | Virtual seconds to simulate scripts and tweens before capturing (snaps to nearest 60 Hz frame). |
@@ -68,7 +68,7 @@ For details on the background render service, kept runs, `--no-service`, and `--
 ## Sequence (frame-by-frame animation)
 
 ```powershell
-node cli/rur.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop Stage
+node cli/r-interface.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop Stage
 ```
 
 `rur sequence` mounts the story once and captures frames at `from + i / fps`. Whenever `fps` divides 60, frame `i` is pixel-identical to `rur render --time <t>`.
@@ -84,7 +84,7 @@ Use `--rojo <file.project.json>` or repeatable `--mount Service/Name=<dir|file>`
 ## Git ref renders and before/after diffs (`--git-ref`, `rur diff`)
 
 - **`--git-ref <ref>`:** Extracts project roots, Rojo `$path`s, `--mount` sources, and the story from `<ref>` into `<state dir>/git-refs/` using a temporary Git index (with `core.longpaths` on Windows). Your working tree and index are left untouched. Files missing at `<ref>` (e.g., newly added stories or gitignored Wally `Packages/`) fall back to the working tree with a stderr note. Requires `git` on `PATH` (`native/src/gitref.rs`).
-- **`rur diff --git-ref <ref> --story <file>` (`rur-native diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes. It prints summaries and up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and writes pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
+- **`rur diff --git-ref <ref> --story <file>` (`r-interface diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes. It prints summaries and up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and writes pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
 
 ## Plugin UIs (`--plugin`)
 
@@ -92,17 +92,17 @@ Pass `--plugin` (or `--plugin '{"Theme":"Dark"}'` / JSON file to seed plugin set
 
 ## Full PlayerGuis (`--all-layers`, `--load`)
 
-- **`--all-layers`:** Renders every enabled `ScreenGui` under `LocalPlayer.PlayerGui` and `CoreGui` (the story's own `RURStory` is in `CoreGui` in edit mode and in the `PlayerGui` in play mode, [stories.md](stories.md)) in Roblox's exact draw order (`native/src/engine/layers.rs`): `PlayerGui` below `CoreGui`, sorted by `DisplayOrder`, then by when each came into the `PlayerGui` (or `CoreGui`) or was last enabled, the latest on top (verified against lossless 9-ScreenGui Studio captures and 41 scenes in a 0.747 client). A move inside the `PlayerGui` (into a `Folder` of it) keeps the order; a subtree that comes in orders its `ScreenGui`s children first. `ScreenGui`s inside `GuiObject`s are layers of their own ([layout.md](layout.md)), drawn whatever holds them, also without `--all-layers` when they are inside the story's.
+- **`--all-layers`:** Renders every enabled `ScreenGui` under `LocalPlayer.PlayerGui` and `CoreGui` (the story's own `RInterfaceStory` is in `CoreGui` in edit mode and in the `PlayerGui` in play mode, [stories.md](stories.md)) in Roblox's exact draw order (`native/src/engine/layers.rs`): `PlayerGui` below `CoreGui`, sorted by `DisplayOrder`, then by when each came into the `PlayerGui` (or `CoreGui`) or was last enabled, the latest on top (verified against lossless 9-ScreenGui Studio captures and 41 scenes in a 0.747 client). A move inside the `PlayerGui` (into a `Folder` of it) keeps the order; a subtree that comes in orders its `ScreenGui`s children first. `ScreenGui`s inside `GuiObject`s are layers of their own ([layout.md](layout.md)), drawn whatever holds them, also without `--all-layers` when they are inside the story's.
 - **`--load Service/Name=<file.rbxm>`** (`.rbxmx` or a `.rbx` archive too)**:** Loads a saved model's top-level instances into a `Folder` at `Service/Name` before the story executes (handy for cloning a serialized playtest `PlayerGui`).
 
 ```powershell
-node cli/rur.mjs render --fixture clone-playergui.luau --load "ServerStorage/Saved=playergui.rbxm" --all-layers --viewport 844x390 --scale 1
+node cli/r-interface.mjs render --fixture clone-playergui.luau --load "ServerStorage/Saved=playergui.rbxm" --all-layers --viewport 844x390 --scale 1
 ```
 
 ## World GUIs
 
 A `SurfaceGui` or `BillboardGui` in a 3D scene can be drawn as a `ScreenGui` of its size holding its children (a model of
-several such `ScreenGui`s draws many in one run). Give that `ScreenGui` the attribute `RurWorldGui` = `"BillboardGui"` or
+several such `ScreenGui`s draws many in one run). Give that `ScreenGui` the attribute `RInterfaceWorldGui` = `"BillboardGui"` or
 `"SurfaceGui"` and its content is drawn as a Roblox client draws that kind's, measured in a 0.747 client at device scales 1
 and 1.5:
 
@@ -116,7 +116,7 @@ any), so a caller can recognize an older rur, which draws them as `ScreenGui`s.
 
 ```lua
 local screen = Instance.new("ScreenGui")
-screen:SetAttribute("RurWorldGui", "BillboardGui") -- a billboard's content, laid out at the billboard's size
+screen:SetAttribute("RInterfaceWorldGui", "BillboardGui") -- a billboard's content, laid out at the billboard's size
 ```
 
 ## Several players in one run
@@ -134,7 +134,7 @@ A loopback run (`--mode play --run-context loopback`) can hold several players: 
 `examples/trade` is a two-player trade: Ana (the story's client) offers an item, Bo's phone shows the offer, Bo taps Accept, and the server checks both by 1 s:
 
 ```powershell
-node cli/rur.mjs render --fixture examples/trade/Offer.luau --roots examples/trade/src --mode play --run-context loopback `
+node cli/r-interface.mjs render --fixture examples/trade/Offer.luau --roots examples/trade/src --mode play --run-context loopback `
   --server-harness examples/trade/trade.harness.luau --client-profile examples/trade/players.json `
   --actions examples/trade/actions.json --time 1.2 --render-client 93
 ```
@@ -219,10 +219,10 @@ the preview and a render with the same options are the same picture, pixel for p
 ## Sweep
 
 ```powershell
-node cli/rur.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
+node cli/r-interface.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 ```
 
-`rur sweep` renders every story in the project in `--jobs` worker processes (`rur-native render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `rur-native render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
+`rur sweep` renders every story in the project in `--jobs` worker processes (`r-interface render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `RUR_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `r-interface render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
 
 **Sweep options:**
 - `--filter a|b`: render only stories whose path matches any pipe-separated substring.
@@ -231,7 +231,7 @@ node cli/rur.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 - `--summarize`: regenerate `summary.md` and totals from `report.json` without rendering.
 - **Forwarded render flags:** `--viewport` (default `1200x900`), `--time` (`1`), `--scale` (`1.5`), `--mode`, `--player`, `--background` (`sky` too), `--project`, `--roots`, `--place-id`, `--rotation-clipping`, `--device`, `--topbar-inset`, `--rojo`, `--rojo-at`, `--git-ref`, `--plugin`, `--mount`, `--offline`, `--no-png`.
 
-**Exit codes:** `rur sweep` and `rur-native sweep` exit with the same code, which agrees with the report. A story is clean when it rendered with status `ok`, no script errors and no render errors (`clean` in each record of `report.json`; the totals count them). A story that ran but could not be drawn has status `error` and is grouped under a `render:` cause.
+**Exit codes:** `rur sweep` and `r-interface sweep` exit with the same code, which agrees with the report. A story is clean when it rendered with status `ok`, no script errors and no render errors (`clean` in each record of `report.json`; the totals count them). A story that ran but could not be drawn has status `error` and is grouped under a `render:` cause.
 
 | Code | Meaning |
 |---|---|
@@ -246,7 +246,7 @@ A caller should read the headline or `report.json` whenever stdout has one: exit
 `rur record` runs a Luau harness in play mode using the emulator's 3D recorder (`ree record`; see [ree's CLI docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md)) with `rur`'s project setup. It produces `scene.rbxm`, `playback.json`, `events.json`, `camera.json`, and `summary.json`, ready for [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer).
 
 ```powershell
-node cli/rur.mjs record --harness path/to/Harness.luau --seconds 3 --fps 60 --out out/record/demo --context '{"Scenario":"rain"}'
+node cli/r-interface.mjs record --harness path/to/Harness.luau --seconds 3 --fps 60 --out out/record/demo --context '{"Scenario":"rain"}'
 ```
 
 ## Profiles (`--profile`)
@@ -258,12 +258,12 @@ node cli/rur.mjs record --harness path/to/Harness.luau --seconds 3 --fps 60 --ou
 - Profiled runs always execute out-of-service in their own process with interpreted chunks so instruction profiling sees all Luau ([how-it-works.md](how-it-works.md#how-scripts-run)). If a render retries after downloading missing cloud fonts, only the final run is profiled; `sequence` profiles the engine half only.
 
 ```powershell
-node cli/rur.mjs render --story path/to/Shop.story.luau --time 2 --profile all
-node cli/rur.mjs sequence --story path/to/Shop.story.luau --to 4 --profile heap,alloc --no-video
-node cli/rur.mjs profile diff out/Shop/before/profile out/Shop/after/profile
-node cli/rur.mjs profile view out/Shop/after/profile
-node cli/rur.mjs profile render out/Shop/after/profile --view all --out out/Shop/after/views
-node cli/rur.mjs profile render out/Shop/after/profile --view issues --out -
+node cli/r-interface.mjs render --story path/to/Shop.story.luau --time 2 --profile all
+node cli/r-interface.mjs sequence --story path/to/Shop.story.luau --to 4 --profile heap,alloc --no-video
+node cli/r-interface.mjs profile diff out/Shop/before/profile out/Shop/after/profile
+node cli/r-interface.mjs profile view out/Shop/after/profile
+node cli/r-interface.mjs profile render out/Shop/after/profile --view all --out out/Shop/after/views
+node cli/r-interface.mjs profile render out/Shop/after/profile --view issues --out -
 ```
 
 - `rur profile diff <before> <after>` diffs headline metrics, changed functions/lines, caches, and heap usage by type. `rur profile report <dir>` regenerates `report.html`.

@@ -87,9 +87,9 @@ function expectedStateDir() {
 }
 
 const before = outsideFiles();
-const executable = path.join(bin, "rur-native" + (process.platform === "win32" ? ".exe" : ""));
+const executable = path.join(bin, "r-interface" + (process.platform === "win32" ? ".exe" : ""));
 
-assert.equal(run(executable, ["--version"]).stdout.trim(), `rur-native ${args.version}`);
+assert.equal(run(executable, ["--version"]).stdout.trim(), `r-interface ${args.version}`);
 
 const story = "src/ReplicatedStorage/Stories/Badge.story.luau";
 run(executable, ["render", "--dir", out, "--story", story, "--viewport", "320x160", "--time", "1", ...(drawPng ? [] : ["--no-png"])]);

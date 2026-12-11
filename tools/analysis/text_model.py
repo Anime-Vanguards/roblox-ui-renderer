@@ -3,7 +3,7 @@ colour (the label's own opaque background or the capture background): every glyp
 first, then the fill) is blended one by one with Studio's arithmetic, solid colours or per-vertex
 gradients (tools/analysis/text_gradient.py). Scores the model against the capture per text node.
 
-usage: python tools/analysis/text_model.py <out/compare/name> [--rur dir] [--nodes a,b]
+usage: python tools/analysis/text_model.py <out/compare/name> [--r-interface dir] [--nodes a,b]
          [--label-gradient-on-stroke] [--stroke-rect label|grown]
 """
 
@@ -152,8 +152,8 @@ def model(scene, node, options):
 
 def main():
     compare = sys.argv[1]
-    rur = arg("--rur", os.path.join(compare, "rur"))
-    scene = json.load(open(os.path.join(rur, "scene.json"), encoding="utf8"))
+    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(float)
     only = arg("--nodes")
     options = {"label_gradient_on_stroke": "--label-gradient-on-stroke" in sys.argv, "stroke_rect": arg("--stroke-rect", "label")}

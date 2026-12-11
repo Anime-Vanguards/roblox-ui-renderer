@@ -6,8 +6,8 @@ Requires Windows, Roblox Studio, and a local Studio MCP bridge.
 
 ```powershell
 $env:RUR_STUDIO_MCP_PORT = "<port>"
-node cli/rur.mjs compare --story <file> --viewport 1200x900 --time 1
-node cli/rur.mjs compare --fixture fixtures/corners.luau --viewport 800x480 --time 0.2 --background 20,20,26
+node cli/r-interface.mjs compare --story <file> --viewport 1200x900 --time 1
+node cli/r-interface.mjs compare --fixture fixtures/corners.luau --viewport 800x480 --time 0.2 --background 20,20,26
 ```
 
 `rur compare` asks Studio for a story's module where the run's project mounts it, as `rur render` mounts it: below a root

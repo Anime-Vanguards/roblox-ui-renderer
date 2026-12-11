@@ -1,7 +1,7 @@
-//! The options rur's story commands take, for the commands rur-native runs on its own (`sweep`, `diff`, `git-ref`):
-//! cli/rur.mjs's parsing (`--key value`, a bare `--key` is a flag) and its project options (`--project`, `--place`,
+//! The options rur's story commands take, for the commands r-interface runs on its own (`sweep`, `diff`, `git-ref`):
+//! cli/r-interface.mjs's parsing (`--key value`, a bare `--key` is a flag) and its project options (`--project`, `--place`,
 //! `--roots`, `--rojo`, `--mount`, `--load`, Studio snapshots, `--viewport WxH@physical`), turned into the engine
-//! arguments of a `rur-native render` child. A render here is what `rur render --no-service` does: the child writes
+//! arguments of a `r-interface render` child. A render here is what `rur render --no-service` does: the child writes
 //! the output directory, then summary.json is made from it (summary.rs).
 //!
 //! The global options of cli/paths.mjs are read too: `--state-dir <dir>` and `--text-subpixel on|off` reach the
@@ -44,7 +44,7 @@ impl Failure {
     }
 }
 
-/// One option's value as cli/rur.mjs parseArgs leaves it
+/// One option's value as cli/r-interface.mjs parseArgs leaves it
 #[derive(Clone, Debug, PartialEq)]
 pub enum Opt {
     /// `--key` with no value (the next word is another option, or none follows)
@@ -54,7 +54,7 @@ pub enum Opt {
     List(Vec<String>),
 }
 
-/// A command line as cli/rur.mjs parseArgs reads it
+/// A command line as cli/r-interface.mjs parseArgs reads it
 #[derive(Clone, Debug, Default)]
 pub struct Args {
     pub positional: Vec<String>,
@@ -64,7 +64,7 @@ pub struct Args {
 /// The options that may be given more than once (collected into a list)
 const REPEATABLE: [&str; 2] = ["--mount", "--load"];
 
-/// An option's name without its dashes (`--out` is kept as `out`, as cli/rur.mjs keeps it)
+/// An option's name without its dashes (`--out` is kept as `out`, as cli/r-interface.mjs keeps it)
 fn bare(key: &str) -> &str {
     key.strip_prefix("--").unwrap_or(key)
 }
@@ -431,7 +431,7 @@ impl Context {
         Ok(Some(logical.map(|value| crate::glyphs::js_number_string(value.round())).join("x")))
     }
 
-    /// `--profile <kinds>` and its options, as `rur-native render` takes them
+    /// `--profile <kinds>` and its options, as `r-interface render` takes them
     pub fn profile_args(&self, args: &Args) -> Vec<String> {
         let Some(profile) = args.get("--profile") else { return Vec::new() };
         let mut result = vec!["--profile".to_string()];
@@ -472,7 +472,7 @@ impl Context {
         dir
     }
 
-    /// The engine arguments of a run (cli/rur.mjs runtimeArgs): the renderer, the project (its roots and mounts, or
+    /// The engine arguments of a run (cli/r-interface.mjs runtimeArgs): the renderer, the project (its roots and mounts, or
     /// `project` when they are resolved already: --git-ref), the source and the run's options
     pub fn runtime_args(&self, args: &Args, project: Option<Vec<String>>) -> Result<Vec<String>, Failure> {
         let mut result = vec!["engine".to_string(), "--repo".into(), self.repo.display().to_string()];
@@ -483,7 +483,7 @@ impl Context {
                 result.extend(self.mount_args(args)?);
             }
         }
-        // A release build's run names its project, as its `rur-native render` chooses one: the Rojo project's folder, else
+        // A release build's run names its project, as its `r-interface render` chooses one: the Rojo project's folder, else
         // --project or the current directory (a checkout's run leaves it to the engine, as the Node CLI did)
         if crate::paths::is_standalone() {
             let project = match self.rojo_file(args) {
@@ -527,7 +527,7 @@ impl Context {
         Ok(result)
     }
 
-    /// A render's run, from the checks to the child's command line (cli/rur.mjs render): `args` name the source and
+    /// A render's run, from the checks to the child's command line (cli/r-interface.mjs render): `args` name the source and
     /// the options, `name` the output directory's default name; `--git-ref` extracts the sources at the ref with
     /// `git_ref` (shared by the renders of one command, so each file is extracted once)
     pub fn prepare_render(&self, args: &Args, git_ref: Option<&std::sync::Mutex<crate::gitref::GitRef>>) -> Result<Render, Failure> {
@@ -637,7 +637,7 @@ impl Context {
         Ok((result, project))
     }
 
-    /// Runs a prepared render's child (`rur-native render`); its stderr is echoed as it comes (`echo`) or kept, and
+    /// Runs a prepared render's child (`r-interface render`); its stderr is echoed as it comes (`echo`) or kept, and
     /// with a `timeout` the child and everything it started are killed when it runs longer
     pub fn run_render(&self, render: &Render, echo: bool, timeout: Option<Duration>) -> Outcome {
         let mut command = self.render_command(&render.argv);
@@ -732,7 +732,7 @@ impl Context {
         command
     }
 
-    /// A prepared render run by a worker (`rur-native render --worker`: many renders, one process) kept in `slot`
+    /// A prepared render run by a worker (`r-interface render --worker`: many renders, one process) kept in `slot`
     /// from one render to the next, started when the slot is empty: what [`Self::run_render`] returns for it, the
     /// render's own stderr and result line included. A render that runs longer than `timeout` ends its worker and
     /// everything the worker started, as it ends a child of its own, and so does a render the worker did not survive
@@ -1044,7 +1044,7 @@ fn join_within(thread: std::thread::JoinHandle<()>, limit: Duration) -> bool {
     thread.join().is_ok()
 }
 
-/// A `rur-native render --worker` child (story_render.rs `worker`) and what it has printed
+/// A `r-interface render --worker` child (story_render.rs `worker`) and what it has printed
 pub struct RenderWorker {
     child: Child,
     stdin: Option<std::process::ChildStdin>,

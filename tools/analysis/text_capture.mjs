@@ -33,7 +33,7 @@ const reference = path.join(ROOT, "out/compare/text-probe-place/studio.png");
 const sleep = seconds => spawnSync(process.execPath, ["-e", `setTimeout(() => {}, ${seconds * 1000})`]);
 
 function compare(args) {
-	const result = spawnSync(process.execPath, [path.join(ROOT, "cli/rur.mjs"), "compare", ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+	const result = spawnSync(process.execPath, [path.join(ROOT, "cli/r-interface.mjs"), "compare", ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 	if (result.status !== 0) {
 		throw new Error(`compare failed: ${result.stderr.slice(-2000)}`);
 	}

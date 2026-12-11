@@ -2,7 +2,7 @@
 -- sweep of its scalepos case: F (AutomaticSize XY, at (10, 5) in a 200 x 160 holder) holds the case's child C, then a
 -- 60 x 20 frame (holders overlap a little). scalepos: C of Size (0.5, 0.5) at Position (0.5, 0) holding a (1, 1) frame G; swept over C's
 -- Position and Size, G's Size, F's Size and a childless C.
---   node cli/rur.mjs compare --fixture fixtures/layout-autonested-scalepos.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autonested-scalepos.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function New(ClassName, Parent, Props)

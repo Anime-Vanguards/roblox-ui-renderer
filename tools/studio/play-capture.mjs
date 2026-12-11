@@ -164,7 +164,7 @@ for Attempt = 1, 50 do
 end
 StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 local Backdrop = Instance.new("ScreenGui")
-Backdrop.Name = "RURBackdrop"
+Backdrop.Name = "RInterfaceBackdrop"
 Backdrop.DisplayOrder = -1000000
 Backdrop.IgnoreGuiInset = true
 Backdrop.ResetOnSpawn = false
@@ -183,9 +183,9 @@ return tostring(V.X) .. "," .. tostring(V.Y)`, studio.id);
 			const scale = captureViewport(studio.name, Math.round(viewport[0]), Math.round(viewport[1]), path.join(out, "studio-chrome.png"), [1.5, 1, 1.25, 2, 1.75]);
 			if (!scale) throw new Error("no Studio viewport of the play session's size was found to capture");
 			clientLuau(`local Players = game:GetService("Players")
-Players.LocalPlayer.PlayerGui.RURBackdrop.Fill.BackgroundColor3 = Color3.fromRGB(${background.join(", ")})
+Players.LocalPlayer.PlayerGui.RInterfaceBackdrop.Fill.BackgroundColor3 = Color3.fromRGB(${background.join(", ")})
 local Target = Instance.new("ScreenGui")
-Target.Name = "RURStory"
+Target.Name = "RInterfaceStory"
 Target.IgnoreGuiInset = true
 Target.ResetOnSpawn = false
 Target.Parent = game:GetService("CoreGui")
@@ -210,7 +210,7 @@ ${guard.trim()}`);
 
 const scale = args.reuse ? JSON.parse(fs.readFileSync(path.join(out, "studio-capture.json"), "utf8")).scale : await capture();
 const rendered = path.join(out, "rur");
-const render = spawnSync(process.execPath, [path.join(ROOT, "cli", "rur.mjs"), "render", "--fixture", fixture, "--all-layers", "--mode", "play", "--viewport", `${width}x${height}`, "--scale", String(scale),
+const render = spawnSync(process.execPath, [path.join(ROOT, "cli", "r-interface.mjs"), "render", "--fixture", fixture, "--all-layers", "--mode", "play", "--viewport", `${width}x${height}`, "--scale", String(scale),
 	"--time", String(seconds), "--background", background.join(","), "--out", rendered], { encoding: "utf8" });
 if (render.status !== 0) throw new Error(`rur render failed: ${render.stderr || render.stdout}`);
 const studio = readPng(path.join(out, "studio-viewport.png")), chrome = readPng(path.join(out, "studio-chrome.png")), ours = readPng(path.join(rendered, "render.png"));

@@ -86,7 +86,7 @@ function isLinked(pkg, edge, enabledOptional, packages) {
 
 // The packages the binary links: the binary's own package and everything reachable from it through
 // normal dependencies, sorted by name and version
-export function normalPackages(metadata, name = "rur-native") {
+export function normalPackages(metadata, name = "r-interface") {
 	const root = metadata.packages.find(pkg => pkg.name === name && metadata.workspace_members.includes(pkg.id));
 	if (!root) throw new Error(`the metadata has no package ${name} in the workspace`);
 

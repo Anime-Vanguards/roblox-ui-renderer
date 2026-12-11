@@ -23,7 +23,7 @@ use crate::engine::{
     layout::{Layout, Transform},
     value::Value,
 };
-use roblox_engine_emulator::world as ree_world;
+use r_engine::world as r_engine_world;
 
 /// Where a BillboardGui is on the screen this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,7 +145,7 @@ fn vector(state: &State, id: InstanceId, name: NameId) -> V3 {
 }
 
 fn cframe(state: &State, id: InstanceId, name: NameId) -> Option<Frame> {
-    state.dom.raw_get(id, name).and_then(ree_world::cframe_of).map(|affine| frame_of!(affine))
+    state.dom.raw_get(id, name).and_then(r_engine_world::cframe_of).map(|affine| frame_of!(affine))
 }
 
 /// Where each of the players' BillboardGuis among `roots` (the displayed LayerCollectors) is on the screen, bottom first: the
@@ -155,15 +155,15 @@ pub(crate) fn places(input: &Input, engine: &Engine, state: &State, layout: &Lay
     if engine.options.server() || !roots.iter().any(|&root| state.dom.at(root).class == billboard) {
         return Vec::new();
     }
-    let Some(camera) = ree_world::camera::current(engine) else { return Vec::new() };
+    let Some(camera) = r_engine_world::camera::current(engine) else { return Vec::new() };
     let n = &input.n;
-    let eye = frame_of!(ree_world::frame::affine_of(state.dom.raw_get(camera, ree_world::cframe_name(engine))));
+    let eye = frame_of!(r_engine_world::frame::affine_of(state.dom.raw_get(camera, r_engine_world::cframe_name(engine))));
     let [right, up, back] = eye.axes;
     // (the radians a client holds: `degrees * pi / 180` in float32)
     let degrees = state.dom.number(camera, n.FieldOfView).unwrap_or(70.0) as f32;
     let tan = (degrees * std::f32::consts::PI / 180.0 * 0.5).tan();
-    let (width, height) = ree_world::camera::viewport_size(engine, camera);
-    let near = ree_world::camera::near_plane(engine, camera);
+    let (width, height) = r_engine_world::camera::viewport_size(engine, camera);
+    let near = r_engine_world::camera::near_plane(engine, camera);
     let scale = layout.pixel_scale.max(1e-6);
     // the device pixels the world is drawn in (play/mod.rs `Play::pixels`), ror's GUI scale there in whole 1/1024 steps
     // (play/mod.rs `world_view`), and its pixels per stud at one stud of depth
@@ -244,7 +244,7 @@ fn anchor(input: &Input, engine: &Engine, state: &State, root: InstanceId) -> Op
         return Some((cframe(state, target, n.CFrame).unwrap_or(Frame::IDENTITY), size.scale(0.5)));
     }
     if input.class_is(class, input.c.Attachment) {
-        return Some((frame_of!(ree_world::world_cframe(state, engine, target)), V3::ZERO));
+        return Some((frame_of!(r_engine_world::world_cframe(state, engine, target)), V3::ZERO));
     }
     // (the Workspace is a Model by class: not drawn)
     if input.class_is(class, input.c.Model) && Some(class) != input.c.Workspace {

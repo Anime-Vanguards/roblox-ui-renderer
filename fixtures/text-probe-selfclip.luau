@@ -9,7 +9,7 @@
 --   frame holding a zero-width label (the parent's clip applies to the label).
 --   Row 8 (Stroke*): a box that just fits its text, UIStroke 4 px, clip off / on; (Legacy*): legacy
 --   TextStroke in a narrow clipping box; (Rot*): a narrow clipping label rotated 20 degrees.
---   node cli/rur.mjs compare --fixture fixtures/text-probe-selfclip.luau --viewport 900x700 --time 0.2 --background 30,30,40
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-selfclip.luau --viewport 900x700 --time 0.2 --background 30,30,40
 return function(Target)
 	local Text = "the/whole/path Why?"
 	local function Marker(X, Y, W, H)

@@ -1,6 +1,6 @@
 -- Contextual UIStroke on text under a UIScale (a UI kit's pill labels: Thickness 2.5, UIScale 0.885):
 -- does the stroke radius follow the UIScale? Left column scaled, right column unscaled reference.
---   node cli/rur.mjs compare --fixture fixtures/stroke-text-uiscale.luau --viewport 800x480 --time 0.2 --background 60,110,200
+--   node cli/r-interface.mjs compare --fixture fixtures/stroke-text-uiscale.luau --viewport 800x480 --time 0.2 --background 60,110,200
 return function(Target)
 	local function Column(Name, X, Scale)
 		local Holder = Instance.new("Frame")

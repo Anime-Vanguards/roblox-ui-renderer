@@ -6,10 +6,10 @@
 //! sessions and the engine CLI. notes/rust-engine.md is the GUI side's contract; the emulator's
 //! notes/engine.md the core's.
 
-pub use roblox_engine_emulator::*;
+pub use r_engine::*;
 // The GUI's layout and what it reads (the engine's: its layout records, the LayerCollectors' order, where Path2Ds' parents
 // are, styled values, the world GUIs sent as ScreenGuis, the caches' counts), under the names this crate has always used
-pub use roblox_engine_emulator::gui::{cache_counts, layers, layout, path2d_layout, styled, world};
+pub use r_engine::gui::{cache_counts, layers, layout, path2d_layout, styled, world};
 
 pub mod batch;
 pub mod chrome;
@@ -87,11 +87,11 @@ impl Layer for GuiLayer {
         engine.extension_or_insert_with(Gui::default);
         text_service::install(engine, &mut engine.behaviors.borrow_mut());
         // (the engine installs its layout before the layers; with REE_GUI_LAYOUT=0 it is installed here)
-        roblox_engine_emulator::gui::install(engine);
-        roblox_engine_emulator::gui::set_text_layouter(engine, Rc::new(text_service::FontText));
-        roblox_engine_emulator::gui::set_laid_out(engine, input::laid_out);
+        r_engine::gui::install(engine);
+        r_engine::gui::set_text_layouter(engine, Rc::new(text_service::FontText));
+        r_engine::gui::set_laid_out(engine, input::laid_out);
         #[cfg(feature = "memtrace")]
-        let _ = roblox_engine_emulator::gui::MEMORY_SCOPE.set(|| Box::new(crate::memtrace::scope(crate::memtrace::Tag::Layout)));
+        let _ = r_engine::gui::MEMORY_SCOPE.set(|| Box::new(crate::memtrace::scope(crate::memtrace::Tag::Layout)));
         if let Some(layout) = engine.layout().borrow_mut().as_mut() {
             // (a threaded batch job's own variables: env.rs)
             layout.print_stats = env::var("RUR_LAYOUT_STATS").as_deref() == Some("1");
@@ -144,7 +144,7 @@ pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
     Ok(engine)
 }
 
-/// rur as an emulator host: `rur-native record` runs the emulator's recorder with rur's engines.
+/// rur as an emulator host: `r-interface record` runs the emulator's recorder with rur's engines.
 pub fn host() -> launch::Host {
     launch::Host { name: "rur", repo: default_repo(), new_engine: Rc::new(new_engine) }
 }

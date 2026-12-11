@@ -1,5 +1,5 @@
 //! The Sky backdrop (`--background sky`; the storybook's Device control, Backdrop: Sky): the storybook's preview in Play
-//! with the Sky backdrop is the picture `rur-native render --mode play --background sky` draws, pixel for pixel. With
+//! with the Sky backdrop is the picture `r-interface render --mode play --background sky` draws, pixel for pixel. With
 //! Roblox Studio's content on this machine both hold the sky; without it both keep the grey fill, and the render names
 //! the sky in its manifest's images with why (missingImages).
 //!
@@ -43,7 +43,7 @@ fn shared(command: &mut Command) {
 
 /// Runs `command` to its end within PATIENCE (killed past it), its stderr in `log`
 fn finish(mut command: Command, log: &Path, what: &str) {
-    let mut child = command.stdout(Stdio::null()).stderr(std::fs::File::create(log).unwrap()).spawn().expect("rur-native starts");
+    let mut child = command.stdout(Stdio::null()).stderr(std::fs::File::create(log).unwrap()).spawn().expect("r-interface starts");
     let deadline = Instant::now() + PATIENCE;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -75,7 +75,7 @@ fn the_sky_preview_is_the_sky_render() {
 
     // The render
     let out = dir.join("render");
-    let mut render = Command::new(env!("CARGO_BIN_EXE_rur-native"));
+    let mut render = Command::new(env!("CARGO_BIN_EXE_r-interface"));
     render.arg("render");
     shared(&mut render);
     render.args(["--mode", "play", "--background", "sky", "--time", "0", "--dir"]).arg(&out);
@@ -100,7 +100,7 @@ fn the_sky_preview_is_the_sky_render() {
     ]);
     let script_file = dir.join("script.json");
     std::fs::write(&script_file, serde_json::to_vec(&script).unwrap()).unwrap();
-    let mut storybook = Command::new(env!("CARGO_BIN_EXE_rur-native"));
+    let mut storybook = Command::new(env!("CARGO_BIN_EXE_r-interface"));
     shared(&mut storybook);
     storybook
         .arg("--out")

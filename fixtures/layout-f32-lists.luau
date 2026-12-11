@@ -2,7 +2,7 @@
 -- AbsolutePosition / AbsoluteSize under nested UIScales (own UIScale + AnchorPoint), a UIGridLayout, a ScrollingFrame
 -- canvas, AutomaticSize, aspect ratio and SizeConstraint, plus raw TextBounds; and vertical / horizontal UIListLayouts
 -- with scale paddings and sizes under the same UIScales. Compare bit for bit (float32).
---   node cli/rur.mjs compare --fixture fixtures/layout-f32-lists.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-f32-lists.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Results = {}
 	local Frames = {}

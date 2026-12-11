@@ -1,6 +1,6 @@
 -- Path2D curves: quadratic and cubic segments whose stroke edges show where Studio's straight pieces meet
 -- (notes/path2d.md: a curve is cut at thirtieths), closed curves and curves that cross themselves.
---   node cli/rur.mjs compare --fixture fixtures/path2d-curves.luau --viewport 1200x700 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-curves.luau --viewport 1200x700 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local Offset = UDim2.fromOffset

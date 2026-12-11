@@ -4,12 +4,12 @@
 //
 //   node tools/analysis/text_rerun.mjs <out/compare/name>... [--out-root out/text/rerun]
 // Writes <out-root>/<name>/ (a normal render dir); score it with
-//   python tools/analysis/text_parity.py <out/compare/name> --rur <out-root>/<name>
+//   python tools/analysis/text_parity.py <out/compare/name> --r-interface <out-root>/<name>
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render } from "../../cli/rur.mjs";
+import { render } from "../../cli/r-interface.mjs";
 import { withRecordedClock } from "../../cli/clock.mjs";
 import { withStudioPlayer } from "../../cli/compare.mjs";
 import { placeOf, placeRoots } from "../../cli/places.mjs";

@@ -4,13 +4,13 @@
 // module) owns the canvas placement and turns its pointer / wheel / key events into the engine's
 // session events in logical viewport coordinates.
 //
-//   const host = await RurHost.load({ base: "./", canvas, onStatus });
+//   const host = await RInterfaceHost.load({ base: "./", canvas, onStatus });
 //   await host.mount(0);                  // host.stories: [{name, path, config}]
 //   host.start(stats => ...);             // one engine frame per display frame
 //   host.queue({type: "move", x, y});     // session events (docs/stories.md "Timed input")
 //
 // Everything is fetched from `base` (the page's own directory): bundle.json, bundle.<n>.gz.wasm,
-// rur-web.gz.wasm and, unless the page already defines createRurWeb, rur-web.js. The .gz.wasm files hold
+// r-interface-web.gz.wasm and, unless the page already defines createRInterfaceWeb, r-interface-web.js. The .gz.wasm files hold
 // gzipped bytes in a WebAssembly custom section (artifact hosts serve .wasm); DecompressionStream inflates them.
 "use strict";
 
@@ -148,7 +148,7 @@
 		return hash.toString(16);
 	}
 
-	class RurHost {
+	class RInterfaceHost {
 		constructor(module, index, canvas) {
 			this.module = module;
 			this.index = index;
@@ -162,11 +162,11 @@
 			this.last = 0;
 			const cwrap = module.cwrap;
 			this.calls = {
-				init: cwrap("rur_web_init", "number", ["string"]),
-				frame: cwrap("rur_web_frame", "number", ["number", "string", "number"]),
-				scene: cwrap("rur_web_scene", "number", []),
-				drop: cwrap("rur_web_drop", "number", []),
-				gpu: cwrap("rur_web_gpu", "number", []),
+				init: cwrap("r_interface_web_init", "number", ["string"]),
+				frame: cwrap("r_interface_web_frame", "number", ["number", "string", "number"]),
+				scene: cwrap("r_interface_web_scene", "number", []),
+				drop: cwrap("r_interface_web_drop", "number", []),
+				gpu: cwrap("r_interface_web_gpu", "number", []),
 			};
 		}
 
@@ -179,7 +179,7 @@
 				if (!response.ok) throw new Error(`bundle.json: HTTP ${response.status}`);
 				return response.json();
 			});
-			if (typeof global.createRurWeb !== "function") await loadScript(url("rur-web.js"));
+			if (typeof global.createRInterfaceWeb !== "function") await loadScript(url("r-interface-web.js"));
 			let received = 0;
 			const expected = index.bytes || 0;
 			const onBytes = count => {
@@ -190,10 +190,10 @@
 			// files still download
 			const partsLoaded = Promise.all(index.parts.map(name => fetchBytes(url(name), onBytes)));
 			partsLoaded.catch(() => {});
-			const wasmBinary = await fetchBytes(url(index.module || "rur-web.gz.wasm"), onBytes);
-			const module = await global.createRurWeb({
+			const wasmBinary = await fetchBytes(url(index.module || "r-interface-web.gz.wasm"), onBytes);
+			const module = await global.createRInterfaceWeb({
 				canvas,
-				// The module from the bytes fetched above (the loader would fetch rur_web.wasm itself)
+				// The module from the bytes fetched above (the loader would fetch r_interface_web.wasm itself)
 				instantiateWasm(imports, done) {
 					WebAssembly.instantiate(wasmBinary, imports).then(result => done(result.instance, result.module), error => console.error(error));
 					return {};
@@ -201,7 +201,7 @@
 				print: print || (text => console.log(text)),
 				printErr: print || (text => console.warn(text)),
 			});
-			const host = new RurHost(module, index, canvas);
+			const host = new RInterfaceHost(module, index, canvas);
 			onStatus("Preparing the renderer", Math.min(0.95, received / (expected || 1)));
 			await nextPaint();
 			const gpuStarted = performance.now();
@@ -323,9 +323,9 @@
 		}
 	}
 
-	RurHost.keyEvents = keyEvents;
-	RurHost.keyName = keyName;
-	RurHost.wheelNotches = wheelNotches;
-	RurHost.fnv1a = fnv1a;
-	global.RurHost = RurHost;
+	RInterfaceHost.keyEvents = keyEvents;
+	RInterfaceHost.keyName = keyName;
+	RInterfaceHost.wheelNotches = wheelNotches;
+	RInterfaceHost.fnv1a = fnv1a;
+	global.RInterfaceHost = RInterfaceHost;
 })(typeof window !== "undefined" ? window : globalThis);

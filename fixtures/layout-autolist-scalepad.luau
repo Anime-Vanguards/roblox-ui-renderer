@@ -2,7 +2,7 @@
 -- .luau as a fixture, plus a sweep): F (AutomaticSize Y, in a 190 x 150 holder) holds a list, a (0.5, 0, 0, 30) item
 -- and a 20 x 20 item. Swept: F's Size (base 0, 20 px, 0.2 scale, 0.2 scale + 10 px), the padding (scale and offset
 -- tops, scale bottoms) and the gap (0.1 scale, 8 px). Holders overlap (rows 75 px apart); only the layout is compared.
---   node cli/rur.mjs compare --fixture fixtures/layout-autolist-scalepad.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autolist-scalepad.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Case(Name, Options)

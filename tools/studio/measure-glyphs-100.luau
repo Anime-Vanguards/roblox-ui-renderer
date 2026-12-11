@@ -6,7 +6,7 @@ local Fonts = { { "SourceSansPro", "Regular" }, { "BuilderSans", "Regular" }, { 
 local Sizes = { 100 }
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Measure"
+Gui.Name = "__R_INTERFACE_Measure"
 Gui.Parent = CoreGui
 local Label = Instance.new("TextLabel")
 Label.Size = UDim2.fromOffset(4000, 400)

@@ -21,17 +21,17 @@ use super::opentype::Font;
 type HintedCacheKey = (String, String, u64, String);
 /// The stamp of the file the metrics were read from, for a font known only by its path (None for one known by
 /// its bytes)
-type HintedStamp = Option<roblox_engine_emulator::files::Stamp>;
+type HintedStamp = Option<r_engine::files::Stamp>;
 type HintedCacheEntry = (HintedStamp, Option<Arc<HintedData>>);
 
 fn hinted_cache() -> &'static RwLock<HashMap<HintedCacheKey, HintedCacheEntry>> {
     static CACHE: OnceLock<RwLock<HashMap<HintedCacheKey, HintedCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
+    CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
 fn hinted_flight() -> &'static SingleFlight<(HintedCacheKey, HintedStamp), Result<Option<Arc<HintedData>>, String>> {
     static FLIGHT: OnceLock<SingleFlight<(HintedCacheKey, HintedStamp), Result<Option<Arc<HintedData>>, String>>> = OnceLock::new();
-    FLIGHT.get_or_init(|| roblox_engine_emulator::alloc::long_lived(SingleFlight::new))
+    FLIGHT.get_or_init(|| r_engine::alloc::long_lived(SingleFlight::new))
 }
 
 #[derive(Deserialize)]
@@ -212,7 +212,7 @@ impl Hinted {
     fn shared_key(&self, path: &str, font: Option<&Font>) -> Option<(HintedCacheKey, HintedStamp)> {
         let (source, stamp) = match font {
             Some(font) => (format!("sha256:{}", font.sha256()), None),
-            None => (format!("path:{path}"), Some(roblox_engine_emulator::files::stamp(Path::new(path))?)),
+            None => (format!("path:{path}"), Some(r_engine::files::stamp(Path::new(path))?)),
         };
         Some(((source, self.cache.clone(), self.maximum.to_bits(), self.fingerprint.clone()), stamp))
     }
@@ -232,7 +232,7 @@ impl Hinted {
                 return Ok(data);
             }
             let result = self.prepare_uncached(path, font)?;
-            roblox_engine_emulator::alloc::long_lived(|| {
+            r_engine::alloc::long_lived(|| {
                 hinted_cache().write().unwrap().insert(key, (stamp, result.clone()));
             });
             Ok(result)
@@ -265,7 +265,7 @@ impl Hinted {
         let cache = format!("{}/hinted/{key}.json", self.cache);
         let keep = super::fonts::keeping();
         let loaded = if keep {
-            roblox_engine_emulator::alloc::long_lived(|| self.load(&cache, &key))
+            r_engine::alloc::long_lived(|| self.load(&cache, &key))
         } else {
             self.load(&cache, &key)
         };
@@ -274,13 +274,13 @@ impl Hinted {
             return Ok(Some(data));
         }
         let (glyph, advances) = if keep {
-            roblox_engine_emulator::alloc::long_lived(|| crate::glyphs::truncation_advances(bytes, self.maximum as u32))
+            r_engine::alloc::long_lived(|| crate::glyphs::truncation_advances(bytes, self.maximum as u32))
         } else {
             crate::glyphs::truncation_advances(bytes, self.maximum as u32)
         }
         .map_err(|error| format!("hinted metric generation failed: {error:#}"))?;
         let data = if keep {
-            roblox_engine_emulator::alloc::long_lived(|| Arc::new(HintedData { glyph, advances }))
+            r_engine::alloc::long_lived(|| Arc::new(HintedData { glyph, advances }))
         } else {
             Arc::new(HintedData { glyph, advances })
         };

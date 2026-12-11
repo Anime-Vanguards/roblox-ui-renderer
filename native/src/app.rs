@@ -74,7 +74,7 @@ pub fn run(options: NativeOptions) -> Result<()> {
                         .map(String::as_str)
                         .or_else(|| panic.downcast_ref::<&str>().copied())
                         .unwrap_or("panic");
-                    eprintln!("rur-native: after the GPU device was lost: {message}");
+                    eprintln!("r-interface: after the GPU device was lost: {message}");
                 }
                 // A device that keeps failing (a broken driver) ends the app instead of looping
                 restarts.retain(|at: &Instant| at.elapsed() < Duration::from_secs(60));
@@ -82,7 +82,7 @@ pub fn run(options: NativeOptions) -> Result<()> {
                 if restarts.len() > 5 {
                     anyhow::bail!("The GPU device was lost 6 times within a minute");
                 }
-                eprintln!("rur-native: starting again with a new GPU device");
+                eprintln!("r-interface: starting again with a new GPU device");
                 if let Some(next) = next {
                     options = next.options.clone();
                     restore = Some(next);
@@ -380,11 +380,11 @@ impl NativeApp {
         // egui-wgpu panics without a cause once the device is gone ("Failed to create staging
         // buffer"): report why it was lost or which call failed first
         render_state.device.set_device_lost_callback(|reason, message| {
-            eprintln!("rur-native: GPU device lost ({reason:?}): {message}");
+            eprintln!("r-interface: GPU device lost ({reason:?}): {message}");
             DEVICE_LOST.store(true, std::sync::atomic::Ordering::SeqCst);
         });
         render_state.device.on_uncaptured_error(Arc::new(|error| {
-            eprintln!("rur-native: wgpu error: {error}");
+            eprintln!("r-interface: wgpu error: {error}");
         }));
         theme::install(&context.egui_ctx);
         let gpu = GpuRenderer::new(
@@ -1011,12 +1011,12 @@ impl NativeApp {
                     let open = step["open"].as_bool().unwrap_or(!self.layout.is_open(pane));
                     self.set_pane(pane, open);
                 }
-                None => eprintln!("rur-native: RUR_TEST_UI: no pane {name:?}"),
+                None => eprintln!("r-interface: RUR_TEST_UI: no pane {name:?}"),
             }
         } else if let Some(on) = step["icons"].as_bool() {
             self.icon_sheet = on;
         } else {
-            eprintln!("rur-native: RUR_TEST_UI: unknown step {step}");
+            eprintln!("r-interface: RUR_TEST_UI: unknown step {step}");
         }
     }
 
@@ -1106,7 +1106,7 @@ impl NativeApp {
         }
         *saved = self.layout.clone();
         if let Err(error) = self.layout.save(path) {
-            eprintln!("rur-native: could not save the window's layout to {}: {error}", path.display());
+            eprintln!("r-interface: could not save the window's layout to {}: {error}", path.display());
         }
     }
 
@@ -1154,7 +1154,7 @@ impl NativeApp {
             match exported {
                 Ok(()) => {
                     self.status = format!("Replay finished; saved {}", path.display());
-                    eprintln!("rur-native: replay finished; saved {}", path.display());
+                    eprintln!("r-interface: replay finished; saved {}", path.display());
                 }
                 Err(error) => self.error = Some(error.to_string()),
             }
@@ -1179,7 +1179,7 @@ impl NativeApp {
         self.export_png_to(&path);
     }
 
-    /// The preview's pixels, as `rur-native render` writes them, to `path`
+    /// The preview's pixels, as `r-interface render` writes them, to `path`
     fn export_png_to(&mut self, path: &Path) {
         let result = (|| -> Result<PathBuf> {
             let (_, _, [width, height]) = self.texture.context("Open a story before exporting")?;
@@ -1253,7 +1253,7 @@ impl NativeApp {
             .is_some_and(|after| after == self.frames)
             && !TESTED_LOSS.swap(true, std::sync::atomic::Ordering::SeqCst)
         {
-            eprintln!("rur-native: RUR_TEST_DEVICE_LOSS: destroying the GPU device");
+            eprintln!("r-interface: RUR_TEST_DEVICE_LOSS: destroying the GPU device");
             self.render_state.device.destroy();
             // The lost callback runs from a poll
             let _ = self.render_state.device.poll(wgpu::PollType::Poll);

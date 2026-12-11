@@ -4,7 +4,7 @@
 -- axis (x: VerticalScrollBarInset ScrollBar and no canvas width, y: likewise on Y). A holder H<n> (200 x 100, the
 -- UIScale) sits at any float position through a 1 x 1 frame at the target's origin; each copy holds a (1, 0, 1, 0) child
 -- K; the label T reads, per copy, AbsoluteWindowSize, AbsoluteCanvasSize and K's AbsoluteSize.
---   node cli/rur.mjs compare --fixture fixtures/layout-canvas-window2.luau --viewport 2200x1300 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-canvas-window2.luau --viewport 2200x1300 --time 0.2 --background 20,20,26
 return function(Target)
 	local Sets = {
 		{ 1, 2, 2, 1, 0.013, 1, 0.1, 0, 0.37, 3, 0.3, 1, 7, 0, 1.7, 11, 2.3, 7 },

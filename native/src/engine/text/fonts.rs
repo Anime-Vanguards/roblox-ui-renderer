@@ -35,7 +35,7 @@ pub struct Face {
 
 /// Where fonts come from: the repo root, the cache directory (`assets/` cloud fonts, `hinted/`
 /// metrics) and the Studio content root. (The Enum.Font faces, data/font-enums.json, are compiled into
-/// the engine: roblox_engine_emulator::data::FONT_ENUMS.)
+/// the engine: r_engine::data::FONT_ENUMS.)
 #[derive(Clone, Debug)]
 pub struct FontPaths {
     pub root: String,
@@ -96,7 +96,7 @@ pub fn discover_content_root() -> Option<String> {
         }
     }
     static DISCOVERED: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
-    let cache = DISCOVERED.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| std::sync::Mutex::new(None)));
+    let cache = DISCOVERED.get_or_init(|| r_engine::alloc::long_lived(|| std::sync::Mutex::new(None)));
     discover_content_root_with(cache, discover_installed_content_root)
 }
 
@@ -111,7 +111,7 @@ fn discover_content_root_with(
             }
         }
     }
-    let found = roblox_engine_emulator::alloc::long_lived(discover);
+    let found = r_engine::alloc::long_lived(discover);
     if let Ok(mut guard) = cache.lock() {
         *guard = found.clone();
     }
@@ -203,7 +203,7 @@ struct Family {
 }
 
 struct CachedFontDir {
-    stamps: Vec<(PathBuf, roblox_engine_emulator::files::Stamp)>,
+    stamps: Vec<(PathBuf, r_engine::files::Stamp)>,
     files: Arc<HashSet<String>>,
 }
 
@@ -211,9 +211,9 @@ fn enum_faces() -> Arc<HashMap<String, Vec<String>>> {
     static FACES: OnceLock<Arc<HashMap<String, Vec<String>>>> = OnceLock::new();
     FACES
         .get_or_init(|| {
-            roblox_engine_emulator::alloc::long_lived(|| {
+            r_engine::alloc::long_lived(|| {
                 let mut map = HashMap::new();
-                if let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(roblox_engine_emulator::data::FONT_ENUMS) {
+                if let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(r_engine::data::FONT_ENUMS) {
                     if let Some(Value::Object(from_enum)) = data.get("fromEnum") {
                         for (name, face) in from_enum {
                             if let Some(parts) = face.as_array() {
@@ -231,7 +231,7 @@ fn enum_faces() -> Arc<HashMap<String, Vec<String>>> {
 
 fn font_dirs_cache() -> &'static RwLock<HashMap<(String, bool, bool), CachedFontDir>> {
     static CACHE: OnceLock<RwLock<HashMap<(String, bool, bool), CachedFontDir>>> = OnceLock::new();
-    CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
+    CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
 /// A process that lays text out in many engines one after another without being a service ([`keep_between_engines`])
@@ -246,17 +246,17 @@ pub fn keep_between_engines() {
 
 /// Whether fonts are kept between runs or engines ([`keep_between_engines`])
 pub(crate) fn keeping() -> bool {
-    roblox_engine_emulator::lua::modules::keeping_between_runs() || KEEP_BETWEEN_ENGINES.load(std::sync::atomic::Ordering::Relaxed)
+    r_engine::lua::modules::keeping_between_runs() || KEEP_BETWEEN_ENGINES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn families_cache() -> &'static RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Option<Arc<Family>>)>> {
-    static CACHE: OnceLock<RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Option<Arc<Family>>)>>> = OnceLock::new();
-    CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
+fn families_cache() -> &'static RwLock<HashMap<String, (r_engine::files::Stamp, Option<Arc<Family>>)>> {
+    static CACHE: OnceLock<RwLock<HashMap<String, (r_engine::files::Stamp, Option<Arc<Family>>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
-fn parsed_fonts_cache() -> &'static RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Result<Arc<Font>, String>)>> {
-    static CACHE: OnceLock<RwLock<HashMap<String, (roblox_engine_emulator::files::Stamp, Result<Arc<Font>, String>)>>> = OnceLock::new();
-    CACHE.get_or_init(|| roblox_engine_emulator::alloc::long_lived(|| RwLock::new(HashMap::new())))
+fn parsed_fonts_cache() -> &'static RwLock<HashMap<String, (r_engine::files::Stamp, Result<Arc<Font>, String>)>> {
+    static CACHE: OnceLock<RwLock<HashMap<String, (r_engine::files::Stamp, Result<Arc<Font>, String>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
 /// Single-flight deduplication for cold font/family/hinted cache misses: concurrent threads
@@ -326,25 +326,25 @@ impl<K: Eq + std::hash::Hash + Clone, V: Clone> SingleFlight<K, V> {
     }
 }
 
-fn family_flight() -> &'static SingleFlight<(String, roblox_engine_emulator::files::Stamp), Option<Arc<Family>>> {
-    static FLIGHT: OnceLock<SingleFlight<(String, roblox_engine_emulator::files::Stamp), Option<Arc<Family>>>> = OnceLock::new();
-    FLIGHT.get_or_init(|| roblox_engine_emulator::alloc::long_lived(SingleFlight::new))
+fn family_flight() -> &'static SingleFlight<(String, r_engine::files::Stamp), Option<Arc<Family>>> {
+    static FLIGHT: OnceLock<SingleFlight<(String, r_engine::files::Stamp), Option<Arc<Family>>>> = OnceLock::new();
+    FLIGHT.get_or_init(|| r_engine::alloc::long_lived(SingleFlight::new))
 }
 
-fn font_flight() -> &'static SingleFlight<(String, roblox_engine_emulator::files::Stamp), Result<Arc<Font>, String>> {
-    static FLIGHT: OnceLock<SingleFlight<(String, roblox_engine_emulator::files::Stamp), Result<Arc<Font>, String>>> = OnceLock::new();
-    FLIGHT.get_or_init(|| roblox_engine_emulator::alloc::long_lived(SingleFlight::new))
+fn font_flight() -> &'static SingleFlight<(String, r_engine::files::Stamp), Result<Arc<Font>, String>> {
+    static FLIGHT: OnceLock<SingleFlight<(String, r_engine::files::Stamp), Result<Arc<Font>, String>>> = OnceLock::new();
+    FLIGHT.get_or_init(|| r_engine::alloc::long_lived(SingleFlight::new))
 }
 
 fn scan_font_dir(
     directory: &str,
     recursive: bool,
     skip_fonts_json: bool,
-    stamps: &mut Vec<(PathBuf, roblox_engine_emulator::files::Stamp)>,
+    stamps: &mut Vec<(PathBuf, r_engine::files::Stamp)>,
     files: &mut HashSet<String>,
 ) {
     let dir_path = Path::new(directory);
-    if let Some(stamp) = roblox_engine_emulator::files::stamp(dir_path) {
+    if let Some(stamp) = r_engine::files::stamp(dir_path) {
         stamps.push((dir_path.to_path_buf(), stamp));
     }
     let Ok(entries) = std::fs::read_dir(dir_path) else {
@@ -370,7 +370,7 @@ fn preload_font_dir(directory: &str, recursive: bool, skip_fonts_json: bool) -> 
     if keep {
         let cache = font_dirs_cache().read().unwrap();
         if let Some(entry) = cache.get(&(directory.to_string(), recursive, skip_fonts_json)) {
-            if entry.stamps.iter().all(|(path, stamp)| roblox_engine_emulator::files::stamp(path) == Some(*stamp)) {
+            if entry.stamps.iter().all(|(path, stamp)| r_engine::files::stamp(path) == Some(*stamp)) {
                 return entry.files.clone();
             }
         }
@@ -378,12 +378,12 @@ fn preload_font_dir(directory: &str, recursive: bool, skip_fonts_json: bool) -> 
     let mut stamps = Vec::new();
     let mut files = HashSet::new();
     if keep {
-        roblox_engine_emulator::alloc::long_lived(|| {
+        r_engine::alloc::long_lived(|| {
             scan_font_dir(directory, recursive, skip_fonts_json, &mut stamps, &mut files);
         });
-        let files = roblox_engine_emulator::alloc::long_lived(|| Arc::new(files));
+        let files = r_engine::alloc::long_lived(|| Arc::new(files));
         if !stamps.is_empty() {
-            roblox_engine_emulator::alloc::long_lived(|| {
+            r_engine::alloc::long_lived(|| {
                 font_dirs_cache().write().unwrap().insert(
                     (directory.to_string(), recursive, skip_fonts_json),
                     CachedFontDir { stamps, files: files.clone() },
@@ -424,7 +424,7 @@ fn load_family_file(path: &str) -> Option<Arc<Family>> {
     if !keeping() {
         return parse_family_file(path);
     }
-    let Some(stamp) = roblox_engine_emulator::files::stamp(Path::new(path)) else {
+    let Some(stamp) = r_engine::files::stamp(Path::new(path)) else {
         return parse_family_file(path);
     };
     {
@@ -444,9 +444,9 @@ fn load_family_file(path: &str) -> Option<Arc<Family>> {
                 }
             }
         }
-        let family = roblox_engine_emulator::alloc::long_lived(|| parse_family_file(path));
-        if family.is_some() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
-            roblox_engine_emulator::alloc::long_lived(|| {
+        let family = r_engine::alloc::long_lived(|| parse_family_file(path));
+        if family.is_some() && r_engine::files::stamp(Path::new(path)) == Some(stamp) {
+            r_engine::alloc::long_lived(|| {
                 families_cache().write().unwrap().insert(path.to_string(), (stamp, family.clone()));
             });
         } else {
@@ -464,7 +464,7 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
     if !keeping() {
         return read_and_parse();
     }
-    let Some(stamp) = roblox_engine_emulator::files::stamp(Path::new(path)) else {
+    let Some(stamp) = r_engine::files::stamp(Path::new(path)) else {
         return read_and_parse();
     };
     {
@@ -484,9 +484,9 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
                 }
             }
         }
-        let result = roblox_engine_emulator::alloc::long_lived(read_and_parse);
-        if result.is_ok() && roblox_engine_emulator::files::stamp(Path::new(path)) == Some(stamp) {
-            roblox_engine_emulator::alloc::long_lived(|| {
+        let result = r_engine::alloc::long_lived(read_and_parse);
+        if result.is_ok() && r_engine::files::stamp(Path::new(path)) == Some(stamp) {
+            r_engine::alloc::long_lived(|| {
                 parsed_fonts_cache().write().unwrap().insert(path.to_string(), (stamp, result.clone()));
             });
         } else {
@@ -577,7 +577,7 @@ pub struct FontRegistry {
 
 impl FontRegistry {
     /// `Fonts.Preload`: indexes every local font / family file and cached cloud font (file contents
-    /// are read on first use), and reads the Enum.Font faces (roblox_engine_emulator::data::FONT_ENUMS).
+    /// are read on first use), and reads the Enum.Font faces (r_engine::data::FONT_ENUMS).
     pub fn new(paths: FontPaths) -> FontRegistry {
         let content_root = paths.content_root.clone().or_else(discover_content_root);
         let font_content = match &paths.fonts {

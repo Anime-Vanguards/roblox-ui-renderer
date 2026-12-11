@@ -1,4 +1,4 @@
-//! rur-native's own stderr lines, labelled and colored: `rur: error:` red, `rur: warning:` yellow, `rur: hint:` cyan, a
+//! r-interface's own stderr lines, labelled and colored: `rur: error:` red, `rur: warning:` yellow, `rur: hint:` cyan, a
 //! run's status by outcome. The colors reach a terminal only (anstream drops them in a pipe or a file, and with
 //! NO_COLOR; CLICOLOR_FORCE=1 keeps them), so what programs read is the plain text.
 use std::io::Write;

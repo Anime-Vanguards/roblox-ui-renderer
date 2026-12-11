@@ -2,7 +2,7 @@
 -- they hold, continued from layout-autosize-aspect9.luau: a (1, 1) frame F beside a box B wider or narrower than the
 -- base, boxes alone, side padding, bases wider than their fitted size and bases of 0 x 0 or 100 x 0 with a wrapped
 -- label T. Each cell holds one automatic frame H.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect10.luau --viewport 2400x880 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect10.luau --viewport 2400x880 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")

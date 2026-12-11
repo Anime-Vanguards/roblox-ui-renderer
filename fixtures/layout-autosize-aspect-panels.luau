@@ -4,7 +4,7 @@
 -- layout-probe-autoaspect2.luau (cells s_*: a slider prompt's Holder, AutoXY Size (500, 158) of ratio 3.5 around a
 -- scale-sized AutoY panel and a (1, 0, 0, 267) shadow). Each cell is the probe's 1200 x 900 holder, centred on its
 -- slot; the holders overlap (transparent).
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect-panels.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect-panels.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local function Frame(Name, Parent, Size, Props)
 		local F = Instance.new("Frame")

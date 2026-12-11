@@ -1,4 +1,4 @@
-// Client of the render service (`rur-native serve`, native/src/serve.rs): a warm process with the GPU
+// Client of the render service (`r-interface serve`, native/src/serve.rs): a warm process with the GPU
 // device, the glyph rasterizer and standby VMs (engine + project loaded), so a render costs only the
 // story's own work. Started (detached) on first use; it exits 30 s after its last render.
 //
@@ -262,7 +262,7 @@ function engineEnv(env) {
 	return Object.fromEntries(ENGINE_ENV.filter(name => env[name]).map(name => [name, String(env[name])]));
 }
 
-// One `rur-native render` in the service (cli/rur.mjs render): its result, or null when the service
+// One `r-interface render` in the service (cli/r-interface.mjs render): its result, or null when the service
 // cannot be used for it (disabled, not started, another engine environment, a failure: the caller
 // then renders in a process of its own)
 export async function renderInService(argv, out, { png = true, offline = false, placeholders = false } = {}, { env = process.env } = {}) {
@@ -275,7 +275,7 @@ export async function renderInService(argv, out, { png = true, offline = false, 
 	return response.json.result;
 }
 
-// One `rur-native sequence` in the service (cli/rur.mjs sequence): its result, or null when the service
+// One `r-interface sequence` in the service (cli/r-interface.mjs sequence): its result, or null when the service
 // cannot be used for it (the caller then runs one in a process of its own)
 export async function sequenceInService(argv, out, sequence, { offline = false } = {}, { env = process.env } = {}) {
 	const response = await request("POST", "/sequence", { argv, out, offline, sequence, env: engineEnv(env) }, { env });
@@ -308,7 +308,7 @@ function absolute(args) {
 
 // `rur render` with the same options, as an object, through the service when it can be used
 export async function render(args, { env = process.env } = {}) {
-	const { render: renderStory } = await import("./rur.mjs");
+	const { render: renderStory } = await import("./r-interface.mjs");
 	try {
 		return { summary: await renderStory(absolute(args), { service: true, env }) };
 	} catch (error) {
@@ -318,7 +318,7 @@ export async function render(args, { env = process.env } = {}) {
 
 // `rur sequence` with the same options, as an object, through the service when it can be used
 export async function sequence(args, { env = process.env } = {}) {
-	const { sequence: runSequence } = await import("./rur.mjs");
+	const { sequence: runSequence } = await import("./r-interface.mjs");
 	try {
 		return { summary: await runSequence(absolute(args), { service: true, env }) };
 	} catch (error) {

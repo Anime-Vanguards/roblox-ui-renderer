@@ -8,18 +8,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { captureFile, checkCauses, checkScenarios, id, loadCauses, loadScenarios, probeNames, ROOT, rurEvent, sameLine, clientJob } from '../play/scenarios.mjs';
+import { captureFile, checkCauses, checkScenarios, id, loadCauses, loadScenarios, probeNames, ROOT, rInterfaceEvent, sameLine, clientJob } from '../play/scenarios.mjs';
 import { causeLink, playCategory } from './collect.mjs';
 import { renderSite, validate, validateResults } from './render.mjs';
 
 // What ree's site publishes, cut down: a probe group and a physics group
-const ree = () => ({
+const rEngine = () => ({
 	categories: [
 		{ id: 'scripts', name: 'Script API', groups: [{ name: 'Client', total: 3, match: 1, failing: [{ name: 'humanoid_move' }, { name: 'tween_args' }], passing: [{ name: 'lists' }] }] },
 		{ id: 'physics', name: 'Physics', groups: [{ name: 'a b', total: 1, match: 1, failing: [], passing: [{ name: 'x' }] }, { name: 'a-b', total: 2, match: 0, failing: [{ name: 'client/walk' }, { name: 'client walk' }] }] },
 	],
 });
-const sites = () => ({ ree: ree(), ror: { categories: [] }, rur: { categories: [] } });
+const sites = () => ({ "r-engine": rEngine(), "r-object": { categories: [] }, "r-interface": { categories: [] } });
 
 test('a cause is a link to its case\'s row on its group\'s page, on its own site', () => {
 	assert.deepEqual(causeLink({ engine: 'ree', category: 'scripts', group: 'Client', case: 'humanoid_move' }, sites()),
@@ -165,12 +165,12 @@ test('a step matches within its tolerance, word for word', () => {
 });
 
 test('events go to rur play in its session\'s shapes and to a client through VirtualInputManager', () => {
-	assert.deepEqual(rurEvent({ f: 1, mouse: 'down', button: 2, x: 3, y: 4 }), { type: 'down', button: 2, x: 3, y: 4 });
-	assert.deepEqual(rurEvent({ f: 1, wheel: -1, x: 3, y: 4 }), { type: 'wheel', x: 3, y: 4, notches: -1 });
-	assert.deepEqual(rurEvent({ f: 1, touch: 1, state: 'change', x: 3, y: 4 }), { type: 'move', x: 3, y: 4, finger: 1 });
-	assert.deepEqual(rurEvent({ f: 1, button: 'ButtonX', down: true }), { type: 'key', key: 'ButtonX', down: true });
-	assert.equal(rurEvent({ f: 1, pad: 'connect' }), null);
-	assert.equal(rurEvent({ f: 1, act: 'respawn' }), null);
+	assert.deepEqual(rInterfaceEvent({ f: 1, mouse: 'down', button: 2, x: 3, y: 4 }), { type: 'down', button: 2, x: 3, y: 4 });
+	assert.deepEqual(rInterfaceEvent({ f: 1, wheel: -1, x: 3, y: 4 }), { type: 'wheel', x: 3, y: 4, notches: -1 });
+	assert.deepEqual(rInterfaceEvent({ f: 1, touch: 1, state: 'change', x: 3, y: 4 }), { type: 'move', x: 3, y: 4, finger: 1 });
+	assert.deepEqual(rInterfaceEvent({ f: 1, button: 'ButtonX', down: true }), { type: 'key', key: 'ButtonX', down: true });
+	assert.equal(rInterfaceEvent({ f: 1, pad: 'connect' }), null);
+	assert.equal(rInterfaceEvent({ f: 1, act: 'respawn' }), null);
 	const job = clientJob(loadScenarios().scenarios.find((s) => s.name === 'gui button'), { clockOn: '-- clock on', clockOff: '-- clock off' });
 	assert.match(job, /\{f = 6, mouse = "down", button = 1, x = 140, y = 130\}/);
 	assert.match(job, /\{f = 4, probe = "log", label = "the pointer enters the button", args = \{"client", "GUI"\}\}/);

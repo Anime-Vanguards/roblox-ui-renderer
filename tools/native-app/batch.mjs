@@ -1,4 +1,4 @@
-// Saved scenes to PNG with the native renderer: `rur-native --batch` (native/src/headless.rs) in a few
+// Saved scenes to PNG with the native renderer: `r-interface --batch` (native/src/headless.rs) in a few
 // processes at once, each over a consecutive slice of the scenes (one GPU device and asset store per
 // process). A scene is drawn with the manifest.json beside it (its images and glyph atlas).
 //

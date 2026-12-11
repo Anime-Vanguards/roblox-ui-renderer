@@ -1,6 +1,6 @@
 -- Path2D strokes: straight segments by thickness and direction, corners between straight segments,
 -- end caps, a zero-length segment and a single point.
---   node cli/rur.mjs compare --fixture fixtures/path2d-strokes.luau --viewport 800x480 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-strokes.luau --viewport 800x480 --time 0.2 --background 20,20,26
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local function Path(Points, Thickness, Props)

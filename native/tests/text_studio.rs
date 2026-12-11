@@ -14,8 +14,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use rur_native::engine::text::{FontPaths, LayoutParams, TextEngine, Truncate};
-use rur_native::resolve::Resolver;
+use r_interface::engine::text::{FontPaths, LayoutParams, TextEngine, Truncate};
+use r_interface::resolve::Resolver;
 use serde_json::{Value, json};
 
 fn repo() -> String {

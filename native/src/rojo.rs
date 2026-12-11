@@ -3,14 +3,14 @@
 //! The project becomes engine mounts: its tree as the engine reads it ([`tree_with`]), whose mounts carry the project
 //! files' `globIgnorePaths`, in front of the run's `--mount` / `--instance` ones (engine/cli.rs `prepare`).
 //!
-//! The reader is the engine's, `roblox_engine_emulator::rojo` (`ree run --rojo` reads projects with it too),
+//! The reader is the engine's, `r_engine::rojo` (`ree run --rojo` reads projects with it too),
 //! re-exported here: its rules are the Node CLI's cli/rojo.mjs, and tools/tests/cli.mjs compares the two through
-//! `rur-native rojo-mounts`. This module adds rur's name to the reader's warnings ([`mounts`]), the
+//! `r-interface rojo-mounts`. This module adds rur's name to the reader's warnings ([`mounts`]), the
 //! `rojo-mounts` command and the choice of a run's project ([`resolve_arguments`]).
 use std::path::{Path, PathBuf};
 
-pub(crate) use roblox_engine_emulator::rojo::resolve;
-pub use roblox_engine_emulator::rojo::{
+pub(crate) use r_engine::rojo::resolve;
+pub use r_engine::rojo::{
     DEFAULT_PROJECT_FILE, Mount, Tree, dotted, is_project_file, mappings, missing_path, mounted_list, project_file_in, project_files_in, several_projects,
     wally_advice,
 };
@@ -56,12 +56,12 @@ pub fn mounts_with(
     source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
 ) -> Result<Vec<Mount>, String> {
     let mut missing = Vec::new();
-    let mounts = roblox_engine_emulator::rojo::mounts_with(project_file, at, &mut missing, source)?;
+    let mounts = r_engine::rojo::mounts_with(project_file, at, &mut missing, source)?;
     warnings.extend(missing.into_iter().map(|warning| format!("rur: {warning}")));
     Ok(mounts)
 }
 
-/// `rur-native rojo-mounts <file.project.json> [--rojo-at Service/Name]`: the project's mounts as a JSON array of
+/// `r-interface rojo-mounts <file.project.json> [--rojo-at Service/Name]`: the project's mounts as a JSON array of
 /// `{"kind": "mount" | "instance", "path", "value"}`, as cli/rojo.mjs rojoMounts gives them; returns the exit code
 pub fn mounts_cli(argv: &[String]) -> i32 {
     let (mut file, mut at) = (None, None);
@@ -74,14 +74,14 @@ pub fn mounts_cli(argv: &[String]) -> i32 {
             }
             other if file.is_none() && !other.starts_with('-') && !other.trim().is_empty() => file = Some(other.to_string()),
             other => {
-                eprintln!("rur-native rojo-mounts: unexpected argument {other}");
+                eprintln!("r-interface rojo-mounts: unexpected argument {other}");
                 return 2;
             }
         }
         index += 1;
     }
     let Some(file) = file else {
-        eprintln!("usage: rur-native rojo-mounts <file.project.json> [--rojo-at Service/Name]");
+        eprintln!("usage: r-interface rojo-mounts <file.project.json> [--rojo-at Service/Name]");
         return 2;
     };
     let mut warnings = Vec::new();
@@ -98,7 +98,7 @@ pub fn mounts_cli(argv: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("rur-native rojo-mounts: {error}");
+            eprintln!("r-interface rojo-mounts: {error}");
             1
         }
     }
@@ -222,7 +222,7 @@ const PROJECT_OPTIONS: [&str; 6] = ["--roots", "--mount", "--instance", "--proje
 /// source, or a `rur.json` that declares places in the current directory (a release build's project).
 /// The project stays `--rojo <file>` (absolute) [`--rojo-at`], after the command's own words, with no roots beside it and
 /// its folder as `--project`: the engine's options put its tree's mounts, which carry the project files'
-/// `globIgnorePaths`, before the `--mount`s of the command line (engine/cli.rs `prepare`; `rur-native record` hands it to
+/// `globIgnorePaths`, before the `--mount`s of the command line (engine/cli.rs `prepare`; `r-interface record` hands it to
 /// the recorder, which reads it alike).
 pub fn resolve_arguments(argv: &[String]) -> Result<Resolved, String> {
     // `--key=value` as two arguments, for the keys read here
@@ -359,7 +359,7 @@ mod tests {
 
     /// The engine's reader warns about a missing `$path` without a name; rur's commands put theirs in front
     #[test]
-    fn missing_paths_are_reported_with_rurs_name() {
+    fn missing_paths_are_reported_with_r_interfaces_name() {
         let dir = temp_dir("missing");
         write(&dir.join("game.project.json"), r#"{"name":"g","tree":{"$className":"DataModel","ReplicatedStorage":{"Packages":{"$path":"Packages"}}}}"#);
         let file = dir.join("game.project.json");

@@ -32,7 +32,7 @@ const STATUS_EVERY: u32 = 8;
 impl Sampler {
     /// Starts sampling; `epoch` is the profile's start (each sample's `w`: seconds since it); `gpu`: the device whose
     /// memory is read.
-    pub fn start(send: impl Fn(Value) + Send + 'static, status: Option<PathBuf>, epoch: Instant, gpu: Option<Arc<ror::render::gpu::Gpu>>) -> Option<Sampler> {
+    pub fn start(send: impl Fn(Value) + Send + 'static, status: Option<PathBuf>, epoch: Instant, gpu: Option<Arc<r_object::render::gpu::Gpu>>) -> Option<Sampler> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()

@@ -12,7 +12,7 @@
 //                                                       render every story (every place), report failures;
 //                                                       exits 1 when a story is not clean (docs/render.md)
 //             [--failed]  re-run the non-clean stories of the last report, [--limit N], [--retries 1],
-//             [--summarize]  rebuild report totals + summary.md without rendering (rur-native sweep)
+//             [--summarize]  rebuild report totals + summary.md without rendering (r-interface sweep)
 //   rur compare --story <file> [--studio <name>]       render in Studio + offline, diff layout & pixels; the story is
 //                                                       asked for where the project mounts it; exits 2 when Studio's
 //                                                       side fails (no report), 64 for a story outside the project
@@ -26,11 +26,11 @@
 //   rur play [<project.json|folder|place.rbxl>] [--session] [--headless]   play a place live in a window (docs/play.md)
 //   rur native [--story <file>]                         the desktop storybook (native/, wgpu)
 //   rur native --headless --scene <scene.json>           a saved scene to PNG (--batch: many)
-//   rur diff --git-ref <ref> --story <file> [--out dir]  render at <ref> and in the working tree, diff them (rur-native diff)
+//   rur diff --git-ref <ref> --story <file> [--out dir]  render at <ref> and in the working tree, diff them (r-interface diff)
 //   rur cost --story <file> | --fixture <file> | --scene <scene.json> [--out dir] [--json]
 //             [--all-layers] [--from 0 --frames 60 --fps 60] [--compare <before>]
 //                                                       deterministic UI quads, glyphs, overdraw, CanvasGroup RT, hidden-DOM, layout churn and unmeasured draw model
-//   rur cost compare <before> <after> [--out dir] [--json]  compare two cost.json reports (rur-native cost)
+//   rur cost compare <before> <after> [--out dir] [--json]  compare two cost.json reports (r-interface cost)
 //   rur record --harness <file.luau> [--place <name>] [--seconds 3] [--fps 60] [--out dir]
 //             [--context <json|file>] [--assets-at <Service.Path>] [--assets <prefix>,...] [--mode play|edit]
 //                                                       run a harness on the project frame by frame and record
@@ -218,9 +218,9 @@ export function loadArgs(args) {
 	});
 }
 
-// The engine arguments of a run (`rur-native engine` / `render`, cli/engine.mjs): the renderer
+// The engine arguments of a run (`r-interface engine` / `render`, cli/engine.mjs): the renderer
 // checkout, project roots, the source and the run's options. `scenePath`: also --out <scene.json> and
-// --dependencies (a bare engine run); `rur-native render` writes both into its --dir itself. `project`: the
+// --dependencies (a bare engine run); `r-interface render` writes both into its --dir itself. `project`: the
 // roots and mounts as engine arguments, already resolved (--git-ref: cli/gitref.mjs).
 export function runtimeArgs(args, scenePath = null, project = null) {
 	const result = [...engineBaseArgs(), ...(project || ["--roots", projectRoots(args).join(";"), ...projectArgs(args)]), ...loadArgs(args)];
@@ -328,7 +328,7 @@ export function checkClientSelectors(args, actions) {
 }
 
 // --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-alloc-step <bytes>]
-// as `rur-native render`, `sequence` and `record` take them: the engine's profiling suite (roblox-engine-emulator's
+// as `r-interface render`, `sequence` and `record` take them: the engine's profiling suite (roblox-engine-emulator's
 // docs/cli.md "Profiles and caches"). A profiled render or sequence runs in a process of its own, never through the
 // render service; the profile goes to <out>/profile unless --profile-out names a directory.
 export function profileArgs(args) {
@@ -340,7 +340,7 @@ export function profileArgs(args) {
 	return result;
 }
 
-// One `rur render` output directory in a process of its own (`rur-native render`, native/src/story_render.rs):
+// One `rur render` output directory in a process of its own (`r-interface render`, native/src/story_render.rs):
 // the run, scene.json, dependencies.json, the glyph atlas, the images, manifest.json and (unless
 // `png` is false) render.png. Resolves with its result ({ status, nodes, phases, renderErrors }).
 export async function renderNative(argv, outDir, { png = true, offline = false, placeholders = false, executable } = {}) {
@@ -371,7 +371,7 @@ export async function renderNative(argv, outDir, { png = true, offline = false, 
 }
 
 // `rur record`: a harness script (returning function(Context)) run against the project in play mode,
-// the 3D world recorded frame by frame by the engine (the emulator's recorder: `rur-native record`)
+// the 3D world recorded frame by frame by the engine (the emulator's recorder: `r-interface record`)
 // into `<out>/scene.rbxm`, `playback.json` (ror's playback), `events.json`, `camera.json` and
 // `summary.json`. The game place by default (as game stories); the summary is the result.
 export async function record(args) {
@@ -416,7 +416,7 @@ export async function record(args) {
 	});
 }
 
-// The summary `rur-native record` printed (its last stdout line) when its run ended: exit 0, or exit 1 with status
+// The summary `r-interface record` printed (its last stdout line) when its run ended: exit 0, or exit 1 with status
 // "error", the engine's exit for a run whose harness or a frame failed (its summary printed and its recording written as
 // for any run); null when it did not end its run
 export function recordSummary(code, stdout) {
@@ -475,7 +475,7 @@ export async function render(args, { service = false, env = process.env } = {}) 
 	} else {
 		let runArgs = { ...args, "snapshot-dir": snapshotDir(args) };
 		if (args["git-ref"] && args["git-ref"] !== true) {
-			// The project's sources at a commit, extracted into the state dir (`rur-native git-ref`, cli/gitref.mjs)
+			// The project's sources at a commit, extracted into the state dir (`r-interface git-ref`, cli/gitref.mjs)
 			const { applyGitRef } = await import("./gitref.mjs");
 			const applied = await applyGitRef(runArgs, { roots: projectRoots(runArgs), rojoFile: rojoFileOf(runArgs) });
 			runArgs = applied.args;
@@ -552,7 +552,7 @@ export function sequenceFrames(options) {
 	return Math.round(fps);
 }
 
-// `rur-native sequence` in a process of its own; its result
+// `r-interface sequence` in a process of its own; its result
 export async function sequenceNative(argv, outDir, options, { offline = false, executable } = {}) {
 	executable ||= await ensureEngine();
 	const flags = [];
@@ -592,7 +592,7 @@ export async function sequenceNative(argv, outDir, options, { offline = false, e
 // would show that moment (native/src/sequence.rs): frames/NNNNN.png, trace.json (every node's
 // AbsolutePosition / AbsoluteSize at each change), video.mp4 and video-quarter.mp4, with --scenes each
 // frame's scene.json too. Through the render service when `service` (its warm GPU device and a standby
-// VM), else `rur-native sequence`. Then summary.json.
+// VM), else `r-interface sequence`. Then summary.json.
 export async function sequence(args, { service = false, env = process.env } = {}) {
 	if (args.viewport !== undefined || args["viewport-from"] !== undefined) args = { ...args, viewport: resolveViewport(args) };
 	const source = args.story || args.module || args.model || args.fixture;
@@ -747,7 +747,7 @@ async function doctor({ fix = false } = {}) {
 	const credentials = await accountAccess().catch(() => undefined);
 	const access = credentials?.access;
 	// ror, which draws ViewportFrames, and the Studio install fonts and textures come from (with what is wrong with
-	// RUR_ROBLOX_CONTENT): as the engine finds them (`rur-native doctor`)
+	// RUR_ROBLOX_CONTENT): as the engine finds them (`r-interface doctor`)
 	const { findEngine } = await import("./engine.mjs");
 	let engine = null;
 	try {
@@ -849,14 +849,14 @@ async function main() {
 		});
 		if (summary.status === "error") process.exitCode = 2;
 	} else if (command === "play") {
-		// `rur-native play` (native/src/play/, docs/play.md): a place played live in a window, or headless over a session;
+		// `r-interface play` (native/src/play/, docs/play.md): a place played live in a window, or headless over a session;
 		// its stdio, files and exit code are the command's
 		const executable = await ensureEngine();
 		const result = spawnSync(executable, ["play", "--repo", ROOT, ...process.argv.slice(3)], { cwd: process.cwd(), stdio: "inherit", windowsHide: false });
 		if (result.error) throw result.error;
 		process.exitCode = result.status ?? 1;
 	} else if (command === "sweep" || command === "diff" || command === "cost") {
-		// `rur-native sweep` / `rur-native diff` / `rur-native cost` (native/src/sweep.rs, diff.rs, cost.rs): the same arguments, with this checkout as
+		// `r-interface sweep` / `r-interface diff` / `r-interface cost` (native/src/sweep.rs, diff.rs, cost.rs): the same arguments, with this checkout as
 		// the renderer; their output, files and exit code are the command's
 		const executable = await ensureEngine();
 		const result = spawnSync(executable, [command, "--repo", ROOT, ...process.argv.slice(3)], { cwd: process.cwd(), stdio: "inherit", windowsHide: true });
@@ -878,7 +878,7 @@ async function main() {
 		const summary = await jsonResult(args, () => record(args));
 		if (summary.status === "error") process.exitCode = 2;
 	} else if (command === "profile") {
-		// The engine's profile comparison and page (`rur-native profile`): its arguments as they are
+		// The engine's profile comparison and page (`r-interface profile`): its arguments as they are
 		const executable = await ensureEngine();
 		const result = spawnSync(executable, ["profile", ...process.argv.slice(3)], { cwd: process.cwd(), stdio: "inherit", windowsHide: true });
 		if (result.error) throw result.error;

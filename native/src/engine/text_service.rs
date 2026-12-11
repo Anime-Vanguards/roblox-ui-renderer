@@ -31,8 +31,8 @@ pub fn with_text<T>(engine: &Engine, f: impl FnOnce(&mut TextEngine) -> T) -> T 
 /// it laid out rides along in each layout record's text for the scene export to draw (`text::drawn`).
 pub struct FontText;
 
-impl roblox_engine_emulator::gui::text::TextLayouter for FontText {
-    fn layout_text(&self, engine: &Engine, object: &crate::engine::text::TextObject, width: f64, height: f64, scale: f64, dpi: f64, auto_width: bool) -> roblox_engine_emulator::gui::text::TextMeasure {
+impl r_engine::gui::text::TextLayouter for FontText {
+    fn layout_text(&self, engine: &Engine, object: &crate::engine::text::TextObject, width: f64, height: f64, scale: f64, dpi: f64, auto_width: bool) -> r_engine::gui::text::TextMeasure {
         let measured = with_text(engine, |text| text.layout_text(object, width, height, scale, dpi, auto_width));
         crate::engine::text::measure::for_layout(measured)
     }

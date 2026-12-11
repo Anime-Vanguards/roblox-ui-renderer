@@ -25,7 +25,7 @@ for (const dir of dirs) {
 	}
 	// Unique per compare: parity/<name> and an older run's <name> must not share an output folder
 	const out = path.join(outRoot, path.relative(path.join(ROOT, "out", "compare"), path.resolve(dir)).replace(/[\\/:]+/g, "_") || name);
-	const result = spawnSync(process.execPath, [path.join(ROOT, "cli", "rur.mjs"), "render", "--scene", scene, "--out", out, "--offline"], { cwd: ROOT, encoding: "utf8" });
+	const result = spawnSync(process.execPath, [path.join(ROOT, "cli", "r-interface.mjs"), "render", "--scene", scene, "--out", out, "--offline"], { cwd: ROOT, encoding: "utf8" });
 	if (result.status !== 0) {
 		console.log(`${name}: render failed\n${result.stderr.slice(-1000)}`);
 		continue;

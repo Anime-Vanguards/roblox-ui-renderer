@@ -1,4 +1,4 @@
-// Rojo project files (*.project.json) as engine mounts (`rur-native engine --mount / --instance`,
+// Rojo project files (*.project.json) as engine mounts (`r-interface engine --mount / --instance`,
 // the emulator's src/project.rs mount_at).
 //
 // - A DataModel tree (`"$className": "DataModel"`): each node with a `$path` mounts that directory
@@ -15,7 +15,7 @@
 //   StarterPlayerScripts, StarterCharacterScripts, Terrain) as an instance of its class, with its children, and leaves out a
 //   node with neither and its children, as rojo build 7.6.1 builds it; `$ignoreUnknownInstances` is ignored.
 // - A node's `$properties` and `$attributes` change no mount: the engine gives them to the node's instance when it reads the
-//   project itself (the emulator's project::apply_node_values: `ree run --rojo`, and rur-native's --rojo once it reads through
+//   project itself (the emulator's project::apply_node_values: `ree run --rojo`, and r-interface's --rojo once it reads through
 //   rojo::Tree::read_with), as `rojo build` 7.6.1 writes them; the mounts given here carry none, as they carry no globs. A
 //   project they make Rojo refuse to parse is refused (valuesProblem), as the engine refuses it.
 // - `globIgnorePaths` leaves out what `rojo build` 7.6.1 leaves out (the emulator's src/project/ignore_paths.rs):
@@ -32,8 +32,8 @@
 //
 // `--mount Service/Name=<dir|file>` (repeatable, `;`-separated too) adds explicit mounts. instancePathOf names the
 // instance a run mounts a story file at, for `rur compare` to ask Studio for.
-// native/src/rojo.rs is the same in Rust (`rur-native render --rojo`, and `rur-native rojo-mounts <file>`, which
-// tools/tests/cli.mjs compares with rojoMounts); its reader is the engine's (roblox_engine_emulator::rojo, which
+// native/src/rojo.rs is the same in Rust (`r-interface render --rojo`, and `r-interface rojo-mounts <file>`, which
+// tools/tests/cli.mjs compares with rojoMounts); its reader is the engine's (r_engine::rojo, which
 // `ree run --rojo` uses too), so a rule changes here and in the engine together.
 
 import fs from "node:fs";
@@ -312,7 +312,7 @@ const spelling = {
 // (`onPath(source)` sees every $path before it is checked: --git-ref extracts it there; `quiet` leaves out the
 // warnings for $paths that don't exist; `ignored`: each mount also lists what the project files' globIgnorePaths leave
 // out of it, as `ignored: [{ pattern, matches, prefix }]`, each glob with the path its entries start with, which
-// `rur-native rojo-mounts` has no place for)
+// `r-interface rojo-mounts` has no place for)
 //
 // The tree is built first, then placed (the engine's rojo.rs walk): a node is { className, source, children },
 // its source { kind: "found" | "missing" | "skipped", path, ignored } for a `$path` that isn't a project file, else null.

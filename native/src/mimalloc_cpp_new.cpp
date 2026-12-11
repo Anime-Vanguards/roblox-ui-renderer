@@ -1,4 +1,4 @@
-// Conforming C++17 global operator new / operator delete overrides for MSVC builds of rur-native.
+// Conforming C++17 global operator new / operator delete overrides for MSVC builds of r-interface.
 // Routes vendored C++ (Luau compiler/AST) heap allocations through mimalloc instead of the Windows
 // CRT heap, eliminating CRT heap fragmentation and page-fault churn under multi-threaded batch runs.
 
@@ -22,13 +22,13 @@ constexpr int MI_OPTION_EAGER_COMMIT = 3;
 // constructors (.CRT$XCU) and before Rust's main() or any worker threads start. Ensures mimalloc's
 // very first segment commit respects eager_commit = false (unless MIMALLOC_EAGER_COMMIT is set in
 // the environment) without racing with concurrent allocations or regressing peak commit.
-int __cdecl rur_mimalloc_preinit() noexcept {
+int __cdecl r_interface_mimalloc_preinit() noexcept {
     mi_option_set_enabled_default(MI_OPTION_EAGER_COMMIT, false);
     return 0;
 }
 
 #pragma section(".CRT$XIB", read)
-__declspec(allocate(".CRT$XIB")) static int (__cdecl* const rur_mimalloc_preinit_ptr)() noexcept = rur_mimalloc_preinit;
+__declspec(allocate(".CRT$XIB")) static int (__cdecl* const r_interface_mimalloc_preinit_ptr)() noexcept = r_interface_mimalloc_preinit;
 
 inline void* alloc_or_throw(std::size_t size) {
     if (size == 0) {
@@ -82,9 +82,9 @@ inline void* alloc_aligned_nothrow(std::size_t size, std::size_t align) noexcept
 
 // Anchor symbol referenced by main.rs so the MSVC linker always pulls this object file ahead of
 // the CRT's default operator new / delete definitions.
-extern "C" void rur_mimalloc_cpp_new_init() noexcept {
+extern "C" void r_interface_mimalloc_cpp_new_init() noexcept {
     // Also reference the preinit pointer so LTCG/COMDAT folding cannot discard .CRT$XIB.
-    volatile auto keep = rur_mimalloc_preinit_ptr;
+    volatile auto keep = r_interface_mimalloc_preinit_ptr;
     (void)keep;
     mi_option_set_enabled_default(MI_OPTION_EAGER_COMMIT, false);
 }

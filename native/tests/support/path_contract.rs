@@ -200,9 +200,9 @@ fn parser_fingerprint(source: &str) -> u64 {
 
 /// Which crate a reviewed parser's file is in.
 enum Crate {
-    /// `rur-native`
+    /// `r-interface`
     Native,
-    /// The pinned engine, which `rur-native` hands the command line on to
+    /// The pinned engine, which `r-interface` hands the command line on to
     Engine,
 }
 
@@ -221,7 +221,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "fn main()",
         0x5aa353c60d945487,
     ),
-    // `rur-native cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
+    // `r-interface cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
     // startup checks (`cost::validate_arguments`); any other word is collected and never read. Its other
     // paths are options in PATH_OPTIONS, `--compare` (a report it reads) and `--out` among them
     (
@@ -236,14 +236,14 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "fn run_cli(",
         0xa60f260ab7ddba35,
     ),
-    // `rur-native play`: its one positional is the place (a Rojo project file, a folder with a
+    // `r-interface play`: its one positional is the place (a Rojo project file, a folder with a
     // default.project.json, or a place file), read and never written, which startup checks
     // (`assert_startup_checks_the_play_place`); `--out`, `--flags` (where flags' bundles are written), `--replay` (a
     // bundle, read), `--requests` (a Luau module, read), `--boot-ready` (a Luau predicate, read), `--boot-pack` (a
     // cooked `.rurboot` pack, read), `--cook-boot-pack` (a `.rurboot` pack, written) and `--snapshot` (a file, or a
     // place's `<place>=<file>`, read), `--play-profile-dir` (a folder profiles are written into, made if missing) and
     // `--play-profile-pc-status` (a JSON file, read) are in PATH_OPTIONS; `--quality`, `--warm-assets`, `--warm-frames`,
-    // `--boot-frames`, `--boot-max-frames`, `--play-profile` are non-path flags/counts. `rur-native profile replay`'s
+    // `--boot-frames`, `--boot-max-frames`, `--play-profile` are non-path flags/counts. `r-interface profile replay`'s
     // `--exe` (another build, run) is in PATH_OPTIONS too; its `--out` is the shared one
     (
         Crate::Native,
@@ -251,7 +251,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn parse(",
         0xb6948abb10aaa8d6,
     ),
-    // `rur-native assets`: its positionals are content URIs, read and never written; it writes only into
+    // `r-interface assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
     (
         Crate::Native,
@@ -259,7 +259,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn cli(",
         0x1ed200b0d92e770c,
     ),
-    // `rur-native doctor`: no positionals and no path options; it reads the state directory, the Studio
+    // `r-interface doctor`: no positionals and no path options; it reads the state directory, the Studio
     // install and the worker it finds, and writes nothing
     (
         Crate::Native,
@@ -267,7 +267,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn cli(",
         0x28fa199d1d5edf89,
     ),
-    // `rur-native debug-report`: its positionals are story files, each checked to be a file and passed to a child
+    // `r-interface debug-report`: its positionals are story files, each checked to be a file and passed to a child
     // `render --story`; `--out` (the report it writes) and the project options it passes on are in PATH_OPTIONS
     (
         Crate::Native,
@@ -275,7 +275,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "fn parse(",
         0xc6448c36900b2250,
     ),
-    // `rur-native engine-batch` takes no positionals: `--describe` and `--frozen` are flags and `--threads`
+    // `r-interface engine-batch` takes no positionals: `--describe` and `--frozen` are flags and `--threads`
     // a count. Its jobs' command lines are checked as `engine` ones are, in both runners (cli.rs `batch`,
     // engine/batch.rs `run_job`)
     (
@@ -296,7 +296,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn cli(",
         0x25a4286db98354c8,
     ),
-    // `rur-native render --worker` (a flag) reads its renders from stdin, each the words of a render's command
+    // `r-interface render --worker` (a flag) reads its renders from stdin, each the words of a render's command
     // line: story_render.rs `worker` checks them with `validate_arguments` before any of it runs, as startup
     // checks a render's own, and has no positionals either. A render's own command line always writes its output
     // folder (`write_outputs` with `write_files` true); only a service request can leave it unwritten (`files`)
@@ -324,7 +324,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         "pub fn record_arguments(",
         0x3fb3894075e89463,
     ),
-    // `rur-native sweep`, `diff` and `git-ref` read their command line with story_args.rs's parser (cli/rur.mjs's
+    // `r-interface sweep`, `diff` and `git-ref` read their command line with story_args.rs's parser (cli/r-interface.mjs's
     // rules): words that are no option's value are collected and never read; every path is an option in PATH_OPTIONS
     (
         Crate::Native,
@@ -434,7 +434,7 @@ fn assert_profile_commands_are_the_positional_paths() {
 /// (`validate_storybook_project`); a new one needs a path check.
 fn assert_clap_declares_only_the_project_positional() {
     use clap::CommandFactory;
-    let command = rur_native::NativeOptions::command();
+    let command = r_interface::NativeOptions::command();
     let positionals: Vec<&str> = command.get_positionals().map(|arg| arg.get_id().as_str()).collect();
     assert_eq!(positionals, ["path"], "classify new desktop positional arguments");
     let startup = include_str!("../../src/paths.rs");
@@ -583,7 +583,7 @@ fn source_flags(dir: &Path, options: &mut BTreeSet<String>) {
 /// anywhere in the source.
 fn clap_flags(options: &mut BTreeSet<String>) {
     use clap::CommandFactory;
-    for arg in rur_native::NativeOptions::command().get_arguments() {
+    for arg in r_interface::NativeOptions::command().get_arguments() {
         if let Some(long) = arg.get_long() {
             options.insert(format!("--{long}"));
         }
@@ -607,11 +607,21 @@ fn engine_dir(native: &Path) -> std::path::PathBuf {
         String::from_utf8_lossy(&output.stderr)
     );
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let engine = metadata["packages"]
-        .as_array()
-        .unwrap()
+    let packages = metadata["packages"].as_array().unwrap();
+    // The package the `r-engine` dependency names (Cargo.toml's `package = "..."`, else its own name)
+    let engine_package = packages
         .iter()
-        .find(|package| package["name"] == "roblox-engine-emulator")
+        .find(|package| package["name"] == env!("CARGO_PKG_NAME"))
+        .and_then(|root| {
+            root["dependencies"].as_array()?.iter().find(|dependency| {
+                dependency["rename"] == "r-engine" || (dependency["rename"].is_null() && dependency["name"] == "r-engine")
+            })
+        })
+        .and_then(|dependency| dependency["name"].as_str())
+        .unwrap();
+    let engine = packages
+        .iter()
+        .find(|package| package["name"] == engine_package)
         .unwrap();
     Path::new(engine["manifest_path"].as_str().unwrap())
         .parent()
@@ -619,7 +629,7 @@ fn engine_dir(native: &Path) -> std::path::PathBuf {
         .to_path_buf()
 }
 
-/// The options that the pinned engine's launch, recorder and profile commands parse. `rur-native`
+/// The options that the pinned engine's launch, recorder and profile commands parse. `r-interface`
 /// hands the command line on to them, so they take paths from it too.
 fn engine_flags(engine: &Path, options: &mut BTreeSet<String>) {
     let parsers = [
@@ -660,7 +670,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--assets",
     "--assets-at",
     "--background",
-    // (`ree run --batch-stream`: a switch; `rur-native record` never reaches the recorder's batch commands)
+    // (`ree run --batch-stream`: a switch; `r-interface record` never reaches the recorder's batch commands)
     "--batch-stream",
     "--benchmark",
     "--boot-frames",
@@ -710,7 +720,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--metric",
     "--mode",
     "--native",
-    // (rur-launch: an options.txt line that turns the app's update swaps off)
+    // (r-interface-launch: an options.txt line that turns the app's update swaps off)
     "--no-auto-update",
     "--no-parent-watch",
     "--no-png",
@@ -727,7 +737,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--placeholders",
     "--player",
     "--port",
-    // (rur-launch: start the app's previous\ version)
+    // (r-interface-launch: start the app's previous\ version)
     "--previous",
     "--prints",
     "--profile",

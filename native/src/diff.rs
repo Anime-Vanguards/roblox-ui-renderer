@@ -1,7 +1,7 @@
-//! `rur-native diff` (`rur diff`): the same source rendered as it is at a git ref (before) and in the working tree
+//! `r-interface diff` (`rur diff`): the same source rendered as it is at a git ref (before) and in the working tree
 //! (after), then their layout and pixels compared.
 //!
-//!   rur-native diff --git-ref <ref> --story <file> | --module | --model | --fixture <file> [--out dir] [--json]
+//!   r-interface diff --git-ref <ref> --story <file> | --module | --model | --fixture <file> [--out dir] [--json]
 //!                   [the render options of `rur render`]
 //!
 //! Writes `<out>/before/` and `<out>/after/` (each what `rur render` writes) and `<out>/diff.png` (unchanged pixels in
@@ -9,7 +9,7 @@
 //! (`--tag`, `--keep` as for a render). stdout holds the result as JSON (`--json`: one line): both renders' summaries,
 //! the layout changes (`- removed <path>`, `+ added <path>`, `~ <path>` with each side's description; the first 200)
 //! and the pixel counts. Exit code 2 when either render's story failed, 64 for a bad option, 1 when it could not run.
-//! The two renders run at the same time, each in a `rur-native render` process of its own.
+//! The two renders run at the same time, each in a `r-interface render` process of its own.
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -270,7 +270,7 @@ pub fn diff(context: &Context, args: &Args) -> Result<Json, Failure> {
         .with("out", out.as_path()))
 }
 
-/// `rur-native diff ...`: the diff's result as JSON on stdout (the first 200 changes); returns the exit code
+/// `r-interface diff ...`: the diff's result as JSON on stdout (the first 200 changes); returns the exit code
 pub fn cli(argv: &[String]) -> i32 {
     let run = || -> Result<(Json, bool), Failure> {
         let (context, args) = Context::new(argv)?;

@@ -6,7 +6,7 @@ contain third-party code under the licenses below. This repository ships no font
 Roblox content: fonts and `rbxasset://` textures are read at run time from the user's own Roblox Studio
 install, and `rbxassetid://` assets are downloaded into a local cache.
 
-## Compiled into `rur-native` and `rur-web`
+## Compiled into `r-interface` and `r-interface-web`
 
 ### FreeType 2.14.2
 

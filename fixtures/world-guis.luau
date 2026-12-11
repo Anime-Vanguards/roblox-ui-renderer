@@ -1,5 +1,5 @@
 -- World GUIs drawn as ScreenGuis (docs/render.md "World GUIs"): this fixture's ScreenGui holds a BillboardGui's content
--- (RurWorldGui = "BillboardGui"), and a ScreenGui inside it a SurfaceGui's (a root of its own). Measured in a 0.747
+-- (RInterfaceWorldGui = "BillboardGui"), and a ScreenGui inside it a SurfaceGui's (a root of its own). Measured in a 0.747
 -- client at device scales 1 and 1.5 beside the same labels in a ScreenGui (rur R11b): a billboard's TextScaled text is its
 -- layout at TextSize 100 scaled to 0.99 of the largest fit, wrapped as it scales, a UITextSizeConstraint ignored, its
 -- TextBounds fractional ("Larry" 37.8675 x 16.83, "Constrained" 79.2 x 19.36, three wrapped lines of 16.5, "Cap" 135 x
@@ -8,7 +8,7 @@
 -- rur render --fixture fixtures/world-guis.luau --viewport 720x500 --scale 1
 return function(Target)
 	local Screen = Target:FindFirstAncestorOfClass("ScreenGui")
-	Screen:SetAttribute("RurWorldGui", "BillboardGui")
+	Screen:SetAttribute("RInterfaceWorldGui", "BillboardGui")
 	local Source, Bold, Fredoka = Font.fromEnum(Enum.Font.SourceSans), Font.fromEnum(Enum.Font.SourceSansBold), Font.fromEnum(Enum.Font.FredokaOne)
 	local Back = Instance.new("Frame")
 	Back.Name = "Back"
@@ -83,7 +83,7 @@ return function(Target)
 	-- a SurfaceGui's content: TextScaled keeps a ScreenGui's whole sizes, a Path2D is drawn solid as in a billboard
 	local Surface = Instance.new("ScreenGui")
 	Surface.Name = "SurfaceContent"
-	Surface:SetAttribute("RurWorldGui", "SurfaceGui")
+	Surface:SetAttribute("RInterfaceWorldGui", "SurfaceGui")
 	Surface.Parent = Back
 	local SurfaceBack = Instance.new("Frame")
 	SurfaceBack.Name = "Back"

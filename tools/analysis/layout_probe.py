@@ -17,17 +17,17 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-MARKER = "__RURPROBE__"
+MARKER = "__R_INTERFACE_PROBE__"
 
 STUDIO_WRAPPER = """
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
-local Old = CoreGui:FindFirstChild("__RUR_LayoutProbe")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_LayoutProbe")
 if Old then
 	Old:Destroy()
 end
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_LayoutProbe"
+Gui.Name = "__R_INTERFACE_LayoutProbe"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -95,7 +95,7 @@ def run_offline(source, width, height, out_dir, time):
     scene_path = os.path.join(render_dir, "scene.json")
     if os.path.exists(scene_path):
         os.remove(scene_path)
-    command = ["node", os.path.join(ROOT, "cli", "rur.mjs"), "render", "--fixture", fixture, "--out", render_dir, "--no-png",
+    command = ["node", os.path.join(ROOT, "cli", "r-interface.mjs"), "render", "--fixture", fixture, "--out", render_dir, "--no-png",
                "--viewport", f"{width}x{height}", "--scale", "1.5", "--time", str(time)]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     if completed.returncode != 0 or not os.path.exists(scene_path):

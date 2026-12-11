@@ -28,7 +28,7 @@ everything left for play without counting anything twice.
     ask of it (`PlayServer`), and its own controls (`PlayerModule`): walking, jumping and a camera built on the same
     engine calls as Roblox's.
   - `roblox-scripts.rbxlx` is the same place without the controls, so the client adds Roblox's own player scripts.
-- `run.mjs` plays the scenarios in `rur-native play --headless --session` and writes what each step read.
+- `run.mjs` plays the scenarios in `r-interface play --headless --session` and writes what each step read.
 - `data/studio/play/<group>/<name>.json`: what each step read on a headless Roblox 0.747 client running its core
   scripts, on a frame clock, with the events sent through VirtualInputManager. Each scenario played in a session of its
   own, twice, and its file was written only where the two sessions read the same.
@@ -48,12 +48,12 @@ its probe returned. Two lines match when their words are the same and each numbe
 ## Run it
 
 ```sh
-node tools/play/run.mjs --engine native/target/release/rur-native.exe --out out/play/play.json [--only "Character/walk"]
+node tools/play/run.mjs --engine native/target/release/r-interface.exe --out out/play/play.json [--only "Character/walk"]
 node tools/parity-page/collect.mjs --records <the Rust tests' records, with play.json> --out parity.json --results results.json --siblings <site>
 ```
 
-`run.mjs` plays offline unless `--online`. Public CI runs it on every push with the rur-native the tests built, before
-`collect.mjs`. With a rur-native that has no `play` command, each scenario's first step reads "rur play is not
+`run.mjs` plays offline unless `--online`. Public CI runs it on every push with the r-interface the tests built, before
+`collect.mjs`. With a r-interface that has no `play` command, each scenario's first step reads "rur play is not
 built".
 
 ## Scenarios that need Studio, ror or a feature rur play lacks
@@ -66,4 +66,4 @@ built".
   players (`players`). rur play says it has one by listing it in its `ready` reply's `features`; the scenario then
   plays like any other.
 - **The Frame group** compares the world rur play draws with `ror video`'s frame of the same run's recording. It needs
-  ror (`--ror <ror>`), which public CI doesn't build here, so it shows "needs ror" there.
+  ror (`--r-object <ror>`), which public CI doesn't build here, so it shows "needs ror" there.

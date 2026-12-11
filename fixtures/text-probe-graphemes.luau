@@ -12,7 +12,7 @@
 --   boxes at N 8 / 4 / 0; TruncWrapN*: wrapped AtEnd text whose lines fit, N 5 / 22 / -1; RichTruncN*:
 --   rich truncation; TruncCenterN* / RichTruncN0: centred truncation at N 0 / 4; TruncWordN*: wrapped
 --   truncation with an ellipsis on line 2, N 3 / 7 / -1. notes/text.md "MaxVisibleGraphemes".
---   node cli/rur.mjs compare --fixture fixtures/text-probe-graphemes.luau --viewport 900x930 --time 0.2 --background 30,30,40
+--   node cli/r-interface.mjs compare --fixture fixtures/text-probe-graphemes.luau --viewport 900x930 --time 0.2 --background 30,30,40
 return function(Target)
 	local Sentence = "Relax. This is not going to take long."
 	local function Label(Name, Column, Row, Props)

@@ -1,7 +1,7 @@
 -- AutomaticSize frames with a UIAspectRatioConstraint, continued from layout-autosize-aspect4.luau: what a scale-width
 -- item holding children counts for the frame's width. Each cell's frame H is 240 x 30 of ratio 3 (fitted to 90 x 30)
 -- and holds a 10 x 80 bar, so H is as wide as its content counts between 90 and 240.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect5.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect5.luau --viewport 1800x1260 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

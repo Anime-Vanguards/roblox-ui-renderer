@@ -6,7 +6,7 @@
 //                             cache file, or to the first identical copy elsewhere in the tree, when the
 //                             bytes are equal (a frozen copy that differs from today's cache stays)
 //   <render dir>/index.html   the retired Chromium pipeline's page (beside scene.json; a web bundle's
-//                             index.html, beside rur-web.js, stays)
+//                             index.html, beside r-interface-web.js, stays)
 //   frames/NNNNN.{png,json}   a frame identical to one met before (both sides of a pixel-identical A/B,
 //                             a still stretch) saved before captures stored frames by content: linked
 //   .frames/<sha>.*           --save-frames store entries no frames/ file links to any more
@@ -173,7 +173,7 @@ export function clean({ root = OUT_DIR, olderThanDays = null, dryRun = false, lo
 					walk(file, protectedTree || (directory === root && PROTECTED.has(entry.name)));
 				}
 			} else if (entry.isFile()) {
-				if (entry.name === "index.html" && names.has("scene.json") && !names.has("rur-web.js")) {
+				if (entry.name === "index.html" && names.has("scene.json") && !names.has("r-interface-web.js")) {
 					remove(file, result.retired);
 				} else if (entry.name === "trace.json" && names.has("benchmark.json") && cutoff !== null && !protectedTree && older(file)) {
 					remove(file, result.expired);

@@ -1,7 +1,7 @@
 //! Generic native launcher for a packaged `rur play` desktop app.
 //!
 //! Reads `launch.json` and `options.txt` beside this executable, records a monotonic
-//! launch timestamp in `RUR_LAUNCH_QPC` (Windows QPC ticks), spawns `bin/rur-native.exe`
+//! launch timestamp in `RUR_LAUNCH_QPC` (Windows QPC ticks), spawns `bin/r-interface.exe`
 //! directly without PowerShell/CLR overhead, streams stdout/stderr to the configured log
 //! file, and shows a native Win32 error dialog only on non-zero exit.
 //!
@@ -250,7 +250,7 @@ impl Default for LaunchConfig {
     fn default() -> Self {
         Self {
             title: "rur play".to_string(),
-            engine: if cfg!(windows) { "bin\\rur-native.exe" } else { "bin/rur-native" }.to_string(),
+            engine: if cfg!(windows) { "bin\\r-interface.exe" } else { "bin/r-interface" }.to_string(),
             log: if cfg!(windows) { "logs\\last-run.log" } else { "logs/last-run.log" }.to_string(),
             options_file: "options.txt".to_string(),
             create_dirs: vec!["logs".to_string(), "captures".to_string()],
@@ -1036,7 +1036,7 @@ fn start(launch: &mut Launch, watch: &Watch, show_dialog: bool) -> Result<Outcom
                     show_error_dialog(&launch.cfg.title, &msg);
                 }
             } else {
-                eprintln!("rur-launch: failed to start {}: {err}", launch.engine_path.display());
+                eprintln!("r-interface-launch: failed to start {}: {err}", launch.engine_path.display());
             }
             Err(1)
         }
@@ -1176,7 +1176,7 @@ mod tests {
     /// comments, blank lines, `--flag value` split on first space (trimmed), standalone
     /// flags, values with spaces on their own line, CRLF endings, and UTF-8 BOM.
     #[test]
-    fn rur_launch_parses_options_txt_identically_to_ps1() {
+    fn r_interface_launch_parses_options_txt_identically_to_ps1() {
         let sample = "\u{feff}# Extra options, one per line\r\n\
             \r\n\
             # --fullscreen\r\n\
@@ -1207,10 +1207,10 @@ mod tests {
     }
 
     #[test]
-    fn rur_launch_expands_launch_json_and_forwards_extra_args() {
+    fn r_interface_launch_expands_launch_json_and_forwards_extra_args() {
         let json = r#"{
             "title": "Sample App",
-            "engine": "bin/rur-native.exe",
+            "engine": "bin/r-interface.exe",
             "log": "logs/last-run.log",
             "options_file": "options.txt",
             "create_dirs": ["logs", "captures"],
@@ -1240,7 +1240,7 @@ mod tests {
 
     fn temp_app(name: &str) -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let dir = std::env::temp_dir().join(format!("rur-launch-{name}-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-launch-{name}-{}-{nanos}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1259,7 +1259,7 @@ mod tests {
 
     /// Non-zero child exit writes logs/last-run.log and returns the child exit code cleanly.
     #[test]
-    fn rur_launch_logs_nonzero_child_exit() {
+    fn r_interface_launch_logs_nonzero_child_exit() {
         let dir = temp_app("crash");
         fs::write(dir.join("launch.json"), shell_launch_json("echo boom-from-child & exit /B 7", "echo boom-from-child; exit 7")).unwrap();
         let code = run_in(&dir, &[], 12345, false);
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn rur_launch_no_auto_update_is_the_launchers_option() {
+    fn r_interface_launch_no_auto_update_is_the_launchers_option() {
         let text = "# --no-auto-update\n--quality 8\n";
         assert!(!auto_update_off(text));
         assert_eq!(parse_options_txt(text), vec!["--quality", "8"]);
@@ -1282,7 +1282,7 @@ mod tests {
 
     /// A version folder's items stand in for the app's; the rest stays the app's
     #[test]
-    fn rur_launch_previous_resolves_its_own_items() {
+    fn r_interface_launch_previous_resolves_its_own_items() {
         let dir = temp_app("resolve");
         let previous = dir.join("previous");
         fs::create_dir_all(previous.join("game")).unwrap();
@@ -1291,9 +1291,9 @@ mod tests {
         assert_eq!(args[2], previous.join("game").to_string_lossy());
         assert_eq!(args[4], dir.join("repo").to_string_lossy());
         assert_eq!(args[6], dir.join("extras").join("ready.luau").to_string_lossy());
-        assert_eq!(resolve(&dir, Some(&previous), "bin/rur-native.exe"), dir.join("bin").join("rur-native.exe"));
+        assert_eq!(resolve(&dir, Some(&previous), "bin/r-interface.exe"), dir.join("bin").join("r-interface.exe"));
         fs::create_dir_all(previous.join("bin")).unwrap();
-        assert_eq!(resolve(&dir, Some(&previous), "bin/rur-native.exe"), previous.join("bin").join("rur-native.exe"));
+        assert_eq!(resolve(&dir, Some(&previous), "bin/r-interface.exe"), previous.join("bin").join("r-interface.exe"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1311,7 +1311,7 @@ mod tests {
     }
 
     #[test]
-    fn rur_launch_swaps_a_ready_stage_and_keeps_the_version_before() {
+    fn r_interface_launch_swaps_a_ready_stage_and_keeps_the_version_before() {
         let app = temp_app("swap");
         let ok = shell_launch_json("exit /B 0", "exit 0");
         version(&app, "v1", &ok);
@@ -1334,7 +1334,7 @@ mod tests {
     }
 
     #[test]
-    fn rur_launch_undoes_a_swap_cut_short() {
+    fn r_interface_launch_undoes_a_swap_cut_short() {
         let app = temp_app("recover");
         let ok = shell_launch_json("exit /B 0", "exit 0");
         version(&app, "v1", &ok);
@@ -1358,7 +1358,7 @@ mod tests {
     /// A new version that fails its first start goes back to the one before, which starts at once; its id is never
     /// swapped in again
     #[test]
-    fn rur_launch_rolls_back_a_failed_first_start() {
+    fn r_interface_launch_rolls_back_a_failed_first_start() {
         let app = temp_app("rollback");
         version(&app, "v1", &shell_launch_json("echo good-v1 & exit /B 0", "echo good-v1; exit 0"));
         // (an earlier update kept v0 in previous\)
@@ -1389,7 +1389,7 @@ mod tests {
     }
 
     #[test]
-    fn rur_launch_keeps_a_new_version_that_starts_and_honours_the_off_switch() {
+    fn r_interface_launch_keeps_a_new_version_that_starts_and_honours_the_off_switch() {
         let app = temp_app("keep");
         version(&app, "v1", &shell_launch_json("exit /B 0", "exit 0"));
         fs::write(app.join("options.txt"), "--no-auto-update\n").unwrap();

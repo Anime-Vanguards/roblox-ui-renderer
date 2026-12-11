@@ -5,7 +5,7 @@
 -- PlayerGui, Workspace, StarterGui, Lighting and CoreGui: a play run's story target is in the PlayerGui, an edit run's in
 -- CoreGui, and both draw the card styled (a 0.747 client at identity 8 and Studio 0.749's edit session style CoreGui:
 -- the engine's style_edit_places parity probe).
---   node cli/rur.mjs render --fixture fixtures/style-sheet.luau --mode play --viewport 1200x900 --time 1
+--   node cli/r-interface.mjs render --fixture fixtures/style-sheet.luau --mode play --viewport 1200x900 --time 1
 --     --actions fixtures/style-sheet.actions.json
 return function(Target)
 	local Sheet = Instance.new("StyleSheet")

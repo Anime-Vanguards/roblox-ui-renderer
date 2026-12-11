@@ -13,7 +13,7 @@ export const PLACES = { playground: 'tools/play/places/playground.rbxlx', 'roblo
 export const NEEDS = {
 	sound: 'not built: rur play plays no sound yet',
 	players: 'not built: rur play runs one client',
-	ror: 'needs ror',
+	'r-object': 'needs r-object',
 	studio: 'needs Studio',
 };
 const DEVICES = ['desktop', 'touch'];
@@ -102,7 +102,7 @@ export function sameLine(roblox, rur, tol = 0) {
 
 // A scenario event in rur play's session shapes (docs/live-preview.md), or null for one with none (a gamepad's connect:
 // rur's first gamepad event connects it) or one that is no input (an act)
-export function rurEvent(e) {
+export function rInterfaceEvent(e) {
 	if (e.key !== undefined) return { type: 'key', key: e.key, down: e.down };
 	if (e.mouse === 'move') return { type: 'move', x: e.x, y: e.y };
 	if (e.mouse === 'delta') return { type: 'move', dx: e.dx, dy: e.dy };

@@ -874,7 +874,7 @@ fn click_and_drag_actions_target_nodes() {
         &engine,
         r#"
 local Root = Instance.new("ScreenGui")
-Root.Name = "RURStory"
+Root.Name = "RInterfaceStory"
 Root.IgnoreGuiInset = true
 Root.Parent = game:GetService("CoreGui")
 local Target = Instance.new("Frame")
@@ -929,14 +929,14 @@ end
     )
     .unwrap();
     let error = crate::engine::story::run_timeline(&lua, &engine, &actions, 1.0, &mut crate::engine::story::input_dispatch).unwrap_err().to_string();
-    assert!(error.contains("--actions[3] (click at t=0.8): no GUI node matches \"Missing.Button\"; nodes named \"Button\": CoreGui.RURStory.StoryTarget.Button, CoreGui.RURStory.StoryTarget.Stack.Button"), "{error}");
-    assert!(error.contains("--actions[4] (click at t=0.8): \"Twin\" matches 2 visible nodes (CoreGui.RURStory.StoryTarget.TwinA.Twin, CoreGui.RURStory.StoryTarget.TwinB.Twin); give a longer path"), "{error}");
+    assert!(error.contains("--actions[3] (click at t=0.8): no GUI node matches \"Missing.Button\"; nodes named \"Button\": CoreGui.RInterfaceStory.StoryTarget.Button, CoreGui.RInterfaceStory.StoryTarget.Stack.Button"), "{error}");
+    assert!(error.contains("--actions[4] (click at t=0.8): \"Twin\" matches 2 visible nodes (CoreGui.RInterfaceStory.StoryTarget.TwinA.Twin, CoreGui.RInterfaceStory.StoryTarget.TwinB.Twin); give a longer path"), "{error}");
     assert!(engine.state.borrow().sched.now >= 1.0 - 1e-9, "the timeline ran to the end");
     run(
         &lua,
         &engine,
         r#"
-local Target = game:GetService("CoreGui").RURStory.StoryTarget
+local Target = game:GetService("CoreGui").RInterfaceStory.StoryTarget
 assert(Target.Stack.Button.Text == "2", `clicks: {Target.Stack.Button.Text}`)
 assert(Target.Handle:GetAttribute("Stopped") == "600 200", `drag stopped at {Target.Handle:GetAttribute("Stopped")}`)
 assert(Target.Handle.Position.X.Offset > 540 and Target.Handle.Position.Y.Offset > 140, `dragged to {Target.Handle.Position}`)
@@ -956,7 +956,7 @@ fn wheel_actions_target_nodes() {
         &engine,
         r#"
 local Root = Instance.new("ScreenGui")
-Root.Name = "RURStory"
+Root.Name = "RInterfaceStory"
 Root.IgnoreGuiInset = true
 Root.Parent = game:GetService("CoreGui")
 local Target = Instance.new("Frame")
@@ -1001,7 +1001,7 @@ Scroller("Right", Strip, 200, 0)
         &lua,
         &engine,
         r#"
-local Target = game:GetService("CoreGui").RURStory.StoryTarget
+local Target = game:GetService("CoreGui").RInterfaceStory.StoryTarget
 local function Check(Scroll, Y, Backward, Entered)
 	assert(Scroll.CanvasPosition.Y == Y, `{Scroll.Name}: CanvasPosition {Scroll.CanvasPosition}, expected Y {Y}`)
 	assert(Scroll:GetAttribute("Backward") == Backward, `{Scroll.Name}: MouseWheelBackward {Scroll:GetAttribute("Backward")}`)
@@ -1871,7 +1871,7 @@ assert(Joined == Client, Joined)
     );
 }
 
-fn start_with(width: f64, height: f64, mode: &str, device: Option<roblox_engine_emulator::client_profile::DeviceKind>) -> (Lua, Rc<Engine>) {
+fn start_with(width: f64, height: f64, mode: &str, device: Option<r_engine::client_profile::DeviceKind>) -> (Lua, Rc<Engine>) {
     let mut options = crate::engine::options();
     options.profile.device.viewport = Some((width, height));
     options.profile.device.kind = device;
@@ -1966,7 +1966,7 @@ assert(math.abs(P.Rotation - 90) < 1e-4 and math.abs(D.DragRotation - 90) < 1e-4
 /// MouseButton1Click in that order, a TextBox takes focus at the release.
 #[test]
 fn touch_input_matches_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     run(
         &lua,
         &engine,
@@ -2510,7 +2510,7 @@ end
 /// a finger still down came down on; the legacy Mouse follows every finger; events in one frame keep their order.
 #[test]
 fn two_fingers_match_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{TWO_FINGER_SCENE}\n{}\n{}",
         r##"
@@ -3083,7 +3083,7 @@ end
 /// back after the release.
 #[test]
 fn touch_pulls_past_the_edge_match_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{DRAG_SCENE}\n{}\n{}",
         r##"
@@ -3151,7 +3151,7 @@ assert(#Problems == 0, table.concat(Problems, "\n"))
 /// step; a touch elsewhere does not, nor does a script write of CanvasPosition.
 #[test]
 fn touch_drag_coasts_like_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{DRAG_SCENE}\n{}",
         r##"
@@ -3238,7 +3238,7 @@ Near(Rows[20].y, 0, 0, "never fling stays")
 /// them and it settles within a frame of them.
 #[test]
 fn touch_flings_bounce_like_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{DRAG_SCENE}\n{}",
         r##"
@@ -3290,7 +3290,7 @@ end
 /// starts on an Active button in it.
 #[test]
 fn touch_drag_with_two_fingers_matches_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{DRAG_SCENE}\n{}",
         r##"
@@ -3405,7 +3405,7 @@ end
 /// own, and the frame coasts on after the drag.
 #[test]
 fn touch_actions_name_their_fingers() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     run(
         &lua,
         &engine,
@@ -4005,7 +4005,7 @@ end
 ///   usual once it is enabled again.
 #[test]
 fn touch_drags_take_their_frame_and_axis_like_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{P6C_SCENE}\nlocal Client = (function()\n{}\nend)()\n{}",
         include_str!("../../../../data/studio/touch-drag-cases.luau"),
@@ -4157,7 +4157,7 @@ assert(Checked >= 120, "cases checked: " .. Checked)
 /// own session's lone drag).
 #[test]
 fn touch_takeover_release_counts_from_the_move_before() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{P6C_SCENE}\n{}",
         r##"
@@ -4230,7 +4230,7 @@ assert(Stop == 18 and math.abs(Ratio - 1.25) < 1e-3, string.format("T2: stopped 
 ///   starts count where it came from; its release coasts even if that drag never started (a lone sample: no coast).
 #[test]
 fn touch_releases_count_like_a_frame_clocked_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{P6C_SCENE}\nlocal Client = (function()\n{}\nend)()\n{}",
         include_str!("../../../../data/studio/touch-release-cases.luau"),
@@ -4571,7 +4571,7 @@ fn touch_gesture_client(part: &str) -> String {
 
 /// Runs the cases of `cases` (a file of data/studio/touch-gestures/) and checks every line against the client's `part`
 fn touch_gesture_part(cases: &str, part: &str) {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!("{TOUCH_GESTURE_RUNNER}\n{TOUCH_GESTURE_CHECK}")
         .replace("--@CASES@", cases)
         .replace("--@CLIENT@", &touch_gesture_client(part));
@@ -4776,7 +4776,7 @@ Out = Lines
 
 /// A tap, a press, a pinch and a swipe on a TextButton and an Active Frame in each stage `stages` runs
 fn touch_gesture_gui_stages(part: &str, stages: &str) {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!("{TOUCH_GESTURE_GUI_PRELUDE}\n{TOUCH_GESTURE_GUI_STAGES}\n{TOUCH_GESTURE_CHECK}")
         .replace("--@CLIENT@", &touch_gesture_client(part))
         .replace("--@STAGES@", stages);
@@ -4789,7 +4789,7 @@ fn touch_gesture_gui_stages(part: &str, stages: &str) {
 /// objects as it moves), a swipe's where the pan began, a pinch's and a rotation's the fingers' middle.
 #[test]
 fn touch_gestures_reach_guiobjects_like_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!("{TOUCH_GESTURE_GUI_PRELUDE}\n{TOUCH_GESTURE_GUI_CASES}\n{TOUCH_GESTURE_CHECK}")
         .replace("--@CASES@", include_str!("../../../../data/studio/touch-gestures/gui.luau"))
         .replace("--@CLIENT@", &touch_gesture_client("gui"));
@@ -4835,7 +4835,7 @@ Stage("Far.TouchPinch connected")
 /// RenderStepped, where the client takes it before (rur.md IN12e).
 #[test]
 fn touch_gestures_of_a_lift_between_frames_fire_before_the_render_step() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let client: Vec<String> =
         touch_gesture_client("between").lines().filter(|line| !line.contains(" Begin ") && !line.contains(" Change ")).map(String::from).collect();
     assert_eq!(client.len(), 11);
@@ -4908,7 +4908,7 @@ end
 /// replay test above has E3).
 #[test]
 fn touch_coast_ends_when_scrolling_is_disabled() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let source = format!(
         "{P6C_SCENE}\n{}",
         r##"
@@ -5057,7 +5057,7 @@ fn touch_button_case(lua: &Lua, engine: &Rc<Engine>, case: &str, body: &str) {
 }
 
 fn touch_client(width: f64, height: f64) -> (Lua, Rc<Engine>) {
-    start_with(width, height, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch))
+    start_with(width, height, "play", Some(r_engine::client_profile::DeviceKind::Touch))
 }
 
 /// BindAction(..., true) on a touch device makes the client's PlayerGui.ContextActionGui tree: the frame, a button per
@@ -5448,7 +5448,7 @@ CAS:UnbindAllActions()
 "##;
     let (lua, engine) = touch_client(800.0, 600.0);
     run(&lua, &engine, &format!("{TOUCH_BUTTON_PRELUDE}\n{body}"));
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Gamepad));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Gamepad));
     run(
         &lua,
         &engine,
@@ -5482,7 +5482,7 @@ fn touch_buttons_shrink_on_short_screens_like_a_client() {
     ] {
         let mut options = crate::engine::options();
         options.profile.device.viewport = Some((800.0, height));
-        options.profile.device.kind = Some(roblox_engine_emulator::client_profile::DeviceKind::Touch);
+        options.profile.device.kind = Some(r_engine::client_profile::DeviceKind::Touch);
         options.profile.device.topbar_inset = inset;
         options.mode = "play".into();
         let engine = crate::engine::new_engine(options).expect("engine");
@@ -6001,7 +6001,7 @@ fn stacked_case(name: &str) -> Result<(), String> {
 
 fn stacked_case_of(data: &Json, name: &str) -> Result<(), String> {
     let case = &data[name];
-    let device = (case["device"] == "touch").then_some(roblox_engine_emulator::client_profile::DeviceKind::Touch);
+    let device = (case["device"] == "touch").then_some(r_engine::client_profile::DeviceKind::Touch);
     let (lua, engine) = start_with(800.0, 600.0, "play", device);
     // `drop`: one substring (P6d) or several (P6e)
     let drops: Vec<String> = match &case["drop"] {
@@ -7815,7 +7815,7 @@ f51 STATE away "##;
 /// at its end, with the :Press style each time.
 #[test]
 fn style_states_touch_match_a_client() {
-    let (lua, engine) = start_with(800.0, 600.0, "play", Some(roblox_engine_emulator::client_profile::DeviceKind::Touch));
+    let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
     let case = r##"
 -- ST0 touch: GuiState and state styles under injected touches (a --device-input touch client)
 local g = screen("STT")

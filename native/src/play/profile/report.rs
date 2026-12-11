@@ -151,7 +151,7 @@ pub fn report(dir: &Path) -> Result<(String, Value)> {
         text,
         "places: {}; build {} {}; window {}x{} px at {}",
         places.join(", "),
-        build["rurCommit"].as_str().or(build["rur"].as_str()).unwrap_or("?"),
+        build["rInterfaceCommit"].as_str().or(build["rur"].as_str()).unwrap_or("?"),
         build["engine"].as_str().map(|commit| format!("(ree {})", &commit[..commit.len().min(10)])).unwrap_or_default(),
         manifest["window"]["pixels"][0],
         manifest["window"]["pixels"][1],

@@ -3,7 +3,7 @@
 -- scale padding), Size beside MaxSize, and AutomaticSize parents (P, through a list, with padding, two levels up
 -- through Q) measuring constrained children with and without AutomaticSize. Each cell holds one object E (a Frame
 -- holding C, a TextLabel or a ScrollingFrame).
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-constraint2.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-constraint2.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
 	local Count = 0

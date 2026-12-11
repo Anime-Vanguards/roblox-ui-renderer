@@ -1,7 +1,7 @@
 // Leftovers in the state dir (cli/paths.mjs) that nothing reads at run time. `rur doctor` reports them,
 // `rur doctor --fix` removes them:
 //
-//   native-app/rur-native-<hash>.exe      engine binaries the manifest no longer names (a build's new
+//   native-app/r-interface-<hash>.exe      engine binaries the manifest no longer names (a build's new
 //                                         binary is kept until its manifest is written; a binary in use
 //                                         is skipped)
 //   freetype/                             the retired Python glyph pipeline's FreeType build (glyphs and
@@ -61,7 +61,7 @@ function nativeAppLeftovers(directory, { minAgeMs = 10 * 60 * 1000 } = {}) {
 	}
 	const found = [];
 	for (const entry of list(directory)) {
-		if (!entry.isFile() || !/^rur-native-[0-9a-f]{64}(\.exe)?$/.test(entry.name) || entry.name === manifest.executable) continue;
+		if (!entry.isFile() || !/^r-interface-[0-9a-f]{64}(\.exe)?$/.test(entry.name) || entry.name === manifest.executable) continue;
 		const file = path.join(directory, entry.name);
 		const time = fs.statSync(file).mtimeMs;
 		// A build writes its binary before its manifest: only binaries older than both the manifest and a margin

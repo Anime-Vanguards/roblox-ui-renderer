@@ -1,7 +1,7 @@
 //! Layout tests through the script API of what rur's text engine lays out: the layout is the engine's
 //! (roblox-engine-emulator's gui::layout, its own tests cover what needs no font), the text this crate's (GuiLayer gives
 //! the layout its text engine). Expected values were recorded from the Luau runtime (the reference) running the same
-//! script as a fixture (`node cli/rur.mjs render --fixture ...`) or from a Roblox client's captures (data/studio); the
+//! script as a fixture (`node cli/r-interface.mjs render --fixture ...`) or from a Roblox client's captures (data/studio); the
 //! golden corpus (`tools/engine/golden.mjs`) covers the stories.
 
 use std::rc::Rc;

@@ -1,9 +1,9 @@
 //! `rur render`: a story (module, model, fixture) run once and written into an output directory:
 //! scene.json, dependencies.json, the glyph atlas (glyphs.png + glyphs.json), the images it uses
-//! (assets/), manifest.json and render.png, drawn by the native renderer. `rur-native render ...`
+//! (assets/), manifest.json and render.png, drawn by the native renderer. `r-interface render ...`
 //! does one in a process of its own; the render service (serve.rs) keeps a [`StoryRenderer`] with its
 //! GPU device, glyph and texture state warm and runs the story in a preloaded VM.
-//! cli/rur.mjs builds summary.json from the scene and the result this returns.
+//! cli/r-interface.mjs builds summary.json from the scene and the result this returns.
 use std::{
     path::{Path, PathBuf},
     thread,
@@ -201,7 +201,7 @@ impl StoryRenderer {
     /// VM's or a fresh one, on a thread of its own) and returns its frames; when the first frame's mount
     /// reports cloud fonts that are not cached yet, they are fetched, `fonts_changed` is called and the
     /// sequence starts again in a fresh engine (as a render runs again: text is laid out with the real
-    /// faces). Returns the result cli/rur.mjs makes summary.json from.
+    /// faces). Returns the result cli/r-interface.mjs makes summary.json from.
     pub fn sequence(
         &mut self,
         args: &Args,
@@ -473,7 +473,7 @@ impl StoryRenderer {
         pixels
     }
 
-    /// Draws the written directory's scene with its manifest (as `rur-native --headless --scene`)
+    /// Draws the written directory's scene with its manifest (as `r-interface --headless --scene`)
     /// into render.png (`encode`), else returns the pixels render.png would hold: left on the GPU with `texture`, a copy
     /// of the frame target queued after the draw (no wait for it).
     fn draw_png(&mut self, scene_value: &Value, out: &Path, encode: bool, texture: bool) -> Result<(Value, Option<Pixels>)> {
@@ -534,7 +534,7 @@ pub fn headless_gpu() -> Result<GpuRenderer> {
     pollster::block_on(GpuRenderer::headless())
 }
 
-/// What cli/rur.mjs's summary reports of a render, for a client that takes its pixels and reads no
+/// What cli/r-interface.mjs's summary reports of a render, for a client that takes its pixels and reads no
 /// file: the scene's status, whether it has a background, the images that failed (manifest.json's
 /// `images` entries with an error, as `uri: error`), the missing fonts (cloud fonts not downloaded, then the families
 /// with no face to draw with: crate::summary::missing_fonts) and the script errors
@@ -543,7 +543,7 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
         .iter()
         .filter_map(|(uri, entry)| {
             let error = entry.get("error")?;
-            // JavaScript's truthiness, as cli/rur.mjs filters the entries
+            // JavaScript's truthiness, as cli/r-interface.mjs filters the entries
             let truthy = match error {
                 Value::Null => false,
                 Value::Bool(flag) => *flag,
@@ -640,7 +640,7 @@ fn seconds(since: Instant) -> Value {
     json!((since.elapsed().as_secs_f64() * 1000.0).round() / 1000.0)
 }
 
-/// cli/rur.mjs assetCopyStale: missing, a different size, or older than the cache file
+/// cli/r-interface.mjs assetCopyStale: missing, a different size, or older than the cache file
 fn copy_stale(source: &Path, target: &Path) -> bool {
     let (Ok(from), Ok(to)) = (std::fs::metadata(source), std::fs::metadata(target)) else {
         return true;
@@ -735,7 +735,7 @@ fn pretty(value: &Value) -> Vec<u8> {
     out
 }
 
-/// `rur-native sequence --dir <out> [--from s] [--to s | --frames n | --duration s] [--fps n]
+/// `r-interface sequence --dir <out> [--from s] [--to s | --frames n | --duration s] [--fps n]
 /// [--crop node|x,y,w,h] [--pad px] [--no-png] [--scenes] [--no-video] [--cost] [--cursor] [--offline]
 /// [--profile <kinds> [--profile-out <dir>]] <engine arguments>`: one sequence (sequence.rs) in this process, the
 /// engine half in a fresh VM (profiled on its thread: [`crate::sequence::start_fresh_profiled`]). Prints the result as
@@ -744,7 +744,7 @@ pub fn sequence_cli(argv: &[String]) -> i32 {
     let argv = match crate::engine::cli::with_rojo_project(argv) {
         Ok(argv) => argv,
         Err(error) => {
-            eprintln!("rur-native sequence: {error}");
+            eprintln!("r-interface sequence: {error}");
             return 2;
         }
     };
@@ -785,7 +785,7 @@ pub fn sequence_cli(argv: &[String]) -> i32 {
         index += 2;
     }
     let Some(out) = out else {
-        eprintln!("rur-native sequence: --dir <output directory> is required");
+        eprintln!("r-interface sequence: --dir <output directory> is required");
         return 2;
     };
     let out = std::path::absolute(&out).unwrap_or_else(|_| PathBuf::from(&out));
@@ -796,7 +796,7 @@ pub fn sequence_cli(argv: &[String]) -> i32 {
     let (profile, args, spec, output) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {
-            eprintln!("rur-native sequence: {error}");
+            eprintln!("r-interface sequence: {error}");
             return 2;
         }
     };
@@ -826,7 +826,7 @@ pub fn sequence_cli(argv: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("rur-native sequence: {error:#}");
+            eprintln!("r-interface sequence: {error:#}");
             1
         }
     };
@@ -884,9 +884,9 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
 pub const WORKER_REPLY: &str = "@rur-render-worker ";
 pub const WORKER_STDERR_END: &str = "@rur-render-worker-end";
 
-/// `rur-native render --worker`: renders one after another in this process, for `rur sweep` (story_args.rs
+/// `r-interface render --worker`: renders one after another in this process, for `rur sweep` (story_args.rs
 /// RenderWorker). Each line on stdin is a job, `{"id", "argv": [...]}` with the words that follow `render` in a render's
-/// own command line (checked as that command line is at startup); the job is rendered as `rur-native render <argv>`
+/// own command line (checked as that command line is at startup); the job is rendered as `r-interface render <argv>`
 /// renders it, by one [`StoryRenderer`] that keeps its GPU device, glyph rasterizer, decoded images and draw caches from
 /// job to job. What a render prints on stderr it prints; then a line there of [`WORKER_STDERR_END`] and the job's id,
 /// and on stdout one line, [`WORKER_REPLY`] followed by `{"id", "code", "result", "retire"}`: the job's id (so neither
@@ -912,14 +912,14 @@ fn worker() -> i32 {
             job.and_then(|job| job["argv"].as_array().map(|words| words.iter().map(|word| word.as_str().unwrap_or_default().to_string()).collect()));
         let mut reply = match argv {
             None => {
-                eprintln!("rur-native render: a worker job is a JSON line with the render's argv");
+                eprintln!("r-interface render: a worker job is a JSON line with the render's argv");
                 json!({"code": 2, "result": null, "retire": false})
             }
             Some(argv) => {
-                let mut command_line = vec!["rur-native".to_string(), "render".to_string()];
+                let mut command_line = vec!["r-interface".to_string(), "render".to_string()];
                 command_line.extend(argv.iter().cloned());
                 if let Err(error) = crate::paths::validate_arguments(&command_line) {
-                    eprintln!("rur-native render: {error}");
+                    eprintln!("r-interface render: {error}");
                     json!({"code": 2, "result": null, "retire": false})
                 } else if crate::paths::is_standalone() && !crate::paths::batch_repo_matches(&command_line) {
                     json!({"refused": true})
@@ -939,11 +939,11 @@ fn worker() -> i32 {
     0
 }
 
-/// One job of [`worker`]: `rur-native render <argv>` with `renderer` (replaced when the job's repo is another).
+/// One job of [`worker`]: `r-interface render <argv>` with `renderer` (replaced when the job's repo is another).
 /// Returns the exit code, the result, and whether the renderer should not draw another (see [`worker`]).
 fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32, Option<Value>, bool) {
     let usage = |error: String| {
-        eprintln!("rur-native render: {error}");
+        eprintln!("r-interface render: {error}");
         (2, None, false)
     };
     let (argv, printed) = match crate::engine::cli::with_rojo_project_noted(argv) {
@@ -963,7 +963,7 @@ fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32,
             "--offline" => options.offline = true,
             "--placeholders" => options.placeholders = true,
             // (a profile is one run's, in a process of its own)
-            "--profile" => return usage("a render worker does not profile: --profile needs `rur-native render` on its own".into()),
+            "--profile" => return usage("a render worker does not profile: --profile needs `r-interface render` on its own".into()),
             other => engine_args.push(other.to_string()),
         }
     }
@@ -1005,16 +1005,16 @@ fn worker_render(renderer: &mut Option<StoryRenderer>, argv: &[String]) -> (i32,
             (0, Some(result), undrawn)
         }
         Err(error) => {
-            eprintln!("rur-native render: {error:#}");
+            eprintln!("r-interface render: {error:#}");
             (1, None, true)
         }
     }
 }
 
-/// `rur-native render --dir <out> [--no-png] [--offline] [--placeholders] [--profile <kinds> [--profile-out <dir>]] <engine arguments>`:
+/// `r-interface render --dir <out> [--no-png] [--offline] [--placeholders] [--profile <kinds> [--profile-out <dir>]] <engine arguments>`:
 /// one render in this process. Prints the result as one JSON line on stdout when stdout is not a terminal (with
 /// `profile`, the profile's directory, default `<out>/profile`, whose summary goes to stderr: [`profile_options`]);
-/// returns the exit code. `rur-native render --worker` renders the jobs it reads from stdin instead ([`worker`]).
+/// returns the exit code. `r-interface render --worker` renders the jobs it reads from stdin instead ([`worker`]).
 pub fn cli(argv: &[String]) -> i32 {
     if argv.first().is_some_and(|word| word == "--worker") {
         return worker();
@@ -1022,7 +1022,7 @@ pub fn cli(argv: &[String]) -> i32 {
     let (argv, printed) = match crate::engine::cli::with_rojo_project_noted(argv) {
         Ok(resolved) => resolved,
         Err(error) => {
-            eprintln!("rur-native render: {error}");
+            eprintln!("r-interface render: {error}");
             return 2;
         }
     };
@@ -1051,7 +1051,7 @@ pub fn cli(argv: &[String]) -> i32 {
         index += 1;
     }
     let Some(out) = out else {
-        eprintln!("rur-native render: --dir <output directory> is required");
+        eprintln!("r-interface render: --dir <output directory> is required");
         return 2;
     };
     let out = std::path::absolute(&out).unwrap_or_else(|_| PathBuf::from(&out));
@@ -1059,12 +1059,12 @@ pub fn cli(argv: &[String]) -> i32 {
     let (profile, args) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {
-            eprintln!("rur-native render: {error}");
+            eprintln!("r-interface render: {error}");
             return 2;
         }
     };
     if profile.is_some() && saved.is_some() {
-        eprintln!("rur-native render: --profile profiles a run, and --scene draws a saved scene without one");
+        eprintln!("r-interface render: --profile profiles a run, and --scene draws a saved scene without one");
         return 2;
     }
     let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(crate::engine::default_repo);
@@ -1121,7 +1121,7 @@ pub fn cli(argv: &[String]) -> i32 {
                     })
                 }
                 Err(error) => {
-                    eprintln!("rur-native render: profile: {error}");
+                    eprintln!("r-interface render: profile: {error}");
                     result
                 }
             }
@@ -1135,7 +1135,7 @@ pub fn cli(argv: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("rur-native render: {error:#}");
+            eprintln!("r-interface render: {error:#}");
             1
         }
     };

@@ -847,7 +847,7 @@ fn verify_layer_hit(key: &str, cached: &[u8], raster: Box<dyn FnOnce() -> Vec<u8
         if count <= 20 {
             let differing = fresh.iter().zip(cached).filter(|(a, b)| a != b).count();
             eprintln!(
-                "rur-native: layer cache hit differs from a fresh raster ({differing} bytes): {}",
+                "r-interface: layer cache hit differs from a fresh raster ({differing} bytes): {}",
                 key.chars().take(300).collect::<String>()
             );
         }

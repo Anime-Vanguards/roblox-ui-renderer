@@ -15,7 +15,7 @@ import { OUT_DIR, sharedStatePath, textSubpixel } from "./paths.mjs";
 import { findEngine } from "./engine.mjs";
 import { assetKeyFromUri, withoutCookie } from "./assets.mjs";
 import { execFileSync } from "node:child_process";
-import { render, rosterClients } from "./rur.mjs";
+import { render, rosterClients } from "./r-interface.mjs";
 import { CLOCK_LUAU, writeClock, clockSummary, withRecordedClock } from "./clock.mjs";
 import { instancePathOf, runMounts } from "./rojo.mjs";
 import { UsageError } from "./actions.mjs";
@@ -57,7 +57,7 @@ function mountAnswer(text) {
 // Windows display scales tried, in order, when --dpi is not given (1.5 first: the usual one here)
 const DISPLAY_SCALES = [1.5, 1, 1.25, 1.75, 2, 2.25, 2.5, 3, 3.5];
 
-// --controls on the reference's side: the values the offline run gets (cli/rur.mjs), set on the story's converted
+// --controls on the reference's side: the values the offline run gets (cli/r-interface.mjs), set on the story's converted
 // controls before it mounts as the engine sets them (native/src/engine/story/host.luau ApplyControls: choices by
 // 1-based index or label, colours as [r, g, b], an unknown path an error). Added to the mount only when given, so the
 // mount of every compare without them (and the key of its saved capture) stays as it was.
@@ -108,7 +108,7 @@ const APPLY_CONTROLS_LUAU = controls => `
 				end
 			end`;
 
-// A compare's --controls (inline JSON or a JSON file, as cli/rur.mjs reads them), or null
+// A compare's --controls (inline JSON or a JSON file, as cli/r-interface.mjs reads them), or null
 export function compareControls(value) {
 	if (value === undefined || value === null || value === "") return null;
 	const text = String(value).trim().startsWith("{") ? String(value) : fs.readFileSync(path.resolve(String(value)), "utf8");
@@ -122,18 +122,18 @@ local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local ContentProvider = game:GetService("ContentProvider")
 
-local Old = CoreGui:FindFirstChild("__RUR_Compare")
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Compare")
 if Old then
 	pcall(function()
-		if _G.__RUR_UNMOUNT then
-			_G.__RUR_UNMOUNT()
+		if _G.__R_INTERFACE_UNMOUNT then
+			_G.__R_INTERFACE_UNMOUNT()
 		end
 	end)
 	Old:Destroy()
 end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Compare"
+Gui.Name = "__R_INTERFACE_Compare"
 Gui.IgnoreGuiInset = true
 Gui.DisplayOrder = 2000000000
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -270,7 +270,7 @@ ${fixtureSource}
 end)()` : "nil"}
 if FixtureBuilder then
 	local Ok, Error = pcall(function()
-		__RUR_BeginMount()
+		__R_INTERFACE_BeginMount()
 		local Result = FixtureBuilder(Target)
 		if typeof(Result) == "Instance" and Result.Parent == nil then
 			Result.Parent = Target
@@ -331,7 +331,7 @@ elseif not Module or not Module:IsA("ModuleScript") then
 else
 	local Ok, Error = pcall(function()
 		local Story = FreshRequire(Module)
-		__RUR_BeginMount()
+		__R_INTERFACE_BeginMount()
 		if type(Story) == "table" and Story.story then
 			local Vide = Story.vide
 			local Controls = ConvertControls(Story.controls, if Vide then Vide.source else function(Value)
@@ -339,7 +339,7 @@ else
 			end)${controls ? APPLY_CONTROLS_LUAU(controls) : ""}
 			local Props = { controls = Controls, target = Target, converted = Story.controls }
 			if Vide then
-				_G.__RUR_UNMOUNT = Vide.mount(function()
+				_G.__R_INTERFACE_UNMOUNT = Vide.mount(function()
 					return Story.story(Props)
 				end, Target)
 			else
@@ -349,7 +349,7 @@ else
 				end
 			end
 		elseif type(Story) == "function" then
-			_G.__RUR_UNMOUNT = Story(Target)
+			_G.__R_INTERFACE_UNMOUNT = Story(Target)
 		end
 	end)
 	if not Ok then
@@ -357,13 +357,13 @@ else
 		Failure = tostring(Error)
 	end
 end
-__RUR_StartClock(Target)
+__R_INTERFACE_StartClock(Target)
 
 -- The captured moment (cli/clock.mjs): the frame clock stops at task.wait(time) after the build and a
 -- frozen clone of the target shows that moment; the layout dump and the viewport capture both read the
 -- clone once its images are loaded
-local Clock = __RUR_Capture(${time})
-local Captured = __RUR_Freeze(Target)
+local Clock = __R_INTERFACE_Capture(${time})
+local Captured = __R_INTERFACE_Freeze(Target)
 pcall(function()
 	ContentProvider:PreloadAsync({ Captured or Target })
 end)
@@ -477,12 +477,12 @@ return HttpService:JSONEncode({
 const UNMOUNT_LUAU = `
 local CoreGui = game:GetService("CoreGui")
 pcall(function()
-	if _G.__RUR_UNMOUNT then
-		_G.__RUR_UNMOUNT()
+	if _G.__R_INTERFACE_UNMOUNT then
+		_G.__R_INTERFACE_UNMOUNT()
 	end
 end)
-_G.__RUR_UNMOUNT = nil
-local Old = CoreGui:FindFirstChild("__RUR_Compare")
+_G.__R_INTERFACE_UNMOUNT = nil
+local Old = CoreGui:FindFirstChild("__R_INTERFACE_Compare")
 if Old then
 	Old:Destroy()
 end
@@ -656,7 +656,7 @@ export function relativePaths(scene) {
 	// offline run (in CoreGui, or a play run's PlayerGui), while Studio mounts its children into the target
 	// (MOUNT_LUAU): its children are the target's
 	for (const node of scene.nodes) {
-		if (/^(CoreGui|Players\.[^.]+\.PlayerGui)\.[^.]+$/.test(node.path) && node.name !== "RURStory" && /Gui$/.test(node.class)) {
+		if (/^(CoreGui|Players\.[^.]+\.PlayerGui)\.[^.]+$/.test(node.path) && node.name !== "RInterfaceStory" && /Gui$/.test(node.class)) {
 			paths.set(node.id, "");
 		}
 	}
@@ -1063,7 +1063,7 @@ export async function compare(args) {
 	const background = args.background ? String(args.background).split(",").map(Number) : [46, 46, 46];
 	const time = Number(args.time || 1);
 	const studio = args.studio || DEFAULT_STUDIO;
-	// The run's roots (cli/rur.mjs projectRoots; none beside a Rojo project or --mount)
+	// The run's roots (cli/r-interface.mjs projectRoots; none beside a Rojo project or --mount)
 	const roots = args.rootsResolved ? String(args.rootsResolved).split(";").filter(Boolean) : [];
 	const source = args.story || args.model || args.fixture;
 	const name = path.basename(String(source)).replace(/\.(story\.)?luau$|\.rbxmx?$|\.rbx$/, "");
@@ -1254,7 +1254,7 @@ export async function compare(args) {
 		studio: { status: studioResult.status, failure: studioResult.failure, nodes: studioResult.nodes.length, viewport, placeId: studioResult.placeId, colourKeyed,
 			...(calibration ? { captureStretch: calibration } : {}),
 			...(Object.keys(probes).length ? { probes: studioResult.probes || {}, staleState: staleProbes(probes, studioResult.probes) } : {}) },
-		rur: { status: summary.status, failure: summary.failure, nodes: summary.nodes, scriptErrors: summary.scriptErrors, missingImages: summary.missingImages },
+		"r-interface": { status: summary.status, failure: summary.failure, nodes: summary.nodes, scriptErrors: summary.scriptErrors, missingImages: summary.missingImages },
 		// The offline run's options (tools/sweep/attribute.mjs re-runs the story with them)
 		options: { viewport: `${width}x${height}`, scale: dpi, time, background, camera, placeId, place: args.place, controls: args.controls, clock: clockFile || undefined, player: player || undefined, order: orderFile || undefined, snapshotDir, rotationClipping },
 		// The recorded frame clock (null: ideal clock) and whether Studio's target was frozen for the capture

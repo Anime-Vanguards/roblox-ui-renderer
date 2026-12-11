@@ -1,4 +1,4 @@
-//! `rur cost` (`rur-native cost`): deterministic Roblox UI render-cost pass.
+//! `rur cost` (`r-interface cost`): deterministic Roblox UI render-cost pass.
 //!
 //! Counts deterministic UI work for a screen (or a saved `scene.json`) without a GPU device,
 //! rasterization, or host wall-clock timing fields:
@@ -138,7 +138,7 @@ pub struct DomHiddenSummary {
     /// (which drops descendants below `Visible = false` nodes).
     pub complete: bool,
     /// True when the live DOM walk saw zero mounted user instances outside the empty host
-    /// (`RURStory` / `StoryTarget`), zero hidden GuiObjects, and zero disabled ScreenGuis.
+    /// (`RInterfaceStory` / `StoryTarget`), zero hidden GuiObjects, and zero disabled ScreenGuis.
     pub mounted_empty: bool,
     pub roots: u64,
     pub gui_objects: u64,
@@ -217,7 +217,7 @@ pub fn collect_dom_hidden(engine: &Engine, roots: &[InstanceId]) -> DomHiddenSum
             continue;
         }
         // (the story gui: CoreGui's in edit mode, the local player's PlayerGui's in play mode, story.rs story_container)
-        let is_story_host = dom.at(root).name.to_string() == "RURStory"
+        let is_story_host = dom.at(root).name.to_string() == "RInterfaceStory"
             && [core_gui, player_gui].into_iter().flatten().any(|container| dom.at(root).parent == Some(container));
         if is_story_host {
             for &child in &dom.at(root).children {
@@ -5707,7 +5707,7 @@ fn run_cli(argv: &[String]) -> Result<CliOutput, Failure> {
     })
 }
 
-/// The reports `rur-native cost compare <before> <after>` reads, named without an option
+/// The reports `r-interface cost compare <before> <after>` reads, named without an option
 const COMPARE_INPUTS: [&str; 2] = ["before", "after"];
 
 /// Refuses an unusable `cost compare` input in a release binary, as every other path is refused:
@@ -5748,7 +5748,7 @@ fn write_stdout_quiet_pipe(text: &str) -> Result<bool, std::io::Error> {
     }
 }
 
-/// Entrypoint for `rur-native cost ...`.
+/// Entrypoint for `r-interface cost ...`.
 pub fn cli(argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         if let Err(err) = write_stdout_quiet_pipe(HELP) {

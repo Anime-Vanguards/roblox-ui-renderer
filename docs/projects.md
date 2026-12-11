@@ -31,7 +31,7 @@ Declare named sets of roots (**places**) in `<project>/rur.json`:
 
 - Root paths are relative to the project folder and should be direct children of it (per-root settings below key off the root folder's name).
 - Without `places` or `rur.json`, the project has a single place named `default` rooted at the project folder itself.
-- Story resolution: uses `--place <name>` if passed, else the first place whose roots contain the story file, else the first place. A story outside all mounted roots is mounted standalone under `ReplicatedStorage.RURFixtures` (so its `require` calls must go through services rather than `script.Parent`).
+- Story resolution: uses `--place <name>` if passed, else the first place whose roots contain the story file, else the first place. A story outside all mounted roots is mounted standalone under `ReplicatedStorage.RInterfaceFixtures` (so its `require` calls must go through services rather than `script.Parent`).
 - `rur stories [--place <name>|all]` lists discovered stories (a story in a shared root appears once under the first matching place). The desktop storybook lists stories across all places and watches those roots for edits.
 
 ### Additional `rur.json` settings
@@ -85,17 +85,17 @@ Either way, the `rur: Rojo project ...` line says which file was used and why, a
 
 ```powershell
 cd my-game
-rur-native render --story src/shared/Stories/Button.story.luau --viewport 800x450 --dir out/Button
-rur-native                                    # Open storybook on the current Rojo project
-rur-native C:\games\my-game                   # Same as cd + rur-native (also accepts a *.project.json)
+r-interface render --story src/shared/Stories/Button.story.luau --viewport 800x450 --dir out/Button
+r-interface                                    # Open storybook on the current Rojo project
+r-interface C:\games\my-game                   # Same as cd + r-interface (also accepts a *.project.json)
 ```
 
 Detection never overrides a configured project (a release build respects a `rur.json` with `places`, and a checkout build keeps its default project for stories inside it).
 
 **Safety guards:**
-- Passing `/` (or a drive root like `C:\`) as a project is rejected so `rur-native` never scans an entire drive.
+- Passing `/` (or a drive root like `C:\`) as a project is rejected so `r-interface` never scans an entire drive.
 - Story discovery skips hidden dot-folders (`.git`) and `node_modules`, and stops with an error after 100,000 directories or 30 seconds.
-- `rur-native render`, `sequence`, and `engine` reject unknown flags with `unknown option --x` (exit code `2`).
+- `r-interface render`, `sequence`, and `engine` reject unknown flags with `unknown option --x` (exit code `2`).
 
 ### Missing paths and failure hints
 

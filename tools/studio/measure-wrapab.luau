@@ -2,7 +2,7 @@
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Measure"
+Gui.Name = "__R_INTERFACE_Measure"
 Gui.Parent = CoreGui
 local Label = Instance.new("TextLabel")
 Label.Size = UDim2.fromOffset(3000, 500)

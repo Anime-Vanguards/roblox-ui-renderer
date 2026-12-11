@@ -25,7 +25,7 @@ const hostSource = fs.readFileSync(path.join(root, "native", "web", "host.js"), 
 const sandbox = { console, Math, Number, Array, Object, String, Boolean, JSON, Uint8Array, Promise, performance: { now: () => 0 }, setTimeout };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(hostSource, sandbox);
-const { wheelNotches } = sandbox.RurHost;
+const { wheelNotches } = sandbox.RInterfaceHost;
 
 assert.equal(wheelNotches({ deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false }, 600), -0.5, "plain vertical wheel down");
 assert.equal(wheelNotches({ deltaX: 0, deltaY: -100, deltaMode: 0, shiftKey: false }, 600), 0.5, "plain vertical wheel up");

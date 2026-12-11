@@ -3,7 +3,7 @@
 -- bottom padding: a header, a wrapped description, a 200 x 65 button row) and a (1, 1) shadow frame holding a
 -- (1.5, 1.5) image. Four cells: two holder sizes and aspect ratios, with and without the header. Two popup cells: the
 -- same holder at ratio 3 around a list with a 0.1 scale gap and 15 px of padding on every side.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-prompt.luau --viewport 1800x900 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-prompt.luau --viewport 1800x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Face = Font.fromEnum(Enum.Font.FredokaOne)
 	local Count = 0

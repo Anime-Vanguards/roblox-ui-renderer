@@ -3,7 +3,7 @@
 -- position or the scroll shows up. Each cell holds a frame H (200 x 100) with the ScrollingFrame S and four children:
 -- C1 as layout-f32-lists2's (anchored, scale + offset), C2 Size (1, 0, 1, 0), C3 C1's size at the canvas origin, C4 a
 -- quarter of the canvas at its middle; a hidden label T reads AbsoluteCanvasSize, AbsoluteWindowSize and CanvasPosition.
---   node cli/rur.mjs compare --fixture fixtures/layout-canvas-basis.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-canvas-basis.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local Reads = {}

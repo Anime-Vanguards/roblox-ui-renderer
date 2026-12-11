@@ -6,7 +6,7 @@ centroid difference is the pen difference (with sub-pixel precision if Studio re
 positions). Prints one row per label with the exported line start (line.x, device px) and the
 fractional Studio pen next to ours.
 
-  node cli/rur.mjs compare --fixture fixtures/layout-textpen.luau --viewport 1200x420 --time 0.3
+  node cli/r-interface.mjs compare --fixture fixtures/layout-textpen.luau --viewport 1200x420 --time 0.3
   python tools/analysis/layout_textpen.py [out/compare/layout-textpen] [--csv file]
 
 --glyphs (fixtures/layout-textpen3.luau) measures every glyph's Studio offset from the line start

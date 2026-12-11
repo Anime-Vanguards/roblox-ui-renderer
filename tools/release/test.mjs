@@ -33,7 +33,7 @@ function writeManifests(dir) {
 	fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ version: "0.1.0" }));
 	fs.writeFileSync(path.join(dir, "package-lock.json"), JSON.stringify({ version: "0.1.0", packages: { "": { version: "0.1.0" } } }));
 	fs.writeFileSync(path.join(dir, "native/Cargo.toml"), 'version = "0.1.0"\n');
-	fs.writeFileSync(path.join(dir, "native/Cargo.lock"), 'name = "rur-native"\nversion = "0.1.0"\n');
+	fs.writeFileSync(path.join(dir, "native/Cargo.lock"), 'name = "r-interface"\nversion = "0.1.0"\n');
 }
 
 // Lists the zip with a reader that is not ours (tar on Windows, unzip elsewhere)
@@ -162,8 +162,8 @@ test("smoke watches inputs and real rur locations without walking runner bookkee
 		...[home, profile, systemHome].flatMap(file => [path.join(file, ".cache/rur"), path.join(file, "Library/Caches/rur")]),
 		path.join(local, "rur"), path.join(xdg, "rur"),
 	];
-	const rurTemporaryEntries = [path.join(temp, "rur-spool"), path.join(otherTemp, "RUR-worker")];
-	for (const root of [...inputs, ...caches, ...rurTemporaryEntries]) assertFileChangesAreSeen(root);
+	const rInterfaceTemporaryEntries = [path.join(temp, "rur-spool"), path.join(otherTemp, "RUR-worker")];
+	for (const root of [...inputs, ...caches, ...rInterfaceTemporaryEntries]) assertFileChangesAreSeen(root);
 	// Each real home, and the temporary folder, also catch entries made directly in them
 	for (const root of [home, profile, systemHome, temp]) assertStrayEntriesAreSeen(root);
 }));
@@ -322,8 +322,8 @@ test("installer ZIP is flat, binary first, only one executable, with license and
 	for (const [platform, arch] of [["windows", "x86_64"], ["linux", "x86_64"], ["macos", "aarch64"]]) {
 		const zipFile = packageRelease({ binary, os: platform, arch, out: dir, licenses: licenseFile, commit: "a".repeat(40) });
 		const entries = inspect(fs.readFileSync(zipFile));
-		assert.equal(path.basename(zipFile), `rur-native-${version(ROOT)}-${platform}-${arch}.zip`);
-		const executable = "rur-native" + (platform === "windows" ? ".exe" : "");
+		assert.equal(path.basename(zipFile), `r-interface-${version(ROOT)}-${platform}-${arch}.zip`);
+		const executable = "r-interface" + (platform === "windows" ? ".exe" : "");
 		assert.deepEqual(entries.map(entry => entry.name), [executable, "LICENSE", "LICENSE-GPL-3.0.txt", "NOTICE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt", "SOURCE.md"]);
 		assert.equal(entries[0].offset, 0);
 		assert.equal(entries[0].mode & 0o777, 0o755);
@@ -343,9 +343,9 @@ test("installer ZIP is flat, binary first, only one executable, with license and
 }));
 
 test("license graph excludes dev and build edges, includes root texts and a standard appendix", () => temporary(dir => {
-	// rur-native depends on "normal" (which depends on "missing-file"), builds with "build-only"
+	// r-interface depends on "normal" (which depends on "missing-file"), builds with "build-only"
 	// and tests with "dev-only". "missing-file" has no license file, so its MIT text comes from the appendix.
-	const names = ["rur-native", "normal", "build-only", "dev-only", "missing-file"];
+	const names = ["r-interface", "normal", "build-only", "dev-only", "missing-file"];
 	const packages = names.map(name => {
 		const folder = path.join(dir, name);
 		fs.mkdirSync(folder);
@@ -354,7 +354,7 @@ test("license graph excludes dev and build edges, includes root texts and a stan
 	});
 	const dependency = (pkg, kind) => ({ pkg, name: pkg, dep_kinds: [{ kind, target: null }] });
 	const dependencies = {
-		"rur-native": [dependency("normal", null), dependency("build-only", "build"), dependency("dev-only", "dev")],
+		"r-interface": [dependency("normal", null), dependency("build-only", "build"), dependency("dev-only", "dev")],
 		"normal": [dependency("missing-file", null)],
 	};
 	for (const pkg of packages) pkg.dependencies = (dependencies[pkg.id] ?? []).map(edge => ({
@@ -362,11 +362,11 @@ test("license graph excludes dev and build edges, includes root texts and a stan
 	}));
 	const metadata = {
 		packages,
-		workspace_members: ["rur-native"],
+		workspace_members: ["r-interface"],
 		resolve: { nodes: packages.map(pkg => ({ id: pkg.id, deps: dependencies[pkg.id] ?? [] })) },
 	};
 
-	assert.deepEqual(normalPackages(metadata).map(pkg => pkg.name), ["missing-file", "normal", "rur-native"]);
+	assert.deepEqual(normalPackages(metadata).map(pkg => pkg.name), ["missing-file", "normal", "r-interface"]);
 	const output = licenses(metadata, { root: dir });
 	assert.match(output, /Standard license appendix: MIT/);
 	assert.doesNotMatch(output, /build-only|dev-only/);
@@ -431,7 +431,7 @@ test("canary notes link the commit and the comparison with the latest version re
 	assert.ok(output.includes(`Built: 2026-11-15 01:51 UTC, by [release run 123](${repository}/actions/runs/123)`));
 	assert.ok(output.includes(`2 commits since v0.1.0 ([compare](${repository}/compare/v0.1.0...${commit})):\n\n- Literal $(never-run) \`text\`\n- First change on main\n`));
 	assert.doesNotMatch(output, /Released|Before any release/);
-	assert.match(output, /releases\/download\/canary\/rur-native-canary-windows-x86_64\.zip/);
+	assert.match(output, /releases\/download\/canary\/r-interface-canary-windows-x86_64\.zip/);
 	assert.match(output, /freetype-2\.14\.2\.tar\.gz/);
 
 	// On the released commit itself there is nothing to compare
@@ -484,7 +484,7 @@ test("the canary tag publishes the passing run's zips under fixed names and neve
 	assert.equal(canary.match(/run-id: \$\{\{ needs.version.outputs.dry-run \}\}/g).length, 2);
 	assert.doesNotMatch(canary, /upload-artifact/);
 	// Fixed asset names
-	assert.match(canary, /for platform in windows-x86_64 linux-x86_64 macos-aarch64; do\n\s+mv -- "built\/rur-native-\$VERSION-\$platform.zip" "assets\/rur-native-canary-\$platform.zip"/);
+	assert.match(canary, /for platform in windows-x86_64 linux-x86_64 macos-aarch64; do\n\s+mv -- "built\/r-interface-\$VERSION-\$platform.zip" "assets\/r-interface-canary-\$platform.zip"/);
 	assert.match(canary, /mv -- built\/freetype-2\.14\.2\.tar\.gz assets\/\n\s+rmdir built\n/);
 	// A prerelease, never latest, created only for the existing tag; never a target or a tag change
 	assert.match(canary, /gh release create canary -R "\$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "\$title"/);
@@ -501,7 +501,7 @@ test("the canary tag publishes the passing run's zips under fixed names and neve
 });
 
 test("license graph follows only enabled optional normal dependencies", () => {
-	// rur-native declares seven dependencies; its default feature switches on some of the optional ones:
+	// r-interface declares seven dependencies; its default feature switches on some of the optional ones:
 	//   always        normal, not optional
 	//   enabled       optional and renamed "optional-alias", switched on by `dep:optional-alias`
 	//   configured    optional, switched on by `configured/fast`
@@ -511,7 +511,7 @@ test("license graph follows only enabled optional normal dependencies", () => {
 	//   other-target  a normal dependency declared for another target than its edge
 	const declaration = (name, optional = false, more = {}) => ({ name, kind: null, target: null, optional, ...more });
 	const resolvedEdge = (pkg, name = pkg, kind = null, target = null) => ({ pkg, name, dep_kinds: [{ kind, target }] });
-	const packages = ["rur-native", "always", "enabled", "configured", "inactive", "weak", "dev-only", "other-target"].map(name => ({
+	const packages = ["r-interface", "always", "enabled", "configured", "inactive", "weak", "dev-only", "other-target"].map(name => ({
 		id: name, name, version: "1.0.0", dependencies: [],
 	}));
 	const root = packages[0];
@@ -540,7 +540,7 @@ test("license graph follows only enabled optional normal dependencies", () => {
 			deps: pkg === root ? rootEdges : [],
 		})) },
 	};
-	assert.deepEqual(normalPackages(metadata).map(pkg => pkg.name), ["always", "configured", "enabled", "rur-native"]);
+	assert.deepEqual(normalPackages(metadata).map(pkg => pkg.name), ["always", "configured", "enabled", "r-interface"]);
 
 	// A plain `dep:weak` switches the weak dependency on
 	root.features.nested.push("dep:weak");
@@ -591,10 +591,10 @@ test("the license appendix is ordered by code units regardless of locale", t => 
 	assert.ok(output.indexOf("appendix: MIT") < output.indexOf("appendix: bzip2"));
 }));
 
-// Cargo metadata for a workspace of the one package rur-native, whose folder is `dir`, plus any
+// Cargo metadata for a workspace of the one package r-interface, whose folder is `dir`, plus any
 // `others` that it does not depend on (they only supply license texts)
 function metadataWithRoot(dir, license, others = []) {
-	const root = { id: "root", name: "rur-native", version: "1.0.0", license, manifest_path: path.join(dir, "Cargo.toml") };
+	const root = { id: "root", name: "r-interface", version: "1.0.0", license, manifest_path: path.join(dir, "Cargo.toml") };
 	return { packages: [root, ...others], workspace_members: [root.id], resolve: { nodes: [{ id: root.id, deps: [] }] } };
 }
 
@@ -638,7 +638,7 @@ test("an unreadable standard license fails instead of trying another license", t
 test("real target metadata self-check, when supplied", { skip: !process.env.RUR_RELEASE_METADATA }, () => {
 	const metadata = JSON.parse(fs.readFileSync(process.env.RUR_RELEASE_METADATA, "utf8"));
 	const output = licenses(metadata, { freetype: process.env.RUR_FREETYPE_SRC });
-	assert.ok(output.includes(`rur-native ${version(ROOT)}`));
+	assert.ok(output.includes(`r-interface ${version(ROOT)}`));
 	assert.match(output, /FreeType 2\.14\.2/);
 	assert.match(output, /luau\/LICENSE/);
 	assert.match(output, /epaint_default_fonts/);

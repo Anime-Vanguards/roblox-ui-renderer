@@ -557,13 +557,13 @@ mod schema_tests {
 
     #[test]
     fn path_suffixes_start_at_a_name() {
-        let plain = "CoreGui.RURStory.StoryTarget.Stack.Button";
+        let plain = "CoreGui.RInterfaceStory.StoryTarget.Stack.Button";
         assert!(path_matches(plain, plain, plain));
         assert!(path_matches(plain, plain, "StoryTarget.Stack.Button"));
         assert!(path_matches(plain, plain, "Button"));
         assert!(!path_matches(plain, plain, "tton"));
         assert!(!path_matches(plain, plain, "Stack"));
-        let (plain, quoted) = ("CoreGui.RURStory.StoryTarget.Item.Name.Arrow", "CoreGui.RURStory.StoryTarget[\"Item.Name\"].Arrow");
+        let (plain, quoted) = ("CoreGui.RInterfaceStory.StoryTarget.Item.Name.Arrow", "CoreGui.RInterfaceStory.StoryTarget[\"Item.Name\"].Arrow");
         assert!(path_matches(plain, quoted, "[\"Item.Name\"].Arrow"));
         assert!(path_matches(plain, quoted, "Item.Name.Arrow"));
         assert!(path_matches(plain, quoted, "StoryTarget[\"Item.Name\"].Arrow"));

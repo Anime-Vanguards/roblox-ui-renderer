@@ -59,7 +59,7 @@ def run(source, time, viewport):
     name = os.path.basename(source).replace(".story.luau", "").replace(".luau", "")
     if is_fixture:
         viewport = FIXTURE_VIEWPORTS.get(name, viewport)
-    command = ["node", os.path.join(ROOT, "cli", "rur.mjs"), "compare", "--fixture" if is_fixture else "--story", source,
+    command = ["node", os.path.join(ROOT, "cli", "r-interface.mjs"), "compare", "--fixture" if is_fixture else "--story", source,
                "--viewport", viewport, "--time", str(0.3 if is_fixture else time)]
     if is_fixture:
         command += ["--background", "20,20,26"]

@@ -1,6 +1,6 @@
 // The asset cache, as the Node CLI sees it. Downloads, the account (cookie or account broker), the Open
-// Cloud API key and the cache rules are the native engine's (native/src/download.rs): `rur-native assets
-// fetch` resolves URIs for the CLI's tools, as a render does, and `rur-native assets account` says how
+// Cloud API key and the cache rules are the native engine's (native/src/download.rs): `r-interface assets
+// fetch` resolves URIs for the CLI's tools, as a render does, and `r-interface assets account` says how
 // private assets are asked for. What stays here: the state dir, the environment for child processes that
 // download nothing, the cache's records (which file was rur's download, which was read from Studio) and
 // the images an open Studio reads for a render (cli/studio-images.mjs, storeStudioImage).
@@ -28,14 +28,14 @@ const ASSET_DIR = path.join(CACHE_DIR, "assets");
 // The environment without the asset cookie variables, the broker token, the Open Cloud API key and the switch
 // that reads Roblox Studio's account (ROR_STUDIO_COOKIE; any case), for child processes that never download
 // assets: cargo and its build scripts, git, rustc, PowerShell, browsers, the sim, the selftest's checks. The
-// render service and `rur-native assets` still inherit them, because they download.
+// render service and `r-interface assets` still inherit them, because they download.
 export function withoutCookie(env = process.env) {
 	const copy = { ...env };
 	for (const key of Object.keys(copy)) if (/^(?:ROBLOX_ASSET_DELIVERY_COOKIE|ROBLOSECURITY|ROBLOX_BROKER_TOKEN|ROBLOX_ASSET_DELIVERY_API_KEY|ROR_STUDIO_COOKIE)$/i.test(key)) delete copy[key];
 	return copy;
 }
 
-// `rur-native assets <args>` with `input` on stdin: its stdout, or an error with its last stderr line.
+// `r-interface assets <args>` with `input` on stdin: its stdout, or an error with its last stderr line.
 // `engine`: the binary to run, else the current build (cli/engine.mjs ensureEngine, which builds it).
 async function nativeAssets(args, { input = "", engine } = {}) {
 	if (!engine) {
@@ -53,7 +53,7 @@ async function nativeAssets(args, { input = "", engine } = {}) {
 			// 0: everything resolved, 1: some did not (each says why)
 			if (status === 0 || status === 1) return resolve(stdout);
 			const stderr = Buffer.concat(err).toString("utf8").trim().split(/\r?\n/).pop();
-			reject(new Error(`rur-native assets ${args[0]} failed (exit ${status})${stderr ? `: ${stderr}` : ""}`));
+			reject(new Error(`r-interface assets ${args[0]} failed (exit ${status})${stderr ? `: ${stderr}` : ""}`));
 		});
 		child.stdin.end(input);
 	});

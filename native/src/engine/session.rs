@@ -1,7 +1,7 @@
 //! Live sessions (port of `runtime/session.luau`): the mounted story keeps running and answers
 //! frame / control / scene commands. The native app calls [`Session`] in process (replies are
 //! `serde_json::Value`s its SceneStore applies, changed nodes as patches of the ones it holds);
-//! `rur-native engine ... --session 1` speaks the stdio session protocol (the browser storybook)
+//! `r-interface engine ... --session 1` speaks the stdio session protocol (the browser storybook)
 //! ([`run_stdio`]: one JSON command per stdin line, one `@@RUR ` reply line each), which the
 //! golden live corpus drives (tools/engine/golden.mjs).
 //!

@@ -2,7 +2,7 @@
 -- change, two frames later): a client gives every canvas child the rect it has when the scroll was there from the start,
 -- re-sizing and re-placing them where the new offset moves the canvas basis (a 0.747 client at 1x, 1.5x and 2x: every
 -- value equal to layout-canvas-window's).
---   node cli/rur.mjs compare --fixture fixtures/layout-canvas-rescroll.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-canvas-rescroll.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
 return function(Target)
 	local Reads = {}
 	local Later = {}

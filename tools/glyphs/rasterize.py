@@ -2,7 +2,7 @@
 into an alpha atlas.
 
 The renderer rasterizes with the C port of this file compiled into the native crate
-(native/src/glyphs/rur_glyph.c through native/src/glyphs.rs, FreeType 2.14.2; its atlases are
+(native/src/glyphs/r_interface_glyph.c through native/src/glyphs.rs, FreeType 2.14.2; its atlases are
 byte-identical to this script's with the same FreeType). This Python model stays for the analysis
 scripts in tools/analysis that import FontFace / render_stroked; it needs freetype-py (and fontTools)
 and uses whatever FreeType that freetype-py loads.

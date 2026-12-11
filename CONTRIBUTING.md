@@ -29,7 +29,7 @@ Requirements:
 git clone https://github.com/Anime-Vanguards/roblox-ui-renderer
 cd roblox-ui-renderer
 npm install
-node tools/native-app/build.mjs          # Downloads FreeType and compiles rur-native
+node tools/native-app/build.mjs          # Downloads FreeType and compiles r-interface
 npm test                                 # Selftest: engine goldens, CLI, assets, places, examples
 cd native; cargo test --release; cd ..   # Rust engine, renderer, and glyph tests
 ```

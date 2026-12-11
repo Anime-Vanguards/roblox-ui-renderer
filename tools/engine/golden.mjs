@@ -22,7 +22,7 @@
 //   --fast     the npm test subset (corpus "fast"): edit-mode fixtures and probes mounted alone (no
 //              project, so no frozen copy needed) plus three live runs
 //   --no-batch runs every entry in a process of its own. By default entries run in a batch runner,
-//              `rur-native engine-batch --threads <jobs>`: one process runs the entries side by side on
+//              `r-interface engine-batch --threads <jobs>`: one process runs the entries side by side on
 //              a thread per job slot, each exactly as a process of its own would (an engine and a VM of
 //              its own, freed after it; its RUR_* environment), and holds once what they all read (the
 //              reflection database, module sources and bytecode, the project's listings, fonts). The
@@ -32,7 +32,7 @@
 //              process of its own, so its message is the one that process prints; one past --timeout is
 //              stopped by the runner (the others go on), and a runner that cannot stop it is killed and
 //              its other entries run again.
-//   --no-threads  the batch workers of before: a `rur-native engine-batch` process per job slot, each
+//   --no-threads  the batch workers of before: a `r-interface engine-batch` process per job slot, each
 //              running entry after entry (also what an engine built before --threads gets)
 //   --check-digests  checks the engine's digests of its scenes against this script's: a threaded runner
 //              answers a scene entry with the digest of its normalized scene (native/src/engine/golden.rs:
@@ -295,7 +295,7 @@ const fontFailures = new Map();
 const fetchedFonts = new Map();
 let fontFetches = Promise.resolve();
 
-// One download at a time: job slots ask for the same fonts (`rur-native assets fetch --fonts`, the engine's
+// One download at a time: job slots ask for the same fonts (`r-interface assets fetch --fonts`, the engine's
 // downloader). Whether any arrived.
 function fetchFonts(ids) {
 	fontFetches = fontFetches.then(async () => {
@@ -546,7 +546,7 @@ function run(argv, { env, input } = {}) {
 	});
 }
 
-// Batch workers (--no-batch turns them off): `rur-native engine-batch` reads one job a line,
+// Batch workers (--no-batch turns them off): `r-interface engine-batch` reads one job a line,
 // {argv, env, inline?, commands?}, streams inline scene / live reply lines, and answers each
 // with a line starting BATCH_ANSWER (engine/cli.rs batch)
 const BATCH_ANSWER = "@@RUR-BATCH ";
@@ -555,12 +555,12 @@ let BATCH = true;
 
 // RUR_* variables that belong to the caller's environment (engine binary and state/cache directory),
 // preserved across entry runs so downloaded cloud fonts land in the same state dir the engine reads
-const KEEP_RUR_ENV = new Set(["RUR_NATIVE_ENGINE", "RUR_STATE_DIR", "RUR_CACHE_DIR"]);
+const KEEP_R_INTERFACE_ENV = new Set(["RUR_NATIVE_ENGINE", "RUR_STATE_DIR", "RUR_CACHE_DIR"]);
 const BASE_ENV = {};
-const BASE_RUR_ENV = {};
+const BASE_R_INTERFACE_ENV = {};
 for (const [key, value] of Object.entries(process.env)) {
-	if (!key.startsWith("RUR_") || KEEP_RUR_ENV.has(key)) BASE_ENV[key] = value;
-	if (KEEP_RUR_ENV.has(key) && key !== "RUR_NATIVE_ENGINE") BASE_RUR_ENV[key] = value;
+	if (!key.startsWith("RUR_") || KEEP_R_INTERFACE_ENV.has(key)) BASE_ENV[key] = value;
+	if (KEEP_R_INTERFACE_ENV.has(key) && key !== "RUR_NATIVE_ENGINE") BASE_R_INTERFACE_ENV[key] = value;
 }
 
 function killChildTree(child) {
@@ -779,7 +779,7 @@ const KILL_AFTER_LIMIT_MS = 30_000;
 // its entries need a process to have (poolFor)
 const PLAIN_ENV = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("RUR_")));
 
-// A threaded batch runner (`rur-native engine-batch --frozen --threads N`, engine/batch.rs): one process that runs
+// A threaded batch runner (`r-interface engine-batch --frozen --threads N`, engine/batch.rs): one process that runs
 // the jobs it is sent side by side, every line of its output naming its job. `variables`: the RUR_* variables it
 // starts with, which its jobs must name too.
 class BatchPool {
@@ -955,7 +955,7 @@ class BatchPool {
 	}
 }
 
-// What the engine's batch runner offers (`rur-native engine-batch --describe`): null for an engine from before
+// What the engine's batch runner offers (`r-interface engine-batch --describe`): null for an engine from before
 // threaded runners, which prints nothing and gets a batch worker per job slot
 let RUNNER = null;
 function describeRunner() {
@@ -1001,7 +1001,7 @@ function pooledWorker(threads) {
 
 // The RUR_* part of an entry's environment (a batch job's)
 function batchEnv(entry) {
-	const env = { ...BASE_RUR_ENV, RUR_EPOCH: EPOCH };
+	const env = { ...BASE_R_INTERFACE_ENV, RUR_EPOCH: EPOCH };
 	if (FROZEN_FONTS) env.RUR_FONT_ROOT = FONTS;
 	for (const [key, value] of Object.entries(entry.env)) {
 		if (value !== null && value !== undefined && key.startsWith("RUR_") && key !== "RUR_NATIVE_ENGINE") env[key] = value;

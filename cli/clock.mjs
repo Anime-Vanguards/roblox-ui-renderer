@@ -15,24 +15,24 @@ import path from "node:path";
 // math.random seed of both sides (the offline runtime seeds plain renders with the same value)
 export const CLOCK_SEED = 1;
 
-// Luau helpers for the Studio mount script: __RUR_BeginMount() right before the build,
-// __RUR_StartClock(Target) right after it, __RUR_Capture() in place of the wait before the capture (returns
-// the clock log), __RUR_Freeze(Target) after it (returns the frozen clone, or nil when the target
+// Luau helpers for the Studio mount script: __R_INTERFACE_BeginMount() right before the build,
+// __R_INTERFACE_StartClock(Target) right after it, __R_INTERFACE_Capture() in place of the wait before the capture (returns
+// the clock log), __R_INTERFACE_Freeze(Target) after it (returns the frozen clone, or nil when the target
 // cannot be cloned faithfully).
 export const CLOCK_LUAU = ({ time, seed = CLOCK_SEED }) => `
-local __RUR_RunService = game:GetService("RunService")
-local __RUR_ClockLog = {}
-local __RUR_ClockInfo = { version = 2, seed = ${Number(seed)}, time = ${Number(time)} }
-local __RUR_Recording = false
-local __RUR_ClockConnections = {}
+local __R_INTERFACE_RunService = game:GetService("RunService")
+local __R_INTERFACE_ClockLog = {}
+local __R_INTERFACE_ClockInfo = { version = 2, seed = ${Number(seed)}, time = ${Number(time)} }
+local __R_INTERFACE_Recording = false
+local __R_INTERFACE_ClockConnections = {}
 
-local function __RUR_Num(Value)
+local function __R_INTERFACE_Num(Value)
 	return string.format("%.17g", Value)
 end
 
 -- Right before the build: the offline run seeds math.random the same way before its own mount
-local function __RUR_BeginMount()
-	__RUR_ClockInfo.mountStart = os.clock()
+local function __R_INTERFACE_BeginMount()
+	__R_INTERFACE_ClockInfo.mountStart = os.clock()
 	math.randomseed(${Number(seed)})
 end
 
@@ -40,58 +40,58 @@ end
 -- measures build progress in instance creations), then every Heartbeat's resumption phase ("t", a
 -- task.wait() loop that is due first), its handlers ("h", newest connection, so first) and every render
 -- step ("r", RenderStepped)
-local function __RUR_StartClock(Built)
+local function __R_INTERFACE_StartClock(Built)
 	local MountEnd = os.clock()
-	__RUR_ClockInfo.mount = {
-		start = __RUR_Num(__RUR_ClockInfo.mountStart or MountEnd),
-		["end"] = __RUR_Num(MountEnd),
+	__R_INTERFACE_ClockInfo.mount = {
+		start = __R_INTERFACE_Num(__R_INTERFACE_ClockInfo.mountStart or MountEnd),
+		["end"] = __R_INTERFACE_Num(MountEnd),
 		instances = #Built:GetDescendants(),
 	}
-	__RUR_ClockInfo.mountStart = nil
-	__RUR_ClockInfo.unix = __RUR_Num(DateTime.now().UnixTimestampMillis)
-	__RUR_ClockInfo.tick = __RUR_Num(tick())
-	__RUR_ClockInfo.server = __RUR_Num(workspace:GetServerTimeNow())
-	__RUR_ClockInfo.elapsed = __RUR_Num(elapsedTime())
-	__RUR_Recording = true
-	table.insert(__RUR_ClockConnections, __RUR_RunService.Heartbeat:Connect(function(Dt)
-		if __RUR_Recording then
-			table.insert(__RUR_ClockLog, { "h", __RUR_Num(Dt), __RUR_Num(os.clock()) })
+	__R_INTERFACE_ClockInfo.mountStart = nil
+	__R_INTERFACE_ClockInfo.unix = __R_INTERFACE_Num(DateTime.now().UnixTimestampMillis)
+	__R_INTERFACE_ClockInfo.tick = __R_INTERFACE_Num(tick())
+	__R_INTERFACE_ClockInfo.server = __R_INTERFACE_Num(workspace:GetServerTimeNow())
+	__R_INTERFACE_ClockInfo.elapsed = __R_INTERFACE_Num(elapsedTime())
+	__R_INTERFACE_Recording = true
+	table.insert(__R_INTERFACE_ClockConnections, __R_INTERFACE_RunService.Heartbeat:Connect(function(Dt)
+		if __R_INTERFACE_Recording then
+			table.insert(__R_INTERFACE_ClockLog, { "h", __R_INTERFACE_Num(Dt), __R_INTERFACE_Num(os.clock()) })
 		end
 	end))
-	table.insert(__RUR_ClockConnections, __RUR_RunService.RenderStepped:Connect(function(Dt)
-		if __RUR_Recording then
-			table.insert(__RUR_ClockLog, { "r", __RUR_Num(Dt), __RUR_Num(os.clock()) })
+	table.insert(__R_INTERFACE_ClockConnections, __R_INTERFACE_RunService.RenderStepped:Connect(function(Dt)
+		if __R_INTERFACE_Recording then
+			table.insert(__R_INTERFACE_ClockLog, { "r", __R_INTERFACE_Num(Dt), __R_INTERFACE_Num(os.clock()) })
 		end
 	end))
 	task.spawn(function()
-		while __RUR_Recording do
+		while __R_INTERFACE_Recording do
 			task.wait()
-			if __RUR_Recording then
-				table.insert(__RUR_ClockLog, { "t", __RUR_Num(os.clock()) })
+			if __R_INTERFACE_Recording then
+				table.insert(__R_INTERFACE_ClockLog, { "t", __R_INTERFACE_Num(os.clock()) })
 			end
 		end
 	end)
 end
 
 -- The capture: resumes where Studio's task.wait(Time) resumes, stops the log there
-local function __RUR_Capture(Time)
+local function __R_INTERFACE_Capture(Time)
 	local Call = os.clock()
 	local Waited = task.wait(Time)
 	local At = os.clock()
-	__RUR_Recording = false
-	for _, Connection in __RUR_ClockConnections do
+	__R_INTERFACE_Recording = false
+	for _, Connection in __R_INTERFACE_ClockConnections do
 		Connection:Disconnect()
 	end
-	table.insert(__RUR_ClockLog, { "c", __RUR_Num(At), __RUR_Num(Call), __RUR_Num(Waited) })
-	__RUR_ClockInfo.events = __RUR_ClockLog
-	return __RUR_ClockInfo
+	table.insert(__R_INTERFACE_ClockLog, { "c", __R_INTERFACE_Num(At), __R_INTERFACE_Num(Call), __R_INTERFACE_Num(Waited) })
+	__R_INTERFACE_ClockInfo.events = __R_INTERFACE_ClockLog
+	return __R_INTERFACE_ClockInfo
 end
 
 -- Freezes the captured moment: a clone (property values as captured, no running animation) takes the
 -- target's place. Engine state a clone does not keep is copied over once it is laid out: a
 -- ScrollingFrame's CanvasPosition (measured: the clone shows its canvas at 0) and a UIPageLayout's
 -- current page (jumped to without animating).
-local function __RUR_Freeze(Original)
+local function __R_INTERFACE_Freeze(Original)
 	local Ok, Frozen = pcall(function()
 		return Original:Clone()
 	end)

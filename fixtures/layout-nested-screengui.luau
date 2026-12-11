@@ -3,7 +3,7 @@
 -- levels deep). Each cell holds a grey holder H at its left and the nested ScreenGui N, whose objects sit at screen
 -- offsets beside it (N's DisplayOrder is above the compare harness's own ScreenGui; the harness's backdrop is in that
 -- one). A disabled nested ScreenGui draws nothing; one with Global ZIndexBehavior sorts its own descendants.
---   node cli/rur.mjs compare --fixture fixtures/layout-nested-screengui.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-nested-screengui.luau --viewport 1600x1000 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, X, Y, W, H, Colour, Class)

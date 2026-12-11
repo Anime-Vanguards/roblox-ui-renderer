@@ -14,7 +14,7 @@ local Sizes = { 8, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 1
 local Strings = { "a", "ab", "AV", "To", "Te", "Yo", "fi", "Hello World", "The quick brown fox jumps over the lazy dog", "1234567890", "WWWWW", "iiiii", "ygjpq", "Hello  ", "  x" }
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "__RUR_Measure"
+Gui.Name = "__R_INTERFACE_Measure"
 Gui.Parent = CoreGui
 local Label = Instance.new("TextLabel")
 Label.Size = UDim2.fromOffset(4000, 400)

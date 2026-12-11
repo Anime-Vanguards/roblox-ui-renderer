@@ -45,50 +45,50 @@ The desktop storybook (`rur native`): browse project stories, interact with mous
 
 ## Quick start
 
-### Option 1: Install a release binary (`rur-native`)
+### Option 1: Install a release binary (`r-interface`)
 
-Download a prebuilt zip from [Releases](https://github.com/Anime-Vanguards/roblox-ui-renderer/releases) and extract `rur-native`, or add it to `rokit.toml`:
+Download a prebuilt zip from [Releases](https://github.com/Anime-Vanguards/roblox-ui-renderer/releases) and extract `r-interface`, or add it to `rokit.toml`:
 
 ```toml
-rur-native = "Anime-Vanguards/roblox-ui-renderer@0.1.0"
+r-interface = "Anime-Vanguards/roblox-ui-renderer@0.1.0"
 ```
 
-> Use Rokit 1.0+ on Linux and macOS. Rokit 0.2.x cannot locate `rur-native` there because the executable name differs from the repository name.
+> Use Rokit 1.0+ on Linux and macOS. Rokit 0.2.x cannot locate `r-interface` there because the executable name differs from the repository name.
 
 For nightly builds of `main` between releases, see the [canary](https://github.com/Anime-Vanguards/roblox-ui-renderer/releases/tag/canary) prerelease (untested as a release and may break).
 
 Verify the install and launch or render:
 
 ```sh
-rur-native --version
-rur-native path/to/your-project                                                # Open desktop storybook
-rur-native render --story src/Button.story.luau --project . --dir out/Button   # Headless render
-rur-native sweep                                                               # Render all stories & group failures
-rur-native diff --git-ref HEAD --story src/Button.story.luau                   # Diff working tree vs. commit
+r-interface --version
+r-interface path/to/your-project                                                # Open desktop storybook
+r-interface render --story src/Button.story.luau --project . --dir out/Button   # Headless render
+r-interface sweep                                                               # Render all stories & group failures
+r-interface diff --git-ref HEAD --story src/Button.story.luau                   # Diff working tree vs. commit
 ```
 
 What works out of the box with a release binary:
-- **Rojo & Wally auto-detection:** Run inside a Rojo project folder and `rur-native` automatically mounts `default.project.json` (or the sole `*.project.json`), or pass `--rojo <file>`. In a Wally package whose `default.project.json` is the package's own tree, it mounts the one DataModel project beside it that mounts the story instead ([docs/projects.md](docs/projects.md#rojo-projects-and-explicit-mounts)).
+- **Rojo & Wally auto-detection:** Run inside a Rojo project folder and `r-interface` automatically mounts `default.project.json` (or the sole `*.project.json`), or pass `--rojo <file>`. In a Wally package whose `default.project.json` is the package's own tree, it mounts the one DataModel project beside it that mounts the story instead ([docs/projects.md](docs/projects.md#rojo-projects-and-explicit-mounts)).
 - **Story frameworks:** UI Labs and [Flipbook](docs/stories.md#flipbook-stories-and-storybooks) stories (React, Roact, Fusion, Vide) work without extra setup.
 - **Assets & 3D viewports:** Reads built-in fonts and textures from your local Roblox Studio install, downloads uncached assets and cloud fonts automatically, and renders `ViewportFrame` 3D content via [ror](docs/viewports.md) if installed. PNG renders and the storybook require a GPU driver.
-- **Bug reports:** If stories fail, run `rur-native debug-report` to generate a shareable diagnostic summary ([docs/setup.md](docs/setup.md#when-stories-fail-rur-native-debug-report)).
+- **Bug reports:** If stories fail, run `r-interface debug-report` to generate a shareable diagnostic summary ([docs/setup.md](docs/setup.md#when-stories-fail-r-interface-debug-report)).
 
 See [docs/setup.md](docs/setup.md#release-binaries) for supported platforms, state paths, and download verification.
 
 ### Option 2: Build from source (Node CLI + native binary)
 
-Build from source to use the Node CLI (`cli/rur.mjs`) or the Studio comparison tools, or to contribute. You need **Rust 1.90+** with a C++ toolchain, **Node 18+**, and a **Roblox Studio install** (for fonts and `rbxasset://` textures; `rur` ships none). See [docs/setup.md](docs/setup.md).
+Build from source to use the Node CLI (`cli/r-interface.mjs`) or the Studio comparison tools, or to contribute. You need **Rust 1.90+** with a C++ toolchain, **Node 18+**, and a **Roblox Studio install** (for fonts and `rbxasset://` textures; `rur` ships none). See [docs/setup.md](docs/setup.md).
 
 ```powershell
 git clone https://github.com/Anime-Vanguards/roblox-ui-renderer
 cd roblox-ui-renderer
 npm install
-node cli/rur.mjs render --project examples/project --story examples/project/src/ReplicatedStorage/Stories/Button.story.luau --viewport 800x400
+node cli/r-interface.mjs render --project examples/project --story examples/project/src/ReplicatedStorage/Stories/Button.story.luau --viewport 800x400
 node cli/inspect.mjs tree out/Button --depth 6
 npm run native -- --project examples/project
 ```
 
-The first run compiles `rur-native` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `RUR_PROJECT` and configure places in `rur.json` ([docs/projects.md](docs/projects.md)). Run `node cli/rur.mjs doctor` to verify your toolchain and environment.
+The first run compiles `r-interface` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `RUR_PROJECT` and configure places in `rur.json` ([docs/projects.md](docs/projects.md)). Run `node cli/r-interface.mjs doctor` to verify your toolchain and environment.
 
 
 ## Documentation

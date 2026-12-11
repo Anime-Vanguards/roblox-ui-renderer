@@ -1,6 +1,6 @@
 // `rur assets warm`: the asset cache filled ahead of renders with every image an open Studio's place uses.
 // The place is scanned for image ids (cli/studio-images.mjs studioImageIds); ids asset delivery gives are
-// downloaded (`rur-native assets fetch`, cli/assets.mjs resolveAll) and the ones it refuses are read from
+// downloaded (`r-interface assets fetch`, cli/assets.mjs resolveAll) and the ones it refuses are read from
 // Studio (readRefusedFromStudio), as a render would, so later renders find them all cached and need
 // neither Studio nor the network. --refresh reads the ids cached from Studio again (an image re-uploaded
 // under the same id, or a cache to rebuild).

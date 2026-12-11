@@ -1,6 +1,6 @@
 -- TextBox focus / caret / selection. Studio reference: tools/interaction/experiments
 -- caret.mjs / caret2.mjs (SourceSans 48 "hello world" box at (100, 100), 600x80).
---   node cli/rur.mjs render --fixture fixtures/interaction-textbox.luau --viewport 900x400 --time 1
+--   node cli/r-interface.mjs render --fixture fixtures/interaction-textbox.luau --viewport 900x400 --time 1
 --     --background 20,20,26 --actions fixtures/interaction-textbox.actions.json
 return function(Target)
 	local T = Instance.new("TextBox")

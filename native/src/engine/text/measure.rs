@@ -9,20 +9,20 @@ use super::TextEngine;
 use super::layout::{LayoutParams, TextLayout, Truncate, quad_size_for, rich_scaled_pixels, rich_scaled_unfloored, size_multiplier};
 use super::num::{clamp, f32r, lmax, lmin};
 // (what the engine's layout reads of a text object, and its rounding of TextBounds: roblox-engine-emulator gui::text)
-pub use roblox_engine_emulator::gui::text::{SizeConstraint, TextObject, text_bounds};
-use roblox_engine_emulator::gui::text::{largest_fitting, local_bounds};
+pub use r_engine::gui::text::{SizeConstraint, TextObject, text_bounds};
+use r_engine::gui::text::{largest_fitting, local_bounds};
 
 /// This text engine's [`TextMeasure`] of a text the engine's layout laid out (`TextService`'s [`FontText`] laid it out), from
 /// a layout record's text; None for text laid out without it.
 ///
 /// [`FontText`]: crate::engine::text_service::FontText
-pub fn drawn(text: &roblox_engine_emulator::gui::text::TextMeasure) -> Option<&TextMeasure> {
+pub fn drawn(text: &r_engine::gui::text::TextMeasure) -> Option<&TextMeasure> {
     text.drawn::<TextMeasure>()
 }
 
 /// What the engine's layout reads of `measured`, which rides along for drawing ([`drawn`]).
-pub fn for_layout(measured: TextMeasure) -> roblox_engine_emulator::gui::text::TextMeasure {
-    roblox_engine_emulator::gui::text::TextMeasure {
+pub fn for_layout(measured: TextMeasure) -> r_engine::gui::text::TextMeasure {
+    r_engine::gui::text::TextMeasure {
         text_size: measured.text_size,
         pixel_scale: measured.pixel_scale,
         absolute_x: measured.absolute_x,

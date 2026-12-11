@@ -1,9 +1,9 @@
 """Text-only parity of a Studio comparison: pixels inside the glyph boxes (fill and text-stroke
 bitmaps, placed like the renderer places them, native/src/render/text.rs) of every text node, bit-exact / within 1 / 2.
 
-usage: python tools/analysis/text_parity.py <out/compare/name>... [--rur <render dir>] [--render <png>]
+usage: python tools/analysis/text_parity.py <out/compare/name>... [--r-interface <render dir>] [--render <png>]
          [--rerender] [--nodes N] [--grow 1]
-  --rur       the render dir holding scene.json + glyphs.json (default <compare>/rur)
+  --r-interface       the render dir holding scene.json + glyphs.json (default <compare>/rur)
   --render    our PNG (default <rur>/render.png)
   --rerender  first re-render <compare>/rur/scene.json with the current renderer into out/text/<name>
               (renderer and rasterizer changes only; the scene is not re-run)
@@ -122,14 +122,14 @@ def rerender(compare_dir):
     name = os.path.basename(os.path.normpath(compare_dir))
     out = os.path.join(ROOT, "out", "text", name)
     scene = os.path.join(compare_dir, "rur", "scene.json")
-    subprocess.run(["node", os.path.join(ROOT, "cli", "rur.mjs"), "render", "--scene", scene, "--out", out, "--offline"],
+    subprocess.run(["node", os.path.join(ROOT, "cli", "r-interface.mjs"), "render", "--scene", scene, "--out", out, "--offline"],
                    check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     return out
 
 
-def report(compare_dir, rur_dir, render_png, top, grow):
-    scene = json.load(open(os.path.join(rur_dir, "scene.json"), encoding="utf8"))
-    atlas_file = os.path.join(rur_dir, "glyphs.json")
+def report(compare_dir, r_interface_dir, render_png, top, grow):
+    scene = json.load(open(os.path.join(r_interface_dir, "scene.json"), encoding="utf8"))
+    atlas_file = os.path.join(r_interface_dir, "glyphs.json")
     atlas = json.load(open(atlas_file, encoding="utf8")) if os.path.exists(atlas_file) else {"glyphs": []}
     studio = np.asarray(Image.open(os.path.join(compare_dir, "studio.png")).convert("RGB")).astype(int)
     ours = np.asarray(Image.open(render_png).convert("RGB")).astype(int)
@@ -138,7 +138,7 @@ def report(compare_dir, rur_dir, render_png, top, grow):
     studio, ours = studio[:H, :W], ours[:H, :W]
     diff = np.abs(studio - ours).max(axis=2)
 
-    atlas_png = os.path.join(rur_dir, "glyphs.png")
+    atlas_png = os.path.join(r_interface_dir, "glyphs.png")
     atlas_alpha = np.asarray(Image.open(atlas_png).convert("RGBA"))[..., 3] if os.path.exists(atlas_png) else None
     mask = np.zeros((H, W), dtype=bool)
     covered = np.zeros((H, W), dtype=bool)
@@ -213,12 +213,12 @@ def main():
     top = int(arg("--nodes", "0"))
     grow = int(arg("--grow", "1"))
     for compare_dir in dirs:
-        rur_dir = arg("--rur", os.path.join(compare_dir, "rur"))
+        r_interface_dir = arg("--r-interface", os.path.join(compare_dir, "rur"))
         if "--rerender" in sys.argv:
             out = rerender(compare_dir)
             report(compare_dir, out, os.path.join(out, "render.png"), top, grow)
         else:
-            report(compare_dir, rur_dir, arg("--render", os.path.join(rur_dir, "render.png")), top, grow)
+            report(compare_dir, r_interface_dir, arg("--render", os.path.join(r_interface_dir, "render.png")), top, grow)
 
 
 if __name__ == "__main__":

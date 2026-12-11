@@ -1,6 +1,6 @@
 -- Engine API micro-benchmark (a fixture; run with RUR_REAL_CLOCK=1 so os.realclock exists):
---   node tools/engine/bench/compare.mjs [--runs 5] [--before <another rur-native build>]
---   RUR_REAL_CLOCK=1 node cli/rur.mjs render --fixture tools/engine/bench/api.luau --no-png --out out/bench
+--   node tools/engine/bench/compare.mjs [--runs 5] [--before <another r-interface build>]
+--   RUR_REAL_CLOCK=1 node cli/r-interface.mjs render --fixture tools/engine/bench/api.luau --no-png --out out/bench
 -- Prints nanoseconds per operation for the hot script-facing paths (property reads / writes of the
 -- common value types, method calls, Instance.new, parenting, signals, userdata identity).
 -- Each row subtracts the cost of an empty loop of the same count.

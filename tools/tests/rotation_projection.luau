@@ -1,5 +1,5 @@
 -- Engine oracle for tools/tests/rotation_projection.mjs (run by tools/tests/engine-oracle.mjs with
--- `rur-native engine --test-hooks 1` in each rotation-clipping mode): retained presentation and
+-- `r-interface engine --test-hooks 1` in each rotation-clipping mode): retained presentation and
 -- canonical exports around a scroll, for the browser's scroll projection to reproduce.
 return function()
 local I, D = Instance, { UDim2 = UDim2, Color3 = Color3, Vector2 = Vector2 }
@@ -45,8 +45,8 @@ OutsideScroll.ScrollBarThickness = 10
 OutsideScroll.ScrollBarImageColor3 = D.Color3.new(1, 0, 1)
 OutsideScroll.BackgroundTransparency = 0.6
 local function Capture(Retained)
-	rur.layout()
-	return rur.scene({ Root }, Retained)
+	rInterface.layout()
+	return rInterface.scene({ Root }, Retained)
 end
 local Results = {}
 for _, Target in { 0, 180, 0, 180 } do
@@ -60,13 +60,13 @@ for _, Target in { 0, 180, 0, 180 } do
 	local Canonical = Capture(false)
 	table.insert(Results, {
 		target = Target,
-		outer = rur.id(Outer),
-		inner = rur.id(Inner),
+		outer = rInterface.id(Outer),
+		inner = rInterface.id(Inner),
 		initial = Initial,
 		initialCanonical = InitialCanonical,
 		authoritative = Authoritative,
 		canonical = Canonical,
 	})
 end
-rur.emit("@@ROTATION", Results)
+rInterface.emit("@@ROTATION", Results)
 end

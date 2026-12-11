@@ -6,7 +6,7 @@
 //       [--place <name>] [--viewport 1200x900] [--scale 1.5] [--time 1] [--margin 0] [--controls <json>] [--no-snapshots]
 //       [--explore '{"*": [{"time": 3, "actions": [{"t": 1.2, "type": "click", "node": "Tabs.Audio"}]}]}']
 //
-// The file set comes from running each story natively (`rur-native engine ... --dependencies`): the
+// The file set comes from running each story natively (`r-interface engine ... --dependencies`): the
 // modules it required get their contents; the rest of the project tree is listed as empty files (the
 // engine mounts the whole tree as instances and reads a script only when it is required, so another
 // tab's module that was never required stays empty: the bundle covers what the story requires when it
@@ -14,7 +14,7 @@
 // models, project files, snapshots, data/) are included whole. Fonts: every Studio font, the cloud
 // fonts the scenes use and the cloud fallback, with the hinted-metric cache entries of all of them.
 // Images: the scenes', plus every rbxassetid / rbxasset literal of the required sources (what other
-// tabs and states show), resolved offline as the native app resolves them (`rur-native assets fetch
+// tabs and states show), resolved offline as the native app resolves them (`r-interface assets fetch
 // --offline`, cli/assets.mjs resolveAll), recorded in an image map the module reads (RUR_WEB_IMAGES).
 //
 // The bundle holds Roblox Studio's installed fonts, which belong to Roblox or its licensors: a bundle
@@ -23,8 +23,8 @@
 // Output (<out>, required, outside this checkout):
 //   index.html          a plain test page (tools/web/serve.mjs serves the directory)
 //   rur-host.js         the page-side host (native/web/host.js)
-//   rur-web.js          the Emscripten loader
-//   rur-web.gz.wasm     the module, gzipped inside a WebAssembly custom section (gzipWasm; the page
+//   r-interface-web.js          the Emscripten loader
+//   r-interface-web.gz.wasm     the module, gzipped inside a WebAssembly custom section (gzipWasm; the page
 //                       unwraps it and inflates it with DecompressionStream)
 //   bundle.json         the file index and the story configurations
 //   bundle.<n>.gz.wasm  the packed files: parts of at most 12 MB before compression, wrapped the same way
@@ -80,7 +80,7 @@ export function directoryList(directories, files) {
 	const parents = files.map(file => file.slice(0, file.lastIndexOf("/")) || "/");
 	return [...new Set([...directories.filter(directory => !directory.startsWith("/ext/")), ...parents])].sort();
 }
-// A scene list as `rur-native engine --out` writes it: an empty one is `{}` (cli.rs empty_arrays_as_objects)
+// A scene list as `r-interface engine --out` writes it: an empty one is `{}` (cli.rs empty_arrays_as_objects)
 const list = value => (Array.isArray(value) ? value : []);
 
 export function defaultProject() {
@@ -135,7 +135,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	engine ||= findNativeApp();
 	if (!engine) throw new Error("no current native build: run `node tools/native-app/build.mjs` (PowerShell on Windows)");
 	web ||= WEB_DIRECTORY;
-	if (!fs.existsSync(path.join(web, "rur_web.wasm"))) throw new Error(`no web module in ${web}: run \`node tools/native-app/build.mjs --wasm\``);
+	if (!fs.existsSync(path.join(web, "r_interface_web.wasm"))) throw new Error(`no web module in ${web}: run \`node tools/native-app/build.mjs --wasm\``);
 	const webStatus = webModuleStatus();
 	if (web === WEB_DIRECTORY && webStatus.state !== "current") log(`rur: the web module in ${web} was built from other sources (${webStatus.state}); rebuild with \`node tools/native-app/build.mjs --wasm\``);
 	const studio = studioContentRoots().find(root => fs.existsSync(path.join(root, "content", "fonts")));
@@ -303,7 +303,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 		for (const match of text.matchAll(/rbxassetid:\/\/\d+(?:&[^\s"'`<>\\]*)?|rbxasset:\/\/[\w\-./@]+\.(?:png|jpg|jpeg)/gi)) uris.add(match[0]);
 		for (const match of text.matchAll(/"(\d{8,})"|\b(\d{9,})\b/g)) uris.add(`rbxassetid://${match[1] || match[2]}`);
 	}
-	// The engine's own resolver (`rur-native assets fetch --offline`): the cache and local files, as a render finds them
+	// The engine's own resolver (`r-interface assets fetch --offline`): the cache and local files, as a render finds them
 	const resolved = await resolveAll([...uris], { offline: true, engine });
 	const imageMap = {};
 	const sceneMissing = [];
@@ -337,22 +337,22 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	const empty = [...listed].filter(file => !contents.has(file)).map(virtual).sort();
 	const dirList = directoryList([...dirs].map(virtual), [...entries.map(([file]) => file), ...empty]);
 	const packed = Buffer.concat(chunks);
-	for (const stale of fs.readdirSync(out)) if (/^bundle\.\d+\.(bin|gz)(\.gz|\.wasm)?$|^rur-web\.(wasm\.gz|gz\.wasm)$/.test(stale)) fs.rmSync(path.join(out, stale));
+	for (const stale of fs.readdirSync(out)) if (/^bundle\.\d+\.(bin|gz)(\.gz|\.wasm)?$|^r-interface-web\.(wasm\.gz|gz\.wasm)$/.test(stale)) fs.rmSync(path.join(out, stale));
 	const parts = [];
 	for (let at = 0, part = 0; at < packed.length || part === 0; at += PART_BYTES, part++) {
 		const name = `bundle.${part}.gz.wasm`;
 		fs.writeFileSync(path.join(out, name), gzipWasm(packed.subarray(at, Math.min(packed.length, at + PART_BYTES))));
 		parts.push(name);
 	}
-	const wasm = fs.readFileSync(path.join(web, "rur_web.wasm"));
-	const module = "rur-web.gz.wasm";
+	const wasm = fs.readFileSync(path.join(web, "r_interface_web.wasm"));
+	const module = "r-interface-web.gz.wasm";
 	fs.writeFileSync(path.join(out, module), gzipWasm(wasm));
 	const env = { RUR_STATE_DIR: "/state", RUR_ROBLOX_CONTENT: "/studio/content", RUR_WEB_IMAGES: "/rur/web-images.json" };
 	// `bytes`: what the page downloads (compressed), for its progress
 	const bytes = [...parts, module].reduce((sum, name) => sum + fs.statSync(path.join(out, name)).size, 0);
 	const index = { schema: 1, stories: configs, env, bytes, module, dirs: dirList, files: entries, empty, parts };
 	fs.writeFileSync(path.join(out, "bundle.json"), JSON.stringify(index));
-	fs.copyFileSync(path.join(web, "rur-web.js"), path.join(out, "rur-web.js"));
+	fs.copyFileSync(path.join(web, "r-interface-web.js"), path.join(out, "r-interface-web.js"));
 	fs.copyFileSync(path.join(REPO, "native", "web", "host.js"), path.join(out, "rur-host.js"));
 	fs.copyFileSync(path.join(REPO, "native", "web", "index.html"), path.join(out, "index.html"));
 	const size = name => fs.statSync(path.join(out, name)).size;
@@ -371,7 +371,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 			index: size("bundle.json"),
 			wasm: wasm.length,
 			wasmGz: size(module),
-			loader: size("rur-web.js"),
+			loader: size("r-interface-web.js"),
 			host: size("rur-host.js"),
 		},
 	};

@@ -2,7 +2,7 @@
 -- sizes, under UIScale 1 / 0.885 / 1.3, centred or top-left, with and without CellPadding. Each cell holds a frame H
 -- (its own UIScale), the grid's container G with seven items, and a hidden label T whose Text reads the grid's
 -- AbsoluteCellSize, AbsoluteContentSize and AbsoluteCellCount (float32, %.9g). Compare bit for bit (float32).
---   node cli/rur.mjs compare --fixture fixtures/layout-f32-grids.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-f32-grids.luau --viewport 2160x1270 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local Labels = {}

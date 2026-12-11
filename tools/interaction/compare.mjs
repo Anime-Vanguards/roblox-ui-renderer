@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PNG } from "pngjs";
 import { captureViewport } from "../../cli/studio.mjs";
-import { render } from "../../cli/rur.mjs";
+import { render } from "../../cli/r-interface.mjs";
 import { comparePngs } from "../../cli/compare.mjs";
 import { withStudioInput, act, DPI } from "./studio.mjs";
 

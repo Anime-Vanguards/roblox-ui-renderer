@@ -50,6 +50,6 @@ Lookup order: `RUR_VIEWPORT_WORKER` → `../roblox-object-renderer/target/releas
 With `ror` installed:
 
 ```powershell
-node cli/rur.mjs render --fixture fixtures/viewport-models.luau --viewport 820x360 --scale 1 --out out/viewport-models --no-service
+node cli/r-interface.mjs render --fixture fixtures/viewport-models.luau --viewport 820x360 --scale 1 --out out/viewport-models --no-service
 node tools/tests/viewports.mjs
 ```

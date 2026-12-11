@@ -1,6 +1,6 @@
 -- Path2D at the ends of Thickness: the widest stroke (100, and what a larger value clamps to), its sharp corner
 -- and tight arc, a stroke that crosses itself, and strokes thinner than a pixel.
---   node cli/rur.mjs compare --fixture fixtures/path2d-thick.luau --viewport 800x480 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-thick.luau --viewport 800x480 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local Offset = UDim2.fromOffset

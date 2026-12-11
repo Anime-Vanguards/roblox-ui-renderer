@@ -7,13 +7,13 @@ library only. Run them from the repository root:
 node tools/release/version.mjs                  # the version, if every manifest agrees
 node tools/release/version.mjs --tag v0.1.0     # also fails unless the tag is v<version>
 node tools/release/licenses.mjs --target x86_64-pc-windows-msvc --freetype .cache/native-app/source/freetype-2.14.2 --out release/THIRD_PARTY_LICENSES.txt
-node tools/release/package.mjs --binary native/target/x86_64-pc-windows-msvc/dist/rur-native.exe --os windows --arch x86_64 --licenses release/THIRD_PARTY_LICENSES.txt --out release
+node tools/release/package.mjs --binary native/target/x86_64-pc-windows-msvc/dist/r-interface.exe --os windows --arch x86_64 --licenses release/THIRD_PARTY_LICENSES.txt --out release
 node tools/release/notes.mjs --tag v0.1.0 --out release-notes.md
 node tools/release/notes.mjs --tag canary --run <run id> --run-date <run start time> --out release-notes.md
 node tools/release/dry-run.mjs --repository <owner/name> --sha <commit> --artifacts <name,...> [--required]
 node tools/release/nightly.mjs --repository <owner/name> --sha <main's head> --artifacts <name,...>
 node tools/release/build-cache.mjs native/Cargo.toml native/Cargo.lock native/.cargo/config.toml
-node tools/release/build-cache.mjs --prune native/target/dist native/target/<triple>/dist --names rur-native,standalone
+node tools/release/build-cache.mjs --prune native/target/dist native/target/<triple>/dist --names r-interface,standalone
 node --test tools/release/test.mjs
 ```
 
@@ -25,7 +25,7 @@ node --test tools/release/test.mjs
 - `notes.mjs` writes the release notes, or the canary's.
 - `dry-run.mjs` finds the passing dry run of a commit whose zips a tag publishes (see below).
 - `nightly.mjs` decides whether the nightly run builds main's head (see below).
-- `build-cache.mjs` gives the build cache its key and leaves rur-native's own files out of it (see below).
+- `build-cache.mjs` gives the build cache its key and leaves r-interface's own files out of it (see below).
 
 ## Dry runs, the nightly build and the canary
 
@@ -53,7 +53,7 @@ build of main between releases, never marked latest. A canary run never builds. 
 --required` fails it when the commit has no passing dry run whose artifacts are still kept, and the
 release then stays as it was until the tag moves again.
 
-The canary's assets keep their names, so links to them never change: `rur-native-canary-<os>-<arch>.zip`
+The canary's assets keep their names, so links to them never change: `r-interface-canary-<os>-<arch>.zip`
 for each platform (the dry run's zips, renamed), `freetype-2.14.2.tar.gz` and `SHA256SUMS`. The `canary`
 job uploads them over the old ones first and only then deletes assets the new set no longer has. It
 creates the release for the existing tag when there is none, and otherwise edits its title
@@ -70,13 +70,13 @@ reader.
 Each build of a run on main (a dry run, a manual run or the nightly build) starts from the dependencies
 an earlier run on main compiled for the same build: GitHub's Actions cache, one entry per Windows build
 (`dist`, `tests`) and one each for Linux and macOS, which holds both the dist and the release
-profile's. rur-native itself is compiled from its source in
-every run, so a cache holds only the dependencies, and `build-cache.mjs --prune` leaves rur-native's
+profile's. r-interface itself is compiled from its source in
+every run, so a cache holds only the dependencies, and `build-cache.mjs --prune` leaves r-interface's
 crate, binaries and test program out before one is stored.
 
 The key names the target, the C runtime, the runner image, the toolchain, the build and
 `build-cache.mjs`'s hash of `native/Cargo.toml`, `native/Cargo.lock` and `native/.cargo/config.toml` with
-rur-native's own version left out. A version bump changes nothing else in them, so the release commit finds the cache that the dry
+r-interface's own version left out. A version bump changes nothing else in them, so the release commit finds the cache that the dry
 runs before it stored. When the key is not stored (a new engine pin, a changed dependency), the newest
 cache of the same build is restored and Cargo compiles what changed, by the same checks of each crate's
 inputs as in any local build; the run then stores its own. A run that found its key stores nothing.
@@ -158,7 +158,7 @@ Prepare FreeType with `node tools/native-app/build.mjs --prepare`, then, from `n
 the marked binary and run the ignored tests against it:
 
 ```sh
-RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin rur-native --target <target>
+RUR_RELEASE_BUILD=1 cargo build --profile dist --locked --bin r-interface --target <target>
 RUR_TEST_STANDALONE_BINARY="<absolute path to the marked binary>" cargo test --release --locked --test standalone -- --ignored
 ```
 
@@ -250,10 +250,10 @@ uploads those two files with a record of its workspace path.
 
 `windows-validation` then starts on a fresh runner. It checks out the same commit, downloads the
 two files back to the paths they were built at, and unpacks the zip that `dist` made. It starts the
-test program directly instead of through cargo, against the `rur-native.exe` from that zip, so the
+test program directly instead of through cargo, against the `r-interface.exe` from that zip, so the
 installed tests exercise the file that will be published. It runs every installed test except the
 five that need a GPU. The test program has two absolute paths compiled in, the checkout
-(`CARGO_MANIFEST_DIR`) and the comparison binary (`CARGO_BIN_EXE_rur-native`). The job compares the
+(`CARGO_MANIFEST_DIR`) and the comparison binary (`CARGO_BIN_EXE_r-interface`). The job compares the
 recorded workspace path with its own and fails if they differ, and it fails if there is not exactly
 one test program. `smoke` and `publish` wait for it.
 

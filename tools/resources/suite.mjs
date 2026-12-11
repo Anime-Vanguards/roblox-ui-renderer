@@ -6,13 +6,13 @@
 //   (a runner has no Studio) runs the same thing and nothing is written into the checkout. The entries whose text needs
 //   Studio's fonts differ there; what is measured is the work, not the verdict. How many entries ran is golden's own
 //   count, checked against the fixtures and probes the copy has.
-// - batch-stress: 12 `rur-native engine-batch` workers sharing one cold state folder, each running 30 fixtures over a
+// - batch-stress: 12 `r-interface engine-batch` workers sharing one cold state folder, each running 30 fixtures over a
 //   project this file generates (about 40 MB of bytecode), as the golden check's workers run a game's stories: where a
 //   module store that compacts too often, or reads each new pack whole, shows.
 // - golden-all-*: `golden.mjs --all` cold and warm, which needs the frozen project in out/golden (`--freeze`), so it
 //   runs only on a machine that has one; with 12 job slots, as the check runs on a large machine.
 //
-// Options: --engine <rur-native> (default: RUR_NATIVE_ENGINE, else native/target/release/rur-native).
+// Options: --engine <r-interface> (default: RUR_NATIVE_ENGINE, else native/target/release/r-interface).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,12 +24,12 @@ export const SUITES = {
 	full: { about: "The CI set and the whole golden check on the frozen project, cold and warm (a few minutes; needs out/golden).", workloads: ["golden-fast-cold", "golden-fast-warm", "batch-stress", "golden-all-cold", "golden-all-warm"] },
 };
 
-const EXE = process.platform === "win32" ? "rur-native.exe" : "rur-native";
+const EXE = process.platform === "win32" ? "r-interface.exe" : "r-interface";
 
 function engine(context) {
 	const given = context.args.engine || process.env.RUR_NATIVE_ENGINE;
 	const binary = path.resolve(given || path.join(context.repo, "native", "target", "release", EXE));
-	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no rur-native at ${binary} (node tools/native-app/build.mjs, or pass --engine <exe>)`);
+	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no r-interface at ${binary} (node tools/native-app/build.mjs, or pass --engine <exe>)`);
 	return binary;
 }
 
@@ -223,7 +223,7 @@ export function workloads() {
 		}),
 		{
 			id: "batch-stress", title: "Many batch workers sharing one cold store",
-			about: "12 `rur-native engine-batch` workers start together on one new state folder and run 30 fixtures each over a generated project (about 40 MB of bytecode): where compactions pile up and every worker maps every new pack.",
+			about: "12 `r-interface engine-batch` workers start together on one new state folder and run 30 fixtures each over a generated project (about 40 MB of bytecode): where compactions pile up and every worker maps every new pack.",
 			prepare(context) {
 				const exe = engine(context);
 				const copy = checkCopy(context);

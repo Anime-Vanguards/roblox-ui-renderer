@@ -27,7 +27,7 @@ const base = {
 	"no-png": true,
 };
 const argv = options => Object.entries(options).flatMap(([key, value]) => (value === true ? [`--${key}`] : [`--${key}`, String(value)]));
-const cli = (command, options) => spawnSync(process.execPath, ["cli/rur.mjs", command, ...argv(options), "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NO_SERVICE: "1" } });
+const cli = (command, options) => spawnSync(process.execPath, ["cli/r-interface.mjs", command, ...argv(options), "--json"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...env, RUR_NO_SERVICE: "1" } });
 const scene = out => JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
 const text = (value, suffix) => value.nodes.find(node => String(node.path).endsWith(suffix))?.props?.text;
 const timeless = out => {

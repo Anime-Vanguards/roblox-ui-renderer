@@ -7,13 +7,13 @@
 //! 1. the window's input (or a session's) goes to the client through rur's input layer, then the engine steps a frame
 //!    (a client's Heartbeat and one render step), lays the client's PlayerGui out and exports it ([`engine::session`]);
 //! 2. the engine's recorder, streaming, hands over what the frame changed in the world (the emulator's
-//!    `Recorder::take`), and roblox-object-renderer's live scene takes it ([`ror::scene::live::Live`]): the world is
+//!    `Recorder::take`), and roblox-object-renderer's live scene takes it ([`r_object::scene::live::Live`]): the world is
 //!    drawn as `ror video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera`;
 //! 3. rur draws the PlayerGui and Roblox's own GUI (the top bar, the player list) over it, as `rur render --mode play`
 //!    draws them.
 //!
 //! ror draws the world GUIs (SurfaceGuis, BillboardGuis, name tags) as it draws them for a clip, through rur in this
-//! process ([`guis`]). One GPU device draws everything: ror's ([`ror::render::gpu::Gpu`]), which the window takes too.
+//! process ([`guis`]). One GPU device draws everything: ror's ([`r_object::render::gpu::Gpu`]), which the window takes too.
 //!
 //! The world and the GUI are drawn on threads of their own, beside each other. A window's frame draws the frame stepped
 //! last while the engine steps the next one ([`Play::step_drawing`]), so it shows the engine's frame before the one just
@@ -243,15 +243,15 @@ fn takes_value(option: &str) -> bool {
 #[serde(rename_all = "camelCase", default)]
 pub struct FrameTimes {
     /// The engine's frame: input, the step (server and client), layout and the GUI's export
-    pub ree: f64,
+    pub r_engine: f64,
     /// The recorder's sample and take, and ror's live scene taking it
     pub bridge: f64,
     /// ror: the world's draw on its thread (`live`, `draw`), the part of it the frame waited for: past the engine's step
     /// in a window's pipelined frame
-    pub ror: f64,
+    pub r_object: f64,
     /// rur: the GUI's scene made ready for its draw, then the part of the draw on its thread (`gui_drawn`) the frame
     /// waited for past the world's
-    pub rur: f64,
+    pub r_interface: f64,
     /// The window's composite and present (the window's own; 0 headless): with vsync on, the wait for the display too
     pub present: f64,
     /// ree: the input events dispatched to the client
@@ -366,7 +366,7 @@ pub struct Play {
     /// The threads the world and the GUI are drawn on, kept for the run (their thread-locals stay warm)
     world_thread: Worker,
     gui_thread: Worker,
-    gpu: Arc<ror::render::gpu::Gpu>,
+    gpu: Arc<r_object::render::gpu::Gpu>,
     scene: SceneStore,
     presentation: ScrollPresentation,
     /// Input waiting for the next frame
@@ -417,13 +417,13 @@ pub struct Play {
     /// Background thread saving the Vulkan pipeline cache without stalling render frames
     pipeline_save: Option<std::thread::JoinHandle<()>>,
     /// Keeps Frame-0 `MaterialBinding`s alive in `Renderer`'s weak material map across the first draw
-    warmup_kept: Option<ror::render::ClipKept>,
+    warmup_kept: Option<r_object::render::ClipKept>,
     /// Keeps `modules::set_batch_frozen(true)` active for this play session's lifetime
     _frozen: FrozenBatchGuard,
     /// Keeps an activated single-file `.rurboot` pack registered for this play session's lifetime
     _boot_pack: Option<engine::boot_pack::ActiveGuard>,
-    /// Reusable typed delta buffer for zero-alloc steady-state bridge handoff to `ror::scene::live::Live`
-    delta_scratch: ror::scene::typed_delta::TypedDeltaFrame,
+    /// Reusable typed delta buffer for zero-alloc steady-state bridge handoff to `r_object::scene::live::Live`
+    delta_scratch: r_object::scene::typed_delta::TypedDeltaFrame,
     /// The places the run went to by a teleport before this one (0: the place it started in). A profile's segments
     pub segment: u32,
     /// The frames the place's opening stepped before its first window frame (its fast boot): the first of its log
@@ -471,10 +471,10 @@ fn server_frame(gathered: &mut f64, dt: f64) -> f64 {
 
 /// ror: what draws the world.
 struct WorldDraw {
-    live: ror::scene::live::Live,
-    renderer: ror::render::Renderer,
-    /// What ror keeps of the world's last frame for the next ([`ror::render::Renderer::render_kept`])
-    kept: ror::render::ClipKept,
+    live: r_object::scene::live::Live,
+    renderer: r_object::render::Renderer,
+    /// What ror keeps of the world's last frame for the next ([`r_object::render::Renderer::render_kept`])
+    kept: r_object::render::ClipKept,
     /// The world texture last drawn, given back to ror once the next one is drawn
     texture: Option<wgpu::Texture>,
     /// What its last frame drew without: world GUIs skipped for a fault and assets that did not load ([`left_out`])
@@ -484,7 +484,7 @@ struct WorldDraw {
 impl WorldDraw {
     /// The live scene's frame (the one last sampled) drawn into a texture kept on the GPU, the ms of its live scene and
     /// of its draw.
-    fn draw(&mut self, view: ror::render::ViewRequest) -> (Result<()>, f64, f64) {
+    fn draw(&mut self, view: r_object::render::ViewRequest) -> (Result<()>, f64, f64) {
         let Self { live, renderer, kept, texture, left } = self;
         let started = Instant::now();
         // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
@@ -510,7 +510,7 @@ impl WorldDraw {
 
 /// What a world frame `stats` drew without, into `left` (its reason, and the GUI it was): the world GUIs ror skipped for a
 /// fault, not for where the camera is ([`left_out::ordinary_gui_skip`]), and the assets that did not load.
-fn left_of(stats: &ror::render::RenderStats, left: &mut Vec<(left_out::Kind, String, Option<String>)>) {
+fn left_of(stats: &r_object::render::RenderStats, left: &mut Vec<(left_out::Kind, String, Option<String>)>) {
     left.clear();
     for skip in stats.gui_report.skipped.iter().filter(|skip| !left_out::ordinary_gui_skip(&skip.reason)) {
         left.push((left_out::Kind::WorldGui, skip.reason.clone(), Some(skip.path.clone())));
@@ -695,7 +695,7 @@ fn fast_boot_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("RUR_FAST_BOOT").as_deref() != Ok("0"))
 }
 
-/// Pre-warms `ror::Renderer` (meshes, materials, textures, residency, Vulkan pipelines) from Frame 0 on
+/// Pre-warms `r_object::Renderer` (meshes, materials, textures, residency, Vulkan pipelines) from Frame 0 on
 /// `world_thread` in parallel with `fast_boot` (`RUR_WARM_GPU_DURING_BOOT=0` disables).
 fn warm_gpu_during_boot_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1261,7 +1261,7 @@ fn watch_runaway_state(engine: &Rc<Engine>, overruns: &mut (u32, usize), halted:
     }
 }
 
-/// Logs elapsed ms from `RUR_LAUNCH_QPC` (set by `rur-launch`) to `main()` entry when `RUR_BOOT_TIMINGS=1`.
+/// Logs elapsed ms from `RUR_LAUNCH_QPC` (set by `r-interface-launch`) to `main()` entry when `RUR_BOOT_TIMINGS=1`.
 #[cfg(windows)]
 pub fn log_launch_to_main() {
     if !boot_timings_enabled() {
@@ -1289,20 +1289,20 @@ pub fn log_launch_to_main() {}
 
 /// Configures `ror`'s state directory beside `repo`'s cache before `Gpu::new()` so Vulkan's
 /// `gpu.json` and `pipelines/` lookup see the right directory from the start.
-fn configure_ror_state_dir(repo: &Path) {
+fn configure_r_object_state_dir(repo: &Path) {
     if std::env::var_os("ROR_STATE_DIR").is_none() {
-        ror::output::set_state_dir(engine::state_dir(repo).join("ror"));
+        r_object::output::set_state_dir(engine::state_dir(repo).join("ror"));
     }
 }
 
 enum GpuBoot {
-    Existing(Arc<ror::render::gpu::Gpu>),
+    Existing(Arc<r_object::render::gpu::Gpu>),
     Create,
 }
 
 struct GpuInit {
-    gpu: Arc<ror::render::gpu::Gpu>,
-    renderer: ror::render::Renderer,
+    gpu: Arc<r_object::render::gpu::Gpu>,
+    renderer: r_object::render::Renderer,
     gui: GpuRenderer,
     gpu_new_ms: f64,
     renderer_new_ms: f64,
@@ -1311,10 +1311,10 @@ struct GpuInit {
 }
 
 struct WarmWorld {
-    live: ror::scene::live::Live,
-    renderer: ror::render::Renderer,
-    kept: ror::render::ClipKept,
-    warmup_kept: Option<ror::render::ClipKept>,
+    live: r_object::scene::live::Live,
+    renderer: r_object::render::Renderer,
+    kept: r_object::render::ClipKept,
+    warmup_kept: Option<r_object::render::ClipKept>,
     warm_gpu_ms: f64,
 }
 
@@ -1358,7 +1358,7 @@ impl Play {
 
     /// Opens `options`' place on `gpu` (the device the window draws on too): the engine starts, the server's scripts start,
     /// the player joins and the client's scripts start; the world's first frame is sampled.
-    pub fn open(options: &Options, gpu: Arc<ror::render::gpu::Gpu>) -> Result<Play> {
+    pub fn open(options: &Options, gpu: Arc<r_object::render::gpu::Gpu>) -> Result<Play> {
         Self::open_inner(options, GpuBoot::Existing(gpu))
     }
 
@@ -1380,7 +1380,7 @@ impl Play {
         let scale = args.engine.scale.unwrap_or(1.0);
         let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
         // Set ror's state dir BEFORE Gpu::new() so gpu.json and pipeline cache lookup hit the right dir.
-        configure_ror_state_dir(&repo);
+        configure_r_object_state_dir(&repo);
 
         let prefetch_path = prefetch_list_path(&repo, &options.engine);
         // (which modules a run prefetches moves what its VMs hold, and so when their collectors run: a replay takes the
@@ -1408,7 +1408,7 @@ impl Play {
                 let offline_bg = args.offline;
                 let handle = std::thread::Builder::new().name("rur-gpu-init".into()).spawn(move || -> Result<GpuInit> {
                     let t_gpu = Instant::now();
-                    let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
+                    let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
                     let gpu_new_ms = ms(t_gpu);
                     if boot_timings_enabled() {
                         let cache_present = gpu.pipeline_cache.is_some();
@@ -1419,8 +1419,8 @@ impl Play {
                     }
                     let t_ren = Instant::now();
                     guis::install(&repo_bg, gpu.clone());
-                    let ror_assets = ror::ror_assets::Assets::new(ror::output::asset_config(ror::output::state_dir(), offline_bg));
-                    let renderer = ror::render::Renderer::new(gpu.clone(), ror_assets)?;
+                    let r_object_assets = r_object::ror_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), offline_bg));
+                    let renderer = r_object::render::Renderer::new(gpu.clone(), r_object_assets)?;
                     let renderer_new_ms = ms(t_ren);
                     let t_gui = Instant::now();
                     let gui = GpuRenderer::new_with_cache(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.as_ref())?;
@@ -1434,7 +1434,7 @@ impl Play {
             }
             GpuBoot::Create => {
                 let t_gpu = Instant::now();
-                let gpu = Arc::new(ror::render::gpu::Gpu::new()?);
+                let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
                 let gpu_ms = ms(t_gpu);
                 if boot_t {
                     let cache_present = gpu.pipeline_cache.is_some();
@@ -1487,7 +1487,7 @@ impl Play {
         let world_thread = Worker::new("ror world")?;
         let gui_thread = Worker::new("rur GUI")?;
 
-        let join_gpu = |parallel_gpu: Result<std::thread::JoinHandle<Result<GpuInit>>, Arc<ror::render::gpu::Gpu>>| -> Result<GpuInit> {
+        let join_gpu = |parallel_gpu: Result<std::thread::JoinHandle<Result<GpuInit>>, Arc<r_object::render::gpu::Gpu>>| -> Result<GpuInit> {
             let t_gpu_join = Instant::now();
             let mut init = match parallel_gpu {
                 Ok(handle) => match handle.join() {
@@ -1497,8 +1497,8 @@ impl Play {
                 Err(gpu) => {
                     let t_ren = Instant::now();
                     guis::install(&repo, gpu.clone());
-                    let ror_assets = ror::ror_assets::Assets::new(ror::output::asset_config(ror::output::state_dir(), args.offline));
-                    let renderer = ror::render::Renderer::new(gpu.clone(), ror_assets)?;
+                    let r_object_assets = r_object::ror_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), args.offline));
+                    let renderer = r_object::render::Renderer::new(gpu.clone(), r_object_assets)?;
                     let renderer_new_ms = ms(t_ren);
                     let t_gui = Instant::now();
                     let gui = GpuRenderer::new_with_cache(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()), gpu.pipeline_cache.as_ref())?;
@@ -1516,7 +1516,7 @@ impl Play {
         // When fast-booting, hand Frame 0 (static place geometry) to `world_thread` right away so
         // mesh/material/texture decode, residency, and Vulkan pipeline compilation overlap `fast_boot`
         // while keeping `live` and `kept` untouched for bit-exact parity at `N_boot`.
-        let mut gpu_ready: Option<(Arc<ror::render::gpu::Gpu>, GpuRenderer, f64, f64, f64, f64)> = None;
+        let mut gpu_ready: Option<(Arc<r_object::render::gpu::Gpu>, GpuRenderer, f64, f64, f64, f64)> = None;
         let mut warm_world_rx = None;
         let mut deferred_gpu = Some(parallel_gpu);
         if wants_fast_boot
@@ -1532,19 +1532,19 @@ impl Play {
             let quality = options.quality;
             warm_world_rx = Some(world_thread.run(move || -> Result<WarmWorld> {
                 let t_warm = Instant::now();
-                let mut live = ror::scene::live::Live::new().without_screen();
+                let mut live = r_object::scene::live::Live::new().without_screen();
                 live.set_aspect(aspect);
-                let mut kept = ror::render::ClipKept::live();
+                let mut kept = r_object::render::ClipKept::live();
                 let mut warmup_kept = None;
                 if warm_gpu_reuse_kept_enabled() {
                     match taken0 {
                         TakenSample::Typed(frame0) => {
-                            let mut live_delta = ror::scene::typed_delta::TypedDeltaFrame::default();
+                            let mut live_delta = r_object::scene::typed_delta::TypedDeltaFrame::default();
                             convert_typed_delta_into(frame0, &mut live_delta);
                             live.push_typed_reuse(&mut live_delta)?;
                         }
                         TakenSample::Serialized(taken0) => {
-                            let frame0 = ror::scene::live::LiveFrame {
+                            let frame0 = r_object::scene::live::LiveFrame {
                                 scene: taken0.scene.as_deref(),
                                 parents: &taken0.parents,
                                 refs: &taken0.refs,
@@ -1564,7 +1564,7 @@ impl Play {
                         }
                     }
                 } else {
-                    let mut warm_live = ror::scene::live::Live::new().without_screen();
+                    let mut warm_live = r_object::scene::live::Live::new().without_screen();
                     warm_live.set_aspect(aspect);
                     let warm_ok = match taken0 {
                         TakenSample::Typed(frame0) => {
@@ -1573,7 +1573,7 @@ impl Play {
                             warm_live.push_typed_reuse(&mut warm_delta).is_ok()
                         }
                         TakenSample::Serialized(taken0) => {
-                            let frame0 = ror::scene::live::LiveFrame {
+                            let frame0 = r_object::scene::live::LiveFrame {
                                 scene: taken0.scene.as_deref(),
                                 parents: &taken0.parents,
                                 refs: &taken0.refs,
@@ -1587,7 +1587,7 @@ impl Play {
                     if warm_ok {
                         let camera = warm_live.camera();
                         if let Ok(warm_scene) = warm_live.frame() {
-                            let temp_kept = ror::render::ClipKept::live();
+                            let temp_kept = r_object::render::ClipKept::live();
                             let view = world_view([px_w, px_h], camera, true, quality, scale);
                             if let Ok((mut imgs, _)) = renderer.render_kept(warm_scene, &[view], &temp_kept) {
                                 if let Some(tex) = imgs.pop().and_then(|img| img.texture) {
@@ -1597,7 +1597,7 @@ impl Play {
                             }
                         }
                     }
-                    kept = ror::render::ClipKept::live();
+                    kept = r_object::render::ClipKept::live();
                 }
                 Ok(WarmWorld { live, renderer, kept, warmup_kept, warm_gpu_ms: ms(t_warm) })
             }));
@@ -1671,9 +1671,9 @@ impl Play {
         } else {
             let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
             // (the ScreenGuis are rur's to draw: the live scene leaves them out)
-            let mut live = ror::scene::live::Live::new().without_screen();
+            let mut live = r_object::scene::live::Live::new().without_screen();
             live.set_aspect((width / height) as f32);
-            (init.gpu, live, init.renderer, ror::render::ClipKept::live(), init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
+            (init.gpu, live, init.renderer, r_object::render::ClipKept::live(), init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
         };
 
         let mut play = Play {
@@ -1715,7 +1715,7 @@ impl Play {
             warmup_kept,
             _frozen,
             _boot_pack: boot_pack_guard,
-            delta_scratch: ror::scene::typed_delta::TypedDeltaFrame::default(),
+            delta_scratch: r_object::scene::typed_delta::TypedDeltaFrame::default(),
             segment: 0,
             boot_frames: 0,
             open_ms: 0.0,
@@ -1785,7 +1785,7 @@ impl Play {
     }
 
     /// The GPU device everything is drawn on.
-    pub fn gpu(&self) -> &Arc<ror::render::gpu::Gpu> {
+    pub fn gpu(&self) -> &Arc<r_object::render::gpu::Gpu> {
         &self.gpu
     }
 
@@ -1926,10 +1926,10 @@ impl Play {
         let _scope = crate::microprofile::scope("ree");
         self.scene.apply_owned(reply).map_err(anyhow::Error::msg)?;
         self.presentation.update(&self.scene, reply.get("presentation"));
-        self.times.ree = spent + ms(started);
+        self.times.r_engine = spent + ms(started);
         self.times.input = reply["timings"]["input"].as_f64().unwrap_or(0.0) * 1000.0;
         self.times.step = reply["timings"]["simulation"].as_f64().unwrap_or(0.0) * 1000.0;
-        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
+        self.times.gui = (self.times.r_engine - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_reply(reply);
         self.screen_clean = reply.get("unchanged") == Some(&Value::Bool(true));
         if profile_enabled() {
@@ -2001,10 +2001,10 @@ impl Play {
         let started = Instant::now();
         let _scope = crate::microprofile::scope("ree");
         self.presentation.update(&self.scene, typed.presentation.as_ref());
-        self.times.ree = spent + ms(started);
+        self.times.r_engine = spent + ms(started);
         self.times.input = json_seconds(typed.input) * 1000.0;
         self.times.step = json_seconds(typed.simulation) * 1000.0;
-        self.times.gui = (self.times.ree - self.times.input - self.times.step).max(0.0);
+        self.times.gui = (self.times.r_engine - self.times.input - self.times.step).max(0.0);
         self.detail = FrameDetail::from_typed(typed);
         self.screen_clean = true;
         if profile_enabled() {
@@ -2020,7 +2020,7 @@ impl Play {
     /// the next's; headless, the step), and in a window the time its parts leave is the present's. Kept in the history.
     pub fn finish_frame(&mut self, interval: f64, window: bool) -> &flag::FrameRecord {
         if window {
-            self.times.present = (interval - (self.times.ree + self.times.bridge + self.times.ror + self.times.rur)).max(0.0);
+            self.times.present = (interval - (self.times.r_engine + self.times.bridge + self.times.r_object + self.times.r_interface)).max(0.0);
         }
         self.history.push(flag::FrameRecord { frame: self.frame(), time: self.time(), interval, times: self.times, detail: self.detail.clone() });
         self.history.frames().back().expect("pushed above")
@@ -2107,7 +2107,7 @@ impl Play {
                 world.live.push_typed_reuse(&mut self.delta_scratch)?;
             }
             TakenSample::Serialized(taken) => {
-                let frame = ror::scene::live::LiveFrame {
+                let frame = r_object::scene::live::LiveFrame {
                     scene: taken.scene.as_deref(),
                     parents: &taken.parents,
                     refs: &taken.refs,
@@ -2126,7 +2126,7 @@ impl Play {
 
     /// The world's view of this frame: the client's CurrentCamera, at the frame's device pixels ([`world_view`]); `texture`:
     /// kept on the GPU.
-    fn view(&self, texture: bool) -> ror::render::ViewRequest {
+    fn view(&self, texture: bool) -> r_object::render::ViewRequest {
         world_view(self.pixels(), self.world.as_ref().expect(BACK).live.camera(), texture, self.quality, self.scale)
     }
 
@@ -2230,7 +2230,7 @@ impl Play {
         self.world = Some(world);
         self.note_left(&left);
         self.note_world_drawn();
-        self.times.ror = ms(waiting);
+        self.times.r_object = ms(waiting);
         let waiting = Instant::now();
         self.gui_kept = gui_drawn.is_err();
         let (frame, gui_drawn) = match gui_drawn {
@@ -2241,13 +2241,13 @@ impl Play {
             }
             Err(frame) => (Ok(frame), 0.0),
         };
-        self.times.rur = preparing + ms(waiting);
+        self.times.r_interface = preparing + ms(waiting);
         (self.times.live, self.times.draw, self.times.gui_drawn) = (live, draw, gui_drawn);
         if boot_timings_enabled() && self.drawn_world_frames == 1 {
             eprintln!(
-                "[boot] {{\"phase\":\"first_frame\",\"ror_live_ms\":{live:.2},\"ror_draw_ms\":{draw:.2},\"rur_gui_ms\":{gui_drawn:.2},\"ror_wait_ms\":{:.2},\"rur_wait_ms\":{:.2}}}",
-                self.times.ror,
-                self.times.rur,
+                "[boot] {{\"phase\":\"first_frame\",\"r_object_live_ms\":{live:.2},\"r_object_draw_ms\":{draw:.2},\"r_interface_gui_ms\":{gui_drawn:.2},\"r_object_wait_ms\":{:.2},\"r_interface_wait_ms\":{:.2}}}",
+                self.times.r_object,
+                self.times.r_interface,
             );
         }
         if let Some(reason) = left_out::frame_failure(drawn.as_ref().err(), frame.as_ref().err())
@@ -2305,13 +2305,13 @@ impl Play {
         self.note_left(&left);
         let world = images.pop().context("ror drew no image")?;
         self.note_world_drawn();
-        self.times.ror = ms(started);
+        self.times.r_object = ms(started);
         let started = Instant::now();
         self.draw_gui(true)?;
         let renderer = &mut self.gui.as_mut().expect(BACK).renderer;
         renderer.wait_idle()?;
         let gui = renderer.readback_png_rgba()?;
-        self.times.rur = ms(started);
+        self.times.r_interface = ms(started);
         let mut rgba = world.rgba;
         if gui.len() != rgba.len() {
             bail!("the GUI is {} bytes, the world {}", gui.len(), rgba.len());
@@ -2415,7 +2415,7 @@ fn profile_enabled() -> bool {
 /// Whether both sides of the typed delta bridge (`ree` and `ror`) are enabled.
 /// Kill switches: `REE_TYPED_DELTA=0` or `ROR_LIVE_TYPED_DELTA=0` fall back to serialized `.rbxm` + JSON takes.
 fn typed_delta_active() -> bool {
-    engine::record::typed_delta_enabled() && ror::scene::typed_delta::enabled()
+    engine::record::typed_delta_enabled() && r_object::scene::typed_delta::enabled()
 }
 
 /// One frame's recorder sample: typed delta by default, serialized fallback when a kill switch disables it.
@@ -2433,10 +2433,10 @@ fn take_recorder_sample(recorder: &engine::record::Recorder) -> Option<TakenSamp
     }
 }
 
-/// Converts a `ree` [`engine::record::LiveDeltaFrame`] into a reusable `ror` [`ror::scene::typed_delta::TypedDeltaFrame`],
+/// Converts a `ree` [`engine::record::LiveDeltaFrame`] into a reusable `ror` [`r_object::scene::typed_delta::TypedDeltaFrame`],
 /// keeping vector allocations warm across steady-state frames.
-fn convert_typed_delta_into(frame: engine::record::LiveDeltaFrame, dst: &mut ror::scene::typed_delta::TypedDeltaFrame) {
-    use ror::scene::typed_delta as td;
+fn convert_typed_delta_into(frame: engine::record::LiveDeltaFrame, dst: &mut r_object::scene::typed_delta::TypedDeltaFrame) {
+    use r_object::scene::typed_delta as td;
     dst.frame = frame.frame;
     dst.time = frame.time;
     dst.instances.clear();
@@ -2527,8 +2527,8 @@ fn clone_instance_builder(builder: rbx_dom_weak::InstanceBuilder) -> (rbx_dom_we
 }
 
 /// Produces two identical `TypedDeltaFrame`s from Frame 0 for fast-boot parallel GPU warmup.
-fn convert_typed_delta_pair(frame: engine::record::LiveDeltaFrame) -> (ror::scene::typed_delta::TypedDeltaFrame, ror::scene::typed_delta::TypedDeltaFrame) {
-    use ror::scene::typed_delta as td;
+fn convert_typed_delta_pair(frame: engine::record::LiveDeltaFrame) -> (r_object::scene::typed_delta::TypedDeltaFrame, r_object::scene::typed_delta::TypedDeltaFrame) {
+    use r_object::scene::typed_delta as td;
     let mut first = td::TypedDeltaFrame::default();
     convert_typed_delta_into(frame, &mut first);
     let mut first_roots = Vec::with_capacity(first.file_roots.len());
@@ -2648,7 +2648,7 @@ fn warm_assets(options: &Options) -> Result<()> {
     let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
     args.play = true;
     let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
-    configure_ror_state_dir(&repo);
+    configure_r_object_state_dir(&repo);
     let prefetch_path = prefetch_list_path(&repo, &options.engine);
     let prefetch = if play_prefetch_enabled() && _boot_pack.is_none() {
         load_prefetch_list(&prefetch_path).map(|paths| engine::lua::modules::Prefetch::start_in(&repo, paths))
@@ -2737,7 +2737,7 @@ fn cook_boot_pack(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// `rur-native play [<place>] [options]` (docs/play.md): the window, or with `--headless` a session on stdin and stdout;
+/// `r-interface play [<place>] [options]` (docs/play.md): the window, or with `--headless` a session on stdin and stdout;
 /// returns the exit code.
 pub fn cli(argv: &[String]) -> i32 {
     log_launch_to_main();
@@ -2780,9 +2780,9 @@ fn ms(since: Instant) -> f64 {
 /// own, [`Play::scale`]), as a client draws a BillboardGui's offsets and name tags in its GUI pixels: ror's default, the
 /// view's height over its 744-pixel capture height, drew them 1.21 times too big in a 900-pixel view at scale 1 (1.45
 /// times full screen at 1080).
-fn world_view(pixels: [u32; 2], camera: ror::render::camera::CameraSpec, texture: bool, quality: Option<u32>, scale: f64) -> ror::render::ViewRequest {
+fn world_view(pixels: [u32; 2], camera: r_object::render::camera::CameraSpec, texture: bool, quality: Option<u32>, scale: f64) -> r_object::render::ViewRequest {
     let [width, height] = pixels;
-    ror::render::ViewRequest { width, height, camera, texture, quality, gui_scale: Some(scale as f32), ..Default::default() }
+    r_object::render::ViewRequest { width, height, camera, texture, quality, gui_scale: Some(scale as f32), ..Default::default() }
 }
 
 #[cfg(test)]
@@ -3088,7 +3088,7 @@ return hud ~= nil
     fn world_guis_are_drawn_at_the_guis_own_scale() {
         // (a BillboardGui 544 GUI pixels wide is 544 device pixels at scale 1 and 816 at 1.5, whatever the view's height)
         for (pixels, scale) in [([1600, 900], 1.0), ([1920, 1080], 1.0), ([2400, 1350], 1.5)] {
-            let view = super::world_view(pixels, ror::render::camera::CameraSpec::default(), true, None, scale);
+            let view = super::world_view(pixels, r_object::render::camera::CameraSpec::default(), true, None, scale);
             assert_eq!((view.width, view.height, view.gui_scale), (pixels[0], pixels[1], Some(scale as f32)));
         }
     }

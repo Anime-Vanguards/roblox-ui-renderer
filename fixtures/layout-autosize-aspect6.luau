@@ -2,7 +2,7 @@
 -- layout-autosize-aspect3.luau: what the (1, 1) frame F is sized against when the frame H has top and bottom padding,
 -- swept over the box B's height, the padding on each side and H's base height. Each cell holds one automatic frame H
 -- (ratio 3 unless named) with F and usually B.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect6.luau --viewport 2400x1320 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect6.luau --viewport 2400x1320 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

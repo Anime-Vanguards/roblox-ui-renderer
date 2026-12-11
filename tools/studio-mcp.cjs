@@ -165,34 +165,34 @@ async function main() {
 				return text;
 			};
 			// Base64 on the Studio side keeps paging byte-exact for non-ASCII payloads.
-			const wrapped = `local __rur_result = (function()
+			const wrapped = `local __r_interface_result = (function()
 ${code}
 end)()
-local __rur_alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local __rur_bytes = buffer.fromstring(__rur_result)
-local __rur_length = buffer.len(__rur_bytes)
-local __rur_out = buffer.create(math.ceil(__rur_length / 3) * 4)
-local __rur_write = 0
-for __rur_i = 0, __rur_length - 1, 3 do
-	local a = buffer.readu8(__rur_bytes, __rur_i)
-	local b = if __rur_i + 1 < __rur_length then buffer.readu8(__rur_bytes, __rur_i + 1) else 0
-	local c = if __rur_i + 2 < __rur_length then buffer.readu8(__rur_bytes, __rur_i + 2) else 0
+local __r_interface_alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local __r_interface_bytes = buffer.fromstring(__r_interface_result)
+local __r_interface_length = buffer.len(__r_interface_bytes)
+local __r_interface_out = buffer.create(math.ceil(__r_interface_length / 3) * 4)
+local __r_interface_write = 0
+for __r_interface_i = 0, __r_interface_length - 1, 3 do
+	local a = buffer.readu8(__r_interface_bytes, __r_interface_i)
+	local b = if __r_interface_i + 1 < __r_interface_length then buffer.readu8(__r_interface_bytes, __r_interface_i + 1) else 0
+	local c = if __r_interface_i + 2 < __r_interface_length then buffer.readu8(__r_interface_bytes, __r_interface_i + 2) else 0
 	local n = a * 65536 + b * 256 + c
-	buffer.writeu8(__rur_out, __rur_write, string.byte(__rur_alphabet, bit32.rshift(n, 18) + 1))
-	buffer.writeu8(__rur_out, __rur_write + 1, string.byte(__rur_alphabet, bit32.band(bit32.rshift(n, 12), 63) + 1))
-	buffer.writeu8(__rur_out, __rur_write + 2, if __rur_i + 1 < __rur_length then string.byte(__rur_alphabet, bit32.band(bit32.rshift(n, 6), 63) + 1) else 61)
-	buffer.writeu8(__rur_out, __rur_write + 3, if __rur_i + 2 < __rur_length then string.byte(__rur_alphabet, bit32.band(n, 63) + 1) else 61)
-	__rur_write += 4
+	buffer.writeu8(__r_interface_out, __r_interface_write, string.byte(__r_interface_alphabet, bit32.rshift(n, 18) + 1))
+	buffer.writeu8(__r_interface_out, __r_interface_write + 1, string.byte(__r_interface_alphabet, bit32.band(bit32.rshift(n, 12), 63) + 1))
+	buffer.writeu8(__r_interface_out, __r_interface_write + 2, if __r_interface_i + 1 < __r_interface_length then string.byte(__r_interface_alphabet, bit32.band(bit32.rshift(n, 6), 63) + 1) else 61)
+	buffer.writeu8(__r_interface_out, __r_interface_write + 3, if __r_interface_i + 2 < __r_interface_length then string.byte(__r_interface_alphabet, bit32.band(n, 63) + 1) else 61)
+	__r_interface_write += 4
 end
-_G.__RUR_RESULT = buffer.tostring(__rur_out)
-return #_G.__RUR_RESULT`;
+_G.__R_INTERFACE_RESULT = buffer.tostring(__r_interface_out)
+return #_G.__R_INTERFACE_RESULT`;
 			const length = Number(await run(wrapped));
 			if (!Number.isFinite(length)) throw new Error("chunk did not return a string");
 			const parts = [];
 			for (let start = 1; start <= length; start += chunkSize) {
-				parts.push(await run(`return string.sub(_G.__RUR_RESULT, ${start}, ${start + chunkSize - 1})`));
+				parts.push(await run(`return string.sub(_G.__R_INTERFACE_RESULT, ${start}, ${start + chunkSize - 1})`));
 			}
-			await run("_G.__RUR_RESULT = nil return 0");
+			await run("_G.__R_INTERFACE_RESULT = nil return 0");
 			const encoded = parts.join("");
 			if (encoded.length !== length) throw new Error(`paged ${encoded.length} chars but Studio reported ${length}; lower STUDIO_MCP_CHUNK`);
 			const text = Buffer.from(encoded, "base64").toString("utf8");

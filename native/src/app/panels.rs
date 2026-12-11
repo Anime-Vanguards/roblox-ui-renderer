@@ -312,7 +312,7 @@ impl NativeApp {
         if count == 0 && !self.catalog.loading && self.catalog.error.is_none() && self.catalog.entries.is_empty() {
             ui.add(
                 egui::Label::new(format!(
-                    "No *.story.luau or *.story.lua files in {}. Start rur-native in your project's folder, or name it: rur-native <project folder>",
+                    "No *.story.luau or *.story.lua files in {}. Start r-interface in your project's folder, or name it: r-interface <project folder>",
                     self.options.project.display()
                 ))
                 .wrap(),
@@ -590,7 +590,7 @@ impl NativeApp {
         ui.add_space(12.0);
     }
 
-    /// The preview: the story's pixels as `rur-native render` draws them, the viewport's resize handles, and the input
+    /// The preview: the story's pixels as `r-interface render` draws them, the viewport's resize handles, and the input
     /// that goes to the story. Returns a new viewport size when a resize was released.
     pub(super) fn preview(&mut self, ctx: &egui::Context) -> Option<[u32; 2]> {
         let mut resized_viewport = None;

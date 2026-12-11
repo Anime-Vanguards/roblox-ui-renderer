@@ -443,7 +443,7 @@ fn a_session_says_when_its_style_links_change() {
     }
     assert_eq!(
         heard,
-        [serde_json::json!(["StyleLink CoreGui.RURStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]), serde_json::json!([])]
+        [serde_json::json!(["StyleLink CoreGui.RInterfaceStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]), serde_json::json!([])]
     );
     drop(session);
     drop(lua);
@@ -950,7 +950,7 @@ fn flipbook_elements_fusion_manual_and_hoarcekat_stories_mount() {
     run(&lua, &engine, r#"assert(_G.Fusion.Text == "Two" and _G.Fusion.Parent ~= nil)"#);
     drop((session, lua, engine));
     let (lua, engine, mut session) = mount_flipbook(&dir, "Manual.story.luau", Some(&json!({ "width": 90 })));
-    let target = r#"game:GetService("CoreGui").RURStory.StoryTarget"#;
+    let target = r#"game:GetService("CoreGui").RInterfaceStory.StoryTarget"#;
     run(&lua, &engine, &format!("assert({target}.FromManual.Size.X.Offset == 90 and _G.Mounts == 1 and _G.Cleanups == nil)"));
     let _ = session.ready(&lua).unwrap();
     assert_eq!(session.control(&lua, &json!(["width"]), &json!(120))["type"], "frame");
@@ -1213,7 +1213,7 @@ fn the_storybook_index_finds_each_storys_storybook_as_a_mount_does() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-const STORY_TARGET: &str = r#"game:GetService("CoreGui").RURStory.StoryTarget"#;
+const STORY_TARGET: &str = r#"game:GetService("CoreGui").RInterfaceStory.StoryTarget"#;
 
 /// Mounts one story of middleware_root (its own copy of the root) and checks that the storybook's mapDefinition and
 /// mapStory ran exactly once (Storyteller 1.13): mapDefinition got the loaded story (its storybook and source module),

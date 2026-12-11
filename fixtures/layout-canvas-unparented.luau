@@ -4,7 +4,7 @@
 -- a frame after that. Each frame is 100 x 100 (or 160 x 60 of scale size) with a 100 x 300 canvas. Below them, labels
 -- U_* read what an unparented ScrollingFrame of each size, canvas and bar reports: the CanvasPosition a write of
 -- (1e6, 1e6) clamps to, its AbsoluteSize, AbsoluteCanvasSize and AbsoluteWindowSize (alone, or under an unparented frame).
---   node cli/rur.mjs compare --fixture fixtures/layout-canvas-unparented.luau --viewport 1600x880 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-canvas-unparented.luau --viewport 1600x880 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local Steps = {}
@@ -73,7 +73,7 @@ return function(Target)
 			S.Parent = Holder
 		elseif Where == "storage" then
 			Holder = Instance.new("Folder")
-			Holder.Name = "RURCanvasProbe" .. Name
+			Holder.Name = "RInterfaceCanvasProbe" .. Name
 			Holder.Parent = game:GetService("ReplicatedStorage")
 			S.Parent = Holder
 		elseif Where == "cell" then
@@ -128,7 +128,7 @@ return function(Target)
 		S.ScrollBarThickness = Thickness
 		if Holder == "storage" then
 			local F = Instance.new("Folder")
-			F.Name = "RURCanvasProbe_" .. Name
+			F.Name = "RInterfaceCanvasProbe_" .. Name
 			F.Parent = game:GetService("ReplicatedStorage")
 			S.Parent = F
 		elseif Holder == "shown" then

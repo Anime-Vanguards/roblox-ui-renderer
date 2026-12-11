@@ -1,7 +1,7 @@
 //! Process and thread hygiene shared by every native entry point:
 //!
 //! - [`configure_rayon`]: caps the global rayon pool to the process's OS CPU affinity mask (at most
-//!   8 threads, matching `rur-native serve`), respecting `RAYON_NUM_THREADS`.
+//!   8 threads, matching `r-interface serve`), respecting `RAYON_NUM_THREADS`.
 //! - [`watch_parent`]: delegates to the emulator's parent-process watchdog so headless CLI children
 //!   exit promptly if their caller disappears (`RUR_PARENT_WATCH=0` / `REE_PARENT_WATCH=0` opts out).
 //! - [`attach_child`]: binds spawned helper children (viewport workers, batch children, ffmpeg) to a

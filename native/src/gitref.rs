@@ -287,7 +287,7 @@ impl GitRef {
     }
 }
 
-/// `rur-native git-ref --git-ref <ref> [--roots <dir;dir>] [--rojo <file.project.json> [--rojo-at Service/Name]]
+/// `r-interface git-ref --git-ref <ref> [--roots <dir;dir>] [--rojo <file.project.json> [--rojo-at Service/Name]]
 /// [--mount Service/Name=<path>]... [--story | --module | --model | --fixture <file>]`: a run's sources extracted at the
 /// ref, for the Node CLI's `rur render --git-ref` (cli/gitref.mjs). Prints `{"project": [the engine's --roots and
 /// mounts], "sources": {"story": <file at the ref>, ...}, "gitRef": {ref, commits}}`; `--roots` given (even empty) are
@@ -317,7 +317,7 @@ pub fn cli(argv: &[String]) -> i32 {
             0
         }
         Err(failure) => {
-            eprintln!("rur-native git-ref: {}", failure.message());
+            eprintln!("r-interface git-ref: {}", failure.message());
             failure.code()
         }
     }

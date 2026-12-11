@@ -1,6 +1,6 @@
 -- Path2D draw order by ZIndex: paths of one ZIndex among themselves, against deeper descendants, and under a rotated
 -- clipping ancestor. path2d-zindex-global.luau is the same scene in a ScreenGui of ZIndexBehavior Global (keep the two alike).
---   node cli/rur.mjs compare --fixture fixtures/path2d-zindex.luau --viewport 800x250 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-zindex.luau --viewport 800x250 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local RED, BLUE, GREEN, WHITE, YELLOW = Color3.new(1, 0, 0), Color3.new(0, 0, 1), Color3.new(0, 1, 0), Color3.new(1, 1, 1), Color3.new(1, 1, 0)

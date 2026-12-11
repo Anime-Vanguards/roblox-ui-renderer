@@ -1,7 +1,7 @@
 -- Repro, third round of fixtures/stories-autosize-cull.luau: classes, layouts, exact
 -- boundaries and scrolled canvases for AutomaticSize objects whose centre leaves their clip. Cards at
 -- y = 110 in a 150 px clip (centre 160, outside) unless noted.
---   node cli/rur.mjs compare --fixture fixtures/stories-autosize-cull3.luau --viewport 1200x520 --time 0.3 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/stories-autosize-cull3.luau --viewport 1200x520 --time 0.3 --background 20,20,26
 return function(Target)
 	local function Make(ClassName, Properties, Parent)
 		local Object = Instance.new(ClassName)

@@ -2,7 +2,7 @@
 -- layout-autosize-aspect6.luau and -aspect7.luau: automatic X (60 x 120 of ratio 0.5) and automatic XY (200 x 60 of
 -- ratio 2) frames H swept over their padding and the box B's size, and frames with a UIListLayout or UIGridLayout and
 -- padding.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect8.luau --viewport 2400x1320 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect8.luau --viewport 2400x1320 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

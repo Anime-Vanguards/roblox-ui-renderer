@@ -1,6 +1,6 @@
 -- Path2D edge profile: nearly horizontal and nearly vertical strokes whose edges sweep through every
 -- sub-pixel phase, by thickness (notes/path2d.md: the alpha ramp across a stroke).
---   node cli/rur.mjs compare --fixture fixtures/path2d-edges.luau --viewport 800x480 --time 0.2 --background 0,0,0
+--   node cli/r-interface.mjs compare --fixture fixtures/path2d-edges.luau --viewport 800x480 --time 0.2 --background 0,0,0
 return function(Target)
 	local Point = Path2DControlPoint.new
 	local function Line(X0, Y0, X1, Y1, Thickness)

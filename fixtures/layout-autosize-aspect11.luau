@@ -2,7 +2,7 @@
 -- continued from layout-autosize-aspect10.luau: where the children start and what a scale child sizes against, over
 -- the padding (equal or not), the ratio, the box B's size, the base height, side padding and scale children of other
 -- sizes and positions (F). Each cell holds one automatic frame H.
---   node cli/rur.mjs compare --fixture fixtures/layout-autosize-aspect11.luau --viewport 2400x660 --time 0.2 --background 20,20,26
+--   node cli/r-interface.mjs compare --fixture fixtures/layout-autosize-aspect11.luau --viewport 2400x660 --time 0.2 --background 20,20,26
 return function(Target)
 	local Count = 0
 	local function Frame(Name, Parent, Size, Colour)

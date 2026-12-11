@@ -1,6 +1,6 @@
 # The filtering of turned CanvasGroups, read from a compare of fixtures/group-probe-turned.luau.
 #
-#   python tools/analysis/group_turned.py out/compare/group-probe-turned [--rur]
+#   python tools/analysis/group_turned.py out/compare/group-probe-turned [--r-interface]
 #
 # Every group of the fixture is clear and holds a white child over its left part, so the capture shows one
 # edge down the group. Across that edge the red channel runs from 255 to 0; its slope is one over the width of
@@ -19,9 +19,9 @@ from PIL import Image
 def main():
     arguments = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not arguments:
-        raise SystemExit("usage: group_turned.py <compare dir> [--rur]")
+        raise SystemExit("usage: group_turned.py <compare dir> [--r-interface]")
     directory = arguments[0]
-    image = np.asarray(Image.open(f"{directory}/{'rur/render.png' if '--rur' in sys.argv else 'studio.png'}").convert("RGB")).astype(float)
+    image = np.asarray(Image.open(f"{directory}/{'rur/render.png' if '--r-interface' in sys.argv else 'studio.png'}").convert("RGB")).astype(float)
     scene = json.load(open(f"{directory}/rur/scene.json"))
     scale = scene.get("viewport", {}).get("scale", 1.5)
     nodes = {node["id"]: node for node in scene["nodes"]}

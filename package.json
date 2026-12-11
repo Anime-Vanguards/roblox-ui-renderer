@@ -10,15 +10,15 @@
   },
   "type": "module",
   "bin": {
-    "rur": "cli/rur.mjs"
+    "r-interface": "cli/r-interface.mjs"
   },
   "scripts": {
-    "rur": "node cli/rur.mjs",
+    "r-interface": "node cli/r-interface.mjs",
     "native": "node cli/native.mjs",
     "native:build": "node tools/native-app/build.mjs",
     "native:prepare": "node tools/native-app/build.mjs --prepare",
     "native:check": "node tools/native-app/build.mjs --check",
-    "test": "node cli/rur.mjs selftest"
+    "test": "node cli/r-interface.mjs selftest"
   },
   "dependencies": {
     "opentype.js": "^1.3.4",

@@ -1631,7 +1631,7 @@ fn glyph_key_string(key: &Value) -> String {
 }
 
 /// The web build's image map: RUR_WEB_IMAGES names a JSON file of {uri: file | {"error": text}}
-/// (tools/web/bundle.mjs writes `rur-native assets fetch --offline`'s answers for every image the page can show)
+/// (tools/web/bundle.mjs writes `r-interface assets fetch --offline`'s answers for every image the page can show)
 #[cfg(feature = "web")]
 fn web_images() -> &'static serde_json::Map<String, Value> {
     static IMAGES: std::sync::OnceLock<serde_json::Map<String, Value>> = std::sync::OnceLock::new();
@@ -2469,7 +2469,7 @@ pub(crate) mod tests {
 
     #[test]
     fn decoding_preserves_transparent_png_colors_and_supports_svg() {
-        let directory = crate::test_dirs::unique("rur-native-decode");
+        let directory = crate::test_dirs::unique("r-interface-decode");
         std::fs::create_dir(&directory).unwrap();
         let png = directory.join("pixels.png");
         image::RgbaImage::from_raw(2, 1, vec![91, 43, 27, 0, 12, 24, 36, 255])
@@ -2502,7 +2502,7 @@ pub(crate) mod tests {
     /// that changed or went, and not from pixels kept for a file of the same path, size and modification time
     #[test]
     fn reused_pixels_are_the_saved_files_own() {
-        let directory = crate::test_dirs::unique("rur-native-reuse");
+        let directory = crate::test_dirs::unique("r-interface-reuse");
         std::fs::create_dir_all(directory.join("out-a")).unwrap();
         std::fs::create_dir_all(directory.join("out-b")).unwrap();
         let cache = Mutex::new(decoded_images(1 << 20));
@@ -2553,7 +2553,7 @@ pub(crate) mod tests {
     /// being read: neither exists here, and the page is the coverage it was given
     #[test]
     fn a_manifest_in_hand_loads_without_its_files() {
-        let directory = std::env::temp_dir().join(format!("rur-native-manifest-in-hand-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("r-interface-manifest-in-hand-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir(&directory).unwrap();
         let png = directory.join("pixels.png");
@@ -2585,7 +2585,7 @@ pub(crate) mod tests {
 
     #[test]
     fn saved_manifest_needs_no_helper_and_scene_generations_isolate_glyphs_and_errors() {
-        let directory = crate::test_dirs::unique("rur-native-manifest");
+        let directory = crate::test_dirs::unique("r-interface-manifest");
         std::fs::create_dir(&directory).unwrap();
         let png = directory.join("pixels.png");
         image::RgbaImage::from_raw(1, 1, vec![12, 24, 36, 255])
@@ -2734,7 +2734,7 @@ pub(crate) mod tests {
     }
 
     fn unique_directory(name: &str) -> PathBuf {
-        let directory = crate::test_dirs::unique(&format!("rur-native-{name}"));
+        let directory = crate::test_dirs::unique(&format!("r-interface-{name}"));
         std::fs::create_dir_all(&directory).unwrap();
         directory
     }
@@ -2885,7 +2885,7 @@ pub(crate) mod tests {
 
     #[test]
     fn partial_saved_atlases_queue_missing_fill_and_stroke_requirements() {
-        let directory = crate::test_dirs::unique("rur-native-partial");
+        let directory = crate::test_dirs::unique("r-interface-partial");
         std::fs::create_dir(&directory).unwrap();
         image::RgbaImage::from_raw(1, 1, vec![255, 255, 255, 255])
             .unwrap()
@@ -2934,7 +2934,7 @@ pub(crate) mod tests {
         node["text"]["lines"][0]["glyphs"][0][2] = json!(7.5);
         assert_ne!(whole, glyph_signature(&node, &json!([]), 1.5), "q2 is another atlas glyph than q0");
 
-        let directory = crate::test_dirs::unique("rur-native-quarter");
+        let directory = crate::test_dirs::unique("r-interface-quarter");
         std::fs::create_dir(&directory).unwrap();
         image::RgbaImage::from_raw(1, 1, vec![255, 255, 255, 255])
             .unwrap()
@@ -3053,7 +3053,7 @@ pub(crate) mod tests {
 
     #[test]
     fn manifest_source_changes_replace_pixels_even_at_the_same_path() {
-        let directory = crate::test_dirs::unique("rur-native-source");
+        let directory = crate::test_dirs::unique("r-interface-source");
         std::fs::create_dir(&directory).unwrap();
         let mut scene = SceneStore::default();
         scene

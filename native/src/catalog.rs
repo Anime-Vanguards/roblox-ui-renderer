@@ -549,7 +549,7 @@ impl Walk<'_> {
         let read = self.progress.fetch_add(1, Ordering::Relaxed) + 1;
         if read > self.budget.folders || self.started.elapsed() > self.budget.time {
             let error = format!(
-                "Stopped looking for stories after {read} folders and {:.0} s under {}. Is that the project folder? Open the folder that holds your stories or its default.project.json (rur-native <project folder>)",
+                "Stopped looking for stories after {read} folders and {:.0} s under {}. Is that the project folder? Open the folder that holds your stories or its default.project.json (r-interface <project folder>)",
                 self.started.elapsed().as_secs_f64(),
                 root.display()
             );
@@ -857,7 +857,7 @@ mod tests {
         let budget = Budget { folders: 3, time: Duration::from_secs(60) };
         let error = scan_within(&directory, None, budget, &progress).unwrap_err();
         assert!(error.starts_with("Stopped looking for stories after 4 folders"), "{error}");
-        assert!(error.contains("rur-native <project folder>"), "{error}");
+        assert!(error.contains("r-interface <project folder>"), "{error}");
         assert_eq!(progress.load(Ordering::Relaxed), 4);
         let error = scan_within(&directory, None, Budget { folders: 1000, time: Duration::ZERO }, &Progress::default()).unwrap_err();
         assert!(error.starts_with("Stopped looking for stories"), "{error}");

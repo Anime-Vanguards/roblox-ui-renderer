@@ -1,5 +1,5 @@
 //! Compiles FreeType 2.14.2 (the release Studio's glyphs match; notes/text.md "FreeType") and
-//! src/glyphs/rur_glyph.c, the C port of tools/glyphs/rasterize.py, into the crate (src/glyphs.rs).
+//! src/glyphs/r_interface_glyph.c, the C port of tools/glyphs/rasterize.py, into the crate (src/glyphs.rs).
 //! The source is the pinned official archive tools/native-host/source.mjs extracts to
 //! `.cache/native-app/source/freetype-2.14.2` (next to the Lune and Luau sources Cargo.toml uses),
 //! or RUR_FREETYPE_SRC.
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/glyphs/rur_glyph.c");
+    println!("cargo:rerun-if-changed=src/glyphs/r_interface_glyph.c");
     println!("cargo:rerun-if-env-changed=RUR_FREETYPE_SRC");
     // src/paths.rs reads RUR_RELEASE_BUILD at compile time; rebuild when it changes
     println!("cargo:rerun-if-env-changed=RUR_RELEASE_BUILD");
@@ -81,13 +81,13 @@ fn main() {
     for file in files {
         build.file(source.join(file));
     }
-    build.file(manifest.join("src/glyphs/rur_glyph.c"));
+    build.file(manifest.join("src/glyphs/r_interface_glyph.c"));
     let emscripten = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten");
     if emscripten {
         println!("cargo:rerun-if-changed=web/egl_shim.c");
         build.file(manifest.join("web/egl_shim.c"));
     }
-    build.compile("rurfreetype");
+    build.compile("r_interface_freetype");
 
     // On Windows MSVC (non-wasm), override C++ global operator new/delete so vendored C++
     // allocations (Luau compiler/AST) route through mimalloc instead of the Windows CRT heap.
@@ -102,7 +102,7 @@ fn main() {
             .opt_level(3)
             .flag_if_supported("/std:c++17")
             .flag_if_supported("/EHsc");
-        cpp.compile("rur_mimalloc_cpp_new");
+        cpp.compile("r_interface_mimalloc_cpp_new");
     }
 
     // The browser module (native/web/host.js loads it): a modular factory, growable memory, a large
@@ -115,7 +115,7 @@ fn main() {
     if emscripten {
         for arg in [
             "-sMODULARIZE=1",
-            "-sEXPORT_NAME=createRurWeb",
+            "-sEXPORT_NAME=createRInterfaceWeb",
             "-sENVIRONMENT=web,worker",
             "-sALLOW_MEMORY_GROWTH=1",
             "-sINITIAL_MEMORY=128MB",
@@ -126,10 +126,10 @@ fn main() {
             "-sMAX_WEBGL_VERSION=2",
             "-sFULL_ES3=1",
             "-fwasm-exceptions",
-            "-sEXPORTED_FUNCTIONS=_main,_rur_web_init,_rur_web_frame,_rur_web_scene,_rur_web_drop,_rur_web_gpu,_malloc,_free",
+            "-sEXPORTED_FUNCTIONS=_main,_r_interface_web_init,_r_interface_web_frame,_r_interface_web_scene,_r_interface_web_drop,_r_interface_web_gpu,_malloc,_free",
             "-sEXPORTED_RUNTIME_METHODS=FS,cwrap,UTF8ToString",
         ] {
-            println!("cargo:rustc-link-arg-bin=rur-web={arg}");
+            println!("cargo:rustc-link-arg-bin=r-interface-web={arg}");
         }
     }
 }
