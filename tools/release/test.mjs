@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT, isMain, version } from "./version.mjs";
 import { crc32, inspect, packageRelease } from "./package.mjs";
 import { legalFiles, licenses, normalPackages } from "./licenses.mjs";
-import { canaryNotes, notes } from "./notes.mjs";
+import { RENAMED, canaryNotes, notes } from "./notes.mjs";
 import { fileStates, outsideFileStates } from "./file-states.mjs";
 // The choice of the dry run a tag publishes from has tests of its own, run with these
 import "./dry-run.test.mjs";
@@ -441,6 +441,39 @@ test("canary notes link the commit and the comparison with the latest version re
 	// Without the run that built the zips there are no notes
 	assert.throws(() => canaryNotes(dir, { runId: "", runDate: built.runDate }), /--run/);
 	assert.throws(() => canaryNotes(dir, { runId: "123", runDate: "" }), /--run-date/);
+}));
+
+test("the first release after the rename, and the canary until then, open with docs/renamed.md", () => temporary(dir => {
+	writeManifests(dir);
+	const git = args => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+	git(["init", "-q"]);
+	git(["config", "user.name", "Release Test"]);
+	git(["config", "user.email", "release-test"]);
+	git(["add", "."]);
+	git(["commit", "-q", "-m", "Before the rename"]);
+	const built = { runId: "123", runDate: "2026-12-11T01:51:09Z" };
+	fs.mkdirSync(path.join(dir, "docs"));
+	fs.writeFileSync(path.join(dir, RENAMED), "# Renamed: old is new\r\n\r\n| Before | Now |\r\n|---|---|\r\n| `old` | `new` |\r\n");
+	git(["add", "."]);
+	git(["commit", "-q", "-m", "The rename"]);
+	const section = "## Renamed\n\n| Before | Now |\n|---|---|\n| `old` | `new` |\n\n";
+
+	// No release before it: nothing was renamed for a reader of these notes
+	assert.doesNotMatch(notes(dir, "v0.1.0"), /## Renamed/);
+	assert.doesNotMatch(canaryNotes(dir, built), /## Renamed/);
+
+	// The release before is from before the rename: the section comes first, the file's own title left out
+	git(["tag", "v0.0.9", "HEAD^"]);
+	const output = notes(dir, "v0.1.0");
+	assert.ok(output.startsWith(`# r-interface v0.1.0\n\n${section}- The rename\n`), output.slice(0, 200));
+	assert.doesNotMatch(output, /old is new/);
+	assert.ok(canaryNotes(dir, built).includes(`which tested every platform\n\n${section}## Since v0.0.9`));
+
+	// Once a release has the file, the releases and the canary after it leave the section out
+	git(["tag", "v0.0.10"]);
+	git(["commit", "-q", "--allow-empty", "-m", "After the renamed release"]);
+	assert.doesNotMatch(notes(dir, "v0.1.0"), /## Renamed/);
+	assert.doesNotMatch(canaryNotes(dir, built), /## Renamed/);
 }));
 
 test("canary notes list at most 100 subjects and count the rest", () => temporary(dir => {

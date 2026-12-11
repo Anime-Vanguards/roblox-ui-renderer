@@ -4,6 +4,8 @@
 
 All layout and compositing rules are calibrated against lossless Roblox Studio captures and numeric dumps, so humans and coding agents can preview, test, and debug UI without opening Studio.
 
+Formerly roblox-ui-renderer (rur): [docs/renamed.md](docs/renamed.md) lists the old names and the new ones.
+
 Not affiliated with, endorsed by or sponsored by Roblox Corporation. Roblox is a trademark of Roblox Corporation.
 
 > [!NOTE]
@@ -118,5 +120,3 @@ Current limitations:
 - **Security:** [SECURITY.md](SECURITY.md) (private vulnerability reporting & credential handling)
 - **Support & conduct:** [SUPPORT.md](SUPPORT.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - **License:** GPL-2.0-or-later ([LICENSE](LICENSE), [NOTICE](NOTICE)). Compiled binaries bundle third-party components (FreeType, Luau, Lune, Rust crates) and are distributed under GPL-3.0-or-later; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Not affiliated with or endorsed by Roblox Corporation. Roblox, Roblox Studio, and Luau are trademarks of Roblox Corporation.
