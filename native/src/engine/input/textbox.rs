@@ -12,6 +12,7 @@
 //!   - Caret: 1 logical px wide, the line box tall, TextColor3 (PlaceholderColor3 while the
 //!     placeholder shows); it blinks 0.3 s on / 0.3 s off from focus. Selection: the line box
 //!     between the ends in (107, 161, 249), selected glyphs white.
+//!
 //! Keys, measured in a 0.747 client (keys and typed text injected into a focused box; notes/interaction.md
 //! "TextBox keys"): typed text (newlines kept in a single-line box), Backspace / Delete, arrows, Home / End
 //! on the displayed line, Shift selection, Ctrl word moves and deletions by whitespace-separated words,

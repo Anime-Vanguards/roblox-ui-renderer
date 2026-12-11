@@ -90,10 +90,10 @@ fn entry_kind(entry: &std::fs::DirEntry, path: &str) -> (bool, bool) {
 /// Re-checks `is_dir` on the cached path so a Studio auto-update that removes an old `version-*`
 /// directory triggers rediscovery without restarting the process.
 pub fn discover_content_root() -> Option<String> {
-    if let Some(path) = super::variable("R_INTERFACE_ROBLOX_CONTENT") {
-        if is_dir(&path) {
-            return Some(normalize(&path));
-        }
+    if let Some(path) = super::variable("R_INTERFACE_ROBLOX_CONTENT")
+        && is_dir(&path)
+    {
+        return Some(normalize(&path));
     }
     static DISCOVERED: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
     let cache = DISCOVERED.get_or_init(|| r_engine::alloc::long_lived(|| std::sync::Mutex::new(None)));
@@ -213,13 +213,13 @@ fn enum_faces() -> Arc<HashMap<String, Vec<String>>> {
         .get_or_init(|| {
             r_engine::alloc::long_lived(|| {
                 let mut map = HashMap::new();
-                if let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(r_engine::data::FONT_ENUMS) {
-                    if let Some(Value::Object(from_enum)) = data.get("fromEnum") {
-                        for (name, face) in from_enum {
-                            if let Some(parts) = face.as_array() {
-                                let parts = parts.iter().map(|part| part.as_str().unwrap_or("").to_string()).collect();
-                                map.insert(name.clone(), parts);
-                            }
+                if let Ok(Value::Object(data)) = serde_json::from_slice::<Value>(r_engine::data::FONT_ENUMS)
+                    && let Some(Value::Object(from_enum)) = data.get("fromEnum")
+                {
+                    for (name, face) in from_enum {
+                        if let Some(parts) = face.as_array() {
+                            let parts = parts.iter().map(|part| part.as_str().unwrap_or("").to_string()).collect();
+                            map.insert(name.clone(), parts);
                         }
                     }
                 }
@@ -249,13 +249,18 @@ pub(crate) fn keeping() -> bool {
     r_engine::lua::modules::keeping_between_runs() || KEEP_BETWEEN_ENGINES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn families_cache() -> &'static RwLock<HashMap<String, (r_engine::files::Stamp, Option<Arc<Family>>)>> {
-    static CACHE: OnceLock<RwLock<HashMap<String, (r_engine::files::Stamp, Option<Arc<Family>>)>>> = OnceLock::new();
+/// The parsed families by path, each with the stamp of the file it was read from
+type FamiliesCache = RwLock<HashMap<String, (r_engine::files::Stamp, Option<Arc<Family>>)>>;
+/// The parsed fonts by path, each with the stamp of the file it was read from
+type ParsedFontsCache = RwLock<HashMap<String, (r_engine::files::Stamp, Result<Arc<Font>, String>)>>;
+
+fn families_cache() -> &'static FamiliesCache {
+    static CACHE: OnceLock<FamiliesCache> = OnceLock::new();
     CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
-fn parsed_fonts_cache() -> &'static RwLock<HashMap<String, (r_engine::files::Stamp, Result<Arc<Font>, String>)>> {
-    static CACHE: OnceLock<RwLock<HashMap<String, (r_engine::files::Stamp, Result<Arc<Font>, String>)>>> = OnceLock::new();
+fn parsed_fonts_cache() -> &'static ParsedFontsCache {
+    static CACHE: OnceLock<ParsedFontsCache> = OnceLock::new();
     CACHE.get_or_init(|| r_engine::alloc::long_lived(|| RwLock::new(HashMap::new())))
 }
 
@@ -326,13 +331,17 @@ impl<K: Eq + std::hash::Hash + Clone, V: Clone> SingleFlight<K, V> {
     }
 }
 
-fn family_flight() -> &'static SingleFlight<(String, r_engine::files::Stamp), Option<Arc<Family>>> {
-    static FLIGHT: OnceLock<SingleFlight<(String, r_engine::files::Stamp), Option<Arc<Family>>>> = OnceLock::new();
+/// Cold family and font reads in flight, by path and stamp
+type FamilyFlight = SingleFlight<(String, r_engine::files::Stamp), Option<Arc<Family>>>;
+type FontFlight = SingleFlight<(String, r_engine::files::Stamp), Result<Arc<Font>, String>>;
+
+fn family_flight() -> &'static FamilyFlight {
+    static FLIGHT: OnceLock<FamilyFlight> = OnceLock::new();
     FLIGHT.get_or_init(|| r_engine::alloc::long_lived(SingleFlight::new))
 }
 
-fn font_flight() -> &'static SingleFlight<(String, r_engine::files::Stamp), Result<Arc<Font>, String>> {
-    static FLIGHT: OnceLock<SingleFlight<(String, r_engine::files::Stamp), Result<Arc<Font>, String>>> = OnceLock::new();
+fn font_flight() -> &'static FontFlight {
+    static FLIGHT: OnceLock<FontFlight> = OnceLock::new();
     FLIGHT.get_or_init(|| r_engine::alloc::long_lived(SingleFlight::new))
 }
 
@@ -369,10 +378,10 @@ fn preload_font_dir(directory: &str, recursive: bool, skip_fonts_json: bool) -> 
     let keep = keeping();
     if keep {
         let cache = font_dirs_cache().read().unwrap();
-        if let Some(entry) = cache.get(&(directory.to_string(), recursive, skip_fonts_json)) {
-            if entry.stamps.iter().all(|(path, stamp)| r_engine::files::stamp(path) == Some(*stamp)) {
-                return entry.files.clone();
-            }
+        if let Some(entry) = cache.get(&(directory.to_string(), recursive, skip_fonts_json))
+            && entry.stamps.iter().all(|(path, stamp)| r_engine::files::stamp(path) == Some(*stamp))
+        {
+            return entry.files.clone();
         }
     }
     let mut stamps = Vec::new();

@@ -478,15 +478,15 @@ impl Watchdog {
             let _jobs = self.0.jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             self.0.wake.notify_all();
         }
-        if let Some(handle) = self.0.handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
-            if let Err(payload) = handle.join() {
-                let msg = payload
-                    .downcast_ref::<&str>()
-                    .copied()
-                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                    .unwrap_or("non-string panic payload");
-                eprintln!("r-interface engine-batch: watchdog thread panicked: {msg}");
-            }
+        if let Some(handle) = self.0.handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+            && let Err(payload) = handle.join()
+        {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            eprintln!("r-interface engine-batch: watchdog thread panicked: {msg}");
         }
     }
 }
