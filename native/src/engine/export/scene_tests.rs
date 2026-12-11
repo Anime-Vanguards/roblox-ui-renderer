@@ -433,7 +433,7 @@ local function image()
     return result.nodes[Id(viewport)].image.uri
 end
 local initial = image()
-assert(string.sub(initial, 1, 15) == "r-interface-viewport://")
+assert(string.sub(initial, 1, 23) == "r-interface-viewport://")
 assert(image() == initial)
 part.Color = Color3.new(0, 1, 0)
 local recolored = image()

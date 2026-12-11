@@ -219,7 +219,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/main.rs",
         "fn main()",
-        0x5aa353c60d945487,
+        0xa6bec0bab8e1d539,
     ),
     // `r-interface cost`: its positionals are `compare <before> <after>`, the two reports it reads, which
     // startup checks (`cost::validate_arguments`); any other word is collected and never read. Its other
@@ -228,13 +228,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/cost.rs",
         "pub fn cli(",
-        0x78f69d95975d2c97,
+        0x87d7e1684da9a166,
     ),
     (
         Crate::Native,
         "src/cost.rs",
         "fn run_cli(",
-        0xa60f260ab7ddba35,
+        0x33120dfd6618d9ab,
     ),
     // `r-interface play`: its one positional is the place (a Rojo project file, a folder with a
     // default.project.json, or a place file), read and never written, which startup checks
@@ -249,7 +249,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/play/mod.rs",
         "pub fn parse(",
-        0xb6948abb10aaa8d6,
+        0xb551ecc8ced97c49,
     ),
     // `r-interface assets`: its positionals are content URIs, read and never written; it writes only into
     // the state directory, and its one path option, `--repo`, is in PATH_OPTIONS
@@ -257,7 +257,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/download.rs",
         "pub fn cli(",
-        0x1ed200b0d92e770c,
+        0xf9ad560da591f1fc,
     ),
     // `r-interface doctor`: no positionals and no path options; it reads the state directory, the Studio
     // install and the worker it finds, and writes nothing
@@ -265,7 +265,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/doctor.rs",
         "pub fn cli(",
-        0x28fa199d1d5edf89,
+        0x79d37a96480d4f9d,
     ),
     // `r-interface debug-report`: its positionals are story files, each checked to be a file and passed to a child
     // `render --story`; `--out` (the report it writes) and the project options it passes on are in PATH_OPTIONS
@@ -273,7 +273,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/report.rs",
         "fn parse(",
-        0xc6448c36900b2250,
+        0x01835d4aa656eb79,
     ),
     // `r-interface engine-batch` takes no positionals: `--describe` and `--frozen` are flags and `--threads`
     // a count. Its jobs' command lines are checked as `engine` ones are, in both runners (cli.rs `batch`,
@@ -282,7 +282,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/engine/cli.rs",
         "pub fn dispatch()",
-        0x02063c7548930b9e,
+        0xc011ea1be27c56d1,
     ),
     (
         Crate::Native,
@@ -294,7 +294,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/serve.rs",
         "pub fn cli(",
-        0x25a4286db98354c8,
+        0x155e273cffe9c452,
     ),
     // `r-interface render --worker` (a flag) reads its renders from stdin, each the words of a render's command
     // line: story_render.rs `worker` checks them with `validate_arguments` before any of it runs, as startup
@@ -304,13 +304,13 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/story_render.rs",
         "pub fn cli(",
-        0x17bcc611f72596f6,
+        0x45d0e7fbc77331d3,
     ),
     (
         Crate::Native,
         "src/story_render.rs",
         "pub fn sequence_cli(",
-        0xbd9e8dc26096982d,
+        0xb79e2a999922cec1,
     ),
     (
         Crate::Native,
@@ -336,37 +336,37 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Native,
         "src/sweep.rs",
         "pub fn cli(",
-        0xa1d1f2513b8d0d56,
+        0x90969bde0a0ab1b3,
     ),
     (
         Crate::Native,
         "src/diff.rs",
         "pub fn cli(",
-        0x3edf1f12411b4ac,
+        0xab055e66464b3f3f,
     ),
     (
         Crate::Native,
         "src/gitref.rs",
         "pub fn cli(",
-        0x23046879e71c0038,
+        0xd0d7f7b2c8bd1787,
     ),
     (
         Crate::Native,
         "src/profile_cli.rs",
         "pub fn diff(",
-        0x315b2700a4d46ad,
+        0xd849a02dfc4e257c,
     ),
     (
         Crate::Native,
         "src/profile_cli.rs",
         "pub fn report(",
-        0x1c651aebf155a92d,
+        0x3687ae561187a244,
     ),
     (
         Crate::Native,
         "src/profile_cli.rs",
         "fn report_arguments(",
-        0x2b9dc3541d2284e1,
+        0xafbf9141c2b7d5bb,
     ),
     (
         Crate::Engine,

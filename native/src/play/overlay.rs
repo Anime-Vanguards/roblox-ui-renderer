@@ -480,20 +480,20 @@ pub fn breakdown(record: &FrameRecord) -> Vec<String> {
     let times = &record.times;
     let mut lines = vec![
         format!("frame {} at {:.2} s: {:.1} ms", record.frame, record.time, record.interval),
-        format!("r-engine         {:>7.1} ms", times.r_engine),
-        format!("  input     {:>7.1}", times.input),
-        format!("  step      {:>7.1}", times.step),
+        format!("r-engine        {:>7.1} ms", times.r_engine),
+        format!("  input         {:>7.1}", times.input),
+        format!("  step          {:>7.1}", times.step),
     ];
     for (name, ms) in record.detail.step_parts.iter().take(5) {
-        lines.push(format!("    {name:<12}{ms:>6.1}"));
+        lines.push(format!("    {name:<12}{ms:>7.1}"));
     }
     lines.extend([
-        format!("  GUI       {:>7.1}", times.gui),
-        format!("bridge      {:>7.1} ms", times.bridge),
-        format!("live scene  {:>7.1} ms", times.live),
-        format!("r-object draw    {:>7.1} ms", times.draw),
-        format!("r-interface GUI     {:>7.1} ms", times.r_interface),
-        format!("present     {:>7.1} ms", times.present),
+        format!("  GUI           {:>7.1}", times.gui),
+        format!("bridge          {:>7.1} ms", times.bridge),
+        format!("live scene      {:>7.1} ms", times.live),
+        format!("r-object draw   {:>7.1} ms", times.draw),
+        format!("r-interface GUI {:>7.1} ms", times.r_interface),
+        format!("present         {:>7.1} ms", times.present),
         format!("deferred jobs {}", record.detail.deferred_jobs),
     ]);
     lines
