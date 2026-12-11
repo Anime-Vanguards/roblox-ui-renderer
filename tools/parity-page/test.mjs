@@ -12,7 +12,7 @@ const SHA = '0123456789abcdef0123456789abcdef01234567';
 
 const sample = () => ({
 	schema: 1,
-	engine: 'ree',
+	engine: 'r-engine',
 	repo: 'owner/roblox-engine-emulator',
 	commit: SHA,
 	version: '1.2.3',
@@ -44,7 +44,7 @@ const rich = () => {
 
 const results = () => ({
 	schema: 1,
-	engine: 'ree',
+	engine: 'r-engine',
 	commit: SHA,
 	categories: {
 		'script-api': {
@@ -323,8 +323,8 @@ test('a case\'s page: a square per result, then Roblox\'s line beside ree\'s for
 	assert.match(html, /<h1 class="name">clips_<wbr>2<\/h1><span class="bar serious" aria-hidden="true"><span style="width:50\.00%"><\/span><\/span><span class="share">50\.0%<\/span><span class="count">2 \/ 4<\/span>/);
 	assert.match(html, /<div class="results" aria-hidden="true"><i title="a 1"><\/i><a href="#r2" title="Length 1\.2333333" tabindex="-1"><\/a><i title="c"><\/i><a href="#r4" title="d &lt;x&gt;" tabindex="-1"><\/a><\/div>/);
 	assert.match(html, /<table class="pairs"><thead><tr><th>Roblox<\/th><th>ree<\/th><\/tr><\/thead><tbody>/);
-	assert.match(html, /<tr id="r2"><td data-side="Roblox">Length <mark>1\.2333333<\/mark><\/td><td data-side="ree">Length <mark>1\.2333334<\/mark><\/td><\/tr>/);
-	assert.match(html, /<tr id="r4"><td data-side="Roblox">d &lt;x&gt;<\/td><td data-side="ree"><\/td><\/tr><\/tbody><\/table>/);
+	assert.match(html, /<tr id="r2"><td data-side="Roblox">Length <mark>1\.2333333<\/mark><\/td><td data-side="r-engine">Length <mark>1\.2333334<\/mark><\/td><\/tr>/);
+	assert.match(html, /<tr id="r4"><td data-side="Roblox">d &lt;x&gt;<\/td><td data-side="r-engine"><\/td><\/tr><\/tbody><\/table>/);
 	assert.match(html, /<p class="source"><a href="https:\/\/github.com\/owner\/roblox-engine-emulator\/blob\/0123456789abcdef0123456789abcdef01234567\/p\/clips_2\.luau">p\/clips_2\.luau<\/a><\/p>/);
 	assert.match(html, /<link rel="stylesheet" href="..\/..\/..\/page.css">/);
 	assert.match(html, /<script type="module" src="..\/..\/..\/page.js"><\/script>/);
@@ -339,15 +339,15 @@ test('a case\'s page: a square per result, then Roblox\'s line beside ree\'s for
 test('a result that differs links to its causes, on this site or a sibling\'s', () => {
 	const r = results();
 	const clips = r.categories['script-api']['Client and server'].clips_2;
-	clips.differ[0].push([{ site: 'ree', href: 'script-api/tweens/#tween-x', label: 'ree › Script API › Tweens › tween "x"' }]);
-	clips.differ[1].push([{ site: 'ror', href: 'rendering/', label: 'ror › Rendering' }, { site: 'rur', href: 'navigation/d-pad-presses/', label: 'rur › D-pad <b>' }]);
+	clips.differ[0].push([{ site: 'r-engine', href: 'script-api/tweens/#tween-x', label: 'ree › Script API › Tweens › tween "x"' }]);
+	clips.differ[1].push([{ site: 'r-object', href: 'rendering/', label: 'ror › Rendering' }, { site: 'r-interface', href: 'navigation/d-pad-presses/', label: 'rur › D-pad <b>' }]);
 	assert.deepEqual(validateResults(rich(), r), []);
 	const html = pageAt(renderSite(rich(), r), 'script-api/client-and-server/clips_2/');
-	assert.match(html, /<tr id="r2"><td data-side="Roblox">Length <mark>1\.2333333<\/mark><\/td><td data-side="ree">Length <mark>1\.2333334<\/mark><\/td><\/tr><tr class="cause"><td colspan="2">Cause: <a href="..\/..\/..\/script-api\/tweens\/#tween-x">ree › Script API › Tweens › tween &quot;x&quot;<\/a><\/td><\/tr>/);
+	assert.match(html, /<tr id="r2"><td data-side="Roblox">Length <mark>1\.2333333<\/mark><\/td><td data-side="r-engine">Length <mark>1\.2333334<\/mark><\/td><\/tr><tr class="cause"><td colspan="2">Cause: <a href="..\/..\/..\/script-api\/tweens\/#tween-x">ree › Script API › Tweens › tween &quot;x&quot;<\/a><\/td><\/tr>/);
 	assert.match(html, /<tr class="cause"><td colspan="2">Causes: <a href="..\/..\/..\/..\/roblox-object-renderer\/rendering\/">ror › Rendering<\/a>, <a href="..\/..\/..\/..\/roblox-ui-renderer\/navigation\/d-pad-presses\/">rur › D-pad &lt;b&gt;<\/a><\/td><\/tr><\/tbody>/);
 	// (the anchor a cause names is the case's row on its group's page)
 	assert.match(pageAt(renderSite(rich(), r), 'script-api/tweens/'), /<li id="tween-x">/);
-	for (const bad of [[], [{ site: 'xyz', href: 'a/', label: 'x' }], [{ site: 'ree', href: 'https://example.com/', label: 'x' }], [{ site: 'ree', href: '../a/', label: 'x' }], [{ site: 'ree', href: 'a/', label: '' }], 'a/']) {
+	for (const bad of [[], [{ site: 'xyz', href: 'a/', label: 'x' }], [{ site: 'r-engine', href: 'https://example.com/', label: 'x' }], [{ site: 'r-engine', href: '../a/', label: 'x' }], [{ site: 'r-engine', href: 'a/', label: '' }], 'a/']) {
 		const broken = results();
 		broken.categories['script-api']['Client and server'].clips_2.differ[0].push(bad);
 		assert.match(validateResults(rich(), broken).join('\n'), /clips_2: bad causes/, JSON.stringify(bad));
@@ -377,7 +377,7 @@ test('results must go with the data: its commit, its cases and their counts', ()
 	};
 	const cases = (r) => r.categories['script-api']['Client and server'];
 	check((r) => { r.commit = 'f'.repeat(40); }, /measured at f+, the data at 0123/);
-	check((r) => { r.engine = 'rur'; }, /engine is rur/);
+	check((r) => { r.engine = 'r-interface'; }, /engine is r-interface/);
 	check((r) => { cases(r).clips_2.differ.pop(); }, /3 \/ 4 results, but the case counts 2 \/ 4/);
 	check((r) => { cases(r).clips_2.differ = [[3, null], [1, 'x']]; }, /bad differing results/);
 	check((r) => { cases(r).clips_2.differ = [[1, 'x'], [4, null]]; }, /bad differing results/);

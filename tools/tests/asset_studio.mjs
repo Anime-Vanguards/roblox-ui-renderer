@@ -16,7 +16,7 @@ import { PNG } from "pngjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "rur-asset-studio-test-"));
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-asset-studio-test-"));
 const repo = path.join(temporary, "renderer");
 const state = path.join(temporary, "state");
 const names = ["ROBLOX_ASSET_DELIVERY_COOKIE", "ROBLOSECURITY", "R_INTERFACE_COOKIE_ENV", "R_INTERFACE_PROJECT", "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR", "R_INTERFACE_STUDIO_MCP_URL", "R_INTERFACE_STUDIO_MCP_PORT", "R_INTERFACE_STUDIO_IMAGES", "R_INTERFACE_STUDIO"];
@@ -182,6 +182,6 @@ try {
 		else process.env[name] = value;
 	}
 	assert.equal(path.dirname(path.resolve(temporary)), path.resolve(os.tmpdir()));
-	assert.ok(path.basename(temporary).startsWith("rur-asset-studio-test-"));
+	assert.ok(path.basename(temporary).startsWith("r-interface-asset-studio-test-"));
 	fs.rmSync(temporary, { recursive: true, force: true });
 }

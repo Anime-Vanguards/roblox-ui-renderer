@@ -573,7 +573,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_credential_manager_answers_a_name_it_lacks() {
-        let name = format!("rur-test-absent-{}", std::process::id());
+        let name = format!("r-interface-test-absent-{}", std::process::id());
         assert!(os::credential(&name).unwrap().is_none());
         assert!(os::credential_names(&format!("{name}*")).unwrap().is_empty());
     }

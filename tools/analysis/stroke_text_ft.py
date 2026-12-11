@@ -81,7 +81,7 @@ def composite(shape, pieces, kind="max"):
 if __name__ == "__main__":
     run, prefix = sys.argv[1], sys.argv[2]
     mode = sys.argv[3] if len(sys.argv) > 3 else "ft"
-    scene = json.load(open(f"{run}/rur/scene.json"))
+    scene = json.load(open(f"{run}/r-interface/scene.json"))
     studio = np.asarray(Image.open(f"{run}/studio.png").convert("RGB")).astype(float)[:, :, 0] / 255
     S = scene["viewport"]["scale"]
     total = 0

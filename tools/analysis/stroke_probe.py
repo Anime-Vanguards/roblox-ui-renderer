@@ -15,10 +15,10 @@ def snap(v):
 
 
 def load(run, source="studio"):
-    path = f"{run}/studio.png" if source == "studio" else f"{run}/rur/render.png"
+    path = f"{run}/studio.png" if source == "studio" else f"{run}/r-interface/render.png"
     img = np.asarray(Image.open(path).convert("RGB"), dtype=float)
     layout = json.load(open(f"{run}/layout-full.json"))
-    scene = json.load(open(f"{run}/rur/scene.json"))
+    scene = json.load(open(f"{run}/r-interface/scene.json"))
     by_name = {node["name"]: node for node in scene["nodes"]}
     frames = []
     for row in layout["rows"]:

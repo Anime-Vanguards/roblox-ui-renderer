@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn a_failed_require_reports_the_logged_cause_and_its_hint() {
         use clap::Parser;
-        let dir = std::env::temp_dir().join(format!("rur-headless-require-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-headless-require-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for (file, text) in [
             ("default.project.json", r#"{"name":"Kit","tree":{"$path":"src"}}"#),
@@ -782,7 +782,7 @@ mod tests {
     /// ScrollingFrame horizontally rather than vertically (and skip a Y-only ScrollingFrame).
     #[test]
     fn headless_prepare_command_and_session_agree_on_shift_wheel() {
-        let dir = std::env::temp_dir().join(format!("rur-headless-shift-wheel-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-headless-shift-wheel-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("shift-wheel.luau");

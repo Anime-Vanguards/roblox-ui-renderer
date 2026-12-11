@@ -11,7 +11,7 @@ if (process.argv[2] === "--hold") {
 	await acquireBuildLock(process.argv[3]);
 	process.stdout.write("ready\n");
 } else {
-	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rur-build-lock-"));
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-build-lock-"));
 	const filename = path.join(directory, "build.lock");
 	let child;
 	try {

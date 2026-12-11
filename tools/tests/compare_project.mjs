@@ -1,6 +1,6 @@
 // `rur compare` asks Studio for a story where the run's project mounts it, as the offline run mounts it (cli/rojo.mjs
 // instancePathOf, cli/compare.mjs storyInstancePath): Rojo projects (--rojo, --project <file.project.json>, the one
-// found beside the story), --mount, --roots and a project's rur.json places. A story no mount holds is refused before
+// found beside the story), --mount, --roots and a project's r-interface.json places. A story no mount holds is refused before
 // Studio is asked (exit 64), and a story that does not mount in Studio is not scored against an empty capture (exit 2).
 // What a project's globIgnorePaths leave out is in no mount, as rojo build 7.6.1 leaves it out. The names are checked
 // against the engine's own (a render that prints every mounted script), and the command against a stand-in Studio MCP
@@ -20,7 +20,7 @@ import { projectRoots } from "../../cli/r-interface.mjs";
 import { ensureEngine } from "../../cli/engine.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-compare-project-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-compare-project-"));
 const at = file => path.join(dir, file);
 const write = (file, text) => {
 	fs.mkdirSync(path.dirname(at(file)), { recursive: true });
@@ -124,8 +124,8 @@ try {
 	const detected = { story: at("auto/src/shared/Stories/Card.story.luau") };
 	assert.match(detectRojoProject(detected, at("elsewhere")), /^rur: Rojo project /);
 	assert.equal(parts("auto/src/shared/Stories/Card.story.luau", detected), "ReplicatedStorage.Shared.Stories.Card.story");
-	// A project's rur.json places are layout roots
-	write("placed/rur.json", JSON.stringify({ places: [{ name: "client", roots: ["shared", "client"] }] }));
+	// A project's r-interface.json places are layout roots
+	write("placed/r-interface.json", JSON.stringify({ places: [{ name: "client", roots: ["shared", "client"] }] }));
 	write("placed/client/StarterGui/Menu.story.luau", STORY);
 	assert.equal(storyInstancePath(at("placed/client/StarterGui/Menu.story.luau"), { roots: placeRoots(at("placed"), "client") }).join("."), "StarterGui.Menu.story");
 	// A story the project doesn't hold: refused, naming what the run mounts
@@ -253,7 +253,7 @@ return function() end
 	// A module Studio doesn't have: exit 2 with Studio's reason, no capture taken and no report
 	const missing = await compare("missing", "--rojo", at("game.project.json"), "--story", at("src/shared/Absent.story.luau"));
 	assert.equal(missing.status, 2, missing.stderr);
-	assert.match(missing.stderr, /rur compare: Studio could not mount Absent\.story\.luau: story module not found in Studio: ReplicatedStorage\.Shared\.Absent\.story \(is the project synced into that Studio\?\); nothing was compared/);
+	assert.match(missing.stderr, /r-interface compare: Studio could not mount Absent\.story\.luau: story module not found in Studio: ReplicatedStorage\.Shared\.Absent\.story \(is the project synced into that Studio\?\); nothing was compared/);
 	assert.equal(fs.existsSync(at("out/missing/report.json")), false);
 	assert.equal(fs.existsSync(at("out/missing/studio-capture.json")), false);
 	assert.equal(seen.unmounts, 3, "the failed mount is unmounted");

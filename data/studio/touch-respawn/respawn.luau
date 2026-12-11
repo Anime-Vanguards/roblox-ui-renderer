@@ -172,7 +172,7 @@ local function waitTouchScript()
 end
 
 waitTouchScript = function()
-	log("ContextActionTouch running", "rur", "touch", tostring(UIS.TouchEnabled), "preferred", tostring(UIS.PreferredInput))
+	log("ContextActionTouch running", "r-interface", "touch", tostring(UIS.TouchEnabled), "preferred", tostring(UIS.PreferredInput))
 end
 -- Touch buttons around a respawn (a touch client running ContextActionTouch from StarterScript): a job's buttons, the
 -- character script's button, rebinding in CharacterRemoving / CharacterAdded, a death, a character removed without a new one

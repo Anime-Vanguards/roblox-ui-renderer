@@ -5,7 +5,7 @@ messages: checks that need a real window, run while someone works at the PC with
     python tools/play/hidden_desktop.py where     # this process's desktop, the input desktop, whether they differ
     python tools/play/hidden_desktop.py find      # (on a desktop of its own) the rur play window: handle, pid, client, scale
 
-`run` makes a desktop (CreateDesktop; NAME defaults to `rur-hidden-<pid>`), starts the command there
+`run` makes a desktop (CreateDesktop; NAME defaults to `r-interface-hidden-<pid>`), starts the command there
 (STARTUPINFO.lpDesktop), relays its output to ours and exits with its exit code. Start the driver itself there: what
 it starts (the app, `rur play`) inherits the desktop, and its window lookups and messages stay on it. Nothing on that
 desktop is shown on a monitor or takes the keyboard focus. The command and all it starts run in a job that is killed
@@ -191,7 +191,7 @@ def _relay(read_handle, sink):
 
 def run(command, desktop=None, cwd=None, env=(), timeout=None):
     """Runs `command` on a desktop of its own (made here), its output relayed; returns its exit code."""
-    desktop = desktop or f'rur-hidden-{os.getpid()}'
+    desktop = desktop or f'r-interface-hidden-{os.getpid()}'
     for item in env:
         name, _, value = item.partition('=')
         os.environ[name] = value

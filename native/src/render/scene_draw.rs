@@ -657,7 +657,7 @@ pub(crate) fn viewport_layer(node: &Value, assets: &crate::assets::AssetStore) -
     node["viewport"]["background"].is_object()
         && node["image"]["uri"]
             .as_str()
-            .is_some_and(|uri| uri.starts_with("rur-viewport://") && assets.image(uri).is_some())
+            .is_some_and(|uri| uri.starts_with("r-interface-viewport://") && assets.image(uri).is_some())
 }
 
 pub(crate) struct BuildContext {

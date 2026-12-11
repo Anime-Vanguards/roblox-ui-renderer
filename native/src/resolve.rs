@@ -6,7 +6,7 @@
 //! it, offline any such file; a cached decal / texture model resolves to the image it references),
 //! `rbxthumb://` from its cached WebP rendition, `file://` from its file (the PNG snapshot the engine
 //! emulator writes of an EditableImage a script shows). What is not local is downloaded (download.rs,
-//! the desktop build; the web build only has its bundle). ViewportFrame images (`rur-viewport://`)
+//! the desktop build; the web build only has its bundle). ViewportFrame images (`r-interface-viewport://`)
 //! come from the 3D worker (viewports.rs, the desktop build).
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -197,7 +197,7 @@ impl Resolver {
         }
     }
 
-    /// ViewportFrame images (`rur-viewport://`), drawn by the 3D worker from their snapshots. A worker
+    /// ViewportFrame images (`r-interface-viewport://`), drawn by the 3D worker from their snapshots. A worker
     /// that can't be had fails every frame with the same reason, found once.
     fn viewport_images(&mut self, uris: &[String]) -> BTreeMap<String, Resolution> {
         let mut results = BTreeMap::new();
@@ -243,7 +243,7 @@ impl Resolver {
     fn local(&mut self, uri: &str) -> Option<Resolution> {
         let trimmed = uri.trim();
         let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("rur-viewport://") {
+        if lower.starts_with("r-interface-viewport://") {
             return None;
         }
         if lower.starts_with("rbxasset://") {
@@ -317,9 +317,9 @@ impl Resolver {
     }
 }
 
-/// A ViewportFrame image (`rur-viewport://<slot>/<snapshot digest>`), drawn by the 3D worker
+/// A ViewportFrame image (`r-interface-viewport://<slot>/<snapshot digest>`), drawn by the 3D worker
 pub(crate) fn is_viewport(uri: &str) -> bool {
-    uri.starts_with("rur-viewport://")
+    uri.starts_with("r-interface-viewport://")
 }
 
 /// The cache file of `key` (an asset id or a thumbnail key) in `assets`, by cli/assets.mjs's extension order
@@ -923,7 +923,7 @@ pub(crate) mod tests {
     #[test]
     fn cached_assets_resolve_locally_only_as_r_interface_downloaded_them() {
         use crate::download::tests::Fake;
-        let assets = std::env::temp_dir().join(format!("rur-asset-records-{}", std::process::id()));
+        let assets = std::env::temp_dir().join(format!("r-interface-asset-records-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&assets);
         std::fs::create_dir_all(assets.join("downloaded")).unwrap();
         let fake = Fake::new(|_| Err("no network in this test".into()));
@@ -936,9 +936,9 @@ pub(crate) mod tests {
         assert_eq!(online.local("rbxassetid://123"), None);
         assert_eq!(offline.local("rbxassetid://123"), Some(Ok(file.clone())));
         // Downloads are native; a ViewportFrame image without its snapshot has nothing to draw (no worker starts)
-        let missing = online.resolve_all(&["rbxassetid://456".into(), "rbxassetid://456".into(), "rur-viewport://1/x".into()]);
+        let missing = online.resolve_all(&["rbxassetid://456".into(), "rbxassetid://456".into(), "r-interface-viewport://1/x".into()]);
         assert_eq!(missing.len(), 2);
-        assert_eq!(missing["rur-viewport://1/x"].as_ref().unwrap_err(), "Missing ViewportFrame snapshot");
+        assert_eq!(missing["r-interface-viewport://1/x"].as_ref().unwrap_err(), "Missing ViewportFrame snapshot");
         assert!(missing["rbxassetid://456"].is_err());
         assert_eq!(fake.urls(), ["https://assetdelivery.roblox.com/v1/assetId/456"], "the one missing id was asked for, once");
         // rur's download (its record matches)
@@ -960,7 +960,7 @@ pub(crate) mod tests {
     #[test]
     fn each_version_resolves_to_its_own_cache_file() {
         use crate::download::tests::Fake;
-        let assets = std::env::temp_dir().join(format!("rur-asset-versions-{}", std::process::id()));
+        let assets = std::env::temp_dir().join(format!("r-interface-asset-versions-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&assets);
         std::fs::create_dir_all(assets.join("downloaded")).unwrap();
         for (name, bytes) in [("123.png", [137u8, 80, 78, 71, 1]), ("123-v2.png", [137u8, 80, 78, 71, 2])] {
@@ -989,7 +989,7 @@ pub(crate) mod tests {
         assert_eq!(file_path("file:///C:/x%20y/a.png"), PathBuf::from("C:/x y/a.png"));
         assert_eq!(file_path("file://C:/Users/a b/c.png"), PathBuf::from("C:/Users/a b/c.png"));
         assert_eq!(file_path("file:///tmp/a.png"), PathBuf::from("/tmp/a.png"));
-        let file = std::env::temp_dir().join(format!("rur-file-uri-{}.png", std::process::id()));
+        let file = std::env::temp_dir().join(format!("r-interface-file-uri-{}.png", std::process::id()));
         std::fs::write(&file, [137u8, 80, 78, 71]).unwrap();
         let mut resolver = Resolver::new(std::env::temp_dir(), true);
         let path = file.display().to_string().replace('\\', "/");

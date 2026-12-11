@@ -20,7 +20,7 @@ use super::{FrameTimes, Gauges, flag::FrameRecord};
 /// The frame's parts as the graph stacks them, bottom to top, with their colours (the categorical palette's first six
 /// dark-mode slots, in order: checked for colour-blind separation on a dark surface).
 pub const PARTS: [(&str, Color32); 6] = [
-    ("ree", Color32::from_rgb(0x33, 0x8c, 0xed)),
+    ("r-engine", Color32::from_rgb(0x33, 0x8c, 0xed)),
     ("bridge", Color32::from_rgb(0xe7, 0x66, 0x24)),
     ("live scene", Color32::from_rgb(0x00, 0xa8, 0x88)),
     ("ror draw", Color32::from_rgb(0xd2, 0x8e, 0x05)),
@@ -229,7 +229,7 @@ impl Overlay {
         if !self.wants_counts() {
             return;
         }
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rur-play-stats")));
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("r-interface-play-stats")));
         let pointer = match self.hover {
             Some(Hover::Point(point)) => Some(point),
             _ => ctx.input(|input| input.pointer.hover_pos()),
@@ -279,7 +279,7 @@ impl Overlay {
             return;
         }
         let paused = self.micro_paused;
-        egui::TopBottomPanel::bottom("rur-play-microprofiler").resizable(true).default_height(260.0).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("r-interface-play-microprofiler").resizable(true).default_height(260.0).show(ctx, |ui| {
             let _scope = crate::microprofile::scope("MicroProfiler UI");
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("MicroProfiler (Ctrl+F6)").color(TEXT));
@@ -367,7 +367,7 @@ pub fn render_lines(history: &VecDeque<FrameRecord>) -> Vec<Line> {
     };
     let (p50, p95, _) = spread(recent.iter().map(|record| record.interval));
     lines.push(Line { swatch: None, label: "frame".into(), value: format!("{:>6.1}  {p50:>6.1}  {p95:>6.1}   100 %", last.interval), sub: false });
-    lines.push(row("ree", Some(PARTS[0].1), false, |times| times.r_engine));
+    lines.push(row("r-engine", Some(PARTS[0].1), false, |times| times.r_engine));
     lines.push(row("input", None, true, |times| times.input));
     lines.push(row("step (server, client)", None, true, |times| times.step));
     lines.push(row("GUI layout, export", None, true, |times| times.gui));
@@ -583,7 +583,7 @@ mod tests {
         let history: VecDeque<FrameRecord> = (0..60).map(|frame| record(frame, 200.0)).collect();
         let lines = render_lines(&history);
         let labels: Vec<&str> = lines.iter().map(|line| line.label.as_str()).collect();
-        for label in ["frame", "ree", "input", "step (server, client)", "GUI layout, export", "bridge", "live scene", "ror draw", "rur GUI", "present"] {
+        for label in ["frame", "r-engine", "input", "step (server, client)", "GUI layout, export", "bridge", "live scene", "ror draw", "rur GUI", "present"] {
             assert!(labels.contains(&label), "{label} missing from {labels:?}");
         }
         let live = lines.iter().find(|line| line.label == "live scene").unwrap();

@@ -27,7 +27,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function launch({ executable = findBrowser(), args = [] } = {}) {
 	if (!executable) throw new Error("no Chrome or Edge found (set R_INTERFACE_BROWSER)");
 	if (typeof WebSocket !== "function") throw new Error("Node 22+ is needed (global WebSocket)");
-	const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rur-browser-"));
+	const profile = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-browser-"));
 	const child = spawn(executable, [
 		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
 		"--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--ignore-gpu-blocklist",

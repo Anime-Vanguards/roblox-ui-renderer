@@ -2983,7 +2983,7 @@ mod tests {
     /// @3x from 2.5, and @2x where there is no @3x file.
     #[test]
     fn density_files_follow_the_rounded_device_scale() {
-        let root = std::env::temp_dir().join(format!("rur-density-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-interface-density-{}", std::process::id()));
         let textures = root.join("content").join("textures");
         std::fs::create_dir_all(&textures).unwrap();
         for (name, suffix) in [("both", ""), ("both", "@2x"), ("both", "@3x"), ("two", ""), ("two", "@2x")] {

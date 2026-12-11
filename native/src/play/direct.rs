@@ -645,7 +645,7 @@ mod tests {
     /// line that isn't JSON is left out.
     #[test]
     fn an_input_script_gives_each_line_once_as_it_is_added() {
-        let dir = std::env::temp_dir().join(format!("rur-input-script-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-input-script-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("input.jsonl");
         let mut script = InputScript { file: file.clone(), taken: 0 };

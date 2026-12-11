@@ -71,7 +71,7 @@ function recordedCategories(records) {
 // site (<source>/<repo>/parity.json)
 export async function siblingSites(source) {
 	const sites = {};
-	for (const engine of ENGINES.filter((e) => e.key !== 'rur')) {
+	for (const engine of ENGINES.filter((e) => e.key !== 'r-interface')) {
 		const where = `${String(source).replace(/\/+$/, '')}/${engine.repo}/parity.json`;
 		if (!/^https?:\/\//.test(source)) { sites[engine.key] = readJson(where); continue; }
 		let last;
@@ -125,7 +125,7 @@ export function playCategory(records, sites, { scenarios = loadScenarios(), caus
 		group.total++;
 		if (run.note) { group.failing.push({ name: s.name, note: run.note, ...where }); continue; }
 		let truth;
-		if (s.needs === 'ror') truth = s.steps.map((step) => stepLine(step, SAME_FRAME));
+		if (s.needs === 'r-object') truth = s.steps.map((step) => stepLine(step, SAME_FRAME));
 		else {
 			const capture = join(root, captureFile(s));
 			if (!existsSync(capture)) throw new Error(`collect: no capture ${captureFile(s)}: the scenarios need a capture on a Roblox client (tools/play/README.md)`);
@@ -172,9 +172,9 @@ export async function collect(records, { repo, commit, measured = new Date().toI
 	sites = { ...sites, "r-interface": { categories } };
 	const play = playCategory(records, sites, { scenarios, causes });
 	categories.push(play.category);
-	const data = { schema: 1, engine: 'rur', repo, commit, version, measured, categories };
+	const data = { schema: 1, engine: 'r-interface', repo, commit, version, measured, categories };
 	// (the results file goes with this commit's data alone: build.mjs refuses any other)
-	return { data, results: { schema: 1, engine: 'rur', commit, categories: { play: play.results } } };
+	return { data, results: { schema: 1, engine: 'r-interface', commit, categories: { play: play.results } } };
 }
 
 async function main(argv) {

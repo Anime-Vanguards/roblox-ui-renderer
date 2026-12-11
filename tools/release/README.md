@@ -119,8 +119,8 @@ binary's folder and the copied project recursively. These are the input checks u
 release smoke scripts too. It excludes the sandbox when walking an outside root, while still checking
 the binary and project explicitly inside it.
 
-To catch leaked redirection, it also watches the real user's `.cache/rur`, `Library/Caches/rur`,
-`$XDG_CACHE_HOME/rur` and `%LOCALAPPDATA%/rur` recursively. Home means `os.homedir()`, `HOME` and
+To catch leaked redirection, it also watches the real user's `.cache/r-interface`, `Library/Caches/r-interface`,
+`$XDG_CACHE_HOME/r-interface` and `%LOCALAPPDATA%/r-interface` recursively. Home means `os.homedir()`, `HOME` and
 `USERPROFILE` before redirection, with duplicates removed. Their top-level files and directory names
 are checked without descending into unrelated folders. Finally, entries whose names start with `rur`
 (case insensitive) in the real temporary folders (`os.tmpdir()`, `TMPDIR`, `TMP`, `TEMP`) are checked

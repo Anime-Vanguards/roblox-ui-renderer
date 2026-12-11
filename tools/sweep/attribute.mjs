@@ -485,9 +485,9 @@ export async function attributeDir(dir, options = {}) {
 	const threshold = options.threshold ?? 2;
 	const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
 	const layout = JSON.parse(fs.readFileSync(path.join(dir, "layout-full.json"), "utf8"));
-	const scene = JSON.parse(fs.readFileSync(path.join(dir, "rur", "scene.json"), "utf8"));
+	const scene = JSON.parse(fs.readFileSync(path.join(dir, "r-interface", "scene.json"), "utf8"));
 	const studio = readPng(path.join(dir, "studio.png"));
-	const ours = readPng(path.join(dir, "rur", "render.png"));
+	const ours = readPng(path.join(dir, "r-interface", "render.png"));
 	const scale = scene.viewport.scale;
 	const width = Math.min(studio.width, ours.width), height = Math.min(studio.height, ours.height);
 
@@ -514,7 +514,7 @@ export async function attributeDir(dir, options = {}) {
 		}
 	}
 
-	const masks = await paintMasks(path.join(dir, "rur"));
+	const masks = await paintMasks(path.join(dir, "r-interface"));
 
 	// Layout rows by relative path + occurrence (the order compareLayout pairs same-path siblings in is by
 	// geometry; rows keep one entry per Studio node, so pair rows to nodes by nearest rect)

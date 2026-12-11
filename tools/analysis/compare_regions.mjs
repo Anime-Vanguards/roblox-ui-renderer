@@ -12,8 +12,8 @@ const option = (name, fallback) => {
 const tolerance = option("--tolerance", 2);
 const top = option("--top", 30);
 const studio = PNG.sync.read(fs.readFileSync(path.join(dir, "studio.png")));
-const ours = PNG.sync.read(fs.readFileSync(path.join(dir, "rur", "render.png")));
-const scene = JSON.parse(fs.readFileSync(path.join(dir, "rur", "scene.json"), "utf8"));
+const ours = PNG.sync.read(fs.readFileSync(path.join(dir, "r-interface", "render.png")));
+const scene = JSON.parse(fs.readFileSync(path.join(dir, "r-interface", "scene.json"), "utf8"));
 const scale = scene.viewport?.scale || 1.5;
 const nodes = scene.nodes.filter(n => n.rect && n.visible !== false)
 	.map(n => ({ path: n.path, r: n.rect.map(v => v * scale), depth: n.path.split(".").length }))

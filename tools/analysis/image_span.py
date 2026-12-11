@@ -52,7 +52,7 @@ def main():
 	name = sys.argv[1] if len(sys.argv) > 1 else "image-probe-span"
 	run = os.path.join(ROOT, "out", "compare", name)
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.float64)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json"), encoding="utf-8"))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json"), encoding="utf-8"))
 	report = json.load(open(os.path.join(run, "report.json"), encoding="utf-8"))
 	backdrop = np.array((report.get("options") or {}).get("background") or [40, 40, 48], dtype=np.float64)
 	S = F(scene["viewport"].get("scale", 1.5))
@@ -62,7 +62,7 @@ def main():
 		if not image:
 			continue
 		uri = image["uri"].split("//")[-1]
-		tex = np.asarray(Image.open(os.path.join(run, "rur", "assets", f"{uri}.png")).convert("RGBA"), dtype=np.float64)
+		tex = np.asarray(Image.open(os.path.join(run, "r-interface", "assets", f"{uri}.png")).convert("RGBA"), dtype=np.float64)
 		TH, TW = tex.shape[:2]
 		x, y, w, h = node["rect"]
 		x0 = F(F(x) * S)

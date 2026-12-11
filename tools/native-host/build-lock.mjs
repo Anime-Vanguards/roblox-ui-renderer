@@ -13,7 +13,7 @@ export async function acquireBuildLock(filename) {
 	if (process.platform === "win32") canonical = canonical.toLowerCase();
 	const hash = createHash("sha256").update(canonical).digest("hex");
 	const address = process.platform === "win32"
-		? { path: `\\\\.\\pipe\\rur-build-${hash}` }
+		? { path: `\\\\.\\pipe\\r-interface-build-${hash}` }
 		: { host: "127.0.0.1", port: 1024 + (Number.parseInt(hash.slice(0, 8), 16) % 55_000), exclusive: true };
 	const server = net.createServer(socket => socket.destroy());
 	try {

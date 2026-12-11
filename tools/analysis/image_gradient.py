@@ -56,7 +56,7 @@ def main():
 	name = args[0] if args else "gradients"
 	run = os.path.join(ROOT, "out", "compare", name)
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.float64)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json")))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json")))
 	report = json.load(open(os.path.join(run, "report.json")))
 	# The compare's backdrop (older reports have no options: the capture's corner pixel)
 	backdrop = np.array((report.get("options") or {}).get("background") or studio[2, 2], dtype=np.float64)

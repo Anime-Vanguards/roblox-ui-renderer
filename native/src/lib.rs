@@ -159,7 +159,7 @@ pub struct NativeOptions {
     pub roots: Option<String>,
     /// A Rojo project (`*.project.json`) whose mounts the stories run with instead of the project's places; also
     /// `--project <file.project.json>`, and in a release build a project folder with a default.project.json and no
-    /// rur.json places
+    /// r-interface.json places
     #[arg(long, conflicts_with = "roots")]
     pub rojo: Option<PathBuf>,
     #[arg(long)]
@@ -287,7 +287,7 @@ impl NativeOptions {
         self.rojo = self.rojo.map(|path| absolute(&cwd, &path));
         // A Rojo project: `--project <file.project.json>`, or (release builds) a project folder holding a project file
         // (its default.project.json, else its only *.project.json; a package's own tree gives way to the one DataModel
-        // project beside it that mounts the story, or the package) and no rur.json places (rojo.rs)
+        // project beside it that mounts the story, or the package) and no r-interface.json places (rojo.rs)
         let mut why = None;
         if self.rojo.is_none() && rojo::is_project_file(&self.project.to_string_lossy()) {
             self.rojo = Some(self.project.clone());
@@ -489,7 +489,7 @@ mod tests {
     /// own default.project.json, which holds the package's dependencies, and the project line says why
     #[test]
     fn a_package_folder_opens_its_data_model_project() {
-        let dir = std::env::temp_dir().join(format!("rur-options-package-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-options-package-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for (file, text) in [
             ("default.project.json", r#"{"name":"Kit","tree":{"$path":"src"}}"#),

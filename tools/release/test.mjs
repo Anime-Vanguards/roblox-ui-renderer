@@ -19,7 +19,7 @@ import "./build-cache.test.mjs";
 
 // Runs `run` with an empty temporary folder and removes it afterwards
 function temporary(run) {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-release-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-release-test-"));
 	try {
 		return run(dir);
 	} finally {
@@ -101,9 +101,9 @@ test("smoke watches inputs and real rur locations without walking runner bookkee
 	const xdg = folder("xdg");
 	const temp = folder("temp");
 	const otherTemp = folder("other-temp");
-	const sandbox = folder("temp/rur-release-smoke-test");
-	const bin = folder("temp/rur-release-smoke-test/bin");
-	const project = folder("temp/rur-release-smoke-test/project");
+	const sandbox = folder("temp/r-interface-release-smoke-test");
+	const bin = folder("temp/r-interface-release-smoke-test/bin");
+	const project = folder("temp/r-interface-release-smoke-test/project");
 	const runnerLogs = folder("home/runners/version/_diag");
 	const unrelatedCache = folder("local/another-tool");
 	const env = { HOME: home, USERPROFILE: profile, LOCALAPPDATA: local, XDG_CACHE_HOME: xdg, TMPDIR: otherTemp, TMP: temp, TEMP: temp };
@@ -142,7 +142,7 @@ test("smoke watches inputs and real rur locations without walking runner bookkee
 	// An empty folder, then a file, directly in `root` must show up and leave no trace once removed.
 	// In a temporary folder only an entry with a rur name counts.
 	function assertStrayEntriesAreSeen(root) {
-		const [folderName, fileName] = root === temp ? ["rur-empty", "rur-spool.txt"] : [".stray-folder", ".stray-file"];
+		const [folderName, fileName] = root === temp ? ["r-interface-empty", "r-interface-spool.txt"] : [".stray-folder", ".stray-file"];
 		const previous = snapshot();
 		const empty = path.join(root, folderName);
 		fs.mkdirSync(empty);
@@ -159,10 +159,10 @@ test("smoke watches inputs and real rur locations without walking runner bookkee
 
 	// Every input root and each real fallback cache must catch a file's creation, change and removal
 	const caches = [
-		...[home, profile, systemHome].flatMap(file => [path.join(file, ".cache/rur"), path.join(file, "Library/Caches/rur")]),
-		path.join(local, "rur"), path.join(xdg, "rur"),
+		...[home, profile, systemHome].flatMap(file => [path.join(file, ".cache/r-interface"), path.join(file, "Library/Caches/r-interface")]),
+		path.join(local, "r-interface"), path.join(xdg, "r-interface"),
 	];
-	const rInterfaceTemporaryEntries = [path.join(temp, "rur-spool"), path.join(otherTemp, "RUR-worker")];
+	const rInterfaceTemporaryEntries = [path.join(temp, "r-interface-spool"), path.join(otherTemp, "R-INTERFACE-worker")];
 	for (const root of [...inputs, ...caches, ...rInterfaceTemporaryEntries]) assertFileChangesAreSeen(root);
 	// Each real home, and the temporary folder, also catch entries made directly in them
 	for (const root of [home, profile, systemHome, temp]) assertStrayEntriesAreSeen(root);
@@ -242,8 +242,8 @@ test("smoke keeps registry filenames watched on other platforms and in recursive
 	const home = path.join(base, "home");
 	const temp = path.join(base, "temp");
 	const input = path.join(base, "input");
-	const cache = path.join(home, ".cache/rur");
-	const spool = path.join(temp, "rur-spool");
+	const cache = path.join(home, ".cache/r-interface");
+	const spool = path.join(temp, "r-interface-spool");
 	for (const folder of [sandbox, home, temp, input, cache, spool]) fs.mkdirSync(folder, { recursive: true });
 	for (const [platform, roots, folder] of [
 		["linux", [], home], ["darwin", [], home],
@@ -270,9 +270,9 @@ for (const [name, method, relative, directory] of [
 	["input root before listing", "readdirSync", "input", true],
 	["home root before resolution", "realpathSync", "home", true],
 	["home root before listing", "readdirSync", "home", true],
-	["temporary entry before resolution", "realpathSync", "temp/rur-entry", false],
+	["temporary entry before resolution", "realpathSync", "temp/r-interface-entry", false],
 	["temporary root before listing", "readdirSync", "temp", true],
-	["cache root before stat", "statSync", "home/.cache/rur", true],
+	["cache root before stat", "statSync", "home/.cache/r-interface", true],
 ]) {
 	test(`smoke treats a vanished ${name} as absent and preserves other errors`, t => temporary(dir => {
 		const base = fs.realpathSync(dir);

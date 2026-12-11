@@ -3,12 +3,12 @@
 import fs from "node:fs"; import path from "node:path";
 import { PNG } from "pngjs";
 const [dir, name, out, zoomArg] = process.argv.slice(2); const zoom = Number(zoomArg || 2);
-const scene = JSON.parse(fs.readFileSync(path.join(dir, "rur/scene.json")));
+const scene = JSON.parse(fs.readFileSync(path.join(dir, "r-interface/scene.json")));
 const s = scene.viewport?.scale || 1.5;
 const node = scene.nodes.find(n => n.path.endsWith("." + name));
 const [x, y, w, h] = node.rect.map(v => Math.round(v * s)); const pad = 6;
 const X = Math.max(0, x - pad), Y = Math.max(0, y - pad), W = w + 2 * pad, H = h + 2 * pad;
-const A = PNG.sync.read(fs.readFileSync(path.join(dir, "studio.png"))), B = PNG.sync.read(fs.readFileSync(path.join(dir, "rur/render.png")));
+const A = PNG.sync.read(fs.readFileSync(path.join(dir, "studio.png"))), B = PNG.sync.read(fs.readFileSync(path.join(dir, "r-interface/render.png")));
 const o = new PNG({ width: W * zoom, height: H * 3 * zoom });
 for (let yy = 0; yy < H * 3; yy++) for (let xx = 0; xx < W; xx++) {
   const band = Math.floor(yy / H), sy = Y + (yy % H), sx = X + xx; let px;

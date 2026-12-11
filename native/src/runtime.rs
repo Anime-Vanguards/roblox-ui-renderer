@@ -392,7 +392,7 @@ impl RuntimeWorker {
         let worker_generation = generation.clone();
         let worker_stopped = stopped.clone();
         let thread = thread::Builder::new()
-            .name("rur-engine".into())
+            .name("r-interface-engine".into())
             .spawn(move || {
                 crate::microprofile::register_thread("Engine");
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -755,7 +755,7 @@ mod tests {
     /// made in a .git is not (the engine lists nothing in it).
     #[test]
     fn a_standby_goes_stale_below_a_dot_folder_but_not_below_git() {
-        let dir = std::env::temp_dir().join(format!("rur-standby-dots-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-standby-dots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let roots = dir.join("src");
         for folder in ["ReplicatedStorage/Packages/.pesde", "ReplicatedStorage/.git/objects"] {
@@ -775,7 +775,7 @@ mod tests {
     /// reads it at require).
     #[test]
     fn a_standby_goes_stale_when_a_file_the_mount_reads_is_written() {
-        let dir = std::env::temp_dir().join(format!("rur-standby-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-standby-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let roots = dir.join("src");
         let shared = roots.join("ReplicatedStorage/Shared");

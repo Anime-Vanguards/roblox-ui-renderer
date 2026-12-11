@@ -1,7 +1,7 @@
 /* In-process glyph rasterizer: a C port of tools/glyphs/rasterize.py (and metrics.py's hinted
  * truncation advances) on the FreeType 2.14.2 build.rs compiles. Same size request, hinting mode,
  * synthetic bold / italic and stroker settings as the Python tools, so the coverage bitmaps are
- * byte-identical to theirs. Shared with the web build (rur-wasm's native/web/r_interface_glyph.c is the origin).
+ * byte-identical to theirs. Shared with the web build (r-interface-wasm's native/web/r_interface_glyph.c is the origin).
  *
  * FreeType objects are not thread-safe: every RInterfaceContext owns its FT_Library, and its faces are used
  * by one thread at a time (src/glyphs.rs keeps a context and its faces in one Rasterizer).

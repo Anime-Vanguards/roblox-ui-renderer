@@ -237,7 +237,7 @@ impl AssetStore {
             {
                 let (repo, done, generation, decoded) = (repo.clone(), done.clone(), active_generation.clone(), decoded.clone());
                 std::thread::Builder::new()
-                    .name("rur-glyphs".into())
+                    .name("r-interface-glyphs".into())
                     .spawn(move || {
                         STORE_DECODED.with(|slot| *slot.borrow_mut() = Some(decoded));
                         worker(
@@ -254,7 +254,7 @@ impl AssetStore {
             }
             let decoded = decoded.clone();
             std::thread::Builder::new()
-                .name("rur-assets".into())
+                .name("r-interface-assets".into())
                 .spawn(move || {
                     STORE_DECODED.with(|slot| *slot.borrow_mut() = Some(decoded));
                     worker(
@@ -1261,14 +1261,14 @@ impl Drop for AssetStore {
 }
 
 pub(crate) fn viewport_slot(uri: &str) -> Option<&str> {
-    uri.strip_prefix("rur-viewport://")?.split_once('/').map(|(slot, _)| slot)
+    uri.strip_prefix("r-interface-viewport://")?.split_once('/').map(|(slot, _)| slot)
 }
 
 pub(crate) fn viewport_requests<'a>(nodes: impl Iterator<Item = &'a Value>, images: &[String]) -> Value {
     let mut requests = serde_json::Map::new();
     for node in nodes {
         if let Some(uri) = node["image"]["uri"].as_str()
-            && uri.starts_with("rur-viewport://")
+            && uri.starts_with("r-interface-viewport://")
             && images.iter().any(|image| image == uri)
             && node["viewport"].is_object()
         {
@@ -2259,11 +2259,11 @@ pub(crate) mod tests {
 
     #[test]
     fn moving_viewports_keep_completed_pixels_and_coalesce_requests() {
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-helper"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-helper"), true);
         let (sender, receiver) = mpsc::sync_channel(8);
         assets.requests = Some(sender);
         let mut scene = SceneStore::default();
-        let uri = |frame| format!("rur-viewport://42/{frame:064x}");
+        let uri = |frame| format!("r-interface-viewport://42/{frame:064x}");
         scene.apply(&json!({"viewport":{},"nodes":[{"id":42,"image":{"uri":uri(1)},"viewport":{"version":1}}],"images":[],"fonts":[],"layers":[]})).unwrap();
         assets.begin_scene(&scene);
         assert_eq!(assets.request_missing(&scene), 1);
@@ -2420,7 +2420,7 @@ pub(crate) mod tests {
         let text = |id: u64, glyph: u64, y: f64| json!({"id":id,"rect":[0,y,10,10],"text":{"weight":400,"lines":[{"glyphs":[[0,glyph,0,18]]}]}});
         let mut scene = SceneStore::default();
         scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1.5},"fonts":[{"file":font,"weight":400}],"images":[],"nodes":[text(1, 41, 0.0)],"layers":[]})).unwrap();
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
         assets.begin_scene(&scene);
         assert_eq!(assets.request_missing(&scene), 1);
         assets.wait_for_glyphs(Duration::from_secs(10));
@@ -2446,7 +2446,7 @@ pub(crate) mod tests {
         };
         let mut scene = SceneStore::default();
         scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1.5},"fonts":[{"file":font,"weight":400}],"images":[],"nodes":[{"id":1,"text":{"weight":400,"lines":[{"glyphs":[[0,41,0,18]]}]},"strokes":[{"mode":"Contextual","thickness":1,"joins":"Miter"}]}],"layers":[]})).unwrap();
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
         assets.begin_scene(&scene);
         assert_eq!(assets.request_missing(&scene), 1);
         assets.wait_for_glyphs(Duration::from_secs(10));
@@ -2739,7 +2739,7 @@ pub(crate) mod tests {
         directory
     }
 
-    const VIEWPORT: &str = "rur-viewport://1/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const VIEWPORT: &str = "r-interface-viewport://1/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     /// A 3D worker that exits, or hangs past the store's timeout, fails that request only: the next
     /// scene's request starts a new worker, which draws the frame
@@ -3272,7 +3272,7 @@ pub(crate) mod tests {
     fn glyph_moved_drops_coverage() {
         let mut scene = SceneStore::default();
         scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"nodes":[{"id":1,"text":{"weight":400,"lines":[{"glyphs":[[0,41,0,18]]}]}}],"layers":[]})).unwrap();
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
         assets.begin_scene(&scene);
         let (inject, completed) = mpsc::sync_channel(512);
         assets.completed = completed;
@@ -3313,7 +3313,7 @@ pub(crate) mod tests {
     fn recheck_text_asks_again_for_a_covered_text_missing_its_glyph() {
         let mut scene = SceneStore::default();
         scene.apply(&json!({"viewport":{"width":10,"height":10,"scale":1},"fonts":[{"file":"intentionally-unavailable-font.ttf"}],"nodes":[{"id":1,"text":{"weight":400,"lines":[{"glyphs":[[0,41,0,18]]}]}}],"layers":[]})).unwrap();
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
         assets.begin_scene(&scene);
         let (inject, completed) = mpsc::sync_channel(8);
         assets.completed = completed;

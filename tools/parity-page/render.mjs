@@ -7,9 +7,9 @@ export const SCHEMA = 1;
 
 // The three engines, in the order of the tabs at the top of each page.
 export const ENGINES = [
-	{ key: 'ree', repo: 'roblox-engine-emulator', title: 'Engine emulator' },
-	{ key: 'ror', repo: 'roblox-object-renderer', title: 'Object renderer' },
-	{ key: 'rur', repo: 'roblox-ui-renderer', title: 'UI renderer' },
+	{ key: 'r-engine', repo: 'roblox-engine-emulator', title: 'Engine emulator' },
+	{ key: 'r-object', repo: 'roblox-object-renderer', title: 'Object renderer' },
+	{ key: 'r-interface', repo: 'roblox-ui-renderer', title: 'UI renderer' },
 ];
 
 export function esc(value) {

@@ -219,7 +219,7 @@ const PROJECT_OPTIONS: [&str; 6] = ["--roots", "--mount", "--instance", "--proje
 /// `--instance`, `--project`, `--place`) and without R_INTERFACE_PROJECT, a run of a `--story` or `--module` mounts the
 /// project file nearest the source (its folder or a parent of it: [`project_file_in`]), else the current directory's, unless the
 /// folder rur would take as the project already describes the run: a checkout build's default project holding the
-/// source, or a `rur.json` that declares places in the current directory (a release build's project).
+/// source, or a `r-interface.json` that declares places in the current directory (a release build's project).
 /// The project stays `--rojo <file>` (absolute) [`--rojo-at`], after the command's own words, with no roots beside it and
 /// its folder as `--project`: the engine's options put its tree's mounts, which carry the project files'
 /// `globIgnorePaths`, before the `--mount`s of the command line (engine/cli.rs `prepare`; `r-interface record` hands it to
@@ -312,7 +312,7 @@ fn detect(argv: &[String]) -> Result<Option<(PathBuf, Option<String>)>, Vec<Path
     let source = crate::paths::canonical_path(&source).unwrap_or(source);
     let Ok(cwd) = std::env::current_dir() else { return Ok(None) };
     if crate::paths::is_standalone() {
-        // A release build's project is the current directory: its rur.json places, when it declares them, are the run's
+        // A release build's project is the current directory: its r-interface.json places, when it declares them, are the run's
         if declares_places(&cwd) {
             return Ok(None);
         }
@@ -333,9 +333,9 @@ fn detect(argv: &[String]) -> Result<Option<(PathBuf, Option<String>)>, Vec<Path
     Ok(None)
 }
 
-/// Whether `dir`'s rur.json declares places
+/// Whether `dir`'s r-interface.json declares places
 pub fn declares_places(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("rur.json"))
+    std::fs::read_to_string(dir.join("r-interface.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .is_some_and(|config| config.get("places").is_some_and(|places| places.as_array().is_some_and(|places| !places.is_empty())))
@@ -346,7 +346,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rur-rojo-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-rojo-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

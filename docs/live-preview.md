@@ -10,7 +10,7 @@
 r-interface engine --repo <checkout> --story <file> --roots "<dir>;<dir>" --viewport 1200x900 --scale 1.5 --time 0 --session 1
 ```
 
-Mounts the story and keeps the Luau VM alive. Send one JSON command per line on `stdin`; read replies on `stdout` from lines prefixed with `@@RUR ` (ignore other stdout lines). The initial reply is `ready`; it contains the story's control schema and mount diagnostics.
+Mounts the story and keeps the Luau VM alive. Send one JSON command per line on `stdin`; read replies on `stdout` from lines prefixed with `@@R-INTERFACE ` (ignore other stdout lines). The initial reply is `ready`; it contains the story's control schema and mount diagnostics.
 
 | Command | Action | Reply |
 |---|---|---|
@@ -55,16 +55,16 @@ Pass `--no-service` or `--isolated` (or `R_INTERFACE_ISOLATED=1`) to run `r-inte
 
 ## Render service HTTP API
 
-The service binds to `127.0.0.1` only, on a deterministic port derived from checkout + state directory (`4180–4579`, override with `R_INTERFACE_SERVE_PORT`). Every request requires a local `Host` header, `X-RUR: 1` and an `X-RUR-Token`; a request without them is answered `403` from its head alone, before its body is read.
+The service binds to `127.0.0.1` only, on a deterministic port derived from checkout + state directory (`4180–4579`, override with `R_INTERFACE_SERVE_PORT`). Every request requires a local `Host` header, `X-R-Interface: 1` and an `X-R-Interface-Token`; a request without them is answered `403` from its head alone, before its body is read.
 
-The service's first start in a state directory makes `<state dir>/services/service.token` (32 random bytes as hex), readable by this account alone: on Windows its owner is this account and its only access entry is this account's; elsewhere it is `0600` in a `0700` folder. A service uses an existing token file only while it is still readable by this account alone, and replaces one that is not. `X-RUR-Token` is the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token file's text. The nonce is the service's own. The service keeps no record, so the `403` that answers a request without a good proof includes the nonce, and a client sends the request once more with the proof. The token itself is never sent, and a proof works only for the one service it was made for, so a program listening on one of the candidate ports learns nothing it can use. `cli/client.mjs` and roblox-object-renderer's client send it; an older client gets a `403` that says to update it.
+The service's first start in a state directory makes `<state dir>/services/service.token` (32 random bytes as hex), readable by this account alone: on Windows its owner is this account and its only access entry is this account's; elsewhere it is `0600` in a `0700` folder. A service uses an existing token file only while it is still readable by this account alone, and replaces one that is not. `X-R-Interface-Token` is the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token file's text. The nonce is the service's own. The service keeps no record, so the `403` that answers a request without a good proof includes the nonce, and a client sends the request once more with the proof. The token itself is never sent, and a proof works only for the one service it was made for, so a program listening on one of the candidate ports learns nothing it can use. `cli/client.mjs` and roblox-object-renderer's client send it; an older client gets a `403` that says to update it.
 
 | Endpoint | Request body | Response |
 |---|---|---|
 | `GET /health` | — | `{ service, root, stateDir, pid, port, code, executable, renders }` |
 | `GET /stories?project=<dir>` | — | `[{ file, place, key, slug }]` |
 | `POST /render` | `{ argv, out, png, offline, env }` | `{ result }` (files written to `out`) |
-| `POST /render` (`"pixels": "rgba"`) | Same as above + `"pixels": "rgba"` | `Content-Type: application/x-rur-pixels`: one JSON line (`result`, `width`, `height`, `summary`), `\n`, then raw straight-alpha RGBA8 bytes |
+| `POST /render` (`"pixels": "rgba"`) | Same as above + `"pixels": "rgba"` | `Content-Type: application/x-r-interface-pixels`: one JSON line (`result`, `width`, `height`, `summary`), `\n`, then raw straight-alpha RGBA8 bytes |
 | `POST /sequence` | `{ argv, out, offline, env, sequence: { from, to, frames, duration, fps, crop, pad, png, scenes, video } }` | `{ result }` |
 | `GET /memory[?collect=1]` | — | Process memory breakdown |
 | `POST /shutdown` | — | Stops the service |

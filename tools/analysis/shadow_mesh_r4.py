@@ -107,7 +107,7 @@ def snap(v):
 
 
 def scene_shadows(capture):
-    scene = json.load(open(os.path.join(capture, "rur", "scene.json")))
+    scene = json.load(open(os.path.join(capture, "r-interface", "scene.json")))
     nodes = scene["nodes"] if isinstance(scene["nodes"], list) else list(scene["nodes"].values())
     return [n for n in nodes if n.get("shadows")]
 

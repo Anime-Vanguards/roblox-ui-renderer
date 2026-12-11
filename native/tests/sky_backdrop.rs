@@ -69,7 +69,7 @@ fn the_sky_preview_is_the_sky_render() {
         eprintln!("no display: the storybook's window can't open here, skipped");
         return;
     }
-    let dir = std::env::temp_dir().join(format!("rur-sky-backdrop-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-sky-backdrop-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
@@ -85,7 +85,7 @@ fn the_sky_preview_is_the_sky_render() {
         .as_object()
         .unwrap()
         .iter()
-        .filter(|(uri, entry)| uri.starts_with("rur-sky://") && entry["error"].is_string())
+        .filter(|(uri, entry)| uri.starts_with("r-interface-sky://") && entry["error"].is_string())
         .filter_map(|(_, entry)| entry["error"].as_str())
         .collect();
     let scene: Value = serde_json::from_slice(&std::fs::read(out.join("scene.json")).unwrap()).unwrap();

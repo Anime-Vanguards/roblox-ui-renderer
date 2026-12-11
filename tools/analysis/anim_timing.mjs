@@ -6,7 +6,7 @@
 //   node tools/analysis/anim_timing.mjs [--filter a|b] --set <parity set.json> [--time 1]
 //        [--viewport 1200x900] [--out out/compare/timing] [story files...]
 //
-// Writes <out>/<name>/ (the compare outputs, rur/ = replayed clock, rur-ideal/ = ideal clock) and
+// Writes <out>/<name>/ (the compare outputs, r-interface/ = replayed clock, r-interface-ideal/ = ideal clock) and
 // <out>/timing.md + timing.json.
 
 import fs from "node:fs";

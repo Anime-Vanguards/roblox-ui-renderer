@@ -19,7 +19,7 @@ stderr and `rur compare` exits 2 without a report.
 
 ## Outputs and unstable regions
 
-Results write to `out/compare/<name>/`: `studio.png`, `rur/` (standard render), `diff.png`, `side-by-side.png`, and `report.json`:
+Results write to `out/compare/<name>/`: `studio.png`, `r-interface/` (standard render), `diff.png`, `side-by-side.png`, and `report.json`:
 - `pixels.exactPercent`: percentage of pixels with max channel delta <= 2/255.
 - `pixels.over2` / `pixels.counted`: total differing pixels and how many count against parity.
 - `layout`: per-path `GuiObject` rect comparison.
@@ -65,7 +65,7 @@ The launcher reuses an existing launcher Studio with matching build, place, and 
 |---|---|
 | `R_INTERFACE_STUDIO_MCP_PORT` | Localhost (`127.0.0.1`) TCP port of the MCP bridge (required) |
 | `R_INTERFACE_STUDIO` | Target Studio ID or window title substring (default: the only open Studio; `--studio` overrides) |
-| `R_INTERFACE_STUDIO_LOCK` | Mutual-exclusion lock file path (default `<temp>/rur/studio.lock`) |
+| `R_INTERFACE_STUDIO_LOCK` | Mutual-exclusion lock file path (default `<temp>/r-interface/studio.lock`) |
 
 Helper CLI: `node tools/studio-mcp.cjs list` and `node tools/studio-mcp.cjs luau <file.luau>`.
 

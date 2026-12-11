@@ -7,7 +7,7 @@ from PIL import Image
 SCALE = 1.5
 
 def load(run, source="studio"):
-    path = f"{run}/studio.png" if source == "studio" else f"{run}/rur/render.png"
+    path = f"{run}/studio.png" if source == "studio" else f"{run}/r-interface/render.png"
     img = np.asarray(Image.open(path).convert("RGB"), dtype=float)
     report = json.load(open(f"{run}/report.json"))
     frames = []

@@ -9,7 +9,7 @@ from PIL import Image
 d = sys.argv[1]
 S = float(sys.argv[sys.argv.index('--scale') + 1]) if '--scale' in sys.argv else 1.0
 a = np.asarray(Image.open(d + '/studio.png').convert('L')).astype(int)
-b = np.asarray(Image.open(d + '/rur/render.png').convert('L')).astype(int)
+b = np.asarray(Image.open(d + '/r-interface/render.png').convert('L')).astype(int)
 data = json.load(open(d + '/studio-nodes.json'))
 nodes = data['nodes'] if isinstance(data, dict) else data
 rows = defaultdict(list)
@@ -32,5 +32,5 @@ mismatch = 0
 for key in sorted(rows):
     v = sorted(rows[key])
     mismatch += sum(s != o for e, _, s, o in v)
-    print(key, 'studio', ''.join(str(s) for *_, s, o in v), 'rur', ''.join(str(o) for *_, s, o in v), 'e', ' '.join('%.5f' % e for e, *_ in v[::4]))
+    print(key, 'studio', ''.join(str(s) for *_, s, o in v), 'r-interface', ''.join(str(o) for *_, s, o in v), 'e', ' '.join('%.5f' % e for e, *_ in v[::4]))
 print('frames', sum(len(v) for v in rows.values()), 'mismatch', mismatch)

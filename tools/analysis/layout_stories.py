@@ -49,7 +49,7 @@ def summarize(name):
     text = [row for row in rows if "textError" in row]
     text_exact = sum(1 for row in text if row["textError"] < 0.01)
     pixels = report.get("pixels", {}).get("exactPercent", 0)
-    status = report.get("rur", {}).get("status")
+    status = report.get("r-interface", {}).get("status")
     return (f"{name:28} nodes {layout['studioNodes']:4}/{layout['ourNodes']:<4} matched {layout['matched']:4} exact {layout['exact']:4} "
             f"within1 {layout['within1']:4} text {text_exact:3}/{len(text):<3} pixels {pixels:7.3f}% {status}")
 

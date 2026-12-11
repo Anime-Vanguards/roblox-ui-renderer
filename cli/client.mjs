@@ -87,7 +87,7 @@ export function ownsService(json, env = process.env) {
 // Whether the service runs the current engine build and asset helper code
 function current(json) {
 	const engine = findEngine();
-	return json.service === "rur-serve" && typeof json.executable === "string" && !!engine && sameDir(json.executable, engine) && json.code === codeStamp();
+	return json.service === "r-interface-serve" && typeof json.executable === "string" && !!engine && sameDir(json.executable, engine) && json.code === codeStamp();
 }
 
 // The nonce each port's service named when it refused a request: what a request's proof is made for
@@ -115,7 +115,7 @@ async function call(port, method, route, body, timeoutMs, env = process.env) {
 function send(port, method, route, body, timeoutMs, env) {
 	return new Promise((resolve, reject) => {
 		const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-		const headers = { "x-rur": "1", ...proofHeader(port, env) };
+		const headers = { "x-r-interface": "1", ...proofHeader(port, env) };
 		if (data) {
 			headers["content-type"] = "application/json";
 			headers["content-length"] = data.length;
@@ -165,7 +165,7 @@ async function start(env, port, timeoutMs = 30000) {
 	while (Date.now() < deadline) {
 		await sleep(20);
 		const found = await probe(port, 2000, env);
-		if (found.json && found.json.service === "rur-serve") {
+		if (found.json && found.json.service === "r-interface-serve") {
 			return ownsService(found.json, env);
 		}
 		// It exits at once when the port is taken; whoever holds it did not answer as a service

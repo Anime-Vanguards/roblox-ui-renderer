@@ -326,10 +326,10 @@ fn plugin_settings(args: &Args) -> Result<Option<Json>, String> {
 }
 
 /// The answers of [`batch`] start with this on a line of stdout
-pub const BATCH_ANSWER: &str = "@@RUR-BATCH ";
+pub const BATCH_ANSWER: &str = "@@R-INTERFACE-BATCH ";
 
 /// An inline scene of [`batch`] (`{"inline": true}`) starts with this on a line of stdout
-pub const BATCH_SCENE: &str = "@@RUR-SCENE ";
+pub const BATCH_SCENE: &str = "@@R-INTERFACE-SCENE ";
 
 /// The command a release batch runner starts a child with: `r-interface engine-batch-job <engine
 /// arguments>` runs one job and answers it like [`batch`] does.
@@ -341,7 +341,7 @@ pub const BATCH_JOB_COMMAND: &str = "engine-batch-job";
 /// line on stdin, `{"argv": [engine arguments], "env": {"R_INTERFACE_…": value}, "id"?: n}`; its variables replace every
 /// R_INTERFACE_* variable of the job before. Each run has an engine and a VM of its own, freed after it; what
 /// the next run reads unchanged is kept, as in the render service: module sources and their bytecode,
-/// mounted model files and the project's listings. Its answer is a line on stdout, `@@RUR-BATCH {"code": exit code, "error":
+/// mounted model files and the project's listings. Its answer is a line on stdout, `@@R-INTERFACE-BATCH {"code": exit code, "error":
 /// message, "id"?: n}`, after whatever the run itself printed; a run that panics answers code 101 and the next
 /// job runs. Live sessions (`--session`) are not batched unless sent via `commands`. Internal golden-only
 /// flag `--frozen` marks mounted project and script files as immutable for the life of the worker, skipping
@@ -1803,9 +1803,9 @@ pub fn startup_key(args: &Args) -> String {
 /// A copy of `args` that carries the project, place and roots a run of `args` uses, so a cache key
 /// built from the copy tells two runs apart by their resolved project, not by how they spell it.
 /// Standalone mode always resolves the project; checkout builds resolve a `--project` whose
-/// `rur.json` declares places.
+/// `r-interface.json` declares places.
 ///
-/// The spelling is not enough because `rur.json` can change between two requests that spell the
+/// The spelling is not enough because `r-interface.json` can change between two requests that spell the
 /// same arguments, and the story's location then picks another place or another root order.
 /// Without the resolved project in the key, a standby or a kept run loaded for the old choice
 /// would answer the new request.
@@ -1822,7 +1822,7 @@ fn with_selected_project(args: &Args) -> Result<Args, String> {
 
 /// Gives `engine` the project, place and roots that a run of `args` uses: in standalone mode
 /// always ([`crate::paths::prepare_project`]), and in a checkout build when `--project <dir>` is
-/// given without explicit roots, mounts or `--rojo` (its `rur.json` places, else the folder
+/// given without explicit roots, mounts or `--rojo` (its `r-interface.json` places, else the folder
 /// itself). `prepare` runs it before the engine reads its options, and the cache keys run it
 /// through [`with_selected_project`].
 #[cfg(feature = "native")]
@@ -2740,7 +2740,7 @@ mod lifetime_tests {
             }
             return;
         }
-        let dir = crate::test_dirs::unique("rur-frozen-test");
+        let dir = crate::test_dirs::unique("r-interface-frozen-test");
         let root = dir.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let fixture = dir.join("fix.luau");
@@ -2925,7 +2925,7 @@ mod kept_tests {
     /// or a module it required
     #[test]
     fn a_changed_file_ends_a_kept_run() {
-        let directory = crate::test_dirs::unique("rur-kept");
+        let directory = crate::test_dirs::unique("r-interface-kept");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let module = root.join("ReplicatedStorage").join("KeptText.luau");
@@ -2966,7 +2966,7 @@ mod work_clock_tests {
     /// (native code's prices). Natively compiled modules were charged nothing (both readings 0)
     #[test]
     fn every_host_charges_a_scripts_luau_alike() {
-        let directory = crate::test_dirs::unique("rur-clock");
+        let directory = crate::test_dirs::unique("r-interface-clock");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         std::fs::write(root.join("ReplicatedStorage").join("Plain.luau"), LOOP).unwrap();
@@ -3248,7 +3248,7 @@ mod layer_tests {
 	end)
 end
 "#;
-        let directory = crate::test_dirs::unique("rur-late-layers");
+        let directory = crate::test_dirs::unique("r-interface-late-layers");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("late.luau");
         std::fs::write(&fixture, FIXTURE).unwrap();
@@ -3273,7 +3273,7 @@ end
     /// "|", which it kerns with no space: a tab beside a letter a face kerns with a space is not measured).
     #[test]
     fn a_tab_is_four_spaces() {
-        let directory = crate::test_dirs::unique("rur-tabs");
+        let directory = crate::test_dirs::unique("r-interface-tabs");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("tabs.luau");
         std::fs::write(&fixture, r#"return function(Target)
@@ -3307,7 +3307,7 @@ end
     #[test]
     fn load_puts_a_model_in_a_folder() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{UDim, UDim2}};
-        let directory = crate::test_dirs::unique("rur-load");
+        let directory = crate::test_dirs::unique("r-interface-load");
         std::fs::create_dir_all(&directory).unwrap();
         let frame = |name: &str| InstanceBuilder::new("Frame").with_name(name).with_property("Size", UDim2::new(UDim::new(0., 50), UDim::new(0., 40)));
         let dom = WeakDom::new(InstanceBuilder::new("DataModel")
@@ -3334,7 +3334,7 @@ end
     #[test]
     fn load_and_model_read_an_archive_with_its_values() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{UDim, UDim2}};
-        let directory = crate::test_dirs::unique("rur-load-archive");
+        let directory = crate::test_dirs::unique("r-interface-load-archive");
         std::fs::create_dir_all(&directory).unwrap();
         let text = "abcdefghij".repeat(30);
         let label = || InstanceBuilder::new("TextLabel").with_name("Long").with_property("Text", text.clone()).with_property("Size", UDim2::new(UDim::new(0., 300), UDim::new(0., 40)));
@@ -3377,7 +3377,7 @@ end
     /// SurfaceGui in a client"). The scene's text is the text of a run at the glyph scale; its header names both scales.
     #[test]
     fn a_glyph_scale_lays_text_out_at_that_scale() {
-        let directory = crate::test_dirs::unique("rur-glyph-scale");
+        let directory = crate::test_dirs::unique("r-interface-glyph-scale");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("labels.luau");
         std::fs::write(&fixture, r#"return function(Target)
@@ -3474,7 +3474,7 @@ mod loopback_tests {
     /// loopback context is refused.
     #[test]
     fn a_story_on_a_loopback_client_shows_what_the_server_sent() {
-        let directory = crate::test_dirs::unique("rur-loopback");
+        let directory = crate::test_dirs::unique("r-interface-loopback");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let (server, fixture) = (directory.join("server.luau"), directory.join("labels.luau"));
@@ -3540,7 +3540,7 @@ mod font_tests {
     /// with nothing missing. With the fallback face to read, the same button draws and nothing is unavailable.
     #[test]
     fn text_with_no_face_to_draw_with_is_a_missing_font() {
-        let directory = crate::test_dirs::unique("rur-no-fonts");
+        let directory = crate::test_dirs::unique("r-interface-no-fonts");
         let (fixture, fonts, out) = (directory.join("button.luau"), directory.join("fonts"), directory.join("out"));
         std::fs::create_dir_all(&fonts).unwrap();
         std::fs::create_dir_all(&out).unwrap();
@@ -3623,7 +3623,7 @@ end
     /// and all, under RichText.
     #[test]
     fn truncated_rich_text_tiny_rich_lines_and_placeholders_measure_as_the_client() {
-        let directory = crate::test_dirs::unique("rur-text-measure");
+        let directory = crate::test_dirs::unique("r-interface-text-measure");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("labels.luau");
         std::fs::write(&fixture, FIXTURE).unwrap();
@@ -3652,7 +3652,7 @@ end
     /// written as an empty file: both `--out` and `--dependencies` get complete valid JSON.
     #[test]
     fn inline_digest_with_out_and_dependencies_never_writes_empty_out_file() {
-        let directory = crate::test_dirs::unique("rur-inline-out");
+        let directory = crate::test_dirs::unique("r-interface-inline-out");
         std::fs::create_dir_all(&directory).unwrap();
         let fixture = directory.join("simple.luau");
         std::fs::write(&fixture, "return function(Target)\n\tlocal F = Instance.new(\"Frame\")\n\tF.Size = UDim2.fromOffset(10, 10)\n\tF.Parent = Target\nend\n").unwrap();
@@ -3705,7 +3705,7 @@ end
     fn static_model_fast_path_matches_full_lua_run() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, Enum, UDim, UDim2}};
 
-        let dir = crate::test_dirs::unique("rur-static-model");
+        let dir = crate::test_dirs::unique("r-interface-static-model");
         let empty = dir.join("empty-root");
         std::fs::create_dir_all(&empty).unwrap();
 
@@ -3804,7 +3804,7 @@ mod rojo_tests {
     /// line's `--mount`s, as rojo build 7.6.1 and `ree run --rojo` leave them out
     #[test]
     fn a_rojo_runs_glob_ignore_paths_leave_out_what_they_match() {
-        let dir = std::env::temp_dir().join(format!("rur-rojo-globs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-rojo-globs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let write = |file: &str, text: &str| {
             let path = dir.join(file);
@@ -3855,7 +3855,7 @@ mod rojo_tests {
     /// inside it (a Script of RunContext Legacy and a LocalScript)
     #[test]
     fn a_rojo_runs_emit_legacy_scripts_decides_its_script_classes() {
-        let dir = std::env::temp_dir().join(format!("rur-rojo-emit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-rojo-emit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let write = |file: &str, text: &str| {
             let path = dir.join(file);
@@ -3913,7 +3913,7 @@ mod rojo_tests {
     /// engine's rojo::Tree::read_with carries them to its mounts)
     #[test]
     fn a_rojo_runs_properties_and_attributes_apply() {
-        let dir = std::env::temp_dir().join(format!("rur-rojo-values-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-rojo-values-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/Card.luau"), "return {}").unwrap();
@@ -3990,7 +3990,7 @@ end
     /// unstyled. A link to a sheet in the DataModel says nothing, nor does one outside the services styles reach.
     #[test]
     fn a_style_link_that_styles_nothing_is_named() {
-        let directory = crate::test_dirs::unique("rur-style-links");
+        let directory = crate::test_dirs::unique("r-interface-style-links");
         let (fixture, out) = (directory.join("links.luau"), directory.join("out"));
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(&fixture, FIXTURE).unwrap();

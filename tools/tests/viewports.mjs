@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { PNG } from "pngjs";
 import { ROOT } from "../../cli/paths.mjs";
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rur-viewports-test-"));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-viewports-test-"));
 try {
 	const out = path.join(directory, "out");
 	// a state dir of its own, so no picture kept by an earlier render stands in for the worker's

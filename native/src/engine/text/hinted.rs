@@ -122,7 +122,7 @@ impl Hinted {
         };
         // FREETYPE_PROPERTIES changes FreeType's defaults (FT_Init_FreeType reads it)
         let parts = serde_json::json!([
-            "rur-hinted",
+            "r-interface-hinted",
             GENERATOR_VERSION,
             crate::glyphs::freetype_version(),
             env("FREETYPE_PROPERTIES").unwrap_or_default(),
@@ -330,7 +330,7 @@ mod tests {
         // (a TrueType font of the machine, as the glyph tests take one; none skips this)
         let fonts = [std::env::var("R_INTERFACE_TEST_FONT").ok(), Some("C:/Windows/Fonts/arial.ttf".into()), Some("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into()), Some("/System/Library/Fonts/Supplemental/Arial.ttf".into())];
         let Some(file) = fonts.into_iter().flatten().find(|file: &String| Path::new(file).is_file()) else { return };
-        let directory = crate::test_dirs::unique("rur-hinted-key");
+        let directory = crate::test_dirs::unique("r-interface-hinted-key");
         std::fs::create_dir_all(&directory).unwrap();
         let cache = directory.display().to_string().replace('\\', "/");
         let bytes = std::fs::read(&file).unwrap();

@@ -19,8 +19,8 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 d = args[0] if args else "out/compare/r6-rotfringe"
 max_y = float(sys.argv[sys.argv.index("--max-y") + 1]) if "--max-y" in sys.argv else 330
 st = np.asarray(Image.open(d + "/studio.png").convert("RGB")).astype(float)
-ou = np.asarray(Image.open(d + "/rur/render.png").convert("RGB")).astype(float)
-scene = json.load(open(d + "/rur/scene.json"))
+ou = np.asarray(Image.open(d + "/r-interface/render.png").convert("RGB")).astype(float)
+scene = json.load(open(d + "/r-interface/scene.json"))
 S = scene["viewport"]["scale"]
 BG = 20.0
 H, W = st.shape[:2]
@@ -31,7 +31,7 @@ tex_cache = {}
 def texture(uri):
     if uri not in tex_cache:
         name = uri.split("//")[-1]
-        tex_cache[uri] = np.asarray(Image.open(f"{d}/rur/assets/{name}.png")).astype(float)
+        tex_cache[uri] = np.asarray(Image.open(f"{d}/r-interface/assets/{name}.png")).astype(float)
     return tex_cache[uri]
 
 

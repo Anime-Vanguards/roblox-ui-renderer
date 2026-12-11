@@ -26,7 +26,7 @@ enum Job {
 }
 
 /// What an atlas held in memory is called in its scene's `source` and its load notes (no file has it).
-const IN_MEMORY: &str = "rur-play-world-guis.rbxm";
+const IN_MEMORY: &str = "r-interface-play-world-guis.rbxm";
 /// The bytes of decoded images the world GUIs' drawer keeps between atlases
 const DECODED_BUDGET: usize = 64 << 20;
 /// The bytes its image cache (rasterized layers, mip chains, samples) holds at most: atlases whose GUIs change size every
@@ -118,7 +118,7 @@ pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
     // (a new engine for each atlas: its fonts read and parsed once, not for every atlas)
     crate::engine::text::fonts::keep_between_engines();
     let repo = repo.to_path_buf();
-    let spawned = thread::Builder::new().name("rur-play-guis".into()).spawn(move || {
+    let spawned = thread::Builder::new().name("r-interface-play-guis".into()).spawn(move || {
         let mut renderer = StoryRenderer::new(repo);
         // (every atlas a scene of its own, showing the same images again: decoded once, their pixels kept in one
         // allocation, which the draw caches key on; not under R_INTERFACE_PLAY_GUI_DECODED=0)

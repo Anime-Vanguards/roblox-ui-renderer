@@ -49,7 +49,7 @@ pub fn configure_rayon() {
     let threads = affinity_cores().clamp(1, 8);
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
-        .thread_name(|index| format!("rur-rayon-{index}"))
+        .thread_name(|index| format!("r-interface-rayon-{index}"))
         .build_global();
 }
 

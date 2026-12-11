@@ -214,8 +214,8 @@ jobs:
         if: ${{ github.ref == 'refs/heads/main' && vars.RELEASE_BUILD_CACHE != 'off' && !inputs.clean-build }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: rur-release-v2-windows-x86_64-pc-windows-msvc-crt-static-${{ steps.image.outputs.name }}-1.90.0-${{ matrix.profile }}-${{ needs.version.outputs.build-cache }}
-          restore-keys: rur-release-v2-windows-x86_64-pc-windows-msvc-crt-static-${{ steps.image.outputs.name }}-1.90.0-${{ matrix.profile }}-
+          key: r-interface-release-v2-windows-x86_64-pc-windows-msvc-crt-static-${{ steps.image.outputs.name }}-1.90.0-${{ matrix.profile }}-${{ needs.version.outputs.build-cache }}
+          restore-keys: r-interface-release-v2-windows-x86_64-pc-windows-msvc-crt-static-${{ steps.image.outputs.name }}-1.90.0-${{ matrix.profile }}-
           # The anchor lets the save step use exactly these paths
           path: &windows-cache-paths |
             ~/.cargo/git
@@ -450,8 +450,8 @@ jobs:
         if: ${{ github.ref == 'refs/heads/main' && vars.RELEASE_BUILD_CACHE != 'off' && !inputs.clean-build }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: rur-release-v2-${{ matrix.os }}-${{ matrix.target }}-${{ steps.image.outputs.name }}-1.90.0-${{ needs.version.outputs.build-cache }}
-          restore-keys: rur-release-v2-${{ matrix.os }}-${{ matrix.target }}-${{ steps.image.outputs.name }}-1.90.0-
+          key: r-interface-release-v2-${{ matrix.os }}-${{ matrix.target }}-${{ steps.image.outputs.name }}-1.90.0-${{ needs.version.outputs.build-cache }}
+          restore-keys: r-interface-release-v2-${{ matrix.os }}-${{ matrix.target }}-${{ steps.image.outputs.name }}-1.90.0-
           # The anchor lets the save step use exactly these paths
           path: &cache-paths |
             ~/.cargo/git
@@ -469,8 +469,8 @@ jobs:
         if: ${{ runner.os == 'Linux' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: rur-apt-v1-${{ matrix.runner }}-${{ hashFiles('.github/workflows/release.yml') }}
-          restore-keys: rur-apt-v1-${{ matrix.runner }}-
+          key: r-interface-apt-v1-${{ matrix.runner }}-${{ hashFiles('.github/workflows/release.yml') }}
+          restore-keys: r-interface-apt-v1-${{ matrix.runner }}-
           path: ~/apt-archives
       # Build tools only; none of these packages ship in the zip. mesa-vulkan-drivers is the software
       # Vulkan the installed release tests need to draw a PNG, because the runner has no GPU.
@@ -603,8 +603,8 @@ jobs:
         if: ${{ runner.os == 'Linux' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: rur-apt-v1-${{ matrix.runner }}-${{ hashFiles('inputs/.github/workflows/release.yml') }}
-          restore-keys: rur-apt-v1-${{ matrix.runner }}-
+          key: r-interface-apt-v1-${{ matrix.runner }}-${{ hashFiles('inputs/.github/workflows/release.yml') }}
+          restore-keys: r-interface-apt-v1-${{ matrix.runner }}-
           path: ~/apt-archives
       # libudev1: the binary links libudev.so.1 for gamepad input (docs/setup.md). The runner's image
       # has it already; it is named here because a user's system needs it too.

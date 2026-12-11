@@ -92,10 +92,10 @@ pub fn build_info() -> Value {
     let meta = exe.as_ref().and_then(|exe| std::fs::metadata(exe).ok());
     let modified = meta.as_ref().and_then(|meta| meta.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_secs());
     json!({
-        "rur": env!("CARGO_PKG_VERSION"),
+        "r-interface": env!("CARGO_PKG_VERSION"),
         "rInterfaceCommit": std::env::var("R_INTERFACE_BUILD_COMMIT").ok(),
         "engine": commit_of(&package_of("r-engine")),
-        "ror": commit_of(&package_of("r-object")),
+        "r-object": commit_of(&package_of("r-object")),
         "exe": exe.map(|exe| exe.to_string_lossy().into_owned()),
         "exeBytes": meta.map(|meta| meta.len()),
         "exeModified": modified,
@@ -405,7 +405,7 @@ mod tests {
     fn the_build_names_the_engine_and_r_object_commits() {
         let build = build_info();
         assert!(build["engine"].as_str().is_some_and(|commit| commit.len() == 40), "{build}");
-        assert!(build["ror"].as_str().is_some_and(|commit| commit.len() == 40), "{build}");
+        assert!(build["r-object"].as_str().is_some_and(|commit| commit.len() == 40), "{build}");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{MANIFEST, read_lines};
 
 /// The stages of a frame as `frames.jsonl` keeps them (ree's parts indented under it, ror's under it)
-const STAGES: [&str; 10] = ["ree", "input", "step", "gui", "bridge", "ror", "live", "draw", "rur", "present"];
+const STAGES: [&str; 10] = ["r-engine", "input", "step", "gui", "bridge", "r-object", "live", "draw", "r-interface", "present"];
 const SUBSTAGES: [&str; 5] = ["input", "step", "gui", "live", "draw"];
 
 /// The worst frames the report lists
@@ -100,7 +100,7 @@ fn pc_line(sample: &Value, top: Option<&Value>) -> String {
 
 /// The stages that took most of a frame, largest first, with ree's largest step parts.
 fn split_line(frame: &Value) -> String {
-    let mut stages: Vec<(&str, f64)> = ["ree", "bridge", "ror", "rur", "present"].iter().map(|key| (*key, number(frame, key))).filter(|(_, ms)| *ms >= 0.5).collect();
+    let mut stages: Vec<(&str, f64)> = ["r-engine", "bridge", "r-object", "r-interface", "present"].iter().map(|key| (*key, number(frame, key))).filter(|(_, ms)| *ms >= 0.5).collect();
     stages.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut line: Vec<String> = stages.iter().map(|(key, value)| format!("{key} {}", ms(*value))).collect();
     let parts: Vec<String> = frame["parts"].as_array().into_iter().flatten().take(3).map(|part| format!("{} {}", part[0].as_str().unwrap_or("?"), ms(part[1].as_f64().unwrap_or(0.0)))).collect();
@@ -151,7 +151,7 @@ pub fn report(dir: &Path) -> Result<(String, Value)> {
         text,
         "places: {}; build {} {}; window {}x{} px at {}",
         places.join(", "),
-        build["rInterfaceCommit"].as_str().or(build["rur"].as_str()).unwrap_or("?"),
+        build["rInterfaceCommit"].as_str().or(build["r-interface"].as_str()).unwrap_or("?"),
         build["engine"].as_str().map(|commit| format!("(ree {})", &commit[..commit.len().min(10)])).unwrap_or_default(),
         manifest["window"]["pixels"][0],
         manifest["window"]["pixels"][1],
@@ -387,12 +387,12 @@ mod tests {
 
     #[test]
     fn a_report_and_a_compare_read_a_profile() {
-        let dir = std::env::temp_dir().join(format!("rur-profile-report-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-profile-report-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let frames: String = (1..=200)
             .map(|frame| {
                 let ms = if frame == 150 { 120.0 } else { 16.6 };
-                format!("{}\n", json!({"seg": 0, "frame": frame, "time": frame as f64 / 60.0, "w": frame as f64 / 60.0, "ms": ms, "ree": ms - 6.0, "step": ms - 8.0, "ror": 4.0, "rur": 1.0, "prof": 0.05, "parts": [["Heartbeat", ms - 9.0]]}))
+                format!("{}\n", json!({"seg": 0, "frame": frame, "time": frame as f64 / 60.0, "w": frame as f64 / 60.0, "ms": ms, "r-engine": ms - 6.0, "step": ms - 8.0, "r-object": 4.0, "r-interface": 1.0, "prof": 0.05, "parts": [["Heartbeat", ms - 9.0]]}))
             })
             .collect();
         std::fs::write(dir.join("frames.jsonl"), frames).unwrap();

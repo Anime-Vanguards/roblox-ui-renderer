@@ -185,7 +185,7 @@ impl Console {
         let size = egui::vec2((frame.width() * 0.7).max(420.0), (frame.height() * 0.6).max(240.0));
         let mut open = true;
         let response = egui::Window::new("Developer Console")
-            .id(egui::Id::new("rur-play-console"))
+            .id(egui::Id::new("r-interface-play-console"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)

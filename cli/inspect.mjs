@@ -9,7 +9,7 @@
 //   node cli/inspect.mjs diff <render dir A> <render dir B> [--out diff.png]  layout + pixel differences between two renders
 //
 // A render dir is what `rur render` writes (scene.json + render.png); `rur compare` puts one at
-// out/compare/<name>/rur. Paths match against instance paths such as StoryTarget.Stack.Button.Label;
+// out/compare/<name>/r-interface. Paths match against instance paths such as StoryTarget.Stack.Button.Label;
 // names holding dots are written quoted (Holder["Item.Name"].Label), and either form matches.
 // Nodes the render left out or drew incompletely are marked [culled: ...], [N wrapped lines dropped ...],
 // [missing glyph ...] (cli/diagnostics.mjs; `rur render` counts them in its summary).

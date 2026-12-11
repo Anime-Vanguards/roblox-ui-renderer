@@ -1,12 +1,12 @@
-// A project's places (docs/projects.md): named sets of source roots, read from the project's rur.json,
+// A project's places (docs/projects.md): named sets of source roots, read from the project's r-interface.json,
 // for runs that give no --roots (rur render / stories / sweep, the tools that mount a project).
 //
 //   { "places": [ { "name": "client", "roots": ["shared", "client"] }, { "name": "server", "roots": ["shared", "server"] } ] }
 //
 // Roots are relative to the project directory (absolute ones are kept as they are). The engine reads its
-// per-root settings from the same rur.json (placeIds, modelAssets, ...) keyed by the root folder's name, so
+// per-root settings from the same r-interface.json (placeIds, modelAssets, ...) keyed by the root folder's name, so
 // roots are usually direct children of the project. The first place is the default. A project without
-// `places` (or without a rur.json) has one place, "default", whose root is the project directory itself.
+// `places` (or without a r-interface.json) has one place, "default", whose root is the project directory itself.
 // native/src/places.rs reads the same file the same way.
 
 import fs from "node:fs";
@@ -14,15 +14,15 @@ import path from "node:path";
 
 export const DEFAULT_PLACE = "default";
 
-// [{ name, roots: [absolute dirs] }] in the order rur.json lists them; never empty
+// [{ name, roots: [absolute dirs] }] in the order r-interface.json lists them; never empty
 export function readPlaces(project) {
 	const dir = path.resolve(String(project));
 	let declared = [];
 	try {
-		const config = JSON.parse(fs.readFileSync(path.join(dir, "rur.json"), "utf8").replace(/^﻿/, ""));
+		const config = JSON.parse(fs.readFileSync(path.join(dir, "r-interface.json"), "utf8").replace(/^﻿/, ""));
 		if (Array.isArray(config?.places)) declared = config.places;
 	} catch {
-		// no rur.json, or not JSON: the default place
+		// no r-interface.json, or not JSON: the default place
 	}
 	const places = [];
 	for (const place of declared) {

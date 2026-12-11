@@ -1,5 +1,5 @@
 //! `rur play --session`: rur's live-session commands on stdin, one JSON object a line, and their replies on stdout, each a
-//! line starting `@@RUR ` (docs/live-preview.md), plus play's own (docs/play.md "Programs"):
+//! line starting `@@R-INTERFACE ` (docs/live-preview.md), plus play's own (docs/play.md "Programs"):
 //!
 //!   {"cmd":"frame","dt":0.0167,"events":[...]}   input, then a frame (headless: whole frames of the fixed step covering
 //!                                                 `dt`; in the window the events go into its next frame)
@@ -35,7 +35,7 @@ use super::{FrameTimes, Options, Play};
 /// One reply line on stdout.
 pub fn reply(value: &Value) {
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "@@RUR {value}");
+    let _ = writeln!(out, "@@R-INTERFACE {value}");
     let _ = out.flush();
 }
 
@@ -100,10 +100,10 @@ impl Stats {
         type PartOf = fn(&(FrameTimes, f64)) -> f64;
         let parts: [(&str, PartOf); 12] = [
             ("frame", |(_, frame)| *frame),
-            ("ree", |(times, _)| times.r_engine),
+            ("r-engine", |(times, _)| times.r_engine),
             ("bridge", |(times, _)| times.bridge),
-            ("ror", |(times, _)| times.r_object),
-            ("rur", |(times, _)| times.r_interface),
+            ("r-object", |(times, _)| times.r_object),
+            ("r-interface", |(times, _)| times.r_interface),
             ("present", |(times, _)| times.present),
             ("input", |(times, _)| times.input),
             ("step", |(times, _)| times.step),

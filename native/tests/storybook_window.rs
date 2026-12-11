@@ -16,7 +16,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-const PREFIX: &str = "@@RUR ";
+const PREFIX: &str = "@@R-INTERFACE ";
 /// How long a test waits for a line it expects (a cold engine start under a busy machine included)
 const PATIENCE: Duration = Duration::from_secs(120);
 
@@ -41,13 +41,13 @@ fn desktop() -> bool {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rur-window-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-window-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-/// A child whose `@@RUR ` lines are read as JSON on a thread of their own; killed when dropped
+/// A child whose `@@R-INTERFACE ` lines are read as JSON on a thread of their own; killed when dropped
 struct Running {
     child: Child,
     stdin: ChildStdin,

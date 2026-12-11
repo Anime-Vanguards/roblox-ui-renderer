@@ -13,7 +13,7 @@ use crate::download::{Account, studio_cookie::StudioCookie};
 pub(crate) fn checks() -> Vec<(&'static str, String, bool)> {
     let repo = crate::paths::default_repo();
     let build = if crate::paths::is_standalone() { "release build".to_owned() } else { format!("checkout build of {}", repo.display()) };
-    let mut checks = vec![("rur", format!("{} ({build})", env!("CARGO_PKG_VERSION")), false)];
+    let mut checks = vec![("r-interface", format!("{} ({build})", env!("CARGO_PKG_VERSION")), false)];
     checks.push(("state", crate::state_dir(&repo).display().to_string(), false));
     let content = std::env::var_os("R_INTERFACE_ROBLOX_CONTENT").filter(|content| !content.is_empty()).map(PathBuf::from);
     checks.push(studio_check(content.as_deref(), crate::resolve::studio_install()));
@@ -131,7 +131,7 @@ mod tests {
     /// a whole content folder is not
     #[test]
     fn a_studio_content_folder_that_is_missing_or_lacks_fonts_is_a_problem() {
-        let directory = crate::test_dirs::unique("rur-doctor");
+        let directory = crate::test_dirs::unique("r-interface-doctor");
         let install = directory.join("install");
         let content = directory.join("copy").join("content");
         std::fs::create_dir_all(content.join("textures")).unwrap();

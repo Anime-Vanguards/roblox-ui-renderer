@@ -21,8 +21,8 @@ def main():
     if not arguments:
         raise SystemExit("usage: group_turned.py <compare dir> [--r-interface]")
     directory = arguments[0]
-    image = np.asarray(Image.open(f"{directory}/{'rur/render.png' if '--r-interface' in sys.argv else 'studio.png'}").convert("RGB")).astype(float)
-    scene = json.load(open(f"{directory}/rur/scene.json"))
+    image = np.asarray(Image.open(f"{directory}/{'r-interface/render.png' if '--r-interface' in sys.argv else 'studio.png'}").convert("RGB")).astype(float)
+    scene = json.load(open(f"{directory}/r-interface/scene.json"))
     scale = scene.get("viewport", {}).get("scale", 1.5)
     nodes = {node["id"]: node for node in scene["nodes"]}
     for node in scene["nodes"]:

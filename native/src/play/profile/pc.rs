@@ -36,7 +36,7 @@ impl Sampler {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("rur-profile-pc".into())
+            .name("r-interface-profile-pc".into())
             .spawn(move || {
                 let mut machine = Machine::new();
                 let mut last_status = String::new();
@@ -363,7 +363,7 @@ mod tests {
     fn samples_come_with_their_moment_and_stop_when_asked() {
         let samples = Arc::new(std::sync::Mutex::new(Vec::new()));
         let kept = samples.clone();
-        let status = std::env::temp_dir().join(format!("rur-profile-pc-status-{}.json", std::process::id()));
+        let status = std::env::temp_dir().join(format!("r-interface-profile-pc-status-{}.json", std::process::id()));
         std::fs::write(&status, r#"{"mode":"active"}"#).unwrap();
         let sampler = Sampler::start(move |sample| kept.lock().unwrap().push(sample), Some(status.clone()), Instant::now(), None).unwrap();
         // (two samples, however long a busy machine takes to the first: its GPU query alone can take a third of a second)

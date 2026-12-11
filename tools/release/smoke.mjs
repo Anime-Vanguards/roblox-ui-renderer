@@ -23,7 +23,7 @@ const drawPng = args.png === "true";
 
 // The sandbox: one folder holding the extracted zip, a copy of the example project and every folder
 // the executable might use for its cache or temporary files
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "rur-release-smoke-"));
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-release-smoke-"));
 const bin = path.join(sandbox, "bin");
 const project = path.join(sandbox, "project");
 const out = path.join(sandbox, "out");
@@ -81,9 +81,9 @@ function run(executable, argv) {
 
 // Where the executable puts its state: the per-user cache folder of the platform
 function expectedStateDir() {
-	if (process.platform === "win32") return path.join(localAppData, "rur");
-	if (process.platform === "darwin") return path.join(home, "Library/Caches/rur");
-	return path.join(xdgCache, "rur");
+	if (process.platform === "win32") return path.join(localAppData, "r-interface");
+	if (process.platform === "darwin") return path.join(home, "Library/Caches/r-interface");
+	return path.join(xdgCache, "r-interface");
 }
 
 const before = outsideFiles();

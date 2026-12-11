@@ -54,7 +54,7 @@ const PUBLIC_CORPUS = "";
 
 // A copy of what the golden check needs (its scripts, the CLI, fixtures, data), made once per run folder
 function checkCopy(context) {
-	const copy = path.join(context.work, "rur");
+	const copy = path.join(context.work, "r-interface");
 	if (fs.existsSync(path.join(copy, "done"))) return copy;
 	const leftOut = leftOutOfPublic(context.repo);
 	for (const name of ["cli", "tools", "fixtures", "data", "package.json"]) {
@@ -249,13 +249,13 @@ export function workloads() {
 				fs.writeFileSync(plan, JSON.stringify({ steps: [{ parallel }] }));
 				return { argv: [context.node, context.fanout, plan], cwd: copy, env: hermetic(context, state), folders: folders(context, "batch-stress", state, out), out };
 			},
-			// every job answered with code 0 (a worker prints "@@RUR-BATCH {...}" per job). A job's env replaces every R_INTERFACE_* variable,
+			// every job answered with code 0 (a worker prints "@@R-INTERFACE-BATCH {...}" per job). A job's env replaces every R_INTERFACE_* variable,
 			// so each names the state folder, as the golden check's do
 			verify(prepared) {
 				let passed = 0, total = 0;
 				for (let worker = 0; worker < STRESS.workers; worker++) {
 					for (const line of fs.readFileSync(path.join(prepared.out, `worker-${worker}.log`), "utf8").split("\n")) {
-						if (!line.startsWith("@@RUR-BATCH ")) continue;
+						if (!line.startsWith("@@R-INTERFACE-BATCH ")) continue;
 						total++;
 						if (JSON.parse(line.slice(12)).code === 0) passed++;
 					}

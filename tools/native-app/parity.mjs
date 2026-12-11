@@ -7,7 +7,7 @@
 //        reference PNGs: out/regress/reference-js/<scene>.png (tools/regress/renderer.mjs --png of the
 //        reference, recorded before its removal)
 //   node tools/native-app/parity.mjs --fixtures corners,gradients | all [--compare-root out/compare/parity]
-//        <compare root>/<name>/rur (default root out/compare): the compare's saved scene against its
+//        <compare root>/<name>/r-interface (default root out/compare): the compare's saved scene against its
 //        render.png as the compare made it (the reference renderer for compares older than 2026-09-30)
 //        and against studio.png
 //   --dir <scene dir> --reference <png>   one scene;  --jobs N
@@ -31,10 +31,10 @@ const source = path.resolve(args.scenes || "out/regress/scenes");
 const references = path.resolve(ROOT, "out/regress/reference-js");
 const fixtureRoot = path.resolve(ROOT, args["compare-root"] || "out/compare");
 const fixtureNames = args.fixtures ? (args.fixtures === "all" ? fs.readdirSync(fixtureRoot).sort()
-	.filter(name => fs.existsSync(path.join(fixtureRoot, name, "rur/scene.json")) && fs.existsSync(path.join(fixtureRoot, name, "rur/render.png"))) : args.fixtures.split(",")) : null;
+	.filter(name => fs.existsSync(path.join(fixtureRoot, name, "r-interface/scene.json")) && fs.existsSync(path.join(fixtureRoot, name, "r-interface/render.png"))) : args.fixtures.split(",")) : null;
 let targets;
 if (fixtureNames) {
-	targets = fixtureNames.map(name => ({ name, dir: path.join(fixtureRoot, name, "rur"), reference: path.join(fixtureRoot, name, "rur/render.png"), studio: path.join(fixtureRoot, name, "studio.png") }));
+	targets = fixtureNames.map(name => ({ name, dir: path.join(fixtureRoot, name, "r-interface"), reference: path.join(fixtureRoot, name, "r-interface/render.png"), studio: path.join(fixtureRoot, name, "studio.png") }));
 } else if (args.dir) {
 	const dir = path.resolve(args.dir);
 	targets = [{ name: path.basename(dir), dir, reference: path.resolve(args.reference || path.join(references, `${path.basename(dir)}.png`)) }];

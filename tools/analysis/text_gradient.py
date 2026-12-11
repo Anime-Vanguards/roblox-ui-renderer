@@ -202,7 +202,7 @@ def composite(canvas, x0, y0, draws):
 
 def main():
     compare = sys.argv[1]
-    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    r_interface = arg("--r-interface", os.path.join(compare, "r-interface"))
     scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(float)
     background = np.array([quantize(v) for v in (scene.get("background") or [0, 0, 0])], dtype=float)

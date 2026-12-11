@@ -100,9 +100,9 @@ export function fileStates(roots, sandbox, shallowRoots = [], ignoreShallowFile)
 // The folders where rur keeps its cache when its redirection does not apply: the per-user cache
 // location of each platform, under every home folder and the cache variables.
 function realCacheFolders(homes, env) {
-	const caches = homes.flatMap(home => [path.join(home, ".cache/rur"), path.join(home, "Library/Caches/rur")]);
+	const caches = homes.flatMap(home => [path.join(home, ".cache/r-interface"), path.join(home, "Library/Caches/r-interface")]);
 	for (const folder of [env.XDG_CACHE_HOME, env.LOCALAPPDATA]) {
-		if (folder) caches.push(path.join(folder, "rur"));
+		if (folder) caches.push(path.join(folder, "r-interface"));
 	}
 	return caches;
 }
@@ -116,7 +116,7 @@ function rInterfaceTemporaryEntries(sandbox, env, temp) {
 		const listed = ifPresent(() => fs.readdirSync(folder, { withFileTypes: true })) ?? [];
 		for (const entry of listed) {
 			// An entry that vanished before it could be resolved is not part of the inventory
-			if (entry.isSymbolicLink() || !/^rur/i.test(entry.name)) continue;
+			if (entry.isSymbolicLink() || !/^r-interface/i.test(entry.name)) continue;
 			const file = path.join(folder, entry.name);
 			const real = ifPresent(() => fs.realpathSync(file));
 			if (real && real !== excludedSandbox) entries.push(file);

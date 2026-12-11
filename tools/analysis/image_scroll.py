@@ -39,7 +39,7 @@ def main():
 	name = sys.argv[1] if len(sys.argv) > 1 else "image-probe-scroll"
 	run = os.path.join(ROOT, "out", "compare", name)
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.int64).max(-1)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json"), encoding="utf-8"))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json"), encoding="utf-8"))
 	bars = {}
 	for node in scene["nodes"]:
 		scroll = node.get("scroll")

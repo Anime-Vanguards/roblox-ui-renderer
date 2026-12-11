@@ -7,9 +7,9 @@ import { directoryList } from "../web/bundle.mjs";
 assert.deepEqual(
 	directoryList(
 		["/project", "/project/source", "/project/source/Empty", "/ext/881beadd0f76/proto"],
-		["/ext/49ad7cbae204/HeaderMotion.story.luau", "/project/source/Module.luau", "/rur/web-images.json"],
+		["/ext/49ad7cbae204/HeaderMotion.story.luau", "/project/source/Module.luau", "/r-interface/web-images.json"],
 	),
-	["/ext/49ad7cbae204", "/project", "/project/source", "/project/source/Empty", "/rur"],
+	["/ext/49ad7cbae204", "/project", "/project/source", "/project/source/Empty", "/r-interface"],
 );
 assert.deepEqual(directoryList([], ["/top.json"]), ["/"]);
 

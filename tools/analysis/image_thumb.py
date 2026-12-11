@@ -16,8 +16,8 @@ def main():
 	name = sys.argv[1] if len(sys.argv) > 1 else "image-probe-thumb"
 	run = os.path.join(ROOT, "out", "compare", name)
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.float64)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json"), encoding="utf-8"))
-	manifest = json.load(open(os.path.join(run, "rur", "manifest.json"), encoding="utf-8"))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json"), encoding="utf-8"))
+	manifest = json.load(open(os.path.join(run, "r-interface", "manifest.json"), encoding="utf-8"))
 	report = json.load(open(os.path.join(run, "report.json"), encoding="utf-8"))
 	backdrop = np.array((report.get("options") or {}).get("background") or [30, 30, 30], dtype=np.float64)
 	S = scene["viewport"].get("scale", 1.5)
@@ -26,7 +26,7 @@ def main():
 		if not image or image.get("resample") != "Pixelated":
 			continue
 		entry = manifest["images"].get(image["uri"])
-		tex = np.asarray(Image.open(os.path.join(run, "rur", entry["src"])).convert("RGBA"), dtype=np.float64)
+		tex = np.asarray(Image.open(os.path.join(run, "r-interface", entry["src"])).convert("RGBA"), dtype=np.float64)
 		th, tw = tex.shape[:2]
 		x, y, w, h = [v * S for v in node["rect"]]
 		# centre of texel (i, j): device x + (i + 0.5) * w / tw

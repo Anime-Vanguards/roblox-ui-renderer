@@ -1,5 +1,5 @@
 //! A project's places (docs/projects.md): named sets of source roots, read from the project's
-//! `rur.json`, for runs that give no `--roots` (the desktop storybook's catalog and stories, the render
+//! `r-interface.json`, for runs that give no `--roots` (the desktop storybook's catalog and stories, the render
 //! service's story listing and change watching).
 //!
 //! ```json
@@ -7,9 +7,9 @@
 //! ```
 //!
 //! Roots are relative to the project directory (absolute ones are kept as they are). The engine reads
-//! its per-root settings from the same `rur.json` (`placeIds`, `modelAssets`, ...) keyed by the root
+//! its per-root settings from the same `r-interface.json` (`placeIds`, `modelAssets`, ...) keyed by the root
 //! folder's name, so roots are usually direct children of the project. The first place is the default.
-//! A project without `places` (or without a `rur.json`) has one place, `default`, whose root is the
+//! A project without `places` (or without a `r-interface.json`) has one place, `default`, whose root is the
 //! project directory itself. cli/places.mjs reads the same file the same way.
 
 use std::path::{Path, PathBuf};
@@ -23,9 +23,9 @@ pub struct Place {
     pub roots: Vec<PathBuf>,
 }
 
-/// The project's places in the order `rur.json` lists them; never empty
+/// The project's places in the order `r-interface.json` lists them; never empty
 pub fn places(project: &Path) -> Vec<Place> {
-    let declared = std::fs::read_to_string(project.join("rur.json"))
+    let declared = std::fs::read_to_string(project.join("r-interface.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).ok())
         .and_then(|config| config.get("places").and_then(|places| places.as_array()).cloned())
@@ -88,14 +88,14 @@ mod tests {
     fn project(config: Option<&str>) -> PathBuf {
         static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let directory = std::env::temp_dir().join(format!(
-            "rur-places-{}-{}-{}",
+            "r-interface-places-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
             MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&directory).unwrap();
         if let Some(config) = config {
-            std::fs::write(directory.join("rur.json"), config).unwrap();
+            std::fs::write(directory.join("r-interface.json"), config).unwrap();
         }
         directory
     }
@@ -105,7 +105,7 @@ mod tests {
         let directory = project(None);
         assert_eq!(places(&directory), vec![Place { name: "default".into(), roots: vec![directory.clone()] }]);
         assert_eq!(place_of(&directory, &directory.join("a/b.story.luau")).name, "default");
-        std::fs::write(directory.join("rur.json"), r#"{ "placeIds": {} }"#).unwrap();
+        std::fs::write(directory.join("r-interface.json"), r#"{ "placeIds": {} }"#).unwrap();
         assert_eq!(places(&directory).len(), 1);
         std::fs::remove_dir_all(directory).unwrap();
     }

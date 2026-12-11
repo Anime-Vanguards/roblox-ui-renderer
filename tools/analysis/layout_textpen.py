@@ -81,9 +81,9 @@ def mismatch(ours, studio, box, dx, dy, size):
 
 
 def labels(folder):
-	scene = json.loads((folder / "rur" / "scene.json").read_text(encoding="utf8"))
+	scene = json.loads((folder / "r-interface" / "scene.json").read_text(encoding="utf8"))
 	scale = scene["viewport"]["scale"]
-	ours_image, ours = load(folder / "rur" / "render.png")
+	ours_image, ours = load(folder / "r-interface" / "render.png")
 	_, studio = load(folder / "studio.png")
 	size = ours_image.size
 	counts = {"fixed": 0, "kept": 0, "worse": 0, "still": 0, "moved": 0}
@@ -131,8 +131,8 @@ def labels(folder):
 def glyphs(folder):
 	# fixtures/layout-textpen3.luau: Studio's pen offset of every glyph (an "I" stem) relative to the
 	# line start, against the exported glyph x (the sum of the whole-pixel advances before it).
-	scene = json.loads((folder / "rur" / "scene.json").read_text(encoding="utf8"))
-	_, ours = load(folder / "rur" / "render.png")
+	scene = json.loads((folder / "r-interface" / "scene.json").read_text(encoding="utf8"))
+	_, ours = load(folder / "r-interface" / "render.png")
 	_, studio = load(folder / "studio.png")
 	count, matched = 0, 0
 	for node in scene["nodes"]:
@@ -176,8 +176,8 @@ def main():
 	args = [a for a in sys.argv[1:] if not a.startswith("--")]
 	folder = Path(args[0] if args else "out/compare/layout-textpen")
 	csv_path = sys.argv[sys.argv.index("--csv") + 1] if "--csv" in sys.argv else None
-	scene = json.loads((folder / "rur" / "scene.json").read_text(encoding="utf8"))
-	_, ours = load(folder / "rur" / "render.png")
+	scene = json.loads((folder / "r-interface" / "scene.json").read_text(encoding="utf8"))
+	_, ours = load(folder / "r-interface" / "render.png")
 	_, studio = load(folder / "studio.png")
 
 	rows = []

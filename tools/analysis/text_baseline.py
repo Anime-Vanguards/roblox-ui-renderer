@@ -47,9 +47,9 @@ def main():
     only_shifted = "--only-shifted" in sys.argv
     name_filter = sys.argv[sys.argv.index("--filter") + 1].lower() if "--filter" in sys.argv else None
 
-    scene = json.loads((folder / "rur" / "scene.json").read_text(encoding="utf8"))
+    scene = json.loads((folder / "r-interface" / "scene.json").read_text(encoding="utf8"))
     scale = scene["viewport"]["scale"]
-    ours_image, ours = load(folder / "rur" / "render.png")
+    ours_image, ours = load(folder / "r-interface" / "render.png")
     _, studio = load(folder / "studio.png")
     width, height = ours_image.size
 

@@ -1519,7 +1519,7 @@ mod tests {
         };
         let mut scene = SceneStore::default();
         scene.apply(&serde_json::json!({"viewport":{"width":1200,"height":900,"scale":scale},"nodes":nodes,"layers":[{"draw":draw}],"fonts":fonts,"images":[]})).unwrap();
-        let mut assets = AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+        let mut assets = AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
         if font.is_some() {
             assets.begin_scene(&scene);
             assets.request_missing(&scene);

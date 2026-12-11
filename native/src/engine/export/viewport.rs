@@ -117,7 +117,7 @@ pub(super) fn export(ctx: &Ctx, _out: &Export, id: InstanceId, record: &Record, 
         "background":node.get("bg").cloned().unwrap_or(Json::Null),
     });
     let digest = Sha256::digest(serde_json::to_vec(&descriptor).unwrap());
-    let uri = format!("rur-viewport://{}/{digest:x}", ctx.state.dom.at(id).serial);
+    let uri = format!("r-interface-viewport://{}/{digest:x}", ctx.state.dom.at(id).serial);
     node.insert("image".into(), json!({"uri":uri,"color":ctx.color(get(id,"ImageColor3")),"transparency":get(id,"ImageTransparency").and_then(Value::as_number).unwrap_or(0.0),"scaleType":"Stretch","rectOffset":[0,0],"rectSize":[0,0]}));
     node.insert("viewport".into(), descriptor);
 }

@@ -53,10 +53,10 @@ def load_texture(uri):
 
 def load_run(run):
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.float64)
-	ours_path = os.path.join(run, "rur", "render.png")
+	ours_path = os.path.join(run, "r-interface", "render.png")
 	ours = np.asarray(Image.open(ours_path).convert("RGB"), dtype=np.float64) if os.path.exists(ours_path) else None
 	layout = json.load(open(os.path.join(run, "layout-full.json")))
-	scene = json.load(open(os.path.join(run, "rur", "scene.json")))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json")))
 	return studio, ours, layout["rows"], scene
 
 

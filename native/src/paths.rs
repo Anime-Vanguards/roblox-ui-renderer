@@ -90,15 +90,15 @@ fn standalone_state() -> anyhow::Result<PathBuf> {
         .ok_or_else(|| anyhow::anyhow!("No user cache folder was found. Set R_INTERFACE_STATE_DIR"))
 }
 
-/// `%LOCALAPPDATA%\rur` on Windows, `~/Library/Caches/rur` on macOS, and
-/// `$XDG_CACHE_HOME/rur` (else `~/.cache/rur`) elsewhere.
+/// `%LOCALAPPDATA%\r-interface` on Windows, `~/Library/Caches/r-interface` on macOS, and
+/// `$XDG_CACHE_HOME/r-interface` (else `~/.cache/r-interface`) elsewhere.
 fn user_cache_with(os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     let base = match os {
         "windows" => env("LOCALAPPDATA"),
         "macos" => env("HOME").map(|home| home.join("Library/Caches")),
         _ => env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|home| home.join(".cache"))),
     }?;
-    Some(base.join("rur"))
+    Some(base.join("r-interface"))
 }
 
 /// The engine's "repo", which is where it keeps its caches. Checkout mode: the checkout this
@@ -117,7 +117,7 @@ pub fn default_repo() -> PathBuf {
 /// The web build runs on the page's own file system.
 #[cfg(feature = "web")]
 pub fn default_repo() -> PathBuf {
-    PathBuf::from("/rur")
+    PathBuf::from("/r-interface")
 }
 
 /// The project when `--project` is not given. Checkout mode: the checkout's project (the example
@@ -726,7 +726,7 @@ mod tests {
 
     #[test]
     fn standalone_cache_uses_only_redirected_user_locations() {
-        let temp = std::env::temp_dir().join("rur-path-tests");
+        let temp = std::env::temp_dir().join("r-interface-path-tests");
         let env = |key: &str| match key {
             "HOME" => Some(temp.join("home")),
             "LOCALAPPDATA" => Some(temp.join("local")),
@@ -735,17 +735,17 @@ mod tests {
         };
         assert_eq!(
             user_cache_with("windows", env),
-            Some(temp.join("local/rur"))
+            Some(temp.join("local/r-interface"))
         );
         assert_eq!(
             user_cache_with("macos", env),
-            Some(temp.join("home/Library/Caches/rur"))
+            Some(temp.join("home/Library/Caches/r-interface"))
         );
-        assert_eq!(user_cache_with("linux", env), Some(temp.join("xdg/rur")));
+        assert_eq!(user_cache_with("linux", env), Some(temp.join("xdg/r-interface")));
         // Linux without XDG_CACHE_HOME falls back to ~/.cache
         assert_eq!(
             user_cache_with("linux", |key| (key == "HOME").then(|| temp.join("home"))),
-            Some(temp.join("home/.cache/rur"))
+            Some(temp.join("home/.cache/r-interface"))
         );
         assert_eq!(user_cache_with("linux", |_| None), None);
         // R_INTERFACE_STATE_DIR wins over R_INTERFACE_CACHE_DIR, and both win over the user cache

@@ -308,7 +308,7 @@ mod tests {
     /// defaults
     #[test]
     fn the_layout_lasts_across_restarts() {
-        let dir = std::env::temp_dir().join(format!("rur-layout-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-layout-{}", std::process::id()));
         let path = dir.join("storybook/layout.json");
         assert_eq!(Layout::load(&path), Layout::default(), "no file yet");
         let mut layout = Layout::default();

@@ -48,7 +48,7 @@ use crate::resolve::{AssetRef, Sniffed, sniff};
 pub mod studio_cookie;
 use studio_cookie::StudioCookie;
 
-pub const USER_AGENT: &str = "rur/0.1 (offline Roblox UI renderer)";
+pub const USER_AGENT: &str = "r-interface/0.1 (offline Roblox UI renderer)";
 const DELIVERY_HOST: &str = "assetdelivery.roblox.com";
 /// Open Cloud: the only host the API key is sent to
 const OPEN_CLOUD_HOST: &str = "apis.roblox.com";
@@ -1820,7 +1820,7 @@ pub(crate) mod tests {
     impl Temp {
         fn new(name: &str) -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            let dir = std::env::temp_dir().join(format!("rur-download-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let dir = std::env::temp_dir().join(format!("r-interface-download-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Temp(dir)

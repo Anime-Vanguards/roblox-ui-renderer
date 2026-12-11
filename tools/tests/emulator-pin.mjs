@@ -104,7 +104,7 @@ assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).repl
 // A pin takes only a commit on a branch of the engine's repository: a mistyped hash is refused, asked of a checkout of it or
 // of its URL alone
 {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-pin-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-pin-test-"));
 	try {
 		const run = (cwd, ...args) => {
 			const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
@@ -114,7 +114,7 @@ assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).repl
 		const engine = path.join(dir, "engine");
 		fs.mkdirSync(engine);
 		run(engine, "init", "-q");
-		run(engine, "-c", "user.name=rur-test", "-c", "user.email=rur-test", "commit", "-q", "--allow-empty", "-m", "one");
+		run(engine, "-c", "user.name=r-interface-test", "-c", "user.email=r-interface-test", "commit", "-q", "--allow-empty", "-m", "one");
 		run(engine, "config", "uploadpack.allowAnySHA1InWant", "true");
 		run(engine, "config", "uploadpack.allowFilter", "true");
 		const rev = run(engine, "rev-parse", "HEAD");

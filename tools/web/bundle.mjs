@@ -22,7 +22,7 @@
 //
 // Output (<out>, required, outside this checkout):
 //   index.html          a plain test page (tools/web/serve.mjs serves the directory)
-//   rur-host.js         the page-side host (native/web/host.js)
+//   r-interface-host.js         the page-side host (native/web/host.js)
 //   r-interface-web.js          the Emscripten loader
 //   r-interface-web.gz.wasm     the module, gzipped inside a WebAssembly custom section (gzipWasm; the page
 //                       unwraps it and inflates it with DecompressionStream)
@@ -150,9 +150,9 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	log("rur: the bundle holds Roblox Studio's installed fonts (Roblox's or licensed to Roblox): keep it on this machine, never commit, publish or share it");
 	const [vw, vh] = viewport.split("x").map(Number);
 
-	// Virtual paths: /project (the project), /rur (this checkout: data/), /state (the state dir: asset
+	// Virtual paths: /project (the project), /r-interface (this checkout: data/), /state (the state dir: asset
 	// cache, hinted metrics, snapshots), /studio (the Studio version root)
-	const bases = [[state, "/state"], [project, "/project"], [REPO, "/rur"], [path.resolve(studio), "/studio"]];
+	const bases = [[state, "/state"], [project, "/project"], [REPO, "/r-interface"], [path.resolve(studio), "/studio"]];
 	const virtual = file => {
 		const absolute = path.resolve(file);
 		for (const [base, target] of bases) {
@@ -238,7 +238,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 		configs.push({
 			name: path.basename(story).replace(/\.story\.luau$|\.luau$/, ""),
 			path: posix(path.relative(project, story)),
-			config: { story: virtual(story), roots: roots.map(virtual), viewport: [vw, vh], scale, time, margin, snapshotDir: snapshot ? virtual(snapshot) : null, repo: "/rur", controls },
+			config: { story: virtual(story), roots: roots.map(virtual), viewport: [vw, vh], scale, time, margin, snapshotDir: snapshot ? virtual(snapshot) : null, repo: "/r-interface", controls },
 		});
 	}
 
@@ -248,7 +248,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 		return required.has(path.resolve(full)) || lower.endsWith(".meta.json") || lower.endsWith(".rbxm") || lower.endsWith(".rbxmx");
 	};
 	for (const root of allRoots) listTree(root, eager);
-	for (const file of ["rur.json", "default.project.json"]) include(path.join(project, file));
+	for (const file of ["r-interface.json", "default.project.json"]) include(path.join(project, file));
 	listTree(path.join(project, "external"), eager);
 	for (const file of required) include(file);
 	if (snapshotDir) listTree(snapshotDir, () => true);
@@ -273,7 +273,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 		// The cloud fallback (a 16 MB CJK face) only when a scene draws with it or `cloudFallback`
 		if (entry === "fonts.json" || cloudFonts.has(full) || cloudFallback && CLOUD_FALLBACK_IDS.some(id => entry.startsWith(`${id}.`))) include(full);
 	}
-	const fingerprint = sha256(JSON.stringify(["rur-hinted", HINTED_GENERATOR, FREETYPE_VERSION, process.env.FREETYPE_PROPERTIES || ""]));
+	const fingerprint = sha256(JSON.stringify(["r-interface-hinted", HINTED_GENERATOR, FREETYPE_VERSION, process.env.FREETYPE_PROPERTIES || ""]));
 	const hintedMissing = [];
 	for (const font of [...contents].filter(file => /\.(ttf|otf|ttc)$/i.test(file))) {
 		const key = sha256(`2:${fingerprint}:${HINTED_MAXIMUM}:${sha256(fs.readFileSync(font))}`);
@@ -331,7 +331,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 		offset += bytes.length;
 	}
 	const mapBytes = Buffer.from(JSON.stringify(imageMap));
-	entries.push(["/rur/web-images.json", offset, mapBytes.length]);
+	entries.push(["/r-interface/web-images.json", offset, mapBytes.length]);
 	chunks.push(mapBytes);
 	offset += mapBytes.length;
 	const empty = [...listed].filter(file => !contents.has(file)).map(virtual).sort();
@@ -347,13 +347,13 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	const wasm = fs.readFileSync(path.join(web, "r_interface_web.wasm"));
 	const module = "r-interface-web.gz.wasm";
 	fs.writeFileSync(path.join(out, module), gzipWasm(wasm));
-	const env = { R_INTERFACE_STATE_DIR: "/state", R_INTERFACE_ROBLOX_CONTENT: "/studio/content", R_INTERFACE_WEB_IMAGES: "/rur/web-images.json" };
+	const env = { R_INTERFACE_STATE_DIR: "/state", R_INTERFACE_ROBLOX_CONTENT: "/studio/content", R_INTERFACE_WEB_IMAGES: "/r-interface/web-images.json" };
 	// `bytes`: what the page downloads (compressed), for its progress
 	const bytes = [...parts, module].reduce((sum, name) => sum + fs.statSync(path.join(out, name)).size, 0);
 	const index = { schema: 1, stories: configs, env, bytes, module, dirs: dirList, files: entries, empty, parts };
 	fs.writeFileSync(path.join(out, "bundle.json"), JSON.stringify(index));
 	fs.copyFileSync(path.join(web, "r-interface-web.js"), path.join(out, "r-interface-web.js"));
-	fs.copyFileSync(path.join(REPO, "native", "web", "host.js"), path.join(out, "rur-host.js"));
+	fs.copyFileSync(path.join(REPO, "native", "web", "host.js"), path.join(out, "r-interface-host.js"));
 	fs.copyFileSync(path.join(REPO, "native", "web", "index.html"), path.join(out, "index.html"));
 	const size = name => fs.statSync(path.join(out, name)).size;
 	const summary = {
@@ -372,7 +372,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 			wasm: wasm.length,
 			wasmGz: size(module),
 			loader: size("r-interface-web.js"),
-			host: size("rur-host.js"),
+			host: size("r-interface-host.js"),
 		},
 	};
 	summary.bytes.total = summary.bytes.parts.reduce((sum, [, bytes]) => sum + bytes, 0) + summary.bytes.index + summary.bytes.wasmGz + summary.bytes.loader + summary.bytes.host;

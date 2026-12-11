@@ -12,13 +12,13 @@ A **root** is a directory organized by Roblox service name:
 
 File mappings match `rojo build` 7.6.1: folders become `Folder`s (a folder's first of `init.luau`, `init.server.luau` and `init.client.luau` makes it that script, `init.csv` a `LocalizationTable`, and `init.meta.json` applies to it), `.luau` files become `ModuleScript`s (`.server.luau` / `.client.luau` become `Script` / `LocalScript`, `.plugin.luau` a `Script` only a plugin runs), `.json`, `.toml` and `.yaml` files become modules of their data, `.txt` files `StringValue`s, `.csv` files `LocalizationTable`s, and `.model.json`, `.rbxm` and `.rbxmx` files their one instance; a `<name>.meta.json` beside a file applies to its instance. As in Rojo, a suffix counts only in lower case.
 
-Pass `--roots "<dir>;<dir>"` to specify roots directly instead of using a project's `rur.json`.
+Pass `--roots "<dir>;<dir>"` to specify roots directly instead of using a project's `r-interface.json`.
 
-## Projects and `rur.json` places
+## Projects and `r-interface.json` places
 
 `rur` picks the project from `--project <dir>`, else `R_INTERFACE_PROJECT`, else `examples/project` (in a source checkout) or the current directory (in a release binary).
 
-Declare named sets of roots (**places**) in `<project>/rur.json`:
+Declare named sets of roots (**places**) in `<project>/r-interface.json`:
 
 ```json
 {
@@ -30,11 +30,11 @@ Declare named sets of roots (**places**) in `<project>/rur.json`:
 ```
 
 - Root paths are relative to the project folder and should be direct children of it (per-root settings below key off the root folder's name).
-- Without `places` or `rur.json`, the project has a single place named `default` rooted at the project folder itself.
+- Without `places` or `r-interface.json`, the project has a single place named `default` rooted at the project folder itself.
 - Story resolution: uses `--place <name>` if passed, else the first place whose roots contain the story file, else the first place. A story outside all mounted roots is mounted standalone under `ReplicatedStorage.RInterfaceFixtures` (so its `require` calls must go through services rather than `script.Parent`).
 - `rur stories [--place <name>|all]` lists discovered stories (a story in a shared root appears once under the first matching place). The desktop storybook lists stories across all places and watches those roots for edits.
 
-### Additional `rur.json` settings
+### Additional `r-interface.json` settings
 
 Per-root settings take the form `{ "<key>": { "<root folder name>": value } }`:
 
@@ -53,7 +53,7 @@ Project-wide setting:
 
 ## Rojo projects and explicit mounts
 
-Pass a Rojo project file via `--rojo <file.project.json>` or `--project <file.project.json>` instead of `rur.json` places:
+Pass a Rojo project file via `--rojo <file.project.json>` or `--project <file.project.json>` instead of `r-interface.json` places:
 - A `DataModel` tree mounts each `$path` at its target service path (so Wally's `Packages/` mapped to `ReplicatedStorage.Packages` works out of the box).
 - `$className` nodes without `$path` create empty instances of that class; `{ "optional": ... }` paths are skipped if absent.
 - A `$path` to another `*.project.json` makes the node that project's tree, as Rojo builds it: its class and children, then the node's own children (a node's own `$className` replaces only a `Folder` root). The tree's root works the same way, so a root that is a `$path` to a `DataModel` project, with more services beside it, is a `DataModel` tree. Chains of project files are followed; a cycle is an error that names its files.
@@ -90,7 +90,7 @@ r-interface                                    # Open storybook on the current R
 r-interface C:\games\my-game                   # Same as cd + r-interface (also accepts a *.project.json)
 ```
 
-Detection never overrides a configured project (a release build respects a `rur.json` with `places`, and a checkout build keeps its default project for stories inside it).
+Detection never overrides a configured project (a release build respects a `r-interface.json` with `places`, and a checkout build keeps its default project for stories inside it).
 
 **Safety guards:**
 - Passing `/` (or a drive root like `C:\`) as a project is rejected so `r-interface` never scans an entire drive.

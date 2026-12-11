@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-roster-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-roster-"));
 const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "", R_INTERFACE_ISOLATED: "" };
 const trade = path.join(root, "examples", "trade");
 const base = {

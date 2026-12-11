@@ -37,7 +37,7 @@ function session(engine, argv, env) {
 		while ((at = buffer.indexOf('\n')) >= 0) {
 			const line = buffer.slice(0, at).trim();
 			buffer = buffer.slice(at + 1);
-			if (!line.startsWith('@@RUR ')) continue;
+			if (!line.startsWith('@@R-INTERFACE ')) continue;
 			let reply;
 			try { reply = JSON.parse(line.slice(6)); } catch { continue; }
 			waiting.shift()?.(reply);
@@ -86,7 +86,7 @@ const short = (text) => String(text).replace(/\s+/g, ' ').slice(0, 240);
 // Plays one scenario; returns its steps' lines (null for a step never reached) or { note } / { error }
 async function play(s, opts, probes) {
 	if (s.needs === 'studio' && !opts.robloxContent) return { note: NEEDS.studio };
-	if (s.needs === 'ror' && !opts.rObject) return { note: NEEDS["r-object"] };
+	if (s.needs === 'r-object' && !opts.rObject) return { note: NEEDS["r-object"] };
 	const viewport = (s.viewport ?? [1280, 720]).join('x');
 	const out = mkdtempSync(join(opts.keep ?? tmpdir(), 'play-'));
 	const argv = [PLACES[s.place ?? 'playground'], '--headless', '--session', '--fps', '60', '--viewport', viewport, '--out', out];
@@ -112,7 +112,7 @@ async function play(s, opts, probes) {
 			if (frames >= READY_FRAMES) return { lines: [stepLine(s.steps[0], `never ready: ${ready.error ? short(ready.error) : 'no character, log or controls'} after ${READY_FRAMES} frames`), ...lines.slice(1)] };
 			await game.send({ cmd: 'step', frames: 1 });
 		}
-		if (s.needs === 'ror') await game.send({ cmd: 'record', action: 'start' });
+		if (s.needs === 'r-object') await game.send({ cmd: 'record', action: 'start' });
 		const shots = [];
 		const read = async (frame) => {
 			for (const [index, step] of s.steps.entries()) {
@@ -222,7 +222,7 @@ async function main(argv) {
 	for (let i = 0; i < argv.length; i++) {
 		const key = argv[i].replace(/^--/, '');
 		if (key === 'online') { opts.online = true; continue; }
-		if (!['engine', 'out', 'only', 'roblox-content', 'ror', 'keep'].includes(key) || argv[i + 1] === undefined) throw new Error(`${USAGE} (bad argument ${argv[i]})`);
+		if (!['engine', 'out', 'only', 'roblox-content', 'r-object', 'keep'].includes(key) || argv[i + 1] === undefined) throw new Error(`${USAGE} (bad argument ${argv[i]})`);
 		opts[key.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
 	}
 	if (!opts.engine || !opts.out) throw new Error(USAGE);

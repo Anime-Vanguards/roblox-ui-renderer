@@ -10,7 +10,7 @@ npm run native
 npm run native -- --project path/to/project
 npm run native -- --story path/to/Button.story.luau
 
-# With a standalone release binary (auto-detects Rojo projects and rur.json)
+# With a standalone release binary (auto-detects Rojo projects and r-interface.json)
 r-interface path/to/project
 ```
 
@@ -132,7 +132,7 @@ r-interface --story path/to/Tool.story.luau --host
 
 The storybook listens on no network port: commands come only from its stdin. It passes the paths of files dropped on its window out and never opens the files.
 
-Each line it writes for the channel is `@@RUR ` and then one JSON object, its `type` first. Ignore other stdout lines.
+Each line it writes for the channel is `@@R-INTERFACE ` and then one JSON object, its `type` first. Ignore other stdout lines.
 
 | Line | When |
 |---|---|

@@ -207,7 +207,10 @@ export function licenses(metadata, { root = ROOT, freetype } = {}) {
 	}
 
 	// The VM's source crate is only a build dependency of the engine, but its C++ is linked into the binary
-	const engine = packages.find(pkg => pkg.name === "roblox-engine-emulator");
+	// (the engine's package is the one the root's `r-engine` dependency names: Cargo.toml's `package = "..."`, else its own name)
+	const own = metadata.packages.find(pkg => pkg.name === "r-interface" && metadata.workspace_members.includes(pkg.id));
+	const engineName = own?.dependencies?.find(dependency => (dependency.rename ?? dependency.name) === "r-engine")?.name ?? "r-engine";
+	const engine = packages.find(pkg => pkg.name === engineName);
 	if (engine) {
 		const engineDirectory = path.dirname(engine.manifest_path);
 		const files = vendoredFiles(path.join(engineDirectory, "vendor/luau0-src"));

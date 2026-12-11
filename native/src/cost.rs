@@ -2171,7 +2171,7 @@ pub struct PlayModeProbe {
     pub waiting_at: Option<String>,
 }
 
-/// Failure, hint, waiting location, and mode-probe metadata carried from an engine run into `rur-cost/1`.
+/// Failure, hint, waiting location, and mode-probe metadata carried from an engine run into `r-interface-cost/1`.
 #[derive(Clone, Debug, Default)]
 pub struct RunOutcome {
     pub status: Option<String>,
@@ -2709,7 +2709,7 @@ pub fn unmodeled_list() -> Value {
     ])
 }
 
-/// Analyzes one `SceneStore` deterministically into the canonical `rur-cost/1` JSON report.
+/// Analyzes one `SceneStore` deterministically into the canonical `r-interface-cost/1` JSON report.
 /// Contains zero wall-clock fields or host-specific output paths.
 pub fn analyze_scene(
     scene: &SceneStore,
@@ -2953,7 +2953,7 @@ pub fn analyze_scene_with_mode(
     let status = if mounted_empty { "empty" } else { raw_status };
 
     let mut report = Map::new();
-    report.insert("schema".into(), json!("rur-cost/1"));
+    report.insert("schema".into(), json!("r-interface-cost/1"));
     report.insert("status".into(), json!(status));
     report.insert("mode".into(), json!("single"));
     report.insert("runMode".into(), json!(run_mode));
@@ -3011,43 +3011,43 @@ pub fn analyze_scene_with_mode(
 
 fn describe_non_cost_report(value: &Value) -> String {
     let Some(obj) = value.as_object() else {
-        return "not a JSON object (expected a rur-cost/1 cost report)".into();
+        return "not a JSON object (expected a r-interface-cost/1 cost report)".into();
     };
     if let Some(schema) = obj.get("schema").and_then(Value::as_str) {
         if schema == "rrr-ab/1" {
-            return "a rur cost compare (rrr-ab/1) diff report, not a rur-cost/1 cost report".into();
+            return "a rur cost compare (rrr-ab/1) diff report, not a r-interface-cost/1 cost report".into();
         }
-        return format!("schema \"{schema}\", not a rur-cost/1 cost report");
+        return format!("schema \"{schema}\", not a r-interface-cost/1 cost report");
     }
     if obj.get("nodes").is_some_and(Value::is_array) && obj.get("layers").is_some_and(Value::is_array) {
-        return "a scene.json export, not a rur-cost/1 cost report (run `rur cost --scene <file>` first)".into();
+        return "a scene.json export, not a r-interface-cost/1 cost report (run `rur cost --scene <file>` first)".into();
     }
     if obj.get("units").is_some_and(Value::is_string) && obj.get("nodes").is_some_and(Value::is_array) {
-        return "a sequence trace.json file, not a rur-cost/1 cost report".into();
+        return "a sequence trace.json file, not a r-interface-cost/1 cost report".into();
     }
     if obj.contains_key("renderErrors") || obj.contains_key("framesDir") || obj.contains_key("png") {
-        return "a summary.json file, not a rur-cost/1 cost report".into();
+        return "a summary.json file, not a r-interface-cost/1 cost report".into();
     }
-    "a JSON object without \"schema\": \"rur-cost/1\" (not a rur cost report)".into()
+    "a JSON object without \"schema\": \"r-interface-cost/1\" (not a rur cost report)".into()
 }
 
-/// Validates that `value` is a well-formed `rur-cost/1` cost report before comparison.
+/// Validates that `value` is a well-formed `r-interface-cost/1` cost report before comparison.
 pub fn validate_cost_report(value: &Value, role: &str, path: Option<&Path>) -> Result<(), String> {
     let prefix = match path {
         Some(p) => format!("{role} ({})", p.display()),
         None => role.to_string(),
     };
-    if value.get("schema").and_then(Value::as_str) != Some("rur-cost/1") {
+    if value.get("schema").and_then(Value::as_str) != Some("r-interface-cost/1") {
         return Err(format!("{prefix}: {}", describe_non_cost_report(value)));
     }
     let Some(mode) = value.get("mode").and_then(Value::as_str) else {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (missing string \"mode\")"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (missing string \"mode\")"));
     };
     if !matches!(mode, "single" | "sequence") {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (unknown mode \"{mode}\")"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (unknown mode \"{mode}\")"));
     }
     if value.get("status").and_then(Value::as_str).is_none() {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (missing string \"status\")"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (missing string \"status\")"));
     }
     let vp = value.get("viewport").and_then(Value::as_object);
     let vp_ok = vp.is_some_and(|v| {
@@ -3056,13 +3056,13 @@ pub fn validate_cost_report(value: &Value, role: &str, path: Option<&Path>) -> R
             && v.get("scale").and_then(Value::as_f64).is_some_and(f64::is_finite)
     });
     if !vp_ok {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (missing numeric viewport width/height/scale)"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (missing numeric viewport width/height/scale)"));
     }
     if !value.get("totals").is_some_and(Value::is_object) {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (missing object \"totals\")"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (missing object \"totals\")"));
     }
     if value.pointer("/totals/hiddenInShown/complete").and_then(Value::as_bool).is_none() {
-        return Err(format!("{prefix}: malformed rur-cost/1 report (missing boolean \"totals.hiddenInShown.complete\")"));
+        return Err(format!("{prefix}: malformed r-interface-cost/1 report (missing boolean \"totals.hiddenInShown.complete\")"));
     }
     Ok(())
 }
@@ -3393,7 +3393,7 @@ fn check_compare_equivalence(before: &Value, after: &Value) -> EquivalenceResult
     EquivalenceResult { mismatches, unchecked }
 }
 
-/// Deterministic A/B comparison between two `rur-cost/1` reports (`rrr-ab/1`).
+/// Deterministic A/B comparison between two `r-interface-cost/1` reports (`rrr-ab/1`).
 /// Rejects non-cost-report inputs with `Err` and refuses incomparable arms with `verdict: "refused"`.
 pub fn compare_reports(before: &Value, after: &Value) -> Result<Value, String> {
     validate_cost_report(before, "before", None)?;
@@ -4474,7 +4474,7 @@ fn format_signed_num(v: f64) -> String {
     }
 }
 
-/// Formats a `rur-cost/1` report as a compact, agent-readable one-screen stdout summary
+/// Formats a `r-interface-cost/1` report as a compact, agent-readable one-screen stdout summary
 /// (always <= 32 non-empty lines and well under 4 KiB; full JSON lives in `dest` or `--json`).
 pub fn format_one_screen_report(report: &Value, dest: &Path) -> String {
     use std::fmt::Write as _;
@@ -5962,7 +5962,7 @@ mod tests {
     fn sliced_images_draw_the_cells_with_an_on_screen_size() {
         // RenderDoc captures of a 0.747 client (a 16 px texture, 100 px images): SliceCenter 4, 4, 12, 12 draws 9 cells,
         // 0, 4, 16, 12 the middle column (3), 0, 0, 16, 16 one, an image of 6 px its 4 corners, SliceScale 0 one cell
-        let dir = std::env::temp_dir().join(format!("rur-slice-cells-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-slice-cells-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("sixteen.png");
         image::RgbaImage::new(16, 16).save(&file).unwrap();
@@ -5997,7 +5997,7 @@ mod tests {
         }
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let tmp = std::env::temp_dir().join(format!("rur-emoji-cost-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("r-interface-emoji-cost-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp);
         let fixture = tmp.join("emoji.luau");
         let source = "return function(Target)\n\tfor I, Text in { \"\\u{1F600}\", \"\\u{2764}\\u{FE0F}\", \"\\u{1F451}\", \"A\" } do\n\t\tlocal L = Instance.new(\"TextLabel\")\n\t\tL.Size = UDim2.fromOffset(60, 40)\n\t\tL.Position = UDim2.fromOffset(I * 70, 0)\n\t\tL.Font = Enum.Font.SourceSans\n\t\tL.TextSize = 28\n\t\tL.Text = Text\n\t\tL.Parent = Target\n\tend\nend\n";
@@ -6459,7 +6459,7 @@ mod tests {
     fn scroll_sequence_coalesces_per_frame_and_prices_100_cards_as_recorded() {
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let tmp = std::env::temp_dir().join(format!("rur-scroll-cost-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("r-interface-scroll-cost-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp);
         let fixture = tmp.join("scroll100.luau");
         let source = "\
@@ -6533,7 +6533,7 @@ end
     fn counter_heartbeat_scroll_defaults_to_play_refuses_edit_and_compare_refuses_mismatch() {
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let tmp = std::env::temp_dir().join(format!("rur-mode-cost-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("r-interface-mode-cost-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp);
 
         // 60 cards x 2 records (Card + Inner) = 120 moved records per scroll.
@@ -6698,7 +6698,7 @@ end
         let (width, height, scale) = viewport;
         let (quads, canvas_rt_bytes, hidden_gui) = counts;
         json!({
-            "schema": "rur-cost/1",
+            "schema": "r-interface-cost/1",
             "status": status,
             "mode": mode,
             "runMode": if input == "scene" { "scene" } else if mode == "sequence" { "play" } else { "edit" },
@@ -6765,7 +6765,7 @@ end
         let err_cmp = compare_reports(&live_single, &cmp_json).unwrap_err();
         assert!(err_cmp.contains("rrr-ab/1"), "expected rrr-ab/1 error, got: {err_cmp}");
         let err_obj = compare_reports(&json!({"hello": 1}), &live_single).unwrap_err();
-        assert!(err_obj.contains("rur-cost/1"), "expected missing schema error, got: {err_obj}");
+        assert!(err_obj.contains("r-interface-cost/1"), "expected missing schema error, got: {err_obj}");
 
         // 3. Live vs --scene -> refused on hiddenInShown.complete / input
         let ref_ls = compare_reports(&live_single, &scene_single).unwrap();
@@ -6868,7 +6868,7 @@ end
     fn failing_and_empty_stories_surface_cause_refuse_zero_ms_and_note_edit_mode_fallback() {
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-fail-empty-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-fail-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -7012,7 +7012,7 @@ end
         // Hand figure for one client frame: a pass's 27 us + 0.12 us * 111 = 40.32 us = 0.04032 ms.
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-cadence-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-cadence-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fx = dir.join("scroll37_x3.luau");
@@ -7162,7 +7162,7 @@ end
     fn run_cg_shape_fixture(name: &str, src: &str) -> Value {
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-cg-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-cg-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fx = dir.join(format!("{name}.luau"));
@@ -7349,7 +7349,7 @@ end
         // distinct object (#index + class + @x,y) and top layout must name the ScrollingFrame driver.
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-screen-ids-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-screen-ids-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fx = dir.join("cards_scroll.luau");
@@ -7430,7 +7430,7 @@ end
         // disambiguated by full-path ordinal (#1..#5) and position, with 100% share.
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-layout-drivers-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-layout-drivers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -7596,7 +7596,7 @@ end
     fn edit_only_dead_end_yielded_location_inline_loop_and_nested_error() {
         let repo = crate::engine::default_repo();
         let root = repo.join("tools/tests/oracle-root");
-        let dir = std::env::temp_dir().join(format!("rur-cost-finding2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-finding2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -8133,7 +8133,7 @@ end
 
     #[test]
     fn live_device_recorded_in_cost_report_and_refused_by_compare() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-live-device-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-live-device-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("touch_probe.luau");
@@ -8237,7 +8237,7 @@ end
 
     #[test]
     fn compare_accepts_legacy_report_missing_metadata_fields_with_note() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-legacy-cmp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-legacy-cmp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("legacy_card.luau");
@@ -8392,7 +8392,7 @@ end
 
     #[test]
     fn rojo_hint_suppressed_for_remote_invoke_and_partial_rojo_project() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-rojo-hint-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-rojo-hint-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let repo = crate::engine::default_repo();
@@ -8517,7 +8517,7 @@ end
 
     #[test]
     fn single_moment_play_only_story_probes_play_mode_and_suggests_flag() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-play-only-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-play-only-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let repo = crate::engine::default_repo().to_string_lossy().into_owned();
@@ -8722,7 +8722,7 @@ end
 
     #[test]
     fn compare_checks_single_moment_time() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-cmp-time-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-cmp-time-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("timed_card.luau");
@@ -8813,7 +8813,7 @@ end
 
     #[test]
     fn list_reflow_splits_shared_moved_siblings_across_resizing_drivers() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-list-reflow-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-list-reflow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("list_reflow.luau");
@@ -8947,7 +8947,7 @@ end
 
     #[test]
     fn required_module_load_error_is_unwrapped_even_inside_multiline_wrapper() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-req-unwrap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-req-unwrap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("ReplicatedStorage")).unwrap();
         std::fs::write(
@@ -9020,7 +9020,7 @@ end
 
     #[test]
     fn controls_numeric_equality_yield_message_and_ancestor_share_caveat() {
-        let dir = std::env::temp_dir().join(format!("rur-cost-small9-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-cost-small9-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let repo = crate::engine::default_repo();

@@ -1,6 +1,6 @@
 # Starts Roblox Studio off every screen without taking keyboard focus, or watches an existing one (StudioLaunch.cs).
 # Run through tools/studio/launch.mjs.
-#   launch.ps1 -Exe <RobloxStudioBeta.exe> -Arguments "<args>" [-Desktop rur-studio] [-GuardMs 45000] [-Scale1]
+#   launch.ps1 -Exe <RobloxStudioBeta.exe> -Arguments "<args>" [-Desktop r-interface-studio] [-GuardMs 45000] [-Scale1]
 #       with -Desktop: on that desktop, out of the user's sight and focus (no guard needed); without: on the
 #       user's desktop, every window parked as it appears
 #   launch.ps1 -GuardPid <pid> [-GuardMs 20000]     watch an existing Studio (around a play session)

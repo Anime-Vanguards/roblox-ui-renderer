@@ -1042,7 +1042,7 @@ mod tests {
     /// is walked as Node's readdir walks it; the stories keep the paths as they are spelt
     #[test]
     fn stories_are_found_in_folders_whose_names_end_in_a_dot() {
-        let dir = std::env::temp_dir().join(format!("rur-sweep-walk-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-sweep-walk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(listed(&dir));
         let inner = dir.join("Water.").join("Inner");
         std::fs::create_dir_all(listed(&inner)).unwrap();

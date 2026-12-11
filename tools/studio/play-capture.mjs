@@ -209,7 +209,7 @@ ${guard.trim()}`);
 }
 
 const scale = args.reuse ? JSON.parse(fs.readFileSync(path.join(out, "studio-capture.json"), "utf8")).scale : await capture();
-const rendered = path.join(out, "rur");
+const rendered = path.join(out, "r-interface");
 const render = spawnSync(process.execPath, [path.join(ROOT, "cli", "r-interface.mjs"), "render", "--fixture", fixture, "--all-layers", "--mode", "play", "--viewport", `${width}x${height}`, "--scale", String(scale),
 	"--time", String(seconds), "--background", background.join(","), "--out", rendered], { encoding: "utf8" });
 if (render.status !== 0) throw new Error(`rur render failed: ${render.stderr || render.stdout}`);

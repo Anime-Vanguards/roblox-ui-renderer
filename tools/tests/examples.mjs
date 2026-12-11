@@ -1,4 +1,4 @@
-// The example project (examples/project, docs/projects.md) mounts through its rur.json places and its
+// The example project (examples/project, docs/projects.md) mounts through its r-interface.json places and its
 // stories run and lay out: what the README's quick start renders.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const project = path.join(root, "examples", "project");
 assert.deepEqual(readPlaces(project).map(place => place.name), ["main"]);
 const engine = await ensureEngine();
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rur-examples-test-"));
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-examples-test-"));
 try {
 	const render = (name, controls) => {
 		const story = path.join(project, "src", "ReplicatedStorage", "Stories", `${name}.story.luau`);
@@ -58,7 +58,7 @@ try {
 	};
 	const named = native("rojo", "--rojo", "default.project.json");
 	assert.equal(named.result.status, 0, named.result.stderr);
-	assert.match(named.result.stderr, /rur: Rojo project .*default\.project\.json: mounted ReplicatedStorage\.Packages, ReplicatedStorage\.Shared, StarterPlayer\.StarterPlayerScripts\.Client\r?\n/);
+	assert.match(named.result.stderr, /r-interface: Rojo project .*default\.project\.json: mounted ReplicatedStorage\.Packages, ReplicatedStorage\.Shared, StarterPlayer\.StarterPlayerScripts\.Client\r?\n/);
 	checkSmoke(named.dir, "r-interface render --rojo");
 	if (!process.env.R_INTERFACE_PROJECT) {
 		const found = native("found");
@@ -84,7 +84,7 @@ try {
 	const missingScene = JSON.parse(fs.readFileSync(path.join(missing.dir, "scene.json"), "utf8"));
 	assert.equal(missingScene.status, "error");
 	assert.match(missingScene.diagnostics.hint, /^default\.project\.json maps ReplicatedStorage\.Packages, but this run didn't mount it: pass --rojo .*default\.project\.json$/);
-	assert.match(missing.result.stderr, /rur: error: Packages is not a valid member of ReplicatedStorage "ReplicatedStorage"\r?\nrur: hint: default\.project\.json maps/);
+	assert.match(missing.result.stderr, /r-interface: error: Packages is not a valid member of ReplicatedStorage "ReplicatedStorage"\r?\nrur: hint: default\.project\.json maps/);
 	console.log("Rojo + Wally example: r-interface render --rojo, with default.project.json found, and rur render mount its Packages; unknown options fail; a missing Packages gets a hint");
 } finally {
 	assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));

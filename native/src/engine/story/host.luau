@@ -245,7 +245,7 @@ function Host.LoadAndMount(Require, Module, Target, IsModule, BeginMount, State)
 	return Loaded
 end
 
--- Engine.ClientGuiMount (main.luau, rur.json clientGui): requires the ModuleScript at `ModulePath`
+-- Engine.ClientGuiMount (main.luau, r-interface.json clientGui): requires the ModuleScript at `ModulePath`
 -- (dot-separated from game) and calls its Mount(), once, when an edit-mode story first reaches the
 -- client's PlayerGui (lua/globals.rs missing_child).
 function Host.ClientGuiMount(ModulePath, Require, Warn)
@@ -254,7 +254,7 @@ function Host.ClientGuiMount(ModulePath, Require, Warn)
 		Current = Current and Current:FindFirstChild(Name)
 	end
 	if not Current then
-		Warn(`rur.json clientGui: {ModulePath} not found`)
+		Warn(`r-interface.json clientGui: {ModulePath} not found`)
 		return
 	end
 	local Mounted, Error = pcall(function()
@@ -264,7 +264,7 @@ function Host.ClientGuiMount(ModulePath, Require, Warn)
 		end
 	end)
 	if not Mounted then
-		Warn(`rur.json clientGui {ModulePath}: {Error}`)
+		Warn(`r-interface.json clientGui {ModulePath}: {Error}`)
 	end
 end
 

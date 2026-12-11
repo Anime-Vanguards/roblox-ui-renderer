@@ -8,7 +8,7 @@ scale = 1.5
 bg = np.array([20, 20, 26], dtype=float)
 col = np.array([255, 50, 50], dtype=float)
 studio = np.asarray(Image.open(f"{run}/studio.png").convert("RGB"), dtype=float)
-ours = np.asarray(Image.open(f"{run}/rur/render.png").convert("RGB"), dtype=float)
+ours = np.asarray(Image.open(f"{run}/r-interface/render.png").convert("RGB"), dtype=float)
 report = json.load(open(f"{run}/report.json"))
 
 def coverage(img, x, y):

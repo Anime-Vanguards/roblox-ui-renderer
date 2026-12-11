@@ -473,7 +473,7 @@ impl PlayApp {
     /// recording.
     fn note(&mut self, ctx: &egui::Context) {
         if let Some(recorder) = &self.profile {
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rur-play-profile")));
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("r-interface-play-profile")));
             let seconds = recorder.elapsed().as_secs();
             let text = format!("REC {}:{:02}", seconds / 60, seconds % 60);
             let galley = painter.layout_no_wrap(text, egui::FontId::monospace(13.0), egui::Color32::WHITE);
@@ -487,7 +487,7 @@ impl PlayApp {
             if since.elapsed().as_secs_f64() > 6.0 {
                 self.notice = None;
             } else {
-                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rur-play-notice")));
+                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("r-interface-play-notice")));
                 let at = egui::pos2(self.shown.center().x, self.shown.bottom() - 24.0);
                 let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(15.0), egui::Color32::WHITE);
                 let rect = egui::Rect::from_center_size(at, galley.size() + egui::vec2(24.0, 14.0));
@@ -676,11 +676,11 @@ impl Gamepads {
         }
     }
 
-    /// gilrs on a thread of its own (`rur-gamepad`), waiting for its events: the window takes them each frame without
+    /// gilrs on a thread of its own (`r-interface-gamepad`), waiting for its events: the window takes them each frame without
     /// polling gilrs.
     fn threaded() -> Self {
         let (send, pads) = mpsc::channel();
-        let spawned = std::thread::Builder::new().name("rur-gamepad".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("r-interface-gamepad".into()).spawn(move || {
             let mut gilrs = match gilrs::Gilrs::new() {
                 Ok(gilrs) => gilrs,
                 Err(error) => {

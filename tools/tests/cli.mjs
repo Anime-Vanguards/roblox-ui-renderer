@@ -73,7 +73,7 @@ console.log("CLI snapshot isolation: PASS (project, environment, roots, place, e
 	assert.equal(resolveViewport({ viewport: "800x600" }), "800x600");
 	assert.throws(() => resolveViewport({ viewport: "1001x900@physical" }), /not whole pixels/);
 
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-test-"));
 	const write = (file, text) => {
 		fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
 		fs.writeFileSync(path.join(dir, file), text);
@@ -400,7 +400,7 @@ diagnostics: {
 	const { treeLines } = await import("../../cli/inspect.mjs");
 	const { nodePaths } = await import("../../cli/diagnostics.mjs");
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-diag-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-diag-"));
 	fs.writeFileSync(path.join(dir, "diag.luau"), `return function(Target)
 	print("hello")
 	warn("careful")
@@ -462,7 +462,7 @@ end
 	}
 	if (!named) {
 		assert.equal(summary.missingGlyphs[0].code, null);
-		assert.match(result.stderr, /rur: missing glyphs: glyphs in /);
+		assert.match(result.stderr, /r-interface: missing glyphs: glyphs in /);
 		fs.rmSync(dir, { recursive: true, force: true });
 		console.log("CLI render diagnostics: SKIPPED the missing glyph's name and the checks after it: opentype.js is not installed here (run npm install); culled rows, dropped lines and the glyph count passed");
 		break diagnostics;
@@ -470,10 +470,10 @@ end
 	assert.equal(summary.missingGlyphs[0].code, "U+25BE");
 	assert.equal(summary.missingGlyphs[0].paths[0], 'CoreGui.RInterfaceStory.StoryTarget["Item.Name"].Arrow');
 	assert.deepEqual(summary.output, { total: 2, lines: ["print: hello", "warn: careful"] });
-	assert.match(result.stderr, /rur: culled: 2 \(4 nodes;/);
-	assert.match(result.stderr, /rur: text lines dropped: 1/);
-	assert.match(result.stderr, /rur: missing glyphs: '▾' U\+25BE in /);
-	assert.match(result.stderr, /rur: {3}print: hello/);
+	assert.match(result.stderr, /r-interface: culled: 2 \(4 nodes;/);
+	assert.match(result.stderr, /r-interface: text lines dropped: 1/);
+	assert.match(result.stderr, /r-interface: missing glyphs: '▾' U\+25BE in /);
+	assert.match(result.stderr, /r-interface: {3}print: hello/);
 
 	const out = path.join(dir, "out");
 	const tree = treeLines(out).join("\n");
@@ -504,7 +504,7 @@ end
 noFonts: {
 	const { treeLines } = await import("../../cli/inspect.mjs");
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-nofonts-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-nofonts-"));
 	fs.mkdirSync(path.join(dir, "fonts"));
 	fs.writeFileSync(path.join(dir, "button.luau"), `return function(Target)
 	local Button = Instance.new("TextButton")
@@ -525,7 +525,7 @@ end
 	assert.ok(Array.isArray(unavailable) && unavailable.length > 0, JSON.stringify(scene.diagnostics));
 	for (const family of unavailable) assert.ok(summary.missingFonts.includes(family), `${family} in ${JSON.stringify(summary.missingFonts)}`);
 	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8")).missingFonts, summary.missingFonts);
-	assert.match(result.stderr, /rur: missing fonts: .*rbxasset:\/\/fonts\/families\//);
+	assert.match(result.stderr, /r-interface: missing fonts: .*rbxasset:\/\/fonts\/families\//);
 	assert.match(treeLines(out).join("\n"), /TextButton Play .*\[text not drawn: no face of its font/);
 	fs.rmSync(dir, { recursive: true, force: true });
 	console.log("CLI render without fonts: PASS (the button's font in missingFonts, on stderr and in its note)");
@@ -536,7 +536,7 @@ end
 // line naming the image and its reason. The status stays ok: nothing raised.
 styleLinks: {
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-stylelinks-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-stylelinks-"));
 	fs.writeFileSync(path.join(dir, "bar.luau"), `return function(Target)
 	local Bar = Instance.new("Frame")
 	Bar.Name = "Bar"
@@ -558,8 +558,8 @@ end
 	const summary = JSON.parse(result.stdout);
 	assert.equal(summary.status, "ok");
 	assert.deepEqual(summary.styleLinks, ["StyleLink CoreGui.RInterfaceStory.StoryTarget.Bar.Theme has no StyleSheet, so it styles nothing"]);
-	assert.match(result.stderr, /rur: style: StyleLink CoreGui\.RInterfaceStory\.StoryTarget\.Bar\.Theme has no StyleSheet, so it styles nothing/);
-	assert.match(result.stderr, /rur: missing images: rbxassetid:\/\/1 \(\S[^)]*\)/);
+	assert.match(result.stderr, /r-interface: style: StyleLink CoreGui\.RInterfaceStory\.StoryTarget\.Bar\.Theme has no StyleSheet, so it styles nothing/);
+	assert.match(result.stderr, /r-interface: missing images: rbxassetid:\/\/1 \(\S[^)]*\)/);
 	fs.rmSync(dir, { recursive: true, force: true });
 	console.log("CLI render of what a story draws without: PASS (a StyleLink with no StyleSheet and an image that failed, each on stderr)");
 }
@@ -570,7 +570,7 @@ end
 {
 	const { PNG } = await import("pngjs");
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-wide-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-wide-"));
 	fs.writeFileSync(path.join(dir, "bar.luau"), `return function(Target)
 	local Bar = Instance.new("Frame")
 	Bar.Name = "Bar"
@@ -610,7 +610,7 @@ end
 	assert.equal(failure.png, null);
 	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8")).png, null);
 	assert.ok(!fs.existsSync(path.join(out, "render.png")), "the earlier render.png is gone");
-	assert.match(failed.stderr, /rur: drawing failed, no render\.png: .*Invalid texture extent 9000x10/);
+	assert.match(failed.stderr, /r-interface: drawing failed, no render\.png: .*Invalid texture extent 9000x10/);
 	fs.rmSync(dir, { recursive: true, force: true });
 	console.log("CLI wide rounded bar: PASS (drawn where it shows; a render without a picture exits 2 with status error and no png)");
 }
@@ -620,7 +620,7 @@ end
 {
 	const { PNG } = await import("pngjs");
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-crop-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-crop-"));
 	fs.writeFileSync(path.join(dir, "crop.luau"), `return function(Target)
 	local Strip = Instance.new("Frame")
 	Strip.Name = "Strip"
@@ -719,10 +719,10 @@ end
 	bad('[{"type":"stick","x":-1.5,"y":0}]', /^--actions\[0\] \(stick\): `x` must be from -1 to 1, not -1\.5$/);
 	bad('[{"type":"stick","x":0,"y":0,"stick":3}]', /^--actions\[0\] \(stick\): `stick` must be 1 or 2, not 3$/);
 	assert.equal(readActions('[{"t":0.1,"type":"stick","x":0.8,"y":-0.6},{"t":0.2,"type":"stick","x":0,"y":0},{"type":"stick","x":1,"y":0,"stick":2}]', { time: 1 }).length, 3);
-	bad(path.join(os.tmpdir(), "rur-no-such-actions.json"), /no such file/);
+	bad(path.join(os.tmpdir(), "r-interface-no-such-actions.json"), /no such file/);
 	assert.deepEqual(readActions('[{"t":0.2,"type":"click","target":"Toggle","anchor":{"x":0.1},"offset":{"x":1,"y":0},"button":1,"hold":0.05},{"t":0.3,"type":"drag","node":"A","to":{"x":1,"y":2},"steps":3,"duration":0.1},{"frame":2,"type":"wheel","dy":100},{"type":"wheel","node":"Panel","anchor":{"y":0.2},"offset":{"x":-4},"notches":-1}]', { time: 1 }).length, 4);
 
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-actions-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-actions-"));
 	fs.writeFileSync(path.join(dir, "toggle.luau"), `return function(Target)
 	local Panel = Instance.new("Frame")
 	Panel.Name = "Panel"
@@ -792,7 +792,7 @@ if (!results[0].error || /contacted a service/.test(results[0].error) || results
 // engine's profile to <out>/profile and names it in the summary
 {
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-profile-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-profile-"));
 	fs.writeFileSync(path.join(dir, "label.luau"), `return function(Target)
 	local Label = Instance.new("TextLabel")
 	Label.Size = UDim2.fromOffset(200, 40)
@@ -849,7 +849,7 @@ console.log(JSON.stringify({ summary, contacted }));
 	try {
 		const usage = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(usage.status, 0, usage.stderr);
-		assert.match(usage.stdout, /rur render --story/);
+		assert.match(usage.stdout, /r-interface render --story/);
 		const unknown = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs"), "no-such-command"], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(unknown.status, 1, "an unknown command fails through a link too");
 		const inspect = spawnSync(process.execPath, [path.join(link, "cli", "inspect.mjs"), "tree", path.join(dir, "no-such-render")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
@@ -857,7 +857,7 @@ console.log(JSON.stringify({ summary, contacted }));
 		// --state-dir is an option of the entry scripts under the checkout, which the link's path still names
 		const stated = spawnSync(process.execPath, [path.join(link, "cli", "r-interface.mjs"), "--state-dir", path.join(dir, "other-state")], { cwd: dir, encoding: "utf8", windowsHide: true, env });
 		assert.equal(stated.status, 0, stated.stderr);
-		assert.match(stated.stdout, /rur render --story/);
+		assert.match(stated.stdout, /r-interface render --story/);
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
@@ -868,7 +868,7 @@ console.log(JSON.stringify({ summary, contacted }));
 // never a fallback into a cold build.
 {
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cli-missing-engine-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cli-missing-engine-"));
 	const missingPath = path.join(dir, "no-such-r-interface.exe");
 	const stateDir = path.join(dir, "state");
 	const env = { ...process.env, R_INTERFACE_BIN: missingPath, R_INTERFACE_STATE_DIR: stateDir, R_INTERFACE_NO_SERVICE: "1" };
@@ -912,13 +912,13 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 // bytes, calibrated/refused timings, multi-frame sequence layout churn, and A/B diff.
 {
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-cost-cli-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-cost-cli-"));
 	const env = { ...process.env, R_INTERFACE_NO_SERVICE: "1" };
 	const runRInterface = (...argv) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...argv], { cwd: root, encoding: "utf8", windowsHide: true, env });
 	try {
 		const help = runRInterface("cost", "--help");
 		assert.equal(help.status, 0, help.stderr);
-		assert.match(help.stdout, /rur cost/);
+		assert.match(help.stdout, /r-interface cost/);
 
 		// Single-moment CanvasGroup fixture: exact Studio rectangular RT bytes (723,600 B, not square 1,116,000 B)
 		// and bit-identical output across repeats
@@ -932,7 +932,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		const rawB = fs.readFileSync(path.join(outB, "cost.json"), "utf8");
 		assert.equal(rawA, rawB, "cost.json must be bit-identical across runs");
 		const costA = JSON.parse(rawA);
-		assert.equal(costA.schema, "rur-cost/1");
+		assert.equal(costA.schema, "r-interface-cost/1");
 		assert.equal(costA.totals.canvasGroupTargets, 7);
 		assert.equal(costA.totals.canvasRtBytes, 723600);
 		assert.equal(costA.totals.glyphQuads, 35, "all 7 CanvasGroups render their 5-glyph Group label into their own textures");
@@ -1136,7 +1136,7 @@ end
 		assert.equal(rPlainCmp.status, 0, rPlainCmp.stderr);
 		assert.ok(!rPlainCmp.stdout.trimStart().startsWith("{"), "plain `rur cost compare` must print a summary, not raw JSON");
 		assert.ok(rPlainCmp.stdout.split(/\r?\n/).filter(l => l.trim().length > 0).length <= 40);
-		assert.match(rPlainCmp.stdout, /rur cost compare: unchanged/);
+		assert.match(rPlainCmp.stdout, /r-interface cost compare: unchanged/);
 
 		// Failing or empty-mount stories under the play default must exit 2, print the real cause on
 		// stdout/stderr and in cost.json, never report 0.0000 ms, and note --mode edit when edit mounts.
@@ -1174,7 +1174,7 @@ end
 		const outEmptyPlay = path.join(dir, "empty-play");
 		const rEmptyPlay = runRInterface("cost", "--fixture", earlyReturn, "--no-snapshots", "--from", "0", "--frames", "4", "--fps", "60", "--out", outEmptyPlay);
 		assert.equal(rEmptyPlay.status, 2, `empty-mount play story must exit 2, got ${rEmptyPlay.status}`);
-		assert.match(rEmptyPlay.stdout, /rur cost: empty/);
+		assert.match(rEmptyPlay.stdout, /r-interface cost: empty/);
 		assert.match(rEmptyPlay.stdout, /mounted nothing/);
 		assert.match(rEmptyPlay.stdout, /--mode edit/);
 		assert.doesNotMatch(rEmptyPlay.stdout, /0\.0000 ms/);
@@ -1284,7 +1284,7 @@ end
 // are stated explicitly in the summary.
 {
 	const os = await import("node:os");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-state-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-golden-state-"));
 	const stateDir = path.join(dir, "state");
 	const env = { ...process.env, R_INTERFACE_STATE_DIR: stateDir, R_INTERFACE_NO_SERVICE: "1" };
 	try {
@@ -1318,7 +1318,7 @@ end
 {
 	const os = await import("node:os");
 	const { PNG } = await import("pngjs");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-seq-cursor-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-seq-cursor-"));
 	const env = { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" };
 	const runSeq = (outDir, extra = []) => spawnSync(process.execPath, [
 		"cli/r-interface.mjs", "sequence", "--fixture", path.join(dir, "cursor-story.luau"),

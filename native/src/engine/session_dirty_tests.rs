@@ -151,7 +151,7 @@ fn mount(fixture: &std::path::Path, rule: DirtyRule) -> (Lua, Session) {
 
 #[test]
 fn filtered_session_dirty_matches_unfiltered_screen_gui_export() {
-    let fixture = std::env::temp_dir().join(format!("rur-session-dirty-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-session-dirty-test-{}.luau", std::process::id()));
     std::fs::write(&fixture, STORY).unwrap();
     let (filtered_lua, mut filtered) = mount(&fixture, DirtyRule::World);
     let (all_lua, mut all) = mount(&fixture, DirtyRule::All);

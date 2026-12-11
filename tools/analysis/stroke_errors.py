@@ -17,7 +17,7 @@ def snap(v):
 run = sys.argv[1]
 pad = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 st = np.asarray(Image.open(f"{run}/studio.png").convert("RGB")).astype(int)
-ou = np.asarray(Image.open(f"{run}/rur/render.png").convert("RGB")).astype(int)
+ou = np.asarray(Image.open(f"{run}/r-interface/render.png").convert("RGB")).astype(int)
 h = min(st.shape[0], ou.shape[0])
 w = min(st.shape[1], ou.shape[1])
 diff = np.abs(st[:h, :w] - ou[:h, :w]).max(axis=2)

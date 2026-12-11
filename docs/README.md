@@ -11,7 +11,7 @@ Reference guides for running `rur`, understanding its Studio parity rules, and e
 | [web.md](web.md) | WebAssembly browser build, asset bundles, and frame-identity testing |
 | [assets.md](assets.md) | Built-in textures, fonts, `rbxassetid://` downloads, Open Cloud API key, cookies, account broker, and Studio image reads |
 | [how-it-works.md](how-it-works.md) | Architecture, source layout, `roblox-engine-emulator` dependency, and script execution |
-| [projects.md](projects.md) | Projects, `rur.json` places, Rojo auto-detection, explicit mounts, and environment variables |
+| [projects.md](projects.md) | Projects, `r-interface.json` places, Rojo auto-detection, explicit mounts, and environment variables |
 | [stories.md](stories.md) | UI Labs, Flipbook, module, model, and fixture formats; controls; timed `--actions` |
 | [layout.md](layout.md) | Measured Studio layout rules: float32 math, `AutomaticSize`, lists/flex/grids, scrolling, `Path2D`, and text boxes |
 | [text.md](text.md) | Text modes (whole-pixel vs. quarter-pixel), fonts, FreeType metrics, shaping, strokes, and rich text |

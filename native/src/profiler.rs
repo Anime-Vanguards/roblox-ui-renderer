@@ -826,7 +826,7 @@ impl Profiler {
                 json(&mut writer, &event)?;
             }
         }
-        write!(writer, "],\"rur\":{{\"version\":2,\"mode\":\"native\",\"paused\":{},\"frames\":[", self.paused)?;
+        write!(writer, "],\"r-interface\":{{\"version\":2,\"mode\":\"native\",\"paused\":{},\"frames\":[", self.paused)?;
         for (index, record) in records.iter().enumerate() {
             if index > 0 {
                 writer.write_all(b",")?;
@@ -864,7 +864,7 @@ impl Profiler {
             events.extend(record_events(record));
             frames.push(frame_json(record));
         }
-        json!({"displayTimeUnit":"ms","traceEvents":events,"rur":{"version":2,"mode":"native","paused":self.paused,
+        json!({"displayTimeUnit":"ms","traceEvents":events,"r-interface":{"version":2,"mode":"native","paused":self.paused,
             "frames":frames,"metadata":self.metadata,"note":TRACE_NOTE}})
     }
 }
@@ -1149,7 +1149,7 @@ mod tests {
         profiler.select(1);
         assert_eq!(profiler.selected().unwrap().frame.cpu_draw_ms, 90.0);
         assert_eq!(
-            profiler.trace()["rur"]["frames"].as_array().unwrap().len(),
+            profiler.trace()["r-interface"]["frames"].as_array().unwrap().len(),
             4
         );
         profiler.clear();
@@ -1285,7 +1285,7 @@ mod tests {
             .find(|event| event["name"] == "Frame subdivisions (ms; overlapping)")
             .unwrap();
         assert_eq!(subdivisions["args"]["Export build/traversal"], 5.0);
-        assert_eq!(trace["rur"]["frames"][0]["phases"]["Export"], 6.0);
+        assert_eq!(trace["r-interface"]["frames"][0]["phases"]["Export"], 6.0);
     }
 
     #[test]
@@ -1381,7 +1381,7 @@ mod tests {
         add_phase(&mut value.phases, "Draw text", 0.25);
         profiler.record(value);
         profiler.record(frame(110.0, 1.0));
-        let path = std::env::temp_dir().join(format!("rur-trace-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("r-interface-trace-{}.json", std::process::id()));
         profiler.export(&path).unwrap();
         let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -1404,6 +1404,6 @@ mod tests {
                 .iter()
                 .any(|event| event["cat"] == "gpu")
         );
-        assert_eq!(trace["rur"]["version"], 2);
+        assert_eq!(trace["r-interface"]["version"], 2);
     }
 }

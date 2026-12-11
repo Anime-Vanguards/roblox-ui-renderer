@@ -156,7 +156,7 @@ pub fn start_fresh_profiled(args: &Args, spec: &SequenceSpec, profile: Option<pr
     let (send, receive) = mpsc::sync_channel(FRAME_QUEUE);
     let (args, spec) = (args.clone(), spec.clone());
     std::thread::Builder::new()
-        .name("rur-sequence-engine".into())
+        .name("r-interface-sequence-engine".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
             let mut session = profile.map(crate::story_render::begin_profile);
@@ -401,7 +401,7 @@ impl Writers {
                     let receive = receive.clone();
                     let directory = directory.clone();
                     std::thread::Builder::new()
-                        .name(format!("rur-sequence-png-{number}"))
+                        .name(format!("r-interface-sequence-png-{number}"))
                         .spawn(move || -> Result<f64> {
                             let mut busy = 0.0;
                             loop {
@@ -422,7 +422,7 @@ impl Writers {
             std::fs::create_dir_all(&directory)?;
             let (send, receive) = mpsc::sync_channel::<(u32, SceneStore)>(4);
             let thread = std::thread::Builder::new()
-                .name("rur-sequence-scenes".into())
+                .name("r-interface-sequence-scenes".into())
                 .spawn(move || -> Result<()> {
                     for (index, scene) in receive {
                         let bytes = serde_json::to_vec(&scene.to_value())?;
@@ -533,7 +533,7 @@ impl Video {
         // Frames wait here while ffmpeg takes the earlier ones (a frame of the crop is a few MB)
         let (feed, frames) = mpsc::sync_channel::<Arc<Vec<u8>>>(8);
         let feeder = std::thread::Builder::new()
-            .name("rur-sequence-video".into())
+            .name("r-interface-sequence-video".into())
             .spawn(move || -> Result<(), String> {
                 let mut stdin = std::io::BufWriter::with_capacity(1 << 20, stdin);
                 for frame in frames {
@@ -1005,7 +1005,7 @@ mod tests {
     }
 
     fn temp_profile(name: &str) -> std::path::PathBuf {
-        crate::test_dirs::unique(&format!("rur-profile-{name}"))
+        crate::test_dirs::unique(&format!("r-interface-profile-{name}"))
     }
 
     /// The profiling suite's switches and its caches' counts are the process's (a profile runs in a process of its own):

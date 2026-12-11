@@ -24,8 +24,8 @@ const zoom = Number(option("zoom", 4));
 const pad = Number(option("pad", 6));
 
 const studio = PNG.sync.read(fs.readFileSync(path.join(dir, "studio.png")));
-const ours = PNG.sync.read(fs.readFileSync(path.join(dir, "rur", "render.png")));
-const scene = JSON.parse(fs.readFileSync(path.join(dir, "rur", "scene.json"), "utf8"));
+const ours = PNG.sync.read(fs.readFileSync(path.join(dir, "r-interface", "render.png")));
+const scene = JSON.parse(fs.readFileSync(path.join(dir, "r-interface", "scene.json"), "utf8"));
 const scale = scene.viewport.scale;
 
 let box;

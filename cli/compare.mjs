@@ -154,7 +154,7 @@ Target.BackgroundTransparency = 1
 Target.BorderSizePixel = 0
 Target.Parent = Gui
 Gui.Parent = CoreGui
--- rur.json compareProbes, read before the story mounts: module state Studio kept from earlier runs
+-- r-interface.json compareProbes, read before the story mounts: module state Studio kept from earlier runs
 local Probes = {}
 ${Object.entries(probes).map(([Name, Probe]) => `do
 	local Ok, Value = pcall(function()
@@ -913,11 +913,11 @@ async function captureCalibration(studio) {
 }
 let calibrationRoots = null;
 
-// rur.json at the project root (the parent of the roots): { "compareProbes": { name: { luau, fresh } } }
+// r-interface.json at the project root (the parent of the roots): { "compareProbes": { name: { luau, fresh } } }
 function compareProbes(roots) {
 	if (!roots.length) return {};
 	try {
-		const config = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(roots[0])), "rur.json"), "utf8"));
+		const config = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(roots[0])), "r-interface.json"), "utf8"));
 		return config && typeof config.compareProbes === "object" ? config.compareProbes : {};
 	} catch {
 		return {};
@@ -1080,7 +1080,7 @@ export async function compare(args) {
 	else pathParts = storyInstancePath(String(args.story), { roots, mounts: runMounts(args, { quiet: true }) });
 	fs.mkdirSync(outDir, { recursive: true });
 
-	// rur.json compareProbes: Luau snippets Studio evaluates before mounting, with the value a fresh session
+	// r-interface.json compareProbes: Luau snippets Studio evaluates before mounting, with the value a fresh session
 	// has. Studio keeps required modules loaded between compares, so a story can inherit state an earlier
 	// one left (a UI kit's usePx: its px scale follows the camera for the rest of the session once any story
 	// calls usePx(); a fresh session, like the offline run, has 1). Differences are reported, not hidden.
@@ -1219,28 +1219,28 @@ export async function compare(args) {
 	const defaultSnapshots = sharedStatePath(path.join("snapshots", studio));
 	const snapshotDir = args["snapshot-dir"] || (!args["no-snapshots"] && fs.existsSync(defaultSnapshots) ? defaultSnapshots : undefined);
 	const rotationClipping = args["rotation-clipping"] || process.env.R_INTERFACE_ROTATION_CLIPPING || "enabled";
-	const renderArgs = { ...args, out: path.join(outDir, "rur"), viewport: `${width}x${height}`, scale: String(dpi), time: String(time), background: background.join(","), camera, "place-id": placeId, "snapshot-dir": snapshotDir, "rotation-clipping": rotationClipping };
+	const renderArgs = { ...args, out: path.join(outDir, "r-interface"), viewport: `${width}x${height}`, scale: String(dpi), time: String(time), background: background.join(","), camera, "place-id": placeId, "snapshot-dir": snapshotDir, "rotation-clipping": rotationClipping };
 	// Players.LocalPlayer: the offline run gets Studio's (name, UserId, DisplayName); stories show it and
 	// Players:GetNameFromUserIdAsync answers it for its own id
 	const player = studioResult.localPlayer || null;
 	const summary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(clockFile, () => render(renderArgs))));
 	// A render that drew no picture (summary.failure: a GPU limit at a high device scale, say) has nothing to compare
-	if (!summary.png) throw new Error(`rur drew no picture of ${name}: ${summary.failure || (summary.renderErrors || []).join("; ") || "no png"} (${path.join(outDir, "rur", "summary.json")})`);
+	if (!summary.png) throw new Error(`rur drew no picture of ${name}: ${summary.failure || (summary.renderErrors || []).join("; ") || "no png"} (${path.join(outDir, "r-interface", "summary.json")})`);
 	const ours = readPng(summary.png);
 	const unstable = unstableOf(fixtureSource);
 	const pixels = comparePngs(ours, studioPng, path.join(outDir, "diff.png"), unstable, dpi);
 	process.stderr.write(`rur compare: ${name}: ${pixelLine(pixels)}\n`);
 	sideBySide(ours, studioPng, path.join(outDir, "side-by-side.png"));
 
-	const scene = readScene(path.join(outDir, "rur", "scene.json"));
+	const scene = readScene(path.join(outDir, "r-interface", "scene.json"));
 	const layout = compareLayout(studioResult.nodes, scene, dpi, [studioResult.target[0], studioResult.target[1]]);
 
-	// --ideal: the same capture against an offline run on the ideal clock (rur-ideal/), i.e. what the
+	// --ideal: the same capture against an offline run on the ideal clock (r-interface-ideal/), i.e. what the
 	// replayed clock changes
 	let ideal;
 	if (args.ideal && clockFile) {
-		const idealSummary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(null, () => render({ ...renderArgs, out: path.join(outDir, "rur-ideal") }))));
-		const idealScene = readScene(path.join(outDir, "rur-ideal", "scene.json"));
+		const idealSummary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(null, () => render({ ...renderArgs, out: path.join(outDir, "r-interface-ideal") }))));
+		const idealScene = readScene(path.join(outDir, "r-interface-ideal", "scene.json"));
 		const idealLayout = compareLayout(studioResult.nodes, idealScene, dpi, [studioResult.target[0], studioResult.target[1]]);
 		ideal = {
 			pixels: comparePngs(readPng(idealSummary.png), studioPng, null, unstable, dpi),
@@ -1280,7 +1280,7 @@ export async function compare(args) {
 		if (summary.status !== "ok") issues.push(`the offline run ended ${summary.status}, so its dependency list may be incomplete`);
 		let files = [];
 		try {
-			files = JSON.parse(fs.readFileSync(path.join(outDir, "rur", "dependencies.json"), "utf8")).files || [];
+			files = JSON.parse(fs.readFileSync(path.join(outDir, "r-interface", "dependencies.json"), "utf8")).files || [];
 		} catch {
 			issues.push("the offline run reported no dependencies");
 		}

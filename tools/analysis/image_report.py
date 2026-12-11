@@ -1,4 +1,4 @@
-# Per-element pixel parity for image fixtures: compares out/compare/<name>/{studio.png, rur/render.png}
+# Per-element pixel parity for image fixtures: compares out/compare/<name>/{studio.png, r-interface/render.png}
 # inside the bounding box of every image node (grown by 2 px for edge fringes), so the empty backdrop does
 # not inflate the score.
 #
@@ -41,8 +41,8 @@ def boxes(scene):
 def report(name, render=None, elements=False):
 	run = os.path.join(ROOT, "out", "compare", name)
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.int32)
-	ours = np.asarray(Image.open(render or os.path.join(run, "rur", "render.png")).convert("RGB"), dtype=np.int32)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json")))
+	ours = np.asarray(Image.open(render or os.path.join(run, "r-interface", "render.png")).convert("RGB"), dtype=np.int32)
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json")))
 	h, w = studio.shape[:2]
 	diff = np.abs(studio - ours).max(axis=-1)
 	keyed = np.all(ours == KEY, axis=-1) & np.all(studio == 0, axis=-1)

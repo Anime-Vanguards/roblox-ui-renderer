@@ -85,7 +85,7 @@ mod imp {
                     let watch = Arc::new(Watch { state: AtomicU8::new(STARTING), changes: AtomicU64::new(0) });
                     watches.insert(key.clone(), watch.clone());
                     let (path, thread_watch) = (key.0.clone(), watch.clone());
-                    if std::thread::Builder::new().name("rur-watch".into()).spawn(move || run(&path, scope, &thread_watch)).is_err() {
+                    if std::thread::Builder::new().name("r-interface-watch".into()).spawn(move || run(&path, scope, &thread_watch)).is_err() {
                         watch.state.store(FAILED, Ordering::Release);
                     }
                     watch
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn structure_counts_entries_and_mount_files_not_scripts() {
-        let root = std::env::temp_dir().join(format!("rur-watch-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-interface-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("a")).unwrap();
         std::fs::write(root.join("a/module.luau"), "return 1").unwrap();
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn changes_below_a_dot_folder_count_but_not_below_git() {
-        let root = std::env::temp_dir().join(format!("rur-watch-dots-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-interface-watch-dots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Packages/.pesde")).unwrap();
         std::fs::create_dir_all(root.join(".git/objects")).unwrap();

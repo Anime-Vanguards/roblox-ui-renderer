@@ -2304,7 +2304,7 @@ mod run_tests {
 end
 "##
         );
-        let dir = std::env::temp_dir().join(format!("rur-chrome-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-chrome-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(format!("{name}-{signal}.luau"));
         std::fs::write(&file, source).unwrap();
@@ -2475,7 +2475,7 @@ end
     fn teams_show_where_a_client_puts_them() {
         const SERVER: &str = "return {\n\tServer = function(Context)\n\t\tlocal Teams = game:GetService(\"Teams\")\n\t\tlocal function team(name, color)\n\t\t\tlocal made = Instance.new(\"Team\")\n\t\t\tmade.Name = name\n\t\t\tmade.TeamColor = BrickColor.new(color)\n\t\t\tmade.AutoAssignable = false\n\t\t\tmade.Parent = Teams\n\t\t\treturn made\n\t\tend\n\t\tlocal zeta = team(\"Zeta\", \"Bright red\")\n\t\tteam(\"Alpha\", \"Bright blue\")\n\t\ttask.wait(0.4)\n\t\tteam(\"Echo\", \"Magenta\")\n\t\ttask.wait(0.4)\n\t\tzeta.Parent = nil\n\t\ttask.wait(0.1)\n\t\tzeta.Parent = Teams\n\tend,\n}\n";
         const FIXTURE: &str = "return function(Target)\n\ttask.delay(0.1, function()\n\t\tlocal made = Instance.new(\"Team\")\n\t\tmade.Name = \"Lime\"\n\t\tmade.TeamColor = BrickColor.new(\"Lime green\")\n\t\tmade.AutoAssignable = false\n\t\tmade.Parent = game:GetService(\"Teams\")\n\tend)\nend\n";
-        let directory = crate::test_dirs::unique("rur-teams");
+        let directory = crate::test_dirs::unique("r-interface-teams");
         let root = directory.join("root");
         std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
         let (server, fixture) = (directory.join("server.luau"), directory.join("teams.luau"));
@@ -2643,7 +2643,7 @@ end
         let moved = scene("chrome-topbar.luau", &["--mode", "play", "--device", "gamepad", "--actions", r#"[{ "t": 0.5, "type": "move", "x": 300, "y": 300 }]"#]);
         assert_eq!(rect(&moved, "GamepadPointer.Pointer"), [293.0, 293.0, 14.0, 14.0]);
         // (a fixture turning the mouse icon off; scene() takes an absolute path as it is)
-        let fixture = std::env::temp_dir().join(format!("rur-pointer-off-{}.luau", std::process::id()));
+        let fixture = std::env::temp_dir().join(format!("r-interface-pointer-off-{}.luau", std::process::id()));
         std::fs::write(&fixture, r#"return function() game:GetService("UserInputService").MouseIconEnabled = false end"#).unwrap();
         let off = scene(&fixture.to_string_lossy(), &["--mode", "play", "--device", "gamepad"]);
         let _ = std::fs::remove_file(&fixture);

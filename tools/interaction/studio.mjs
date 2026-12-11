@@ -25,7 +25,7 @@ export function postMessages(studioName, viewport, actions) {
 	const title = studioName.replace(/\s*\(placeId:.*$/, "").replace(/\s*-\s*Roblox Studio$/, "");
 	const script = path.join(HERE, "post.ps1");
 	// Long sequences exceed the command-line limit: pass them in a file
-	const actionsFile = path.join(os.tmpdir(), `rur-post-${process.pid}-${Date.now()}.json`);
+	const actionsFile = path.join(os.tmpdir(), `r-interface-post-${process.pid}-${Date.now()}.json`);
 	fs.writeFileSync(actionsFile, JSON.stringify(actions));
 	try {
 		const result = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Title", title, "-Width", String(viewport[0]), "-Height", String(viewport[1]), "-ActionsFile", actionsFile], { encoding: "utf8" });
@@ -132,7 +132,7 @@ Cover.Parent = R.Gui
 // the messages were posted.
 export function postAndCaptureSeries(studioName, viewport, items, { count, intervalMs, crop, outPrefix }) {
 	const title = studioName.replace(/\s*\(placeId:.*$/, "").replace(/\s*-\s*Roblox Studio$/, "");
-	const actionsFile = path.join(os.tmpdir(), `rur-series-${process.pid}-${Date.now()}.json`);
+	const actionsFile = path.join(os.tmpdir(), `r-interface-series-${process.pid}-${Date.now()}.json`);
 	fs.writeFileSync(actionsFile, JSON.stringify(items));
 	try {
 		const script = path.join(HERE, "series.ps1");

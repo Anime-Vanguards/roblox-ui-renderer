@@ -1,21 +1,21 @@
-// A project's places from its rur.json (cli/places.mjs; native/src/places.rs reads the same file).
+// A project's places from its r-interface.json (cli/places.mjs; native/src/places.rs reads the same file).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_PLACE, defaultPlace, placeOf, placeRoots, projectRootList, readPlaces } from "../../cli/places.mjs";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-places-test-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-places-test-"));
 try {
-	// No rur.json, or one without places: one default place at the project's root
+	// No r-interface.json, or one without places: one default place at the project's root
 	assert.deepEqual(readPlaces(dir), [{ name: DEFAULT_PLACE, roots: [dir] }]);
-	fs.writeFileSync(path.join(dir, "rur.json"), JSON.stringify({ placeIds: {} }));
+	fs.writeFileSync(path.join(dir, "r-interface.json"), JSON.stringify({ placeIds: {} }));
 	assert.equal(defaultPlace(dir), DEFAULT_PLACE);
 	assert.deepEqual(placeRoots(dir), [dir]);
 	assert.equal(placeOf(dir, path.join(dir, "a", "b.story.luau")), DEFAULT_PLACE);
 
 	// Declared places keep their order (a byte-order mark is fine; a repeated name is ignored)
-	fs.writeFileSync(path.join(dir, "rur.json"), "﻿" + JSON.stringify({ places: [
+	fs.writeFileSync(path.join(dir, "r-interface.json"), "﻿" + JSON.stringify({ places: [
 		{ name: "client", roots: ["shared", "client"] },
 		{ name: "server", roots: ["shared", "server"] },
 		{ name: "client", roots: ["other"] },

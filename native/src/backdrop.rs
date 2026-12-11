@@ -71,7 +71,7 @@ fn digest(descriptor: &Value) -> [u8; 32] {
 pub fn uri(descriptor: &Value) -> String {
     let digest = digest(descriptor);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    format!("rur-sky://{hex}")
+    format!("r-interface-sky://{hex}")
 }
 
 /// Bumped each time a picture is drawn or fails: a frame drawn while its sky was pending is drawn again
@@ -128,7 +128,7 @@ fn lookup(cache: &mut Cache, key: Key, descriptor: &Value, repo: &Path, changed:
         cache.entries.remove(oldest);
     }
     if !cache.worker {
-        cache.worker = std::thread::Builder::new().name("rur-sky".into()).spawn(worker).is_ok();
+        cache.worker = std::thread::Builder::new().name("r-interface-sky".into()).spawn(worker).is_ok();
         if !cache.worker {
             let entry = cache.entries.iter_mut().find(|entry| entry.key == key).expect("just added");
             entry.state = Sky::Failed("could not start the sky's thread".into());
@@ -204,7 +204,7 @@ mod draw {
     fn renderer(repo: &Path, offline: bool) -> anyhow::Result<r_object::render::Renderer> {
         // ror's caches beside rur's (as `rur play`'s): the content store every build shares holds the assets
         if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
-            r_object::output::set_state_dir(crate::engine::state_dir(repo).join("ror"));
+            r_object::output::set_state_dir(crate::engine::state_dir(repo).join("r-object"));
         }
         let state_dir = r_object::output::state_dir();
         let mut config = r_object::output::asset_config(state_dir.clone(), offline);
@@ -307,6 +307,6 @@ mod tests {
             Sky::Failed(why) if !textures => eprintln!("no Studio sky textures here: {why}"),
             other => panic!("with Studio's sky textures {textures}: {other:?}"),
         }
-        assert!(uri(&default_sky()).starts_with("rur-sky://"));
+        assert!(uri(&default_sky()).starts_with("r-interface-sky://"));
     }
 }

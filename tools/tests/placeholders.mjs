@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-placeholders-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-placeholders-"));
 const fixture = path.join(dir, "missing.luau");
 fs.writeFileSync(fixture, `return function(Target)
 	local Icon = Instance.new("ImageLabel")

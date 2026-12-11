@@ -67,7 +67,7 @@ async function session(fn) {
 		socket.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
 	});
 	try {
-		await request("initialize", { protocolVersion: "2024-11-05", clientInfo: { name: "rur", version: "0.1.0" }, capabilities: {} });
+		await request("initialize", { protocolVersion: "2024-11-05", clientInfo: { name: "r-interface", version: "0.1.0" }, capabilities: {} });
 		socket.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 		return await fn(request);
 	} finally {
@@ -219,8 +219,8 @@ export function captureViewport(studioName, width, height, outFile, scales) {
 
 // Studios started by tools/studio/launch.mjs: [{ pid, exe, version, place, scale, desktop, startedAt }], one file per
 // machine; entries whose process has ended are dropped when read
-export const STUDIO_DESKTOP = "rur-studio";
-const LAUNCHED_FILE = path.join(os.tmpdir(), "rur", "studios.json");
+export const STUDIO_DESKTOP = "r-interface-studio";
+const LAUNCHED_FILE = path.join(os.tmpdir(), "r-interface", "studios.json");
 const alive = pid => {
 	try {
 		process.kill(pid, 0);

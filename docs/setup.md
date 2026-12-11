@@ -20,7 +20,7 @@ Release binaries require no Rust, C++ compiler, or Node.js.
 
 ### Running without a checkout
 
-- **Desktop storybook:** `r-interface` opens the storybook on `--project <dir>`, else `R_INTERFACE_PROJECT`, else the current working directory. Relative `--project` and explicit output paths resolve against your current directory; the Open field inside the GUI resolves relative to the selected project. Both `rur.json` places and Rojo projects (`--rojo`, `--project <file.project.json>`, or auto-detected `default.project.json` / sole `*.project.json`) are supported ([projects.md](projects.md#rojo-projects-and-explicit-mounts)).
+- **Desktop storybook:** `r-interface` opens the storybook on `--project <dir>`, else `R_INTERFACE_PROJECT`, else the current working directory. Relative `--project` and explicit output paths resolve against your current directory; the Open field inside the GUI resolves relative to the selected project. Both `r-interface.json` places and Rojo projects (`--rojo`, `--project <file.project.json>`, or auto-detected `default.project.json` / sole `*.project.json`) are supported ([projects.md](projects.md#rojo-projects-and-explicit-mounts)).
 - **Standalone CLI subcommands:** `engine`, `render`, `sequence`, `serve`, `record`, `profile`, `sweep`, and `diff` all run directly without Node or a checkout (`render` and `sequence` require `--dir <output>`; `sequence` video export needs `ffmpeg`; `diff --git-ref` needs `git`). `sweep` and `diff` match `rur sweep` / `rur diff` ([render.md](render.md#sweep)): colored human summary on stderr (`NO_COLOR` disables, `CLICOLOR_FORCE=1` forces in pipes) and single-line JSON on stdout when piped or redirected.
 - **Unqualified outputs:** Anything without an explicit output path writes under `<state dir>` so a release binary never litters your current directory (for example, desktop/headless captures go to `<state dir>/out/native`).
 - **Assets and 3D viewports:** Local files, Studio `rbxasset://`, cached assets, uncached `rbxassetid://` assets, thumbnails, and cloud fonts resolve natively into `<state dir>/assets` (`--offline` disables HTTP). Release binaries never read `.env`; pass an Open Cloud API key, cookie or broker credentials via environment variables ([assets.md](assets.md)). `rur` launches `ror` for `ViewportFrame`s automatically if it is installed ([viewports.md](viewports.md)). Reading private images directly from an open Studio still requires a checkout with Node (`R_INTERFACE_ASSET_REPO` or `--repo <checkout>`); Studio comparisons (`rur compare`), fixtures, and build scripts also require a checkout.
@@ -46,7 +46,7 @@ Notes on profile outputs:
 
 ### When stories fail: `r-interface debug-report`
 
-Run `r-interface debug-report` inside your project folder (optionally naming specific stories, e.g. `r-interface debug-report src/Button.story.luau`) to render each story in an isolated process and generate `rur-report.md`.
+Run `r-interface debug-report` inside your project folder (optionally naming specific stories, e.g. `r-interface debug-report src/Button.story.luau`) to render each story in an isolated process and generate `r-interface-report.md`.
 
 The report includes your `rur` version and environment plus each story's status, failure message, traceback, errors/warnings, unemulated Roblox members used, failed images/fonts, draw errors, and logs.
 
@@ -55,15 +55,15 @@ By default, the report is safe to share in public issues: paths are relativized 
 ### State directory and build modes
 
 Default state directory for release binaries:
-- **Windows:** `%LOCALAPPDATA%\rur`
-- **Linux:** `$XDG_CACHE_HOME/rur` (or `~/.cache/rur`)
-- **macOS:** `~/Library/Caches/rur`
+- **Windows:** `%LOCALAPPDATA%\r-interface`
+- **Linux:** `$XDG_CACHE_HOME/r-interface` (or `~/.cache/r-interface`)
+- **macOS:** `~/Library/Caches/r-interface`
 
 Set `R_INTERFACE_STATE_DIR` (or legacy `R_INTERFACE_CACHE_DIR`) to relocate or share caches; services and child processes inherit it. Release binaries never read `.env`, fixtures, or scripts from the executable folder or project folder.
 
 Standalone mode is baked in at compile time (`R_INTERFACE_RELEASE_BUILD=1`), not controlled by runtime environment variables. Ordinary source builds always default to the checkout's `.cache` and `examples/project` even if copied elsewhere.
 
-Per-root `rur.json` settings (`placeIds`, `streamingTargetRadius`, `clientGui`) are read from the directory containing each root (if no places are declared, the project folder itself is the root, so settings are read from its parent directory). Explicit `--mount` arguments apply after declared roots.
+Per-root `r-interface.json` settings (`placeIds`, `streamingTargetRadius`, `clientGui`) are read from the directory containing each root (if no places are declared, the project folder itself is the root, so settings are read from its parent directory). Explicit `--mount` arguments apply after declared roots.
 
 ### How releases are built
 

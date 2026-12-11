@@ -42,8 +42,8 @@ def footprint(su, sv, angle, k=11 / 32, q=11 / 16):
 
 
 def readings(directory, rendered):
-    image = np.asarray(Image.open(f"{directory}/{'rur/render.png' if rendered else 'studio.png'}").convert("RGB")).astype(float)
-    scene = json.load(open(f"{directory}/rur/scene.json"))
+    image = np.asarray(Image.open(f"{directory}/{'r-interface/render.png' if rendered else 'studio.png'}").convert("RGB")).astype(float)
+    scene = json.load(open(f"{directory}/r-interface/scene.json"))
     scale = scene.get("viewport", {}).get("scale", 1.5)
     out = []
     for node in scene["nodes"]:

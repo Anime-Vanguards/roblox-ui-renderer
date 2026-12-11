@@ -59,7 +59,7 @@ export function checkScenarios(file, probes = probeNames()) {
 			if (typeof step.label !== 'string' || !step.label || labels.has(step.label)) problems.push(`${where}: a step without a label of its own`);
 			labels.add(step.label);
 			if (!Number.isInteger(step.f) || step.f < 0 || step.f > s.frames) problems.push(`${where}: step ${step.label} at a bad frame`);
-			if (step.frame === true) { if (s.needs !== 'ror') problems.push(`${where}: a frame step needs ror`); continue; }
+			if (step.frame === true) { if (s.needs !== 'r-object') problems.push(`${where}: a frame step needs ror`); continue; }
 			if (!probes.has(step.probe)) problems.push(`${where}: step ${step.label} has no probe ${step.probe}`);
 			if (step.tol !== undefined && !(typeof step.tol === 'number' && step.tol >= 0)) problems.push(`${where}: step ${step.label} has a bad tolerance`);
 		}
@@ -227,7 +227,7 @@ export function checkCauses(causes, file) {
 			if (!s.steps.some((step) => step.label === label)) problems.push(`causes.json: ${key} has no step "${label}"`);
 			if (!Array.isArray(list) || list.length === 0) { problems.push(`causes.json: ${key} / ${label}: no causes`); continue; }
 			for (const c of list) {
-				if (!c || !['ree', 'ror', 'rur'].includes(c.engine) || typeof c.category !== 'string' || typeof c.group !== 'string' || (c.case !== undefined && typeof c.case !== 'string')) problems.push(`causes.json: ${key} / ${label}: bad cause ${JSON.stringify(c)}`);
+				if (!c || !['r-engine', 'r-object', 'r-interface'].includes(c.engine) || typeof c.category !== 'string' || typeof c.group !== 'string' || (c.case !== undefined && typeof c.case !== 'string')) problems.push(`causes.json: ${key} / ${label}: bad cause ${JSON.stringify(c)}`);
 			}
 		}
 	}

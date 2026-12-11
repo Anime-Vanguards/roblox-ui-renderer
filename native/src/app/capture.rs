@@ -361,7 +361,7 @@ impl Capture {
     /// The pointer the script moves, drawn over everything while recording (the screen's pointer is not in the frame)
     pub fn paint_pointer(&self, ctx: &egui::Context) {
         let (Some(position), true) = (self.pointer, self.record.is_some()) else { return };
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::new("rur-test-pointer")));
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::new("r-interface-test-pointer")));
         // A standard arrow pointer, 19 points tall
         let shape = [(0.0, 0.0), (0.0, 16.0), (4.0, 12.5), (7.0, 19.0), (9.5, 18.0), (6.5, 11.5), (11.5, 11.5)];
         let points: Vec<Pos2> = shape.iter().map(|&(x, y)| position + Vec2::new(x, y)).collect();

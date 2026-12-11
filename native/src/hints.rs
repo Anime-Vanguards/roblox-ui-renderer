@@ -282,7 +282,7 @@ fn why_unused(file: &Path, sources: &Sources, projects: &[PathBuf]) -> String {
         return format!("this run used {}", other.display());
     }
     if rojo::declares_places(dir) {
-        return "this run used the places in rur.json beside it".into();
+        return "this run used the places in r-interface.json beside it".into();
     }
     if let Err(several) = rojo::project_file_in(dir) {
         return format!("rur picks none of the {} project files there by itself", several.len());
@@ -581,7 +581,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rur-hints-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-hints-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -628,8 +628,8 @@ mod tests {
         let roots = Sources { roots: vec![dir.clone()], mounts: Vec::new() };
         let hint = missing_child_hint(MISSING, &roots, Some(&story)).unwrap();
         assert_eq!(hint, format!("default.project.json maps ReplicatedStorage.Packages, but this run didn't mount it: pass --rojo {}", dir.join("default.project.json").display()));
-        write(&dir.join("rur.json"), r#"{"places":[{"name":"client","roots":["src"]}]}"#);
-        assert!(missing_child_hint(MISSING, &roots, Some(&story)).unwrap().contains("but this run used the places in rur.json beside it: pass --rojo"));
+        write(&dir.join("r-interface.json"), r#"{"places":[{"name":"client","roots":["src"]}]}"#);
+        assert!(missing_child_hint(MISSING, &roots, Some(&story)).unwrap().contains("but this run used the places in r-interface.json beside it: pass --rojo"));
         let wait_packages = WaitCause::WaitForChild {
             parent: Some("ReplicatedStorage".into()),
             child: Some("Packages".into()),

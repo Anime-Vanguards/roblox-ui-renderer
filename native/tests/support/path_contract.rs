@@ -240,7 +240,7 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
     // default.project.json, or a place file), read and never written, which startup checks
     // (`assert_startup_checks_the_play_place`); `--out`, `--flags` (where flags' bundles are written), `--replay` (a
     // bundle, read), `--requests` (a Luau module, read), `--boot-ready` (a Luau predicate, read), `--boot-pack` (a
-    // cooked `.rurboot` pack, read), `--cook-boot-pack` (a `.rurboot` pack, written) and `--snapshot` (a file, or a
+    // cooked `.r-interface-boot` pack, read), `--cook-boot-pack` (a `.r-interface-boot` pack, written) and `--snapshot` (a file, or a
     // place's `<place>=<file>`, read), `--play-profile-dir` (a folder profiles are written into, made if missing) and
     // `--play-profile-pc-status` (a JSON file, read) are in PATH_OPTIONS; `--quality`, `--warm-assets`, `--warm-frames`,
     // `--boot-frames`, `--boot-max-frames`, `--play-profile` are non-path flags/counts. `r-interface profile replay`'s

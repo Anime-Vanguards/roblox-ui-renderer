@@ -635,7 +635,7 @@ impl Pipelines {
     fn start_building(&mut self, device: &Arc<wgpu::Device>) {
         let (send, building) = std::sync::mpsc::channel();
         let (device, layout, vertex, data_buffer, scopes, cache) = (device.clone(), self.layout.clone(), self.vertex.clone(), self.data_buffer, self.scopes.clone(), self.pipeline_cache.clone());
-        let started = std::thread::Builder::new().name("rur-pipelines".into()).spawn(move || {
+        let started = std::thread::Builder::new().name("r-interface-pipelines".into()).spawn(move || {
             for variant in 1..VARIANTS {
                 // (validated as [`Self::ensure`] validates: a family's two pipelines are given only when the device
                 // took its shader and both of them)

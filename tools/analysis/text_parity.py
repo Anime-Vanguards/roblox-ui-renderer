@@ -3,9 +3,9 @@ bitmaps, placed like the renderer places them, native/src/render/text.rs) of eve
 
 usage: python tools/analysis/text_parity.py <out/compare/name>... [--r-interface <render dir>] [--render <png>]
          [--rerender] [--nodes N] [--grow 1]
-  --r-interface       the render dir holding scene.json + glyphs.json (default <compare>/rur)
+  --r-interface       the render dir holding scene.json + glyphs.json (default <compare>/r-interface)
   --render    our PNG (default <rur>/render.png)
-  --rerender  first re-render <compare>/rur/scene.json with the current renderer into out/text/<name>
+  --rerender  first re-render <compare>/r-interface/scene.json with the current renderer into out/text/<name>
               (renderer and rasterizer changes only; the scene is not re-run)
   --nodes N   list the N text nodes with the most differing pixels
 """
@@ -121,7 +121,7 @@ def crop_sheets(name, pattern, rows, studio, ours, diff, zoom):
 def rerender(compare_dir):
     name = os.path.basename(os.path.normpath(compare_dir))
     out = os.path.join(ROOT, "out", "text", name)
-    scene = os.path.join(compare_dir, "rur", "scene.json")
+    scene = os.path.join(compare_dir, "r-interface", "scene.json")
     subprocess.run(["node", os.path.join(ROOT, "cli", "r-interface.mjs"), "render", "--scene", scene, "--out", out, "--offline"],
                    check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     return out
@@ -213,7 +213,7 @@ def main():
     top = int(arg("--nodes", "0"))
     grow = int(arg("--grow", "1"))
     for compare_dir in dirs:
-        r_interface_dir = arg("--r-interface", os.path.join(compare_dir, "rur"))
+        r_interface_dir = arg("--r-interface", os.path.join(compare_dir, "r-interface"))
         if "--rerender" in sys.argv:
             out = rerender(compare_dir)
             report(compare_dir, out, os.path.join(out, "render.png"), top, grow)

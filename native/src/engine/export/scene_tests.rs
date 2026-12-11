@@ -433,7 +433,7 @@ local function image()
     return result.nodes[Id(viewport)].image.uri
 end
 local initial = image()
-assert(string.sub(initial, 1, 15) == "rur-viewport://")
+assert(string.sub(initial, 1, 15) == "r-interface-viewport://")
 assert(image() == initial)
 part.Color = Color3.new(0, 1, 0)
 local recolored = image()
@@ -925,7 +925,7 @@ end
 #[test]
 fn scene_presentation_header_follows_the_session_mode() {
     use crate::engine::{session::Session, story};
-    let fixture = std::env::temp_dir().join(format!("rur-presentation-header-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-presentation-header-test-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -1194,7 +1194,7 @@ fn path2d_legacy_rotation_clipping_has_no_clip() {
 
 
 fn viewport_snapshots(roots: Option<&std::path::Path>) -> Vec<Json> {
-    let out = std::env::temp_dir().join(format!("rur-viewport-snapshot-{}.json", std::process::id()));
+    let out = std::env::temp_dir().join(format!("r-interface-viewport-snapshot-{}.json", std::process::id()));
     let fixture = crate::engine::default_repo().join("fixtures/viewport-models.luau");
     let mut args: Vec<String> = ["--fixture", &fixture.to_string_lossy(), "--viewport", "820x360", "--scale", "1.5", "--time", "0", "--dump-scene", &out.to_string_lossy()]
         .iter()
@@ -1212,13 +1212,13 @@ fn viewport_snapshots(roots: Option<&std::path::Path>) -> Vec<Json> {
 
 /// A ViewportFrame's snapshot asks for its picture at the frame's logical size whatever the device scale
 /// (Studio stretches a picture of that size over the frame), carries the frame's fill the picture is laid
-/// over, and the DataModel's MaterialService: without rur.json `use2022Materials` the place has the
+/// over, and the DataModel's MaterialService: without r-interface.json `use2022Materials` the place has the
 /// pre-2022 materials, as a place saved without the property does in Studio 0.747.
 #[test]
 fn viewport_snapshot_is_logical_size_over_its_fill_with_the_places_materials() {
-    let project = std::env::temp_dir().join(format!("rur-viewport-materials-{}", std::process::id()));
+    let project = std::env::temp_dir().join(format!("r-interface-viewport-materials-{}", std::process::id()));
     std::fs::create_dir_all(project.join("src")).unwrap();
-    std::fs::write(project.join("rur.json"), "{}").unwrap();
+    std::fs::write(project.join("r-interface.json"), "{}").unwrap();
     let snapshots = viewport_snapshots(Some(&project.join("src")));
     assert_eq!(snapshots.len(), 3);
     for snapshot in &snapshots {
@@ -1231,11 +1231,11 @@ fn viewport_snapshot_is_logical_size_over_its_fill_with_the_places_materials() {
         let service = instances.iter().find(|i| i["class"] == "MaterialService").expect("the place's MaterialService");
         assert_eq!((service["parent"].as_u64(), &service["properties"]["Use2022MaterialsXml"]), (Some(0), &serde_json::json!({ "Bool": false })));
     }
-    std::fs::write(project.join("rur.json"), r#"{ "use2022Materials": { "src": true } }"#).unwrap();
+    std::fs::write(project.join("r-interface.json"), r#"{ "use2022Materials": { "src": true } }"#).unwrap();
     let snapshots = viewport_snapshots(Some(&project.join("src")));
     let _ = std::fs::remove_dir_all(&project);
     let service = snapshots[0]["instances"].as_array().unwrap().iter().find(|i| i["class"] == "MaterialService").unwrap().clone();
-    assert_eq!(service["properties"]["Use2022MaterialsXml"], serde_json::json!({ "Bool": true }), "rur.json use2022Materials");
+    assert_eq!(service["properties"]["Use2022MaterialsXml"], serde_json::json!({ "Bool": true }), "r-interface.json use2022Materials");
 }
 
 /// Turns that cancel: a frame turned back by its parent's turn about the same centre is drawn as an unturned one
@@ -1293,7 +1293,7 @@ fn a_lone_ellipsis_is_drawn_at_its_size_taken_through_the_uiscale_twice() {
         eprintln!("skipped: no test font (set R_INTERFACE_TEST_FONT)");
         return;
     }
-    let directory = crate::test_dirs::unique("rur-lone-ellipsis");
+    let directory = crate::test_dirs::unique("r-interface-lone-ellipsis");
     std::fs::create_dir_all(&directory).unwrap();
     let fonts = crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo());
     run_with_fonts(

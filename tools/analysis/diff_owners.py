@@ -93,10 +93,10 @@ def main():
     crops = arg("--crops", None)
     crop_count = int(arg("--crop-count", 6))
 
-    scene = json.loads((folder / "rur" / "scene.json").read_text(encoding="utf8"))
+    scene = json.loads((folder / "r-interface" / "scene.json").read_text(encoding="utf8"))
     scale = scene["viewport"]["scale"]
     studio = np.asarray(Image.open(folder / "studio.png").convert("RGB")).astype(np.int16)
-    ours = np.asarray(Image.open(folder / "rur" / "render.png").convert("RGB")).astype(np.int16)
+    ours = np.asarray(Image.open(folder / "r-interface" / "render.png").convert("RGB")).astype(np.int16)
     height, width = studio.shape[:2]
     diff = np.abs(studio - ours).max(axis=2)
     bad = diff > threshold

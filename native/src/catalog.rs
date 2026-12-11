@@ -108,7 +108,7 @@ impl Catalog {
             let entries = scanned.entries.clone();
             // (the storybooks' files are the paths the project mounts, canonical)
             let base = crate::paths::canonical_path(&project).unwrap_or_else(|_| project.clone());
-            let sorting = thread::Builder::new().name("rur-storybooks".into()).stack_size(64 * 1024 * 1024).spawn(move || {
+            let sorting = thread::Builder::new().name("r-interface-storybooks".into()).stack_size(64 * 1024 * 1024).spawn(move || {
                 let started = Instant::now();
                 let groups = group(&base, &entries, |stories| {
                     let mut options = options.clone();
@@ -831,7 +831,7 @@ mod tests {
     }
 
     fn project() -> PathBuf {
-        let directory = crate::test_dirs::unique("rur-catalog");
+        let directory = crate::test_dirs::unique("r-interface-catalog");
         for dir in ["src/Stories", ".git/hooks", "node_modules/pkg", "Packages/Lib"] {
             fs::create_dir_all(directory.join(dir)).unwrap();
         }

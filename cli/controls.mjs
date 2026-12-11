@@ -13,7 +13,7 @@ import { ensureEngine } from "./engine.mjs";
 import { runtimeArgs, snapshotDir } from "./r-interface.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PREFIX = "@@RUR ";
+const PREFIX = "@@R-INTERFACE ";
 
 export async function storyControls(options, { timeoutMs = 45000 } = {}) {
 	const engine = await ensureEngine();

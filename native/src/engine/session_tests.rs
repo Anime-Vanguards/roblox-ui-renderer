@@ -269,7 +269,7 @@ fn session_stepper_display_cadence() {
 #[test]
 fn in_process_session_patches_rebuild_the_scene() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-session-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-session-test-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -346,7 +346,7 @@ fn in_process_session_patches_rebuild_the_scene() {
 #[test]
 fn a_resize_event_lays_the_gui_out_at_the_new_size() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-session-resize-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-session-resize-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -405,7 +405,7 @@ fn a_resize_event_lays_the_gui_out_at_the_new_size() {
 #[test]
 fn a_session_says_when_its_style_links_change() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-style-links-session-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-style-links-session-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -457,7 +457,7 @@ fn a_session_says_when_its_style_links_change() {
 #[test]
 fn a_session_frees_what_a_story_destroys() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-rebuild-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-rebuild-test-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -580,7 +580,7 @@ fn a_session_frees_what_a_story_destroys() {
 #[test]
 fn a_generic_story_follows_its_controls() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-generic-story-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-generic-story-test-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -667,7 +667,7 @@ fn a_generic_story_follows_its_controls() {
 #[test]
 fn a_generic_story_converts_and_calls_listeners_as_ui_labs_does() {
     use super::story;
-    let fixture = std::env::temp_dir().join(format!("rur-generic-story-plugin-test-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-generic-story-plugin-test-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         r#"
@@ -810,7 +810,7 @@ return Fake
 /// A Flipbook project laid out as a root: the stand-in packages, a storybook giving its stories React and ReactRoblox,
 /// and the stories under its storyRoots
 fn flipbook_root(name: &str, stories: &[(&str, &str)]) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rur-flipbook-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-flipbook-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let storage = dir.join("ReplicatedStorage");
     std::fs::create_dir_all(storage.join("Stories")).unwrap();
@@ -1030,7 +1030,7 @@ return Fake
 /// load, and one story of each shape rur mounts: a Hoarcekat function, a UI Labs table without packages, a UI Labs
 /// Vide story, React and Fusion stories with their own packages, and a `stories` group with its own packages
 fn middleware_root(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rur-flipbook-middleware-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-flipbook-middleware-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let storage = dir.join("ReplicatedStorage");
     std::fs::create_dir_all(storage.join("Stories")).unwrap();
@@ -1163,7 +1163,7 @@ fn middleware_root(name: &str) -> std::path::PathBuf {
 #[test]
 fn the_storybook_index_finds_each_storys_storybook_as_a_mount_does() {
     use super::story;
-    let dir = std::env::temp_dir().join(format!("rur-storybook-index-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-storybook-index-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let storage = dir.join("ReplicatedStorage");
     let files: &[(&str, &str)] = &[
@@ -1373,7 +1373,7 @@ fn members_a_game_script_cannot_call_raise_robloxs_error() {
 /// spawned no character and its RemoteFunctions never answered).
 #[test]
 fn a_loopback_clients_display_frames_step_its_server() {
-    let fixture = std::env::temp_dir().join(format!("rur-display-loopback-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-display-loopback-{}.luau", std::process::id()));
     std::fs::write(&fixture, "return function(Target) end\n").unwrap();
     let repo = crate::engine::default_repo();
     let argv: Vec<String> = [
@@ -1403,7 +1403,7 @@ fn a_loopback_clients_display_frames_step_its_server() {
 /// while its client steps, a duration steps it by that, and a frame without one steps both as before.
 #[test]
 fn a_display_frames_server_step_stands_or_steps_the_loopback_server() {
-    let fixture = std::env::temp_dir().join(format!("rur-display-server-step-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-display-server-step-{}.luau", std::process::id()));
     std::fs::write(&fixture, "return function(Target) end
 ").unwrap();
     let repo = crate::engine::default_repo();
@@ -1447,7 +1447,7 @@ fn a_display_frames_server_step_stands_or_steps_the_loopback_server() {
 /// through and a game waited out its own timeout on its teleport screen.
 #[test]
 fn a_play_runs_teleports_fail_as_in_a_studio_session_without_the_web() {
-    let dir = std::env::temp_dir().join(format!("rur-play-teleports-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-interface-play-teleports-{}", std::process::id()));
     let scripts = dir.join("ServerScriptService");
     std::fs::create_dir_all(&scripts).unwrap();
     std::fs::write(
@@ -1499,7 +1499,7 @@ end)
 fn a_storybook_session_sends_new_output_lines_and_keeps_the_engines_list_short() {
     use super::{session::OUTPUT_LINES, story};
     let per = 200u64;
-    let fixture = std::env::temp_dir().join(format!("rur-output-session-{}.luau", std::process::id()));
+    let fixture = std::env::temp_dir().join(format!("r-interface-output-session-{}.luau", std::process::id()));
     std::fs::write(
         &fixture,
         format!(

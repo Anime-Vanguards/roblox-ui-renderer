@@ -19,7 +19,7 @@ const levelAt = args.indexOf("--level");
 const level = levelAt >= 0 ? Number(args[levelAt + 1]) : 127.5;
 const read = file => PNG.sync.read(fs.readFileSync(file));
 const capture = read(path.join(dir, "studio.png"));
-const ours = read(path.join(dir, "rur", "render.png"));
+const ours = read(path.join(dir, "r-interface", "render.png"));
 const dpi = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")).capture.dpi;
 const labels = JSON.parse(fs.readFileSync(path.join(dir, "studio-nodes.json"), "utf8")).nodes.filter(node => node.class === "TextLabel");
 const red = (image, x, y) => image.data[(y * image.width + x) * 4];

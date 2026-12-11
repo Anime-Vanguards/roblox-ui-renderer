@@ -5,7 +5,7 @@
 Row i of the fixture reads os.clock() and starts task.delay(0.2 + i * 0.002) while the story is being
 built. At the capture its Clock bar is (capture os.clock - row i's build clock) * 100 px wide and its
 Delay bar has grown Heartbeat dt * 100 px since the delay resumed. Studio's widths come from the
-compare's layout dump (layout-full.json, 3 decimals); ours from the offline scene (rur/scene.json, or
+compare's layout dump (layout-full.json, 3 decimals); ours from the offline scene (r-interface/scene.json, or
 --scene to score another offline run against the same capture). Prints, per row, the build time each
 side implies (ms before the end of the build) and the differences.
 """
@@ -48,7 +48,7 @@ def main():
         scene = argv[index + 1]
         del argv[index:index + 2]
     folder = os.path.abspath(argv[0]) if argv else os.path.join(ROOT, "out", "compare", "anim-mount")
-    scene = scene or os.path.join(folder, "rur", "scene.json")
+    scene = scene or os.path.join(folder, "r-interface", "scene.json")
     studio = studio_widths(folder)
     ours = scene_widths(scene)
     rows = sorted({index for index, _ in studio})

@@ -152,7 +152,7 @@ def model(scene, node, options):
 
 def main():
     compare = sys.argv[1]
-    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    r_interface = arg("--r-interface", os.path.join(compare, "r-interface"))
     scene = json.load(open(os.path.join(r_interface, "scene.json"), encoding="utf8"))
     studio = np.asarray(Image.open(os.path.join(compare, "studio.png")).convert("RGB")).astype(float)
     only = arg("--nodes")

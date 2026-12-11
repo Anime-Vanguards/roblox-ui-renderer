@@ -206,7 +206,7 @@ fn text_bounds_round_up_to_whole_logical_pixels() {
         eprintln!("skipped: no Studio content root and no test font (set R_INTERFACE_TEST_FONT)");
         return;
     }
-    let directory = crate::test_dirs::unique("rur-text-bounds");
+    let directory = crate::test_dirs::unique("r-interface-text-bounds");
     std::fs::create_dir_all(&directory).unwrap();
     let fonts = crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo());
     let lines = run_with_fonts(script, 1.5, 0.2, Some(&fonts));
@@ -1242,7 +1242,7 @@ fn a_screen_guis_ui_scale_scales_its_text_and_wrapped_blocks_keep_their_height()
             end)
         end
     "#;
-    let directory = crate::test_dirs::unique("rur-screen-uiscale");
+    let directory = crate::test_dirs::unique("r-interface-screen-uiscale");
     let fonts = (crate::engine::text::fonts::discover_content_root().is_none() && crate::assets::tests::test_font().is_some()).then(|| {
         std::fs::create_dir_all(&directory).unwrap();
         crate::engine::cli::own_fonts(&directory, &crate::engine::default_repo())

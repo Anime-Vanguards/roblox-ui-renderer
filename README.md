@@ -14,7 +14,7 @@ All layout and compositing rules are calibrated against lossless Roblox Studio c
 </picture>
 </a>
 
-<img src="docs/media/studio-vs-rur-settings.jpg" width="100%" alt="A game's settings window captured in Roblox Studio on the left and rendered by rur on the right; the two look the same">
+<img src="docs/media/studio-vs-r-interface-settings.jpg" width="100%" alt="A game's settings window captured in Roblox Studio on the left and rendered by rur on the right; the two look the same">
 
 A live game's settings window rendered from its unmodified Luau and assets: Roblox Studio on the left, `rur` on the right. `rur compare` measured **100% exact pixels** (every channel within 2/255) and **206 / 206** identical layout rects (1200x900 at 1.5x device scale, 2026-09-30).
 
@@ -25,7 +25,7 @@ The same window running offline at 60 FPS with scripted input (`--actions`): row
 <details>
 <summary>One more window from the same game</summary>
 
-<img src="docs/media/studio-vs-rur-challenges.jpg" width="100%" alt="A challenges window with three challenge rows and Play buttons, in Roblox Studio and in rur">
+<img src="docs/media/studio-vs-r-interface-challenges.jpg" width="100%" alt="A challenges window with three challenge rows and Play buttons, in Roblox Studio and in rur">
 
 A challenges window: 100% exact pixels and 319 / 319 identical layout rects.
 
@@ -88,7 +88,7 @@ node cli/inspect.mjs tree out/Button --depth 6
 npm run native -- --project examples/project
 ```
 
-The first run compiles `r-interface` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `R_INTERFACE_PROJECT` and configure places in `rur.json` ([docs/projects.md](docs/projects.md)). Run `node cli/r-interface.mjs doctor` to verify your toolchain and environment.
+The first run compiles `r-interface` (takes a few minutes). `render` writes `render.png`, `scene.json`, and `summary.json` into `out/Button/`; `inspect tree` prints the laid-out hierarchy; `npm run native` opens the desktop storybook. To point at your own project, use `--project` / `R_INTERFACE_PROJECT` and configure places in `r-interface.json` ([docs/projects.md](docs/projects.md)). Run `node cli/r-interface.mjs doctor` to verify your toolchain and environment.
 
 
 ## Documentation

@@ -3432,7 +3432,7 @@ mod tests {
     }
     #[test]
     fn text_layer_cache_keeps_node_entries_across_device_scales() {
-        let assets = AssetStore::new(std::env::temp_dir().join("rur-text-multi-scale"), true);
+        let assets = AssetStore::new(std::env::temp_dir().join("r-interface-text-multi-scale"), true);
         let fonts = serde_json::json!([{
             "ascender": 900,
             "descender": -300,

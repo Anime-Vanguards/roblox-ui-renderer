@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { missingPackages, packageError } from "../../cli/packages.mjs";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-packages-test-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-packages-test-"));
 try {
 	fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { present: "^1.0.0", absent: "^1.0.0" } }));
 	fs.mkdirSync(path.join(dir, "node_modules", "present"), { recursive: true });

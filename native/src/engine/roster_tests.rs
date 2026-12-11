@@ -67,7 +67,7 @@ struct Setup {
 }
 
 fn setup(name: &str) -> Setup {
-    let directory = crate::test_dirs::unique(&format!("rur-roster-{name}"));
+    let directory = crate::test_dirs::unique(&format!("r-interface-roster-{name}"));
     let root = directory.join("root");
     std::fs::create_dir_all(root.join("ReplicatedStorage")).unwrap();
     let (harness, fixture) = (directory.join("harness.luau"), directory.join("story.luau"));

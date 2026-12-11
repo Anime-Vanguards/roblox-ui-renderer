@@ -96,9 +96,9 @@ pub struct Options {
     pub boot_ready: Option<PathBuf>,
     /// `--boot-max-frames <n>`: upper frame cap for `--boot-ready` fast-boot (default 300)
     pub boot_max_frames: u64,
-    /// `--boot-pack <file.rurboot>`: single-file memory-mapped project boot pack (`R_INTERFACE_BOOT_PACK=0` disables)
+    /// `--boot-pack <file.r-interface-boot>`: single-file memory-mapped project boot pack (`R_INTERFACE_BOOT_PACK=0` disables)
     pub boot_pack: Option<PathBuf>,
-    /// `--cook-boot-pack <file.rurboot>`: cook a single-file `.rurboot` pack for this place and exit
+    /// `--cook-boot-pack <file.r-interface-boot>`: cook a single-file `.r-interface-boot` pack for this place and exit
     pub cook_boot_pack: Option<PathBuf>,
     /// `--play-profile`: a window records a profile from its first frame, as the profile key (F7) starts one ([`profile`])
     pub play_profile: bool,
@@ -420,7 +420,7 @@ pub struct Play {
     warmup_kept: Option<r_object::render::ClipKept>,
     /// Keeps `modules::set_batch_frozen(true)` active for this play session's lifetime
     _frozen: FrozenBatchGuard,
-    /// Keeps an activated single-file `.rurboot` pack registered for this play session's lifetime
+    /// Keeps an activated single-file `.r-interface-boot` pack registered for this play session's lifetime
     _boot_pack: Option<engine::boot_pack::ActiveGuard>,
     /// Reusable typed delta buffer for zero-alloc steady-state bridge handoff to `r_object::scene::live::Live`
     delta_scratch: r_object::scene::typed_delta::TypedDeltaFrame,
@@ -1291,7 +1291,7 @@ pub fn log_launch_to_main() {}
 /// `gpu.json` and `pipelines/` lookup see the right directory from the start.
 fn configure_r_object_state_dir(repo: &Path) {
     if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
-        r_object::output::set_state_dir(engine::state_dir(repo).join("ror"));
+        r_object::output::set_state_dir(engine::state_dir(repo).join("r-object"));
     }
 }
 
@@ -1406,7 +1406,7 @@ impl Play {
             GpuBoot::Create if parallel_boot_enabled() => {
                 let repo_bg = repo.clone();
                 let offline_bg = args.offline;
-                let handle = std::thread::Builder::new().name("rur-gpu-init".into()).spawn(move || -> Result<GpuInit> {
+                let handle = std::thread::Builder::new().name("r-interface-gpu-init".into()).spawn(move || -> Result<GpuInit> {
                     let t_gpu = Instant::now();
                     let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
                     let gpu_new_ms = ms(t_gpu);
@@ -1776,7 +1776,7 @@ impl Play {
                 }
             }
             let gpu = self.gpu.clone();
-            if let Ok(handle) = std::thread::Builder::new().name("rur-pipeline-save".into()).spawn(move || {
+            if let Ok(handle) = std::thread::Builder::new().name("r-interface-pipeline-save".into()).spawn(move || {
                 let _ = gpu.save_pipeline_cache();
             }) {
                 self.pipeline_save = Some(handle);
@@ -1871,7 +1871,7 @@ impl Play {
     /// The engine's frame ([`Play::step`]), the GUI's scrolling as the frame before left it given in (`presentation`):
     /// its reply, not taken in yet ([`Play::take_reply`]).
     fn step_engine(&mut self, dt: f64, display: bool, presentation: Value) -> Result<Value> {
-        let _scope = crate::microprofile::scope("ree");
+        let _scope = crate::microprofile::scope("r-engine");
         let events = self.take_events();
         let server = self.server_step(dt, display);
         self.log.push(LoggedFrame { dt, display, server, events: events.clone(), evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
@@ -1923,7 +1923,7 @@ impl Play {
     /// frame's times and what the reply says of it.
     fn take_reply(&mut self, reply: &mut Value, dt: f64, spent: f64) -> Result<()> {
         let started = Instant::now();
-        let _scope = crate::microprofile::scope("ree");
+        let _scope = crate::microprofile::scope("r-engine");
         self.scene.apply_owned(reply).map_err(anyhow::Error::msg)?;
         self.presentation.update(&self.scene, reply.get("presentation"));
         self.times.r_engine = spent + ms(started);
@@ -1974,7 +1974,7 @@ impl Play {
     /// [`Play::step_engine`] of a window's frame read as fields ([`engine::session::TypedFrame`]): the JSON reply only
     /// when the frame is not clean.
     fn step_typed(&mut self, dt: f64, presentation: Value) -> Result<Reply> {
-        let _scope = crate::microprofile::scope("ree");
+        let _scope = crate::microprofile::scope("r-engine");
         let events = self.take_events();
         let server = self.server_step(dt, true);
         self.log.push(LoggedFrame { dt, display: true, server, events, evals: std::mem::take(&mut self.evals), drawn: false, clocks: Default::default() });
@@ -1999,7 +1999,7 @@ impl Play {
             Reply::Clean(typed) => typed,
         };
         let started = Instant::now();
-        let _scope = crate::microprofile::scope("ree");
+        let _scope = crate::microprofile::scope("r-engine");
         self.presentation.update(&self.scene, typed.presentation.as_ref());
         self.times.r_engine = spent + ms(started);
         self.times.input = json_seconds(typed.input) * 1000.0;
@@ -2700,7 +2700,7 @@ fn warm_assets(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Cooks a single-file `.rurboot` pack for this place's project tree and exits without opening a window.
+/// Cooks a single-file `.r-interface-boot` pack for this place's project tree and exits without opening a window.
 fn cook_boot_pack(options: &Options) -> Result<()> {
     let out_path = options.cook_boot_pack.clone().context("--cook-boot-pack needs a path")?;
     let mut args = engine::cli::parse_command(&engine::cli::with_rojo_project(&options.engine).map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)?;
@@ -2811,7 +2811,7 @@ mod tests {
         let tween = |rasterize_now: bool, wait: Duration| {
             let mut scene = crate::scene::SceneStore::default();
             scene.apply(&json!({"viewport":{"width":200,"height":60,"scale":1.5},"fonts":[{"file":font,"weight":400}],"images":[],"nodes":[label(18.0)],"layers":[{"draw":[1]}]})).unwrap();
-            let mut assets = crate::assets::AssetStore::new(std::env::temp_dir().join("rur-no-node-helper-here"), true);
+            let mut assets = crate::assets::AssetStore::new(std::env::temp_dir().join("r-interface-no-node-helper-here"), true);
             assets.set_sync_glyphs(rasterize_now);
             assets.begin_scene(&scene);
             let mut preparer = crate::render::DrawPreparer::new().skipping_failed_text(true);
@@ -2931,7 +2931,7 @@ mod tests {
     #[test]
     fn fast_boot_step_no_export_and_ready_predicate_preserve_work_clock_and_scene() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let dir = std::env::temp_dir().join(format!("rur-fast-boot-test-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-fast-boot-test-{}-{nanos}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let client_dir = dir.join("src").join("StarterPlayer").join("StarterPlayerScripts");
         std::fs::create_dir_all(&client_dir).unwrap();
@@ -3095,9 +3095,9 @@ return hud ~= nil
 
     #[test]
     fn boot_pack_options_parse_and_strip_from_engine_args() {
-        let opts = parse(&["--project", "game", "--place", "lobby", "--boot-pack", "boot.rurboot", "--cook-boot-pack", "out.rurboot"]).unwrap();
-        assert_eq!(opts.boot_pack.as_deref(), Some(std::path::Path::new("boot.rurboot")));
-        assert_eq!(opts.cook_boot_pack.as_deref(), Some(std::path::Path::new("out.rurboot")));
+        let opts = parse(&["--project", "game", "--place", "lobby", "--boot-pack", "boot.r-interface-boot", "--cook-boot-pack", "out.r-interface-boot"]).unwrap();
+        assert_eq!(opts.boot_pack.as_deref(), Some(std::path::Path::new("boot.r-interface-boot")));
+        assert_eq!(opts.cook_boot_pack.as_deref(), Some(std::path::Path::new("out.r-interface-boot")));
         assert!(!opts.engine.iter().any(|arg| arg == "--boot-pack" || arg == "--cook-boot-pack"));
     }
 }

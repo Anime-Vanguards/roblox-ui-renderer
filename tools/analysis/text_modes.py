@@ -23,7 +23,7 @@ def set_ppem(face, ppem):
     FT_Request_Size(ctypes.cast(face._FT_Face, ctypes.c_void_p), ctypes.byref(request))
 
 run = sys.argv[1]
-scene = json.load(open(f"{run}/rur/scene.json"))
+scene = json.load(open(f"{run}/r-interface/scene.json"))
 studio = np.asarray(Image.open(f"{run}/studio.png").convert("RGB")).astype(float)[:, :, 0] / 255
 S = scene["viewport"]["scale"]
 fonts = scene["fonts"]

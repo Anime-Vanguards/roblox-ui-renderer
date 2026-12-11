@@ -40,7 +40,7 @@ without scripts; `page.js` only shows a tapped result square's line on a touch s
 ```json
 {
 	"schema": 1,
-	"engine": "ree",
+	"engine": "r-engine",
 	"repo": "<owner>/<repo>",
 	"commit": "<sha>",
 	"version": "0.19.0",
@@ -81,11 +81,11 @@ scored" in place of a bar.
 ```json
 {
 	"schema": 1,
-	"engine": "ree",
+	"engine": "r-engine",
 	"commit": "<the same sha as parity.json's>",
 	"categories": { "scripts": { "Client": { "animation_clips": {
 		"lines": ["Roblox's first line", "..."],
-		"differ": [[17, "ree's line in place of line 17"], [40, null, [{ "site": "ror", "href": "rendering/fog/#bloom", "label": "ror › Rendering › fog › bloom" }]]]
+		"differ": [[17, "ree's line in place of line 17"], [40, null, [{ "site": "r-object", "href": "rendering/fog/#bloom", "label": "ror › Rendering › fog › bloom" }]]]
 	} } } }
 }
 ```

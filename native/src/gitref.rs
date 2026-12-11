@@ -132,7 +132,7 @@ impl Snapshot {
         let id: String = hash.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
         let name = top.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let dir = state.join("git-refs").join(format!("{name}-{id}")).join(&commit);
-        let state_file = dir.join(".rur-git-ref.json");
+        let state_file = dir.join(".r-interface-git-ref.json");
         let index = PathBuf::from(format!("{}.index", dir.display()));
         let done = Json::read(&state_file).map(|state| state.get("pathspecs").items().iter().filter_map(|spec| spec.as_str().map(str::to_string)).collect()).unwrap_or_default();
         Ok(Snapshot { top, commit, dir, state_file, index, done })
@@ -261,7 +261,7 @@ impl GitRef {
         Ok(mapped)
     }
 
-    /// A run's root at the ref, with the project files beside it (rur.json, the Studio hierarchy snapshots,
+    /// A run's root at the ref, with the project files beside it (r-interface.json, the Studio hierarchy snapshots,
     /// submodule data in external/)
     pub fn map_root(&mut self, root: &Path) -> Result<PathBuf, String> {
         let real = crate::paths::canonical_path(root).map_err(|error| format!("{}: {error}", root.display()))?;
@@ -407,7 +407,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rur-gitref-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-gitref-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         crate::paths::canonical_path(&dir).unwrap()

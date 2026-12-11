@@ -18,7 +18,7 @@ const USAGE: &str = "usage: r-interface debug-report [<story file>...] [--out <f
                                [--rojo <file>] [--project <dir>] [--roots <list>] [--place <name>] [--mount <spec>]...
 
 Renders each story (every story of the project when none is named) as `r-interface render` does, each in a process
-of its own, and writes a Markdown report to send rur's maintainers (default rur-report.md). Paths are made relative to
+of its own, and writes a Markdown report to send rur's maintainers (default r-interface-report.md). Paths are made relative to
 the project and your user name, home folder and computer name are replaced; no source code, print output or
 credentials are included unless asked:
   --source      the source line of each frame of a failure's traceback (your code)
@@ -44,7 +44,7 @@ struct Options {
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         stories: Vec::new(),
-        out: PathBuf::from("rur-report.md"),
+        out: PathBuf::from("r-interface-report.md"),
         source: false,
         prints: false,
         limit: 100,
@@ -448,7 +448,7 @@ fn setup_section(redact: &Redactor, project: &Path, options: &Options) -> String
     let build = if crate::paths::is_standalone() { "release build" } else { "checkout build" };
     out.push_str(&format!("- r-interface {} ({build}), {} {}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
     for (name, value, problem) in crate::doctor::checks() {
-        if name == "rur" || name == "state" {
+        if name == "r-interface" || name == "state" {
             continue;
         }
         let value = match name {
@@ -463,7 +463,7 @@ fn setup_section(redact: &Redactor, project: &Path, options: &Options) -> String
     out.push_str(&format!(
         "- project: {}{}\n",
         if names.is_empty() { "no Rojo project file".to_string() } else { format!("Rojo project files {}", names.join(", ")) },
-        if crate::rojo::declares_places(project) { "; rur.json declares places" } else { "" }
+        if crate::rojo::declares_places(project) { "; r-interface.json declares places" } else { "" }
     ));
     if let Ok(Some(file)) = crate::rojo::project_file_in(project) {
         if let Ok(mappings) = crate::rojo::mappings(&file) {
@@ -522,7 +522,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let total = stories.len();
     stories.truncate(options.limit.max(1));
-    let scratch = std::env::temp_dir().join(format!("rur-debug-report-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("r-interface-debug-report-{}", std::process::id()));
     let state = crate::state_dir(&crate::paths::default_repo());
     let redact = Redactor::new(&project, &scratch, &state);
     let name_of = |story: &Path| -> String {
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_frame_maps_to_its_line_through_a_mount() {
-        let dir = std::env::temp_dir().join(format!("rur-report-frames-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-report-frames-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Packages/Lib")).unwrap();
         std::fs::write(dir.join("Packages/Lib/init.luau"), "local a = 1\nreturn a < nil\n").unwrap();

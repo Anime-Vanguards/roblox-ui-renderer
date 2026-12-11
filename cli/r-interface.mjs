@@ -56,12 +56,12 @@
 // stderr), profile.json, report.html, folded stacks. A profiled render or sequence runs in a process of its own.
 // `rur doctor --fix` removes build leftovers from the state dir (superseded engine binaries, retired
 // Python / FreeType installs).
-// Common options: --project <dir> (R_INTERFACE_PROJECT; default examples/project; its places come from its rur.json,
+// Common options: --project <dir> (R_INTERFACE_PROJECT; default examples/project; its places come from its r-interface.json,
 // cli/places.mjs), --roots "<dir>;<dir>", --place <name> (default: the place whose roots hold the story, else the
 // first), --offline (no network), --placeholders (render: draw a labelled checkerboard for each missing image;
 // it is still listed in missingImages), --no-png, --background r,g,b (0-255) | transparent | sky, --mode edit|play,
 // --device desktop|touch|gamepad (what UserInputService reports: TouchEnabled, MouseEnabled, GetLastInputType; default desktop),
-// --player <name>, --place-id <n> (game.PlaceId; default: the rur.json placeIds entry of the roots), --snapshot-dir <dir>
+// --player <name>, --place-id <n> (game.PlaceId; default: the r-interface.json placeIds entry of the roots), --snapshot-dir <dir>
 // (Studio-only templates exported from Studio, loaded only when given; see snapshotDir) / --no-snapshots.
 // Rojo projects: --rojo <file.project.json> (or --project <file.project.json>) [--rojo-at Service/Name],
 // --mount Service/Name=<dir|file> (repeatable). --git-ref <ref>: the sources as they are at a commit.
@@ -103,7 +103,7 @@ import { placeOf, placeRoots, readPlaces } from "./places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The project a run mounts beside its story (docs/projects.md): --project, else R_INTERFACE_PROJECT, else the example
-// project in this checkout. Its places (named sets of source roots) come from its rur.json (cli/places.mjs).
+// project in this checkout. Its places (named sets of source roots) come from its r-interface.json (cli/places.mjs).
 const SNAPSHOT_PROJECT = null;
 const DEFAULT_PROJECT = path.resolve(process.env.R_INTERFACE_PROJECT || path.join(ROOT, "examples", "project"));
 // Studio snapshots load only when --snapshot-dir names one: no place has an implicit one

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { checkTextState, engineIdentity, readReport } from "../../cli/compare.mjs";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-compare-reports-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-compare-reports-"));
 try {
 	const engine = path.join(dir, "engine.exe");
 	fs.writeFileSync(engine, "one build");

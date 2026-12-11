@@ -15,7 +15,7 @@
 //! (engine/cli.rs `studio_teleports`). The request raises, and where the options name a reserved server `OnTeleport`
 //! (Failed) and `TeleportInitFailed` fire.
 //!
-//! A place's id is the game's own data, read as the engine reads it for a run of that place: rur.json's `placeIds` for the
+//! A place's id is the game's own data, read as the engine reads it for a run of that place: r-interface.json's `placeIds` for the
 //! place's root, else the Studio project's `studioPlaceId`. Only a project's places are candidates (`--project` and its
 //! places); a place file or a Rojo project file has no others.
 
@@ -292,19 +292,19 @@ mod tests {
         assert_eq!(back.engine.iter().filter(|word| *word == "--client-profile").count(), 1, "{words}");
     }
 
-    /// A made-up project of two places (a lobby and a match, by their roots' place ids in rur.json), the lobby's server
+    /// A made-up project of two places (a lobby and a match, by their roots' place ids in r-interface.json), the lobby's server
     /// script teleporting the player: a place id no place has fails as with no web (TeleportInitFailed fires), the handler follows the
     /// teleport to the match with the options' data, and asks the --requests module first
     #[test]
     fn the_server_teleports_the_player_to_a_place_of_the_project() {
-        let directory = crate::test_dirs::unique("rur-teleport");
+        let directory = crate::test_dirs::unique("r-interface-teleport");
         // (the lobby's root, the match's, and the match's place name)
         let (lobby, game, place) = ("lobby_root", "match_root", "match");
         let scripts = directory.join(lobby).join("ServerScriptService");
         std::fs::create_dir_all(&scripts).unwrap();
         std::fs::create_dir_all(directory.join(game).join("ServerScriptService")).unwrap();
         let project = json!({ "places": [{ "name": "lobby", "roots": [lobby] }, { "name": place, "roots": [game] }], "placeIds": { (lobby): 1001, (game): 2002 } });
-        std::fs::write(directory.join("rur.json"), project.to_string()).unwrap();
+        std::fs::write(directory.join("r-interface.json"), project.to_string()).unwrap();
         std::fs::write(
             scripts.join("Teleporter.server.luau"),
             r#"

@@ -909,7 +909,7 @@ mod tests {
     /// download.rs fetch_fonts downloads
     #[test]
     fn cloud_fonts_are_found_by_id_and_version() {
-        let cache = std::env::temp_dir().join(format!("rur-font-versions-{}", std::process::id()));
+        let cache = std::env::temp_dir().join(format!("r-interface-font-versions-{}", std::process::id()));
         let assets = cache.join("assets");
         let _ = std::fs::remove_dir_all(&cache);
         std::fs::create_dir_all(&assets).unwrap();
@@ -934,7 +934,7 @@ mod tests {
 
     #[test]
     fn discover_content_root_rediscovers_after_cached_dir_disappears() {
-        let base = crate::test_dirs::unique("rur-studio-update");
+        let base = crate::test_dirs::unique("r-interface-studio-update");
         let v1 = base.join("version-aaa/content");
         let v2 = base.join("version-bbb/content");
         std::fs::create_dir_all(&v1).unwrap();
@@ -973,7 +973,7 @@ mod tests {
 
     #[test]
     fn font_caches_invalidate_when_files_change_and_do_not_cache_bad_family_json() {
-        let dir = crate::test_dirs::unique("rur-font-cache-inv");
+        let dir = crate::test_dirs::unique("r-interface-font-cache-inv");
         std::fs::create_dir_all(&dir).unwrap();
         let dir_str = normalize(&dir.to_string_lossy());
         let fam = dir.join("Custom.json");

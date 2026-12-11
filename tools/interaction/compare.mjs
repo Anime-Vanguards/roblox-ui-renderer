@@ -10,7 +10,7 @@
 // --select Name / --press Name: GuiService.SelectedObject = the descendant called Name (Hover state);
 //   --press also holds Return through VirtualInput while capturing (Press state). Offline these become
 //   a hover / a held mouse button on the object's centre.
-// Output: out/interaction/compare/<name>/{studio.png, rur/, diff.png, report.json}
+// Output: out/interaction/compare/<name>/{studio.png, r-interface/, diff.png, report.json}
 
 import fs from "node:fs";
 import path from "node:path";
@@ -121,7 +121,7 @@ if (click) {
 	actions.push({ t: at, type: "move", x: selectCentre[0], y: selectCentre[1] });
 	if (args.press) actions.push({ t: at + 0.01, type: "down", button: 1, x: selectCentre[0], y: selectCentre[1] });
 }
-const summary = await render({ fixture: String(args.fixture), out: path.join(outDir, "rur"), viewport: `${width}x${height}`, scale: String(DPI), time: String(time), background: background.join(","), actions: JSON.stringify(actions) });
+const summary = await render({ fixture: String(args.fixture), out: path.join(outDir, "r-interface"), viewport: `${width}x${height}`, scale: String(DPI), time: String(time), background: background.join(","), actions: JSON.stringify(actions) });
 const pixels = comparePngs(readPng(summary.png), studioPng, path.join(outDir, "diff.png"));
 const report = { fixture: args.fixture, hover, click, select: args.select || null, press: args.press || null, actions, pixels, files: { studio: studioFile, ours: summary.png, diff: path.join(outDir, "diff.png") } };
 fs.writeFileSync(path.join(outDir, "report.json"), JSON.stringify(report, null, 2));

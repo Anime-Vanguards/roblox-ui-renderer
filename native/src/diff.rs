@@ -309,7 +309,7 @@ mod tests {
     /// pixels that differ are counted and drawn
     #[test]
     fn renders_differ_by_layout_and_pixels() {
-        let dir = std::env::temp_dir().join(format!("rur-diff-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-diff-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (a, b) = (dir.join("a"), dir.join("b"));
         scene(

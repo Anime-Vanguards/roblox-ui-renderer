@@ -2,7 +2,7 @@
 //! frame / control / scene commands. The native app calls [`Session`] in process (replies are
 //! `serde_json::Value`s its SceneStore applies, changed nodes as patches of the ones it holds);
 //! `r-interface engine ... --session 1` speaks the stdio session protocol (the browser storybook)
-//! ([`run_stdio`]: one JSON command per stdin line, one `@@RUR ` reply line each), which the
+//! ([`run_stdio`]: one JSON command per stdin line, one `@@R-INTERFACE ` reply line each), which the
 //! golden live corpus drives (tools/engine/golden.mjs).
 //!
 //! Commands:
@@ -988,7 +988,7 @@ fn error_reply(error: &LuaError) -> Json {
     json!({ "type": "error", "message": scheduler::error_message(error) })
 }
 
-pub(crate) const PREFIX: &str = "@@RUR ";
+pub(crate) const PREFIX: &str = "@@R-INTERFACE ";
 
 /// Luau's serializer writes an empty table as `{}`.
 fn empty_arrays_as_objects(value: &mut Json) {
@@ -1089,7 +1089,7 @@ fn write_dedup_scene(out: &mut impl Write, buf: &mut Vec<u8>, prev_scene: &mut O
         }
     }
     if del.is_empty() && set.is_empty() && nodes_patch.is_none() {
-        return out.write_all(b"@@RUR {\"type\":\"scene\",\"same\":true}\n");
+        return out.write_all(b"@@R-INTERFACE {\"type\":\"scene\",\"same\":true}\n");
     }
     let mut patch = Map::new();
     if !del.is_empty() {
@@ -1178,7 +1178,7 @@ fn write_last_scene(out: &mut impl Write, buf: &mut Vec<u8>, last: &Option<Diges
     out.write_all(buf)
 }
 
-/// Runs a fixed sequence of session commands (batch live sessions: cli.rs), streaming `@@RUR ` reply
+/// Runs a fixed sequence of session commands (batch live sessions: cli.rs), streaming `@@R-INTERFACE ` reply
 /// lines to stdout through a buffered writer. When `dedup_scenes` is set, consecutive `scene` replies
 /// emit `"same":true` or minimal node patches while still running the full export on every frame; with
 /// `digests`, they are the golden check's digests of the scenes instead ([`SceneDigests`]), from the
@@ -1436,7 +1436,7 @@ mod dedup_tests {
         let text = String::from_utf8(wire).unwrap();
         let replies: Vec<Json> = text
             .lines()
-            .map(|line| serde_json::from_str(line.strip_prefix(PREFIX).expect("@@RUR prefix")).unwrap())
+            .map(|line| serde_json::from_str(line.strip_prefix(PREFIX).expect("@@R-INTERFACE prefix")).unwrap())
             .collect();
         assert_eq!(replies.len(), frames.len());
         assert_eq!(replies[1]["same"], json!(true), "identical frame should emit same:true");

@@ -13,8 +13,8 @@
 //!
 //! - a job is a line on stdin, `{"id": n, "argv": [...], "env": {"R_INTERFACE_…": value}, "inline"?, "commands"?,
 //!   "dedupScenes"?, "digest"?, "timeout"?: seconds}`; `id` is required to tell the answers apart;
-//! - an inline scene is `@@RUR-SCENE <id> <scene JSON>`, a session reply `@@RUR#<id> <reply JSON>`
-//!   (the serial runner's `@@RUR <reply JSON>`), the answer `@@RUR-BATCH {"id": n, "code": ...}`.
+//! - an inline scene is `@@R-INTERFACE-SCENE <id> <scene JSON>`, a session reply `@@R-INTERFACE#<id> <reply JSON>`
+//!   (the serial runner's `@@R-INTERFACE <reply JSON>`), the answer `@@R-INTERFACE-BATCH {"id": n, "code": ...}`.
 //!
 //! A job's `R_INTERFACE_*` variables are its own (env.rs): the ones this crate reads are held for the job's
 //! thread, and the ones only the process environment can give must be this process's. A job that
@@ -66,7 +66,7 @@ pub const CODE_TIMEOUT: i32 = 124;
 const STACK: usize = 64 * 1024 * 1024;
 
 /// What a session reply line starts with on a threaded job's stdout, before its id
-pub const SESSION_TAG: &str = "@@RUR#";
+pub const SESSION_TAG: &str = "@@R-INTERFACE#";
 
 /// `r-interface engine-batch --describe`: what this runner offers, for a caller that sorts its jobs
 /// before it starts one. `jobScoped` and `given` are the `R_INTERFACE_*` names a threaded job may set freely;
@@ -127,7 +127,7 @@ pub fn run(frozen: bool, threads: usize) -> i32 {
     let mut workers = Vec::with_capacity(threads);
     for index in 0..threads {
         let (queue, watchdog, done) = (queue.clone(), watchdog.clone(), done.clone());
-        let worker = std::thread::Builder::new().name(format!("rur-batch-{index}")).stack_size(STACK).spawn(move || {
+        let worker = std::thread::Builder::new().name(format!("r-interface-batch-{index}")).stack_size(STACK).spawn(move || {
             while let Some(line) = queue.take() {
                 let answer = job(&line, &watchdog);
                 cli::after_job(done.fetch_add(1, Ordering::Relaxed) + 1, ceiling);
@@ -437,7 +437,7 @@ impl Watchdog {
     fn start() -> std::io::Result<Watchdog> {
         let watchdog = Watchdog(Arc::new(Watched::default()));
         let watched = watchdog.0.clone();
-        let handle = std::thread::Builder::new().name("rur-batch-watchdog".into()).spawn(move || {
+        let handle = std::thread::Builder::new().name("r-interface-batch-watchdog".into()).spawn(move || {
             let mut jobs = watched.jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             while !watched.stopped.load(Ordering::Acquire) {
                 let now = Instant::now();
@@ -498,8 +498,8 @@ pub fn write_lines(lines: &[u8]) -> std::io::Result<()> {
     out.flush()
 }
 
-/// A threaded job's session replies: each line the session writes (`@@RUR <reply>`, one whole line a
-/// call) gets the job's id (`@@RUR#<id> <reply>`), and lines go to stdout in pieces of whole lines.
+/// A threaded job's session replies: each line the session writes (`@@R-INTERFACE <reply>`, one whole line a
+/// call) gets the job's id (`@@R-INTERFACE#<id> <reply>`), and lines go to stdout in pieces of whole lines.
 pub struct SessionLines {
     tag: Vec<u8>,
     pending: Vec<u8>,
@@ -659,11 +659,11 @@ mod tests {
     #[test]
     fn session_lines_carry_the_jobs_id() {
         let mut lines = SessionLines::new(Some(7));
-        lines.write_all(b"@@RUR {\"type\":\"ready\"}\n").unwrap();
-        lines.write_all(b"@@RUR {\"type\":\"scene\",\"same\":true}\n").unwrap();
-        assert_eq!(std::mem::take(&mut lines.pending), b"@@RUR#7 {\"type\":\"ready\"}\n@@RUR#7 {\"type\":\"scene\",\"same\":true}\n");
+        lines.write_all(b"@@R-INTERFACE {\"type\":\"ready\"}\n").unwrap();
+        lines.write_all(b"@@R-INTERFACE {\"type\":\"scene\",\"same\":true}\n").unwrap();
+        assert_eq!(std::mem::take(&mut lines.pending), b"@@R-INTERFACE#7 {\"type\":\"ready\"}\n@@R-INTERFACE#7 {\"type\":\"scene\",\"same\":true}\n");
         let mut untagged = SessionLines::new(None);
-        untagged.write_all(b"@@RUR {}\n").unwrap();
-        assert_eq!(std::mem::take(&mut untagged.pending), b"@@RUR {}\n");
+        untagged.write_all(b"@@R-INTERFACE {}\n").unwrap();
+        assert_eq!(std::mem::take(&mut untagged.pending), b"@@R-INTERFACE {}\n");
     }
 }

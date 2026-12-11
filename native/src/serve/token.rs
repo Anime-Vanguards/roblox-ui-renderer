@@ -8,7 +8,7 @@
 //! this account's; elsewhere the file is 0600 in a 0700 folder). A service uses an existing file only when that still
 //! holds, and replaces one that does not.
 //!
-//! A request carries `X-RUR-Token: <proof>`: the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token's text,
+//! A request carries `X-R-Interface-Token: <proof>`: the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token's text,
 //! where `nonce` is the service's own, given in the 403 that refuses a request without a good proof (the service keeps
 //! no record: its port is derived from the checkout and state dir). A proof is good for that one service at that one
 //! port, so whatever listens at one of the service's candidate ports learns nothing it could use, and the token never
@@ -23,7 +23,7 @@ use std::{
 use sha2::{Digest, Sha256};
 
 /// The header a request's proof travels in.
-pub const HEADER: &str = "X-RUR-Token";
+pub const HEADER: &str = "X-R-Interface-Token";
 
 /// The token's file in a services folder.
 pub fn path(services_dir: &Path) -> PathBuf {
@@ -372,7 +372,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rur-token-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-token-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

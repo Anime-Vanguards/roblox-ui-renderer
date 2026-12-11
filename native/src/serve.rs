@@ -23,13 +23,13 @@
 //! read at require time, so their edits never need this: the module sources the process keeps between
 //! VMs are checked against the files before each standby run, as the standby's listing predates them).
 //!
-//!   GET  /health                  { service: "rur-serve", root, stateDir, pid, port, code, executable, renders }
+//!   GET  /health                  { service: "r-interface-serve", root, stateDir, pid, port, code, executable, renders }
 //!   GET  /stories?project=<dir>   the project's stories with their place ({file, place, key, slug})
 //!   POST /render                  { argv: engine arguments, out, png, offline, env } -> { result } (story_render.rs)
 //!                                 With `pixels: "rgba"` the frame comes back in the answer instead of
 //!                                 render.png: one JSON line { result (+ width, height, pixels, summary) },
 //!                                 a newline, then width x height straight-alpha RGBA8 rows, the pixels
-//!                                 render.png would hold (Content-Type application/x-rur-pixels); with
+//!                                 render.png would hold (Content-Type application/x-r-interface-pixels); with
 //!                                 `files: false` too, nothing is written into `out` (required all the same),
 //!                                 unless `placeholders` are drawn
 //!   POST /sequence                { argv, out, offline, env, sequence: { from, to | frames | duration,
@@ -39,7 +39,7 @@
 //!   POST /shutdown
 //!
 //! Every answer carries root and stateDir (the client uses a service only for its own checkout and
-//! state dir). Requests need an `X-RUR: 1` header, a local Host and an `X-RUR-Token` made for the service
+//! state dir). Requests need an `X-R-Interface: 1` header, a local Host and an `X-R-Interface-Token` made for the service
 //! from this account's token ([`token`]), all told from the request's head before any of its body is
 //! read; a refusal for want of the proof names the service's nonce, which the proof is made for, and
 //! nothing else. A render whose engine environment
@@ -95,7 +95,7 @@ impl Standby {
         let (runs, receive) = std::sync::mpsc::channel::<StandbyJob>();
         let startup = args.clone();
         thread::Builder::new()
-            .name("rur-standby".into())
+            .name("r-interface-standby".into())
             // Deep Luau / layout recursion (the main thread's default is larger than a spawned one's)
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
@@ -585,13 +585,13 @@ impl Service {
         result["pixels"] = json!("rgba8");
         let head = json!({"result": result, "root": self.repo, "stateDir": self.state_dir}).to_string();
         let length = head.len() + 1 + pixels.rgba.len();
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/x-rur-pixels\r\nCache-Control: no-store\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{head}\n")?;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/x-r-interface-pixels\r\nCache-Control: no-store\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{head}\n")?;
         stream.write_all(&pixels.rgba)?;
         stream.flush()
     }
 
     /// Why a request is refused from its head, if it is: a web page's (a Host that is not this machine's, a page's own
-    /// name rebound to 127.0.0.1; no `X-RUR: 1`, which a page cannot send unasked), or one without this service's proof
+    /// name rebound to 127.0.0.1; no `X-R-Interface: 1`, which a page cannot send unasked), or one without this service's proof
     /// of the account's token ([`token`]: another program's or account's, which can reach the port but not read the
     /// token). That refusal names the service's nonce, which the proof is made for; none tells where the service runs.
     fn refusal(&self, head: &Head) -> Option<Value> {
@@ -599,13 +599,13 @@ impl Service {
         if host != format!("127.0.0.1:{}", self.port) && host != format!("localhost:{}", self.port) {
             return Some(json!({"error": "forbidden host"}));
         }
-        if head.headers.get("x-rur").map(String::as_str) != Some("1") {
-            return Some(json!({"error": "missing X-RUR header"}));
+        if head.headers.get("x-r-interface").map(String::as_str) != Some("1") {
+            return Some(json!({"error": "missing X-R-Interface header"}));
         }
         let error = match head.headers.get(&token::HEADER.to_ascii_lowercase()) {
             Some(proof) if !self.proof.is_empty() && token::same(proof, &self.proof) => return None,
-            Some(_) => "the X-RUR-Token header is not this render service's: it was made with another token, or for another service",
-            None => "requests need an X-RUR-Token header made from this account's service token (docs/live-preview.md): a client older than this service sends none, so update it",
+            Some(_) => "the X-R-Interface-Token header is not this render service's: it was made with another token, or for another service",
+            None => "requests need an X-R-Interface-Token header made from this account's service token (docs/live-preview.md): a client older than this service sends none, so update it",
         };
         Some(json!({"error": error, "nonce": self.nonce}))
     }
@@ -634,7 +634,7 @@ impl Service {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/health") => {
                 let body = json!({
-                    "service": "rur-serve",
+                    "service": "r-interface-serve",
                     "pid": std::process::id(),
                     "port": self.port,
                     "code": self.code,
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn a_request_needs_the_services_proof_told_from_its_head() {
         use std::io::{Read, Write};
-        let dir = std::env::temp_dir().join(format!("rur-serve-proof-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-serve-proof-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let secret = token::ensure(&dir.join("state").join("services")).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -1232,7 +1232,7 @@ mod tests {
             (status, answer.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or_default())
         };
         let huge = 1u64 << 30;
-        let render = |proof: &str| format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-RUR: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
+        let render = |proof: &str| format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-R-Interface: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
         let started = Instant::now();
         let (status, answer) = send(render(""));
         assert_eq!(status, 403, "{answer}");
@@ -1240,19 +1240,19 @@ mod tests {
         assert_eq!(answer["nonce"], "fresh");
         assert!(answer.get("root").is_none() && answer.get("stateDir").is_none(), "a refusal tells nothing of where the service runs: {answer}");
         for wrong in [token::proof(&"ef".repeat(32), port, "fresh"), token::proof(&secret, port.wrapping_add(1), "fresh"), token::proof(&secret, port, "stale")] {
-            let (status, answer) = send(render(&format!("X-RUR-Token: {wrong}\r\n")));
+            let (status, answer) = send(render(&format!("X-R-Interface-Token: {wrong}\r\n")));
             assert_eq!(status, 403, "{answer}");
             assert!(answer["error"].as_str().unwrap().contains("not this render service's"), "{answer}");
         }
-        let page = format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://page.example\r\nX-RUR-Token: {good}\r\nContent-Type: text/plain\r\nContent-Length: {huge}\r\n\r\n");
+        let page = format!("POST /render HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://page.example\r\nX-R-Interface-Token: {good}\r\nContent-Type: text/plain\r\nContent-Length: {huge}\r\n\r\n");
         let (status, answer) = send(page);
         assert_eq!(status, 403, "{answer}");
         assert!(answer.get("nonce").is_none(), "a page learns nothing: {answer}");
-        let rebound = format!("GET /health HTTP/1.1\r\nHost: rebound.example:{port}\r\nX-RUR: 1\r\nX-RUR-Token: {good}\r\n\r\n");
+        let rebound = format!("GET /health HTTP/1.1\r\nHost: rebound.example:{port}\r\nX-R-Interface: 1\r\nX-R-Interface-Token: {good}\r\n\r\n");
         assert_eq!(send(rebound).0, 403);
         assert!(started.elapsed() < Duration::from_secs(10), "refused from the head, without waiting for a body: {:?}", started.elapsed());
-        let (status, answer) = send(format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-RUR: 1\r\nX-RUR-Token: {good}\r\n\r\n"));
-        assert_eq!((status, &answer["service"]), (200, &json!("rur-serve")), "{answer}");
+        let (status, answer) = send(format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-R-Interface: 1\r\nX-R-Interface-Token: {good}\r\n\r\n"));
+        assert_eq!((status, &answer["service"]), (200, &json!("r-interface-serve")), "{answer}");
         server.join().unwrap();
         drop(service);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1264,7 +1264,7 @@ mod tests {
     #[test]
     fn renders_without_png_do_not_wait_for_the_gpu_start() {
         let repo = crate::engine::default_repo();
-        let dir = std::env::temp_dir().join(format!("rur-serve-gpu-start-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-serve-gpu-start-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("frame.luau");
@@ -1317,7 +1317,7 @@ mod tests {
         use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Color3, UDim, UDim2}};
 
         let repo = crate::engine::default_repo();
-        let dir = crate::test_dirs::unique("rur-serve-static-scoped");
+        let dir = crate::test_dirs::unique("r-interface-serve-static-scoped");
         let empty = dir.join("empty-root");
         std::fs::create_dir_all(&empty).unwrap();
 

@@ -386,7 +386,7 @@ impl StoryRenderer {
     }
 
     /// A Sky backdrop (`--background sky`, crate::backdrop) drawn for the frame before it is drawn; one that
-    /// could not be is reported with the images, as missingImages' `rur-sky://<digest>: <why>`
+    /// could not be is reported with the images, as missingImages' `r-interface-sky://<digest>: <why>`
     fn sky_failure(&self, scene: &Value, images: &mut Map<String, Value>) {
         let Some(sky) = scene.get("sky").filter(|sky| sky.is_object()) else { return };
         let (width, height) = crate::scene::Viewport::of(scene.get("viewport")).device_size();
@@ -881,8 +881,8 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
 
 /// What starts the line a render worker answers a job with on stdout ([`worker`]), and the line it ends the job's
 /// stderr with
-pub const WORKER_REPLY: &str = "@rur-render-worker ";
-pub const WORKER_STDERR_END: &str = "@rur-render-worker-end";
+pub const WORKER_REPLY: &str = "@r-interface-render-worker ";
+pub const WORKER_STDERR_END: &str = "@r-interface-render-worker-end";
 
 /// `r-interface render --worker`: renders one after another in this process, for `rur sweep` (story_args.rs
 /// RenderWorker). Each line on stdin is a job, `{"id", "argv": [...]}` with the words that follow `render` in a render's
@@ -1204,7 +1204,7 @@ mod tests {
     /// the retry is profiled and finishes cleanly instead of failing with "no profile ran".
     #[test]
     fn restarting_a_profile_for_a_font_retry_keeps_the_replacement_session_active() {
-        let dir = crate::test_dirs::unique("rur-profile-retry");
+        let dir = crate::test_dirs::unique("r-interface-profile-retry");
         let config = profiler::Config::new(profiler::Kinds::parse("work,caches").unwrap(), dir.clone());
         let mut session = Some(begin_profile(config.clone()));
         // Simulate the cloud-font retry closure restarting the profile on the same thread.

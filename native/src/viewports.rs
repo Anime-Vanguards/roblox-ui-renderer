@@ -1,6 +1,6 @@
 //! ViewportFrames' 3D pictures from a worker process (docs/viewports.md). A ViewportFrame's contents
 //! leave the engine as a content-addressed snapshot (`engine/export/viewport.rs`, the image URI
-//! `rur-viewport://<slot>/<digest>`); this module starts the worker, asks it for each snapshot's
+//! `r-interface-viewport://<slot>/<digest>`); this module starts the worker, asks it for each snapshot's
 //! picture and hands back the PNG, which then takes the ordinary image path. The worker is
 //! roblox-object-renderer's `ror viewport-worker`; it keeps the GPU and its caches warm between
 //! requests and exits when its stdin closes.
@@ -58,7 +58,7 @@ fn find_worker(repo: &Path, named: Option<PathBuf>, search: Option<std::ffi::OsS
             None => std::path::absolute(&file).unwrap_or(file),
         });
     }
-    let name = if cfg!(windows) { "ror.exe" } else { "ror" };
+    let name = if cfg!(windows) { "r-object.exe" } else { "r-object" };
     if !crate::paths::is_standalone() {
         let sibling = repo.join("..").join("roblox-object-renderer").join("target").join("release").join(name);
         if sibling.is_file() {
@@ -79,9 +79,9 @@ pub fn is_unavailable(error: &str) -> bool {
     error.starts_with(NOT_FOUND) || error.starts_with("starting the viewport worker") || error.contains("exited without answering")
 }
 
-/// A `rur-viewport://<slot>/<digest>` URI's slot and snapshot digest
+/// A `r-interface-viewport://<slot>/<digest>` URI's slot and snapshot digest
 pub fn parse_uri(uri: &str) -> Option<(u64, &str)> {
-    let (slot, digest) = uri.strip_prefix("rur-viewport://")?.split_once('/')?;
+    let (slot, digest) = uri.strip_prefix("r-interface-viewport://")?.split_once('/')?;
     let slot = slot.parse().ok()?;
     (digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())).then_some((slot, digest))
 }
@@ -321,7 +321,7 @@ impl ViewportWorker {
         let output = child.stdout.take().ok_or("the viewport worker has no stdout")?;
         let (send, replies) = mpsc::channel();
         std::thread::Builder::new()
-            .name("rur-viewport-worker".into())
+            .name("r-interface-viewport-worker".into())
             .spawn(move || {
                 for line in BufReader::new(output).lines() {
                     let Ok(line) = line else { break };
@@ -475,7 +475,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let folder = crate::test_dirs::unique(&format!("rur-viewports-{name}"));
+        let folder = crate::test_dirs::unique(&format!("r-interface-viewports-{name}"));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
@@ -484,9 +484,9 @@ mod tests {
 
     #[test]
     fn viewport_uris_name_a_slot_and_a_snapshot() {
-        assert_eq!(parse_uri(&format!("rur-viewport://17/{DIGEST}")), Some((17, DIGEST)));
-        assert_eq!(parse_uri("rur-viewport://17/abc"), None);
-        assert_eq!(parse_uri(&format!("rur-viewport://x/{DIGEST}")), None);
+        assert_eq!(parse_uri(&format!("r-interface-viewport://17/{DIGEST}")), Some((17, DIGEST)));
+        assert_eq!(parse_uri("r-interface-viewport://17/abc"), None);
+        assert_eq!(parse_uri(&format!("r-interface-viewport://x/{DIGEST}")), None);
         assert_eq!(parse_uri(&format!("rbxassetid://17/{DIGEST}")), None);
     }
 
@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn the_worker_is_named_found_beside_the_checkout_or_on_the_path() {
         let root = folder("find");
-        let name = if cfg!(windows) { "ror.exe" } else { "ror" };
+        let name = if cfg!(windows) { "r-object.exe" } else { "r-object" };
         let (first, second) = (root.join("first"), root.join("second"));
         std::fs::create_dir_all(first.join(name)).unwrap(); // a folder of that name is not the program
         std::fs::create_dir_all(&second).unwrap();
@@ -504,7 +504,7 @@ mod tests {
         let repo = root.join("roblox-ui-renderer");
         assert_eq!(find_worker(&repo, Some(PathBuf::from("named")), Some(path.clone())).unwrap(), std::path::absolute("named").unwrap());
         // a program's bare name is looked up on the PATH
-        assert_eq!(find_worker(&repo, Some(PathBuf::from("ror")), Some(path.clone())).unwrap(), second.join(name));
+        assert_eq!(find_worker(&repo, Some(PathBuf::from("r-object")), Some(path.clone())).unwrap(), second.join(name));
         assert_eq!(find_worker(&repo, None, Some(path.clone())).unwrap(), second.join(name));
         let sibling = root.join("roblox-object-renderer/target/release");
         std::fs::create_dir_all(&sibling).unwrap();
@@ -515,7 +515,7 @@ mod tests {
         } else {
             assert_eq!(beside, repo.join("..").join("roblox-object-renderer/target/release").join(name));
         }
-        let missing = find_worker(&root.join("nowhere/rur"), None, None).unwrap_err();
+        let missing = find_worker(&root.join("nowhere/r-interface"), None, None).unwrap_err();
         assert!(missing.contains(ROKIT_INSTALL) && missing.contains("R_INTERFACE_VIEWPORT_WORKER"), "{missing}");
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -549,7 +549,7 @@ mod tests {
         let picture = root.join("picture.png");
         std::fs::write(&picture, b"png").unwrap();
         let snapshot = json!({"version": 1, "background": {"color": [0, 0, 0], "transparency": 0}});
-        let uri = format!("rur-viewport://3/{DIGEST}");
+        let uri = format!("r-interface-viewport://3/{DIGEST}");
         {
             let mut worker = stand_in(&root, &picture);
             let live = worker.render(&uri, &snapshot, false).unwrap();
@@ -576,7 +576,7 @@ mod tests {
         let picture = root.join("picture.png");
         std::fs::write(&picture, b"png").unwrap();
         let mut worker = stand_in(&root, &picture);
-        let uri = format!("rur-viewport://1/{DIGEST}");
+        let uri = format!("r-interface-viewport://1/{DIGEST}");
         assert_eq!(worker.render(&uri, &json!({"fail": true}), false).unwrap_err(), "cannot draw this");
         assert!(worker.render("rbxassetid://1", &json!({}), false).is_err());
         drop(worker);
@@ -612,7 +612,7 @@ mod tests {
         let picture = root.join("picture.png");
         image::RgbaImage::from_raw(1, 1, vec![0, 0, 0, 0]).unwrap().save(&picture).unwrap();
         let mut worker = stand_in(&root, &picture);
-        let drawn = worker.render(&format!("rur-viewport://1/{DIGEST}"), &json!({"noFill": true, "background": {"color": [1, 0, 0], "transparency": 0}}), false).unwrap();
+        let drawn = worker.render(&format!("r-interface-viewport://1/{DIGEST}"), &json!({"noFill": true, "background": {"color": [1, 0, 0], "transparency": 0}}), false).unwrap();
         assert_eq!(image::open(&drawn).unwrap().to_rgba8().get_pixel(0, 0).0, [255, 0, 0, 255]);
         drop(worker);
         std::fs::remove_dir_all(root).unwrap();
@@ -635,7 +635,7 @@ mod tests {
         let root = folder("exit");
         let node = std::env::var_os("R_INTERFACE_NODE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("node"));
         let mut worker = ViewportWorker::with_command(&root, node, vec!["-e".into(), "process.exit(2)".into()]);
-        let error = worker.render(&format!("rur-viewport://1/{DIGEST}"), &json!({}), false).unwrap_err();
+        let error = worker.render(&format!("r-interface-viewport://1/{DIGEST}"), &json!({}), false).unwrap_err();
         assert!(error.contains("exited without answering"), "{error}");
         drop(worker);
         std::fs::remove_dir_all(root).unwrap();

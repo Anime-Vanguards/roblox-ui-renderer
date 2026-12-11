@@ -18,7 +18,7 @@ export const STRETCH_LIMIT = 0.25;
 export function captureStretch(dir) {
 	const script = path.join(ROOT, "tools", "analysis", "text_subpixel.py");
 	const key = createHash("sha1");
-	for (const file of [path.join(dir, "studio.png"), path.join(dir, "rur", "render.png"), path.join(dir, "rur", "scene.json"), script]) {
+	for (const file of [path.join(dir, "studio.png"), path.join(dir, "r-interface", "render.png"), path.join(dir, "r-interface", "scene.json"), script]) {
 		try {
 			key.update(fs.readFileSync(file));
 		} catch {

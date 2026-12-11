@@ -1,5 +1,5 @@
-// Lists the nodes whose export differs between two offline scenes of one story (e.g. rur/ = Studio's
-// replayed clock and rur-ideal/ = the ideal clock of an `anim_timing.mjs` / `rur compare --ideal` run),
+// Lists the nodes whose export differs between two offline scenes of one story (e.g. r-interface/ = Studio's
+// replayed clock and r-interface-ideal/ = the ideal clock of an `anim_timing.mjs` / `rur compare --ideal` run),
 // i.e. what the frame clock changes, with the Studio dump's values for the same paths when a compare
 // directory is given.
 //
@@ -67,8 +67,8 @@ if (args._.length >= 2) {
 	[fileA, fileB] = args._;
 } else {
 	const dir = path.resolve(args._[0]);
-	fileA = path.join(dir, "rur", "scene.json");
-	fileB = path.join(dir, "rur-ideal", "scene.json");
+	fileA = path.join(dir, "r-interface", "scene.json");
+	fileB = path.join(dir, "r-interface-ideal", "scene.json");
 	const layoutFile = path.join(dir, "layout-full.json");
 	if (fs.existsSync(layoutFile)) {
 		studioRows = new Map();

@@ -444,7 +444,7 @@ mod tests {
     /// error as its failure and no png. A story that failed keeps its own failure.
     #[test]
     fn a_render_that_drew_no_picture_fails_and_names_no_png() {
-        let out = std::env::temp_dir().join(format!("rur-summary-drawing-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("r-interface-summary-drawing-{}", std::process::id()));
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(out.join("scene.json"), r#"{"status": "ok", "nodes": [], "diagnostics": {}}"#).unwrap();
         let failed = Json::parse(r#"{"status": "error", "renderErrors": ["Invalid texture extent 9255x5"]}"#).unwrap();

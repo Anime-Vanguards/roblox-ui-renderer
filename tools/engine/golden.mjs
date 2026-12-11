@@ -47,7 +47,7 @@
 //              frozen inputs, data/, fixtures/, this script; out/golden/verified.json)
 //   --write    records the selected entries (out/golden/<corpus>/<name>.json.gz and their digests in
 //              tools/engine/golden.json) instead of checking them
-//   --freeze   (normally with --write) copies the project (R_INTERFACE_PROJECT: its rur.json, the roots of its
+//   --freeze   (normally with --write) copies the project (R_INTERFACE_PROJECT: its r-interface.json, the roots of its
 //              places, cli/places.mjs, and external/*/src) and the compare replays into out/golden
 //              first. Stories and compares (and the fixtures / live runs, which mount the default
 //              place's roots beside them)
@@ -158,7 +158,7 @@ function freeze(studio) {
 	const started = Date.now();
 	fs.rmSync(PROJECT, { recursive: true, force: true });
 	const counts = { files: 0, skipped: 0 };
-	for (const name of ["rur.json"]) {
+	for (const name of ["r-interface.json"]) {
 		if (fs.existsSync(path.join(SOURCE_PROJECT, name))) {
 			fs.mkdirSync(PROJECT, { recursive: true });
 			fs.copyFileSync(path.join(SOURCE_PROJECT, name), path.join(PROJECT, name));
@@ -549,8 +549,8 @@ function run(argv, { env, input } = {}) {
 // Batch workers (--no-batch turns them off): `r-interface engine-batch` reads one job a line,
 // {argv, env, inline?, commands?}, streams inline scene / live reply lines, and answers each
 // with a line starting BATCH_ANSWER (engine/cli.rs batch)
-const BATCH_ANSWER = "@@RUR-BATCH ";
-const BATCH_SCENE = "@@RUR-SCENE ";
+const BATCH_ANSWER = "@@R-INTERFACE-BATCH ";
+const BATCH_SCENE = "@@R-INTERFACE-SCENE ";
 let BATCH = true;
 
 // R_INTERFACE_* variables that belong to the caller's environment (engine binary and state/cache directory),
@@ -772,7 +772,7 @@ class BatchWorker {
 }
 
 // Session reply lines of a threaded runner's job start with this and the job's id (engine/batch.rs)
-const SESSION_TAG = "@@RUR#";
+const SESSION_TAG = "@@R-INTERFACE#";
 // A runner past an entry's time limit stops the entry itself; one that has not answered this long after it is killed
 const KILL_AFTER_LIMIT_MS = 30_000;
 // This process's environment without its R_INTERFACE_* variables: a threaded runner starts with these and the variables
@@ -879,7 +879,7 @@ class BatchPool {
 			if (job?.onLine) job.onLine(BATCH_SCENE + scene);
 		} else if (line.startsWith(SESSION_TAG)) {
 			const [job, reply] = this.tagged(line, SESSION_TAG);
-			if (job?.onLine) job.onLine(`@@RUR ${reply}`);
+			if (job?.onLine) job.onLine(`@@R-INTERFACE ${reply}`);
 		}
 	}
 
@@ -1371,7 +1371,7 @@ function makeLiveTracker(checked = null) {
 	return {
 		count: () => count,
 		pushLine(line) {
-			if (!line.startsWith("@@RUR ")) return;
+			if (!line.startsWith("@@R-INTERFACE ")) return;
 			let reply;
 			try {
 				reply = JSON.parse(line.slice(6));

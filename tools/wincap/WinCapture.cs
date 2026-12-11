@@ -12,7 +12,7 @@ using System.Text;
 public static class WinCapture
 {
 	// The desktop tools/studio/launch.mjs starts Studio on (out of the user's sight and focus)
-	public const string STUDIO_DESKTOP = "rur-studio";
+	public const string STUDIO_DESKTOP = "r-interface-studio";
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
 	[DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
 	[DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);

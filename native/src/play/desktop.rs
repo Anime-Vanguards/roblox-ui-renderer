@@ -91,8 +91,8 @@ mod tests {
     /// A desktop made for a check is the window's own; the user's desktop never is, readable input desktop or not.
     #[test]
     fn only_a_desktop_other_than_the_users_is_the_windows_own() {
-        assert!(own("rur-hidden-7", Some("Default")));
-        assert!(own("rur-hidden-7", None));
+        assert!(own("r-interface-hidden-7", Some("Default")));
+        assert!(own("r-interface-hidden-7", None));
         assert!(!own("Default", Some("Default")));
         assert!(!own("Default", None));
         assert!(!own("Default", Some("Winlogon")));

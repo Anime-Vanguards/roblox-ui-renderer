@@ -47,7 +47,7 @@ fn write_project(project: &Path) {
     std::fs::write(project.join("Cargo.lock"), "").unwrap();
     std::fs::write(project.join(".env"), "R_INTERFACE_PROJECT=should-not-be-read\n").unwrap();
     std::fs::write(
-        project.join("rur.json"),
+        project.join("r-interface.json"),
         r#"{"places":[{"name":"main","roots":["src"]}]}"#,
     )
     .unwrap();
@@ -106,7 +106,7 @@ fn assert_story_ran(scene: &serde_json::Value) {
     }));
 }
 
-/// A recording harness for a project with no `rur.json` settings: place id 0, no streaming, and
+/// A recording harness for a project with no `r-interface.json` settings: place id 0, no streaming, and
 /// the project's `Value` module. Used where the recorder must not pick up any other configuration.
 const PLAIN_PROJECT_HARNESS: &str = "return function()
 	assert(game.PlaceId == 0, tostring(game.PlaceId))
@@ -408,7 +408,7 @@ fn install_cached_copy(install: &Installation, exe: &Path) -> std::path::PathBuf
 fn batch_answers(output: &std::process::Output) -> Vec<serde_json::Value> {
     String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter_map(|line| line.strip_prefix("@@RUR-BATCH "))
+        .filter_map(|line| line.strip_prefix("@@R-INTERFACE-BATCH "))
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
@@ -485,9 +485,9 @@ fn installed_batch_jobs_restore_the_user_cache_and_honor_job_overrides() {
     run_batch(install.command(), &jobs);
 
     let user_cache = if cfg!(target_os = "macos") {
-        install.cache.join("Library/Caches/rur")
+        install.cache.join("Library/Caches/r-interface")
     } else {
-        install.cache.join("rur")
+        install.cache.join("r-interface")
     };
     // Each run leaves one editable image in the state directory it used
     for (state_dir, runs) in [(user_cache, 2), (job_state, 1), (job_cache, 1)] {
@@ -593,7 +593,7 @@ fn checkout_copies_keep_root_based_assets_and_batch_state_without_startup_cache(
     }
     assert!(repo.join(".cache/editable-images").is_dir());
     assert!(install.cache.join("editable-images").is_dir());
-    assert!(!install.cache.join("rur").exists());
+    assert!(!install.cache.join("r-interface").exists());
     assert!(!install.cache.join("Library").exists());
 }
 
@@ -674,7 +674,7 @@ fn installed_story_and_module_use_their_place_unless_one_is_named() {
     // The project's first place ("first") is `src`, where Value is 42. The second place holds
     // its own Value, 84, and the story that requires it.
     std::fs::write(
-        project.join("rur.json"),
+        project.join("r-interface.json"),
         r#"{"places":[{"name":"first","roots":["src"]},{"name":"second","roots":["other"]}]}"#,
     )
     .unwrap();
@@ -901,7 +901,7 @@ fn installed_binary_starts_the_viewport_worker_with_the_startup_defaults() {
         let scene = render(command, Path::new("story.luau"), &out, &[]);
         assert_story_ran(&scene);
         let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("manifest.json")).unwrap()).unwrap();
-        let refused = manifest["images"].as_object().into_iter().flatten().filter(|(uri, _)| uri.starts_with("rur-viewport://")).count();
+        let refused = manifest["images"].as_object().into_iter().flatten().filter(|(uri, _)| uri.starts_with("r-interface-viewport://")).count();
         assert_eq!(refused, 1, "the frame's picture was asked for: {manifest}");
         assert!(manifest.to_string().contains("test refusal"), "the worker answered: {manifest}");
         let loader = std::fs::read(install.project.join("loader.json")).unwrap();
@@ -986,7 +986,7 @@ fn installed_batch_uses_the_jobs_cache_without_a_startup_user_cache() {
     run_batch(command, &[job]);
     let scene = serde_json::from_slice(&std::fs::read(out).unwrap()).unwrap();
     assert_story_ran(&scene);
-    assert!(!install.cache.join("rur").exists());
+    assert!(!install.cache.join("r-interface").exists());
 }
 
 #[test]
@@ -1050,7 +1050,7 @@ fn cached_cli_binary_keeps_the_checkouts_project_defaults() {
 /// The folders of this process's installations: a service one of them starts makes its token under it
 static INSTALLATIONS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
-/// The `X-RUR-Token` header lines a request to the service on `port` could carry (native/src/serve/token.rs): the proof
+/// The `X-R-Interface-Token` header lines a request to the service on `port` could carry (native/src/serve/token.rs): the proof
 /// for the nonce it named, made from each token the services of this process's installations made (the service takes
 /// its own alone).
 fn proof_lines(port: u16, nonce: &str) -> Vec<String> {
@@ -1071,7 +1071,7 @@ fn proof_lines(port: u16, nonce: &str) -> Vec<String> {
     for installation in INSTALLATIONS.lock().unwrap().iter() {
         tokens(installation, 6, &mut found);
     }
-    found.iter().map(|token| format!("X-RUR-Token: {}\r\n", r_interface::serve::token::proof(token, port, nonce))).collect()
+    found.iter().map(|token| format!("X-R-Interface-Token: {}\r\n", r_interface::serve::token::proof(token, port, nonce))).collect()
 }
 
 /// The nonce a refusal names, when it is the service's refusal of a request without its proof
@@ -1115,7 +1115,7 @@ fn get_stories(port: u16) -> serde_json::Value {
             .unwrap();
         write!(
             stream,
-            "GET /stories HTTP/1.1\r\nHost: {address}\r\nX-RUR: 1\r\n{proof}Connection: close\r\n\r\n"
+            "GET /stories HTTP/1.1\r\nHost: {address}\r\nX-R-Interface: 1\r\n{proof}Connection: close\r\n\r\n"
         )
         .unwrap();
         let mut response = String::new();
@@ -1143,7 +1143,7 @@ fn installed_service_stories_use_the_current_or_environment_project() {
     std::fs::create_dir_all(&stories).unwrap();
     std::fs::write(stories.join("Example.story.luau"), "return function() end").unwrap();
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         serde_json::json!({"places":[{"name":"main","roots":[root]}]}).to_string(),
     )
     .unwrap();
@@ -1221,9 +1221,9 @@ fn installed_copy_uses_user_cache_and_current_project_without_node() {
 
     // The state directory is the per-user cache, and nothing else was written
     let state = if cfg!(target_os = "macos") {
-        install.cache.join("Library/Caches/rur")
+        install.cache.join("Library/Caches/r-interface")
     } else {
-        install.cache.join("rur")
+        install.cache.join("r-interface")
     };
     assert!(state.is_dir());
     assert!(!install.project.join(".cache").exists());
@@ -1415,7 +1415,7 @@ fn installed_headless_selects_its_place_through_a_linked_root() {
     let alias = install.project.join("linked");
     link_directory(&second, &alias);
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         r#"{"places":[{"name":"first","roots":["src"]},{"name":"second","roots":["linked"]}],"placeIds":{"src":1357}}"#,
     ).unwrap();
     std::fs::write(
@@ -1478,9 +1478,9 @@ fn assert_binary_mode(install: &Installation, binary: &Path, mode: &str) {
     );
     assert_story_ran(&scene);
     let user_state = if cfg!(target_os = "macos") {
-        cache.join("Library/Caches/rur")
+        cache.join("Library/Caches/r-interface")
     } else {
-        cache.join("rur")
+        cache.join("r-interface")
     };
     let wrote_to_repo = repo.join(".cache/editable-images").is_dir();
     let wrote_to_user_cache = user_state.join("editable-images").is_dir();
@@ -1640,7 +1640,7 @@ fn installed_linked_root_settings_match_checkout() {
     std::fs::rename(&root, &actual).unwrap();
     link_directory(&actual, &root);
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         r#"{"places":[{"name":"main","roots":["src"]}],"placeIds":{"src":2468,"actual":9753},"streamingTargetRadius":{"src":123}}"#,
     ).unwrap();
     let story = actual.join("ReplicatedStorage/Example.story.luau");
@@ -1708,7 +1708,7 @@ fn installed_declared_place_name_matches_checkout() {
     let external = install.dir.join("external/roots");
     std::fs::create_dir_all(external.join("ReplicatedStorage")).unwrap();
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         serde_json::json!({"places": [
             {"name": "first", "roots": ["src", external]},
             {"name": "selected", "roots": ["src", external]}
@@ -1748,9 +1748,9 @@ fn installed_project_root_uses_parent_settings_like_checkout() {
         "return 42",
     )
     .unwrap();
-    std::fs::write(install.project.join("rur.json"), "{}").unwrap();
+    std::fs::write(install.project.join("r-interface.json"), "{}").unwrap();
     std::fs::write(
-        install.dir.join("rur.json"),
+        install.dir.join("r-interface.json"),
         r#"{"placeIds":{"project":2468}}"#,
     )
     .unwrap();
@@ -1771,7 +1771,7 @@ fn installed_project_root_uses_parent_settings_like_checkout() {
     ));
 }
 
-/// The client GUI module the project's `rur.json` names: `Mount` adds a ScreenGui called
+/// The client GUI module the project's `r-interface.json` names: `Mount` adds a ScreenGui called
 /// `Configured` to the player's PlayerGui.
 const CLIENT_GUI_MODULE: &str = "return {Mount = function()
 	local gui = Instance.new('ScreenGui')
@@ -1807,7 +1807,7 @@ fn installed_record_with_client_gui_matches_checkout() {
     )
     .unwrap();
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         r#"{"places":[{"name":"main","roots":["src"]}],"placeIds":{"src":2468},"clientGui":{"src":"ReplicatedStorage.Gui"}}"#,
     )
     .unwrap();
@@ -2149,7 +2149,7 @@ fn checkout_profile_empty_inputs_keep_the_current_folder() {
 fn write_cost_report(file: &Path) {
     std::fs::write(
         file,
-        r#"{"schema":"rur-cost/1","mode":"single","status":"ok","viewport":{"width":800,"height":600,"scale":1},"totals":{"hiddenInShown":{"complete":true}}}"#,
+        r#"{"schema":"r-interface-cost/1","mode":"single","status":"ok","viewport":{"width":800,"height":600,"scale":1},"totals":{"hiddenInShown":{"complete":true}}}"#,
     )
     .unwrap();
 }
@@ -2455,9 +2455,9 @@ fn installed_empty_environment_paths_keep_safe_defaults() {
     assert_story_ran(&scene);
     assert!(out.join("profile/profile.json").is_file());
     let cache = if cfg!(target_os = "macos") {
-        install.cache.join("Library/Caches/rur")
+        install.cache.join("Library/Caches/r-interface")
     } else {
-        install.cache.join("rur")
+        install.cache.join("r-interface")
     };
     assert!(cache.is_dir());
     for name in [
@@ -2797,7 +2797,7 @@ fn service_request_with(
         .set_read_timeout(Some(std::time::Duration::from_secs(30)))
         .unwrap();
     let body = body.to_string();
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-RUR: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-R-Interface: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
 
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -3047,7 +3047,7 @@ const fn request(
 /// two stories in each that draw a frame named after that value.
 fn write_two_places(install: &Installation) {
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         r#"{"places":[{"name":"first","roots":["first"]},{"name":"second","roots":["second"]}]}"#,
     )
     .unwrap();
@@ -3122,9 +3122,9 @@ fn service_place_requests(name: &str, requests: &[PlaceRequest]) {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let state = if cfg!(target_os = "macos") {
-        install.cache.join("Library/Caches/rur")
+        install.cache.join("Library/Caches/r-interface")
     } else {
-        install.cache.join("rur")
+        install.cache.join("r-interface")
     };
     let log = std::fs::read_to_string(state.join("serve.log")).unwrap();
     assert!(log.contains("standby"), "no standby was exercised: {log}");
@@ -3144,7 +3144,7 @@ fn installed_service_standbys_keep_the_selected_place_for_render() {
     );
 }
 
-/// What `rur.json` says when one request of [`service_kept_project_changes`] is sent, and the name
+/// What `r-interface.json` says when one request of [`service_kept_project_changes`] is sent, and the name
 /// of the frame the story must draw then.
 struct ProjectChoice {
     place: &'static str,
@@ -3166,7 +3166,7 @@ const fn choice(
 
 fn write_project_choice(install: &Installation, choice: &ProjectChoice) {
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         serde_json::json!({"places": [{"name": choice.place, "roots": choice.roots}]}).to_string(),
     )
     .unwrap();
@@ -3181,9 +3181,9 @@ fn scene_has_node_ending(scene: &serde_json::Value, suffix: &str) -> bool {
     })
 }
 
-/// Sends one story to the service while `rur.json` changes between the requests. Request `n`
+/// Sends one story to the service while `r-interface.json` changes between the requests. Request `n`
 /// asks for second `n` of the same arguments, so the service may go on from the run it kept. It
-/// may only do so while the choice in `rur.json` stays the same: a request that spells the same
+/// may only do so while the choice in `r-interface.json` stays the same: a request that spells the same
 /// arguments can resolve to another place or root order after the file changes, and the
 /// order-independent fingerprint of the project does not see that.
 ///
@@ -3303,7 +3303,7 @@ fn installed_story_selects_its_place_through_a_project_alias() {
     )
     .unwrap();
     std::fs::write(
-        install.project.join("rur.json"),
+        install.project.join("r-interface.json"),
         r#"{"places":[{"name":"first","roots":["first"]},{"name":"second","roots":["src"]}]}"#,
     )
     .unwrap();
@@ -3566,15 +3566,15 @@ fn run_threaded_batch(
         let line = line.unwrap();
         // Before the requests are sent a line is a job's; after, it answers a request
         let requested = input.is_none();
-        if let Some(scene) = line.strip_prefix("@@RUR-SCENE ") {
+        if let Some(scene) = line.strip_prefix("@@R-INTERFACE-SCENE ") {
             let (id, scene) = scene.split_once(' ').unwrap();
             let scenes = if requested { &mut batch.sent_scenes } else { &mut batch.scenes };
             scenes.insert(id.parse().unwrap(), serde_json::from_str(scene).unwrap());
-        } else if let Some(answer) = line.strip_prefix("@@RUR-BATCH ") {
+        } else if let Some(answer) = line.strip_prefix("@@R-INTERFACE-BATCH ") {
             let answer: serde_json::Value = serde_json::from_str(answer).unwrap();
             let answers = if requested { &mut batch.sent_answers } else { &mut batch.answers };
             answers.insert(answer["id"].as_u64().unwrap(), answer);
-        } else if let Some(reply) = line.strip_prefix("@@RUR#") {
+        } else if let Some(reply) = line.strip_prefix("@@R-INTERFACE#") {
             let (id, reply) = reply.split_once(' ').unwrap();
             batch
                 .replies

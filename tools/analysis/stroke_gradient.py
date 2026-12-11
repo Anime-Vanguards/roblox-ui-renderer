@@ -1,5 +1,5 @@
 # UIStroke gradient probe (fixtures/stroke-gradient.luau): per stroked frame, the parity inside its stroke's
-# outer rect (grown by 2 px) between Studio and a render (default out/compare/<name>/rur/render.png).
+# outer rect (grown by 2 px) between Studio and a render (default out/compare/<name>/r-interface/render.png).
 #
 #   python tools/analysis/stroke_gradient.py [compare name] [--render png]
 import json
@@ -15,10 +15,10 @@ def main():
 	args = [a for a in sys.argv[1:] if not a.startswith("--")]
 	name = args[0] if args else "stroke-gradient"
 	run = os.path.join(ROOT, "out", "compare", name)
-	render = sys.argv[sys.argv.index("--render") + 1] if "--render" in sys.argv else os.path.join(run, "rur", "render.png")
+	render = sys.argv[sys.argv.index("--render") + 1] if "--render" in sys.argv else os.path.join(run, "r-interface", "render.png")
 	studio = np.asarray(Image.open(os.path.join(run, "studio.png")).convert("RGB"), dtype=np.int64)
 	ours = np.asarray(Image.open(render).convert("RGB"), dtype=np.int64)
-	scene = json.load(open(os.path.join(run, "rur", "scene.json"), encoding="utf-8"))
+	scene = json.load(open(os.path.join(run, "r-interface", "scene.json"), encoding="utf-8"))
 	S = scene["viewport"].get("scale", 1.5)
 	total = [0, 0, 0]
 	for node in scene["nodes"]:

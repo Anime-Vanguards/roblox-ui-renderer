@@ -467,15 +467,15 @@ pub fn frame_line(seg: u32, record: &flag::FrameRecord, wall: f64, profiler_ms: 
         "time": (record.time * 1e4).round() / 1e4,
         "w": (wall * 1e3).round() / 1e3,
         "ms": round2(record.interval),
-        "ree": round2(times.r_engine),
+        "r-engine": round2(times.r_engine),
         "input": round2(times.input),
         "step": round2(times.step),
         "gui": round2(times.gui),
         "bridge": round2(times.bridge),
-        "ror": round2(times.r_object),
+        "r-object": round2(times.r_object),
         "live": round2(times.live),
         "draw": round2(times.draw),
-        "rur": round2(times.r_interface),
+        "r-interface": round2(times.r_interface),
         "guiDrawn": round2(times.gui_drawn),
         "present": round2(times.present),
         "prof": round2(profiler_ms),
@@ -545,7 +545,7 @@ impl Recorder {
         std::fs::write(dir.join(MANIFEST), serde_json::to_string_pretty(&manifest)?)?;
         let (send, messages) = channel();
         let writer_dir = dir.clone();
-        let writer = std::thread::Builder::new().name("rur-profile-writer".into()).spawn(move || write_loop(writer_dir, messages))?;
+        let writer = std::thread::Builder::new().name("r-interface-profile-writer".into()).spawn(move || write_loop(writer_dir, messages))?;
         let started = Instant::now();
         let pc = if switch("R_INTERFACE_PROFILE_PC") {
             let sender = std::sync::Mutex::new(send.clone());
@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn the_writer_appends_each_stream_and_flushes_on_finish() {
-        let dir = std::env::temp_dir().join(format!("rur-profile-writer-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-profile-writer-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (send, messages) = channel();
@@ -864,7 +864,7 @@ mod tests {
 
     #[test]
     fn a_cut_line_is_left_out() {
-        let file = std::env::temp_dir().join(format!("rur-profile-cut-{}.jsonl", std::process::id()));
+        let file = std::env::temp_dir().join(format!("r-interface-profile-cut-{}.jsonl", std::process::id()));
         std::fs::write(&file, "{\"seg\":0,\"dt\":0.016}\n{\"seg\":0,\"dt\":0.0").unwrap();
         let inputs: Vec<Input> = read_lines(&file);
         assert_eq!(inputs.len(), 1);

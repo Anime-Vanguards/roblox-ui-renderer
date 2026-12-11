@@ -79,7 +79,7 @@ node cli/r-interface.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop
 
 ## Rojo projects and explicit mounts
 
-Use `--rojo <file.project.json>` or repeatable `--mount Service/Name=<dir|file>` without declaring `rur.json` places. Running a story with no project flags auto-detects the nearest `default.project.json` (or sole `*.project.json`). See [projects.md](projects.md#rojo-projects-and-explicit-mounts).
+Use `--rojo <file.project.json>` or repeatable `--mount Service/Name=<dir|file>` without declaring `r-interface.json` places. Running a story with no project flags auto-detects the nearest `default.project.json` (or sole `*.project.json`). See [projects.md](projects.md#rojo-projects-and-explicit-mounts).
 
 ## Git ref renders and before/after diffs (`--git-ref`, `rur diff`)
 
@@ -214,7 +214,7 @@ the preview and a render with the same options are the same picture, pixel for p
   fonts are (`R_INTERFACE_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `rur` ships none
   of them. A place's own `Sky` textures download unless `--offline`.
 - **When it fails** (no Studio install for the default sky, a texture that did not download): the frame keeps the
-  default fill, and `summary.json` lists the sky under `missingImages` as `rur-sky://<digest>` with the reason.
+  default fill, and `summary.json` lists the sky under `missingImages` as `r-interface-sky://<digest>` with the reason.
 
 ## Sweep
 

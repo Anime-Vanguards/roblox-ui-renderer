@@ -21,7 +21,7 @@ mod tests {
 
     #[test]
     fn names_asked_for_in_the_same_clock_tick_differ() {
-        let names: std::collections::HashSet<_> = (0..10_000).map(|_| unique("rur-same")).collect();
+        let names: std::collections::HashSet<_> = (0..10_000).map(|_| unique("r-interface-same")).collect();
         assert_eq!(names.len(), 10_000);
     }
 }

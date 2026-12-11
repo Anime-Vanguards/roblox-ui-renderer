@@ -146,7 +146,7 @@ pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
 
 /// rur as an emulator host: `r-interface record` runs the emulator's recorder with rur's engines.
 pub fn host() -> launch::Host {
-    launch::Host { name: "rur", repo: default_repo(), new_engine: Rc::new(new_engine) }
+    launch::Host { name: "r-interface", repo: default_repo(), new_engine: Rc::new(new_engine) }
 }
 
 /// Manifest bundles from the 3D worker (viewports.rs `model` requests), sharing one process-wide
@@ -487,7 +487,7 @@ mod bundle_tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "rur-model-{name}-{}-{}-{}",
+            "r-interface-model-{name}-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
             NEXT.fetch_add(1, Ordering::Relaxed),

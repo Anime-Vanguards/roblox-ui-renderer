@@ -191,7 +191,7 @@ test("BatchPool gives each of the jobs a runner runs side by side its own lines 
 	assert.equal(scene?.code, 0);
 	assert.deepEqual(lines.scene, [`${BATCH_SCENE}{"job":"scene"}`], "an inline scene reaches its job as a worker's does");
 	assert.equal(session?.stderr, "[warn] w");
-	assert.deepEqual(lines.session, ['@@RUR {"type":"ready"}', '@@RUR {"type":"scene","same":true}'], "session replies reach their job as a session's own lines");
+	assert.deepEqual(lines.session, ['@@R-INTERFACE {"type":"ready"}', '@@R-INTERFACE {"type":"scene","same":true}'], "session replies reach their job as a session's own lines");
 	assert.equal(slow, "timeout", "a job the runner stopped at its limit timed out");
 	assert.deepEqual(lines.slow, []);
 	await pool.close(100);
@@ -330,12 +330,12 @@ test("makeLiveTracker rebuilds patched scenes identically to full unpatched scen
 
 	const fullTracker = makeLiveTracker();
 	const patchedTracker = makeLiveTracker();
-	const readyLine = `@@RUR ${JSON.stringify({ type: "ready", controls: {} })}`;
+	const readyLine = `@@R-INTERFACE ${JSON.stringify({ type: "ready", controls: {} })}`;
 	fullTracker.pushLine(readyLine);
 	patchedTracker.pushLine(readyLine);
 
 	for (const scene of fullScenes) {
-		fullTracker.pushLine(`@@RUR ${JSON.stringify({ type: "scene", scene })}`);
+		fullTracker.pushLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", scene })}`);
 	}
 	const patchedReplies = [
 		{ type: "scene", scene: fullScenes[0] },
@@ -363,7 +363,7 @@ test("makeLiveTracker rebuilds patched scenes identically to full unpatched scen
 		{ type: "scene", scene: fullScenes[5] },
 	];
 	for (const reply of patchedReplies) {
-		patchedTracker.pushLine(`@@RUR ${JSON.stringify(reply)}`);
+		patchedTracker.pushLine(`@@R-INTERFACE ${JSON.stringify(reply)}`);
 	}
 
 	const fullRes = fullTracker.result([]);
@@ -383,7 +383,7 @@ test("makeLiveTracker lists a session's scenes by the engine's digests of them a
 		{ version: 1, nodes: [{ id: 1, text: "table: 0x2222" }, { id: 2 }], diagnostics: { output: [], timings: { total: 0.2 } } },
 		{ version: 1, images: ["editable-images/9-2.png"], nodes: [{ id: 3, image: "editable-images/9-2.png" }], diagnostics: { output: [] } },
 	];
-	const line = reply => `@@RUR ${JSON.stringify(reply)}`;
+	const line = reply => `@@R-INTERFACE ${JSON.stringify(reply)}`;
 	const start = [line({ type: "ready", controls: {} }), line({ type: "frame", frame: 1 })];
 	const track = (replies, checked = null) => {
 		const tracker = makeLiveTracker(checked);
@@ -458,13 +458,13 @@ test("runLive never discards a first live-session digest mismatch when full-scen
 		sessionDigests: true,
 		async run(_argv, _env, { digest: askDigest, onLine }) {
 			calls++;
-			onLine(`@@RUR ${JSON.stringify({ type: "ready" })}`);
-			onLine(`@@RUR ${JSON.stringify({ type: "frame", frame: 1 })}`);
+			onLine(`@@R-INTERFACE ${JSON.stringify({ type: "ready" })}`);
+			onLine(`@@R-INTERFACE ${JSON.stringify({ type: "frame", frame: 1 })}`);
 			if (askDigest) {
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", digest: badDigest })}`);
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", last: true, scene: badScene })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", digest: badDigest })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", last: true, scene: badScene })}`);
 			} else {
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", scene: goodScene })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", scene: goodScene })}`);
 			}
 			return { code: 0, stderr: "" };
 		},
@@ -483,13 +483,13 @@ test("runLive never discards a first live-session digest mismatch when full-scen
 		sessionDigests: true,
 		async run(_argv, _env, { digest: askDigest, onLine }) {
 			calls++;
-			onLine(`@@RUR ${JSON.stringify({ type: "ready" })}`);
-			onLine(`@@RUR ${JSON.stringify({ type: "frame", frame: 1 })}`);
+			onLine(`@@R-INTERFACE ${JSON.stringify({ type: "ready" })}`);
+			onLine(`@@R-INTERFACE ${JSON.stringify({ type: "frame", frame: 1 })}`);
 			if (askDigest) {
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", digest: goodDigest })}`);
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", last: true, scene: badScene })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", digest: goodDigest })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", last: true, scene: badScene })}`);
 			} else {
-				onLine(`@@RUR ${JSON.stringify({ type: "scene", scene: goodScene })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", scene: goodScene })}`);
 			}
 			return { code: 0, stderr: "" };
 		},
@@ -572,13 +572,13 @@ function liveWorker(scenes, engineDigest = scene => digest(normalizeScene(struct
 		async run(_argv, _env, { digest: askDigest, onLine }) {
 			asks.push(Boolean(askDigest));
 			const list = scenes();
-			onLine(`@@RUR ${JSON.stringify({ type: "ready" })}`);
+			onLine(`@@R-INTERFACE ${JSON.stringify({ type: "ready" })}`);
 			list.forEach((scene, index) => {
-				onLine(`@@RUR ${JSON.stringify({ type: "frame", frame: index + 1 })}`);
-				if (!askDigest) onLine(`@@RUR ${JSON.stringify({ type: "scene", scene })}`);
+				onLine(`@@R-INTERFACE ${JSON.stringify({ type: "frame", frame: index + 1 })}`);
+				if (!askDigest) onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", scene })}`);
 				else {
-					onLine(`@@RUR ${JSON.stringify({ type: "scene", digest: engineDigest(scene, index) })}`);
-					if (index === list.length - 1) onLine(`@@RUR ${JSON.stringify({ type: "scene", last: true, scene })}`);
+					onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", digest: engineDigest(scene, index) })}`);
+					if (index === list.length - 1) onLine(`@@R-INTERFACE ${JSON.stringify({ type: "scene", last: true, scene })}`);
 				}
 			});
 			return { code: 0, stderr: "" };
@@ -821,7 +821,7 @@ test("BatchPool.close and BatchWorker.close report a runner that does not end wi
 });
 
 test("configurePaths supports external read-only --inputs, --out, --recorded, --manifest and normalizes external project and font paths", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-paths-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-golden-paths-"));
 	const extInputs = path.join(dir, "main-golden");
 	const extOut = path.join(dir, "wt-out");
 	const extRecorded = path.join(dir, "base-cache");
@@ -853,7 +853,7 @@ test("configurePaths supports external read-only --inputs, --out, --recorded, --
 });
 
 test("golden-base-cache computes deterministic cache keys sensitive to baseId, mode, and frozen inputs", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rur-golden-cache-key-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-golden-cache-key-"));
 	try {
 		fs.mkdirSync(path.join(dir, "fonts"), { recursive: true });
 		fs.writeFileSync(path.join(dir, "frozen.json"), '{"files":1}');

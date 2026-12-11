@@ -1,7 +1,7 @@
 //! Mounting what `runtime/main.luau` mounts, shared by the one-shot CLI (cli.rs) and live
 //! sessions (session.rs): the project (the emulator's mount: engine start, Studio snapshots, Rojo
 //! roots, data roots, package stand-ins, the local player, the Studio hierarchy; with rur's story
-//! host, `--plugin` and rur.json `clientGui` in between), then a story
+//! host, `--plugin` and r-interface.json `clientGui` in between), then a story
 //! (UI Labs formats: `story` tables with controls and vide, `render` tables, functions), a module
 //! or fixture (`function(target)` / an Instance) or a model into the story gui; requires that
 //! yield mount when they finish (pending mounts), `--controls`, `--actions` timelines, the
@@ -126,7 +126,7 @@ pub struct ProjectSpec {
     /// `--plugin`: a Studio `plugin` global (story/plugin.luau) whose dock widgets are rendered;
     /// the value seeds its settings (a JSON object, else empty)
     pub plugin: Option<Json>,
-    /// Where and which manifest bundles mount instead of rur.json `modelAssets`' choice
+    /// Where and which manifest bundles mount instead of r-interface.json `modelAssets`' choice
     pub model_assets: project::ModelAssetsOverride,
 }
 
@@ -188,7 +188,7 @@ fn through<T>(template: Option<&mount::DomTemplate>, f: impl FnOnce() -> T) -> T
 /// Engine.Start plus the project mount of main.luau (the emulator's mount::begin_project /
 /// Mounting::finish: snapshots, roots, data roots, stand-ins, JoinLocalPlayer, UseStudioHierarchy,
 /// manifest bundles) with rur's part between the player joining and the Studio hierarchy: the story
-/// host (story/host.luau), `--plugin` and rur.json clientGui. R_INTERFACE_ENGINE_TIMINGS=1 prints phase
+/// host (story/host.luau), `--plugin` and r-interface.json clientGui. R_INTERFACE_ENGINE_TIMINGS=1 prints phase
 /// timings; R_INTERFACE_ENGINE_DUMP=<file> writes every instance after the mount. In a batch on unchanging
 /// files the project's files come from its template ([`TEMPLATES`]).
 pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started: Instant) -> Result<Project, String> {
@@ -220,7 +220,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
         None => None,
     };
 
-    // The running client's own gui: rur.json clientGui may name a ModuleScript whose Mount() builds
+    // The running client's own gui: r-interface.json clientGui may name a ModuleScript whose Mount() builds
     // what a play-testing client has in its PlayerGui. It runs once, when a story in edit mode first
     // reaches the PlayerGui (the emulator's lua/globals.rs missing_child), so stories that wait for
     // the HUD mount as while playing.
@@ -241,7 +241,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
     }
 
     // The place's material generation (MaterialService.Use2022Materials, which scripts cannot read): the
-    // root's rur.json `use2022Materials`. Without it the DataModel has none, as a place saved without it,
+    // root's r-interface.json `use2022Materials`. Without it the DataModel has none, as a place saved without it,
     // where Studio 0.747 draws the pre-2022 materials (ViewportFrames read it: export/viewport.rs).
     if let Some(Json::Bool(on)) = through(template, || project::project_setting(&spec.roots, "use2022Materials")) {
         let game = engine.world().game;
@@ -1471,7 +1471,7 @@ mod storybook_finder_tests {
 
     #[test]
     fn storybook_finder_matches_disk_case_order_and_skips_links_and_ignored_dirs() {
-        let dir = crate::test_dirs::unique("rur-storybook-finder");
+        let dir = crate::test_dirs::unique("r-interface-storybook-finder");
         let root = dir.join("root");
         let rs = root.join("ReplicatedStorage");
         std::fs::create_dir_all(rs.join("B")).unwrap();
@@ -1570,7 +1570,7 @@ mod template_tests {
     #[test]
     fn only_a_batch_on_unchanging_files_mounts_from_a_template() {
         let Some(dir) = std::env::var_os("R_INTERFACE_TEST_TEMPLATE_DIR").map(PathBuf::from) else {
-            let dir = crate::test_dirs::unique("rur-template-test");
+            let dir = crate::test_dirs::unique("r-interface-template-test");
             let shared = dir.join("root/ReplicatedStorage");
             std::fs::create_dir_all(shared.join("Deep")).unwrap();
             std::fs::write(shared.join("A.luau"), "return 1").unwrap();

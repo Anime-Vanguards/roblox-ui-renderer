@@ -17,10 +17,10 @@ const dirs = args.filter((arg, index) => !arg.startsWith("--") && (outIndex < 0 
 
 for (const dir of dirs) {
 	const name = path.basename(path.resolve(dir));
-	const scene = path.join(dir, "rur", "scene.json");
+	const scene = path.join(dir, "r-interface", "scene.json");
 	const studio = path.join(dir, "studio.png");
 	if (!fs.existsSync(scene) || !fs.existsSync(studio)) {
-		console.log(`${name}: missing rur/scene.json or studio.png`);
+		console.log(`${name}: missing r-interface/scene.json or studio.png`);
 		continue;
 	}
 	// Unique per compare: parity/<name> and an older run's <name> must not share an output folder

@@ -8,7 +8,7 @@ draws the 3D world and rur draws the GUI over it, at your display's rate.
 rur play path/to/default.project.json        # a Rojo project
 rur play path/to/project-folder              # a folder with a default.project.json
 rur play path/to/place.rbxl                  # a place file
-rur play --project <dir> --place <name>      # a project's place (rur.json), as rur render takes it
+rur play --project <dir> --place <name>      # a project's place (r-interface.json), as rur render takes it
 ```
 
 `node cli/r-interface.mjs play ...` and `r-interface play ...` are the same command.
@@ -102,7 +102,7 @@ place it names, as a Roblox client goes:
 - **The target place opens.** A frame after the request came back, the place closes and the project's place whose place
   id is the teleport's opens with the same options, its own `--place` and its snapshots (`--snapshot <place>=<file>`; a
   plain `--snapshot` is the start place's). A place's id is the game's own data, as the engine reads it for a run of that
-  place: rur.json's `placeIds` for the place's root, else the Studio project's `studioPlaceId`. Only a project's places are
+  place: r-interface.json's `placeIds` for the place's root, else the Studio project's `studioPlaceId`. Only a project's places are
   candidates: a run of a place file or a Rojo project file has no other place to go to.
 - **The player arrives as a teleport brings it.** The new run's client profile says where the player came from
   (`game.placeId` and `game.privateServerId` the target's; `joinData` the source place and game, the players teleported
@@ -270,7 +270,7 @@ Kill switches: `R_INTERFACE_PROFILE=0` (no profiles, and the places a run left k
 
 ## Programs: `--session`
 
-One JSON command a line on stdin; each reply is one line on stdout starting `@@RUR ` (other lines are not replies). The
+One JSON command a line on stdin; each reply is one line on stdout starting `@@R-INTERFACE ` (other lines are not replies). The
 first reply is `ready`. The commands and input events are rur's live session's ([live-preview.md](live-preview.md)), plus
 play's own:
 

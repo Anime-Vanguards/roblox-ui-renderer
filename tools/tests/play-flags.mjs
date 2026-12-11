@@ -25,7 +25,7 @@ function session(argv) {
 		while ((at = buffer.indexOf("\n")) >= 0) {
 			const line = buffer.slice(0, at).trim();
 			buffer = buffer.slice(at + 1);
-			if (line.startsWith("@@RUR ")) waiting.shift()?.resolve(JSON.parse(line.slice(6)));
+			if (line.startsWith("@@R-INTERFACE ")) waiting.shift()?.resolve(JSON.parse(line.slice(6)));
 		}
 	});
 	const exited = new Promise((done) => child.once("close", done));
@@ -52,7 +52,7 @@ if (!ENGINE || !existsSync(ENGINE)) {
 	console.log("play-flags: no R_INTERFACE_BIN to run; skipped");
 	process.exit(0);
 }
-const scratch = mkdtempSync(path.join(os.tmpdir(), "rur-play-flags-"));
+const scratch = mkdtempSync(path.join(os.tmpdir(), "r-interface-play-flags-"));
 try {
 	const flag = path.join(scratch, "flag");
 	const run = session([PLACE, "--headless", "--session", "--fps", "60", "--viewport", "640x360", "--offline", "--out", path.join(scratch, "run")]);

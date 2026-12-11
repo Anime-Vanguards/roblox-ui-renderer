@@ -81,7 +81,7 @@ fn engine_args(config: &Value) -> Result<crate::engine::cli::Args> {
     if let Some(controls) = config.get("controls").filter(|c| c.as_object().is_some_and(|c| !c.is_empty())) {
         argv.extend(["--controls".into(), controls.to_string()]);
     }
-    argv.extend(["--repo".into(), text("repo").unwrap_or_else(|| "/rur".into())]);
+    argv.extend(["--repo".into(), text("repo").unwrap_or_else(|| "/r-interface".into())]);
     crate::engine::cli::parse(&argv).map_err(|error| anyhow!("engine arguments: {error}"))
 }
 
@@ -118,7 +118,7 @@ pub fn init(config: &str) -> Result<Value> {
     scene.apply(&ready).map_err(|error| anyhow!(error))?;
 
     let gpu_at = Instant::now();
-    let created = create_shared(config["repo"].as_str().unwrap_or("/rur"))?;
+    let created = create_shared(config["repo"].as_str().unwrap_or("/r-interface"))?;
     let gpu_ms = ms(gpu_at);
     let mut story = Story { host, scene, presentation: ScrollPresentation::default(), last_drawn: None, drawn: 0 };
     let summary = SHARED.with(|slot| -> Result<Value> {
@@ -171,7 +171,7 @@ fn create_shared(repo: &str) -> Result<bool> {
 /// browser compiles the renderer's shaders here, seconds on a first visit)
 pub fn prepare_gpu() -> Result<Value> {
     let started = Instant::now();
-    let created = create_shared("/rur")?;
+    let created = create_shared("/r-interface")?;
     let adapter = SHARED.with(|slot| {
         slot.borrow().as_ref().and_then(|shared| shared.gpu.adapter_info().map(|info| format!("{} ({:?})", info.name, info.backend)))
     });

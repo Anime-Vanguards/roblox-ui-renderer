@@ -42,7 +42,7 @@ r-interface = "Anime-Vanguards/roblox-ui-renderer@${tag.slice(1)}"
 
 Rokit 1.0+ is required on Linux and macOS; 0.2.x cannot select this binary's name there.
 The executable runs on local content; downloads require the rur CLI from a checkout with Node.js.
-A root's settings come from rur.json in the folder that contains the root, as in a checkout.
+A root's settings come from r-interface.json in the folder that contains the root, as in a checkout.
 With no places declared, the project folder is the root and settings are read from the folder above it.
 See docs/setup.md at this tag for requirements and state paths.
 

@@ -103,7 +103,7 @@ def glyph_fields(scene, node, pad=24):
 
 
 def load(run):
-    scene = json.load(open(f"{run}/rur/scene.json"))
+    scene = json.load(open(f"{run}/r-interface/scene.json"))
     studio = np.asarray(Image.open(f"{run}/studio.png").convert("RGB")).astype(float)
     return scene, studio
 

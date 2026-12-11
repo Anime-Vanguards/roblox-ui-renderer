@@ -84,7 +84,7 @@ def out_gpu(x):
 
 def main():
     compare = sys.argv[1]
-    r_interface = arg("--r-interface", os.path.join(compare, "rur"))
+    r_interface = arg("--r-interface", os.path.join(compare, "r-interface"))
     c, d, g, T, s, o = samples(compare, r_interface)
     print(f"{len(s)} samples; ours exact {100 * (o == s).mean():.3f}%")
     edge = (g > 0) & (g < 255)

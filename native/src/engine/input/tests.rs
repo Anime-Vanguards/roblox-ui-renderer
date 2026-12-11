@@ -3738,7 +3738,7 @@ fn textbox_wrapped_lines_place_the_caret_like_a_client() {
         return;
     }
     let (lua, engine) = start(800.0, 600.0);
-    let directory = crate::test_dirs::unique("rur-textbox-places");
+    let directory = crate::test_dirs::unique("r-interface-textbox-places");
     if !fonts {
         use crate::engine::{GuiEngine, text::TextEngine};
         std::fs::create_dir_all(&directory).unwrap();

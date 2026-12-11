@@ -11,7 +11,7 @@ Measured in Studio 0.747 (`fixtures/viewport-probe-fade.luau`, `viewport-probe-l
 - Because the background fill and 3D scene share one layer, `ImageColor3`, `ImageTransparency`, `UIGradient`, `UICorner`, and `Rotation` apply to both together (at `ImageTransparency = 1`, only the border remains).
 - Borders, `UIStroke`, and GUI children render separately on top without being tinted or faded by `ImageColor3`/`ImageTransparency`.
 - Anti-aliased part edges average against the full-strength `BackgroundColor3` regardless of `BackgroundTransparency` (producing a dark fringe when `BackgroundTransparency = 1` over a dark fill). At 1.5x DPI, upscaling softens part edges across ~3 device pixels.
-- Parts use the place's material generation (places without `MaterialService.Use2022Materials` use pre-2022 materials; configure per root via `use2022Materials` in [rur.json](projects.md#additional-rurjson-settings)).
+- Parts use the place's material generation (places without `MaterialService.Use2022Materials` use pre-2022 materials; configure per root via `use2022Materials` in [r-interface.json](projects.md#additional-r-interfacejson-settings)).
 
 ## Installing `ror`
 
