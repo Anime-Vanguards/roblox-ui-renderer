@@ -212,7 +212,7 @@ mod draw {
         // r-interface reads Studio's fonts from; none when r-interface finds none (r-object would otherwise look further)
         config.studio_content = Some(crate::engine::text::fonts::discover_content_root().map(PathBuf::from).unwrap_or_else(|| state_dir.join("no-studio")));
         let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
-        r_object::render::Renderer::new(gpu, r_object::ror_assets::Assets::new(config))
+        r_object::render::Renderer::new(gpu, r_object::r_object_assets::Assets::new(config))
     }
 
     /// The descriptor's instances (`parent` another's `id`, or 0 for the place) as a place

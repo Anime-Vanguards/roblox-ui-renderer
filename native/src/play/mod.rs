@@ -1419,7 +1419,7 @@ impl Play {
                     }
                     let t_ren = Instant::now();
                     guis::install(&repo_bg, gpu.clone());
-                    let r_object_assets = r_object::ror_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), offline_bg));
+                    let r_object_assets = r_object::r_object_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), offline_bg));
                     let renderer = r_object::render::Renderer::new(gpu.clone(), r_object_assets)?;
                     let renderer_new_ms = ms(t_ren);
                     let t_gui = Instant::now();
@@ -1497,7 +1497,7 @@ impl Play {
                 Err(gpu) => {
                     let t_ren = Instant::now();
                     guis::install(&repo, gpu.clone());
-                    let r_object_assets = r_object::ror_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), args.offline));
+                    let r_object_assets = r_object::r_object_assets::Assets::new(r_object::output::asset_config(r_object::output::state_dir(), args.offline));
                     let renderer = r_object::render::Renderer::new(gpu.clone(), r_object_assets)?;
                     let renderer_new_ms = ms(t_ren);
                     let t_gui = Instant::now();

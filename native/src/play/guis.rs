@@ -1,4 +1,4 @@
-//! r-object's world GUIs drawn by r-interface in this process (r-object's `render::rur::InProcess`): the SurfaceGuis, BillboardGuis and name
+//! r-object's world GUIs drawn by r-interface in this process (r-object's `render::r_interface::InProcess`): the SurfaceGuis, BillboardGuis and name
 //! tags of the world, laid out and drawn as r-interface's render service draws r-object's atlases, on a thread of their own with a
 //! [`StoryRenderer`] kept warm on the play run's GPU device.
 
@@ -51,7 +51,7 @@ fn build_revision() -> String {
     }
 }
 
-impl r_object::render::rur::InProcess for Drawer {
+impl r_object::render::r_interface::InProcess for Drawer {
     fn name(&self) -> String {
         "r-interface play (in process)".into()
     }
@@ -112,7 +112,7 @@ impl Drawer {
 pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
     let (jobs, taken) = mpsc::channel::<Job>();
     let drawer = Arc::new(Drawer { jobs: Mutex::new(jobs), repo: repo.to_path_buf(), revision: build_revision() });
-    if !r_object::render::rur::draw_in_process(drawer) {
+    if !r_object::render::r_interface::draw_in_process(drawer) {
         return;
     }
     // (a new engine for each atlas: its fonts read and parsed once, not for every atlas)

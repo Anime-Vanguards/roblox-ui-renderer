@@ -388,19 +388,19 @@ const REVIEWED_PARSERS: &[(Crate, &str, &str, u64)] = &[
         Crate::Engine,
         "src/record/run.rs",
         "pub fn parse(",
-        0x59d96041b14ac61d,
+        0x4dff527a60e581ec,
     ),
     (
         Crate::Engine,
         "src/profiler/diff.rs",
         "pub fn cli(",
-        0xa7ed00a48958209,
+        0x22a9e91e30608b8d,
     ),
     (
         Crate::Engine,
         "src/profiler/diff.rs",
         "pub fn report_cli(",
-        0x644c530ada719982,
+        0xd1f10c60b3eb93d6,
     ),
     (
         Crate::Engine,
