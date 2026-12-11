@@ -156,7 +156,7 @@ impl Installation {
     }
 
     fn with_binary(name: &str, binary: &Path) -> Self {
-        let dir = std::env::temp_dir().join(format!("rur-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-interface-{name}-{}", std::process::id()));
         let exe = dir.join("bin").join(if cfg!(windows) {
             "r-interface.exe"
         } else {
@@ -353,7 +353,7 @@ fn installed_studio_textures_keep_checkout_priority() {
     assert_eq!(first_pixel(&out.join("assets/shared.png")), BLUE);
 }
 
-/// The rur checkout this test was built in, which an installed copy must not take as its own.
+/// The r-interface checkout this test was built in, which an installed copy must not take as its own.
 fn build_checkout() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
 }
@@ -374,7 +374,7 @@ fn link_directory(target: &Path, alias: &Path) {
     std::os::unix::fs::symlink(target, alias).unwrap();
 }
 
-/// A folder shaped like a rur checkout (its CLI and its `native/Cargo.toml`), without any project
+/// A folder shaped like an r-interface checkout (its CLI and its `native/Cargo.toml`), without any project
 /// content. Tests name it with `--repo` or `R_INTERFACE_ASSET_REPO`; an installed binary must not take it
 /// as its own.
 fn write_stand_in_checkout(repo: &Path) {
@@ -760,7 +760,7 @@ fn installed_sweep_and_diff_run_without_node() {
         Command::new("git")
             .arg("-C")
             .arg(project)
-            .args(["-c", "user.name=rur", "-c", "user.email=rur@localhost"])
+            .args(["-c", "user.name=r-interface", "-c", "user.email=r-interface@localhost"])
             .args(args)
             .output()
             .is_ok_and(|output| output.status.success())
@@ -842,7 +842,7 @@ const LOADER_DEFAULTS: [(&str, &str); 2] = [
     ("VK_LOADER_DRIVERS_DISABLE", "*dzn*"),
 ];
 
-/// Stands in for ror's `viewport-worker` (started as `node viewport-worker`, this file under that name in
+/// Stands in for r-object's `viewport-worker` (started as `node viewport-worker`, this file under that name in
 /// the working folder): leaves a `used` file beside itself, writes the loader settings it was started with
 /// to `loader.json` (in the order of `LOADER_SETTINGS`) and refuses every picture.
 /// `LOADER_SETTINGS_JSON` is replaced by the settings' names.
@@ -2288,7 +2288,7 @@ fn installed_render_rejects_incomplete_controls_before_profiling() {
     }
     assert!(!state.exists());
     assert!(!out.exists());
-    assert!(!install.project.join("ree-profile").exists());
+    assert!(!install.project.join("r-engine-profile").exists());
 }
 
 /// `--controls` and `--context` take a file or inline JSON. Both are checked as paths now, which
@@ -2461,8 +2461,8 @@ fn installed_empty_environment_paths_keep_safe_defaults() {
     };
     assert!(cache.is_dir());
     for name in [
-        "ree-profile",
-        "ree-boundary.json",
+        "r-engine-profile",
+        "r-engine-boundary.json",
         "profile.json",
         ".cache",
         "out",
@@ -2531,7 +2531,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
     }
     // The pinned recorder starts its profiler before it checks its arguments. This run fails
     // (it has no `--out`), and its profile must still go to the state directory rather than
-    // to a `ree-profile` folder beside the caller.
+    // to an `r-engine-profile` folder beside the caller.
     let harness = install.project.join("record.luau");
     std::fs::write(&harness, PLAIN_PROJECT_HARNESS).unwrap();
     let output = install
@@ -2546,7 +2546,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
         .output_locked()
         .unwrap();
     assert!(!output.status.success());
-    assert!(!cwd.join("ree-profile").exists());
+    assert!(!cwd.join("r-engine-profile").exists());
     let profile: serde_json::Value = serde_json::from_slice(
         &std::fs::read(state.join("out/record/profile/profile.json")).unwrap(),
     ).unwrap();
@@ -2576,7 +2576,7 @@ fn installed_profile_defaults_stay_in_state_and_honor_named_outputs() {
         .unwrap();
     assert_recording_ran(&output, &out, "play");
     assert!(out.join("profile/profile.json").is_file());
-    assert!(!cwd.join("ree-profile").exists());
+    assert!(!cwd.join("r-engine-profile").exists());
 }
 
 /// A `record` command for one side of a comparison, run in `cwd` with no profile variable set. It
@@ -2664,11 +2664,11 @@ fn installed_record_environment_profiles_use_standalone_defaults() {
             }
 
             // An installed binary puts the profile below the recording, else in the state
-            // directory. A checkout build keeps the engine's own `ree-profile` default where the
+            // directory. A checkout build keeps the engine's own `r-engine-profile` default where the
             // recording output does not carry a profile folder.
             let profile_directory = match (mode, output_option) {
                 ("installed", None) => state.join("out/record/profile"),
-                ("checkout", None | Some("--dump-scene")) => cwd.join("ree-profile"),
+                ("checkout", None | Some("--dump-scene")) => cwd.join("r-engine-profile"),
                 _ => out.join("profile"),
             };
             let profile: serde_json::Value = serde_json::from_slice(
@@ -2680,7 +2680,7 @@ fn installed_record_environment_profiles_use_standalone_defaults() {
             assert!(!cwd.join("unused-boundary.json").exists());
             if mode == "installed" {
                 // Nothing lands beside the caller (except the recording) or the executable
-                assert!(!cwd.join("ree-profile").exists());
+                assert!(!cwd.join("r-engine-profile").exists());
                 let files_in_cwd = std::fs::read_dir(&cwd).unwrap().count();
                 assert_eq!(files_in_cwd, usize::from(recorded));
                 let files_beside_exe = std::fs::read_dir(install.exe.parent().unwrap())
@@ -2749,8 +2749,8 @@ fn installed_record_profiles_honor_environment_outputs() {
                     };
                     assert!(written.is_file(), "{}: {output:?}", written.display());
                     assert!(!out.join("profile").exists());
-                    assert!(!cwd.join("ree-profile").exists());
-                    assert!(!cwd.join("ree-boundary.json").exists());
+                    assert!(!cwd.join("r-engine-profile").exists());
+                    assert!(!cwd.join("r-engine-boundary.json").exists());
                 }
             }
         }

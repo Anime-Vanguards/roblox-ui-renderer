@@ -3,7 +3,7 @@
 -- even device sizes everywhere, so a half turn maps pixels to pixels and the capture shows the group's texture
 -- unresampled. Whole-pixel quads (TextSize 16, 20, 24, 28 at 1.5x) on a fractional line top or pen are resampled
 -- there as rotated text is (notes/text.md "Text in a turned CanvasGroup").
--- rur compare --fixture fixtures/text-probe-groupturned-even.luau --viewport 1600x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-groupturned-even.luau --viewport 1600x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local function Fill(Parent, From, To, Turn)
 		local Y = 4

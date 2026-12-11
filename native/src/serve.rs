@@ -1,4 +1,4 @@
-//! The render service: `rur render` without the start-up costs.
+//! The render service: `r-interface render` without the start-up costs.
 //!
 //!   r-interface serve --repo <renderer checkout> --port <port> [--idle 300] [--code <stamp>]
 //!
@@ -47,7 +47,7 @@
 //! runs with its own values in a VM of its own; one that differs in any other variable, or a sequence that
 //! differs at all, is refused with 409 and runs in a process of its own instead. The files R_INTERFACE_CLOCK and
 //! R_INTERFACE_ORDER name are read, never written. The service exits --idle seconds after its last render: other requests
-//! (health checks, ror's keep-alive pings) do not keep it up.
+//! (health checks, r-object's keep-alive pings) do not keep it up.
 pub mod token;
 
 use std::{
@@ -399,7 +399,7 @@ struct Request {
     body: Vec<u8>,
 }
 
-/// The most a request's head (its first line and header lines) may take: rur's clients send a few hundred bytes
+/// The most a request's head (its first line and header lines) may take: r-interface's clients send a few hundred bytes
 const MAX_HEAD: u64 = 64 << 10;
 
 /// A request whose head has been read and whose body has not ([`read_head`]): who sent it is told before any of its

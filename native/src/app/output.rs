@@ -81,7 +81,7 @@ impl Kind {
         }
     }
 
-    /// How a copied line names its kind, as `ree run --verbose` does (a print has none)
+    /// How a copied line names its kind, as `r-engine run --verbose` does (a print has none)
     fn tag(self) -> &'static str {
         match self {
             Kind::Print => "",
@@ -111,7 +111,7 @@ pub(super) struct Line {
 }
 
 impl Line {
-    /// An output line as the engine writes it (`ree run`'s: kind, message, time, trace, side)
+    /// An output line as the engine writes it (`r-engine run`'s: kind, message, time, trace, side)
     pub fn read(value: &Value) -> Line {
         let kind = Kind::read(value["kind"].as_str().unwrap_or_default());
         let mut message = value["message"].as_str().map(str::to_string).unwrap_or_else(|| super::display_value(&value["message"]));
@@ -174,7 +174,7 @@ impl Line {
 
 /// The frames of a Luau traceback (`<chunk>:<line>[ function <name>]` a line, the engine's trace) as Roblox's output names
 /// them: `Script '<chunk>', Line <n>`, with ` - function <name>` for a named function; the script's own code only (the engine's
-/// own Luau, `rur.*`, and C functions have no frame), as the engine names them for LogService
+/// own Luau, `r-interface.*`, and C functions have no frame), as the engine names them for LogService
 fn stack_frames(trace: &str) -> Vec<String> {
     trace
         .lines()
@@ -184,7 +184,7 @@ fn stack_frames(trace: &str) -> Vec<String> {
                 None => (line, None),
             };
             let (chunk, number) = place.rsplit_once(':')?;
-            if chunk.starts_with("rur.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
+            if chunk.starts_with("r-interface.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
                 return None;
             }
             Some(match function {
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn lines_read_as_their_kinds_and_copy_as_text() {
         let error = Line::read(&json!({ "kind": "error", "message": "Story:4: boom", "time": 0.5,
-            "trace": "rur.Engine:12 function Run\nReplicatedStorage.Story:4 function Mount\nReplicatedStorage.Story:9\n[C]:-1" }));
+            "trace": "r-interface.Engine:12 function Run\nReplicatedStorage.Story:4 function Mount\nReplicatedStorage.Story:9\n[C]:-1" }));
         assert_eq!(error.kind, Kind::Error);
         assert_eq!(error.stack, ["Stack Begin", "Script 'ReplicatedStorage.Story', Line 4 - function Mount", "Script 'ReplicatedStorage.Story', Line 9", "Stack End"]);
         assert_eq!(error.rows(), 5);

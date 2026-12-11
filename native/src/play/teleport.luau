@@ -1,5 +1,5 @@
 --!nocheck
--- rur play's request handler on the server (play/teleport.rs, the emulator's Context.OnRequest): the launcher's `--requests`
+-- r-interface play's request handler on the server (play/teleport.rs, the emulator's Context.OnRequest): the launcher's `--requests`
 -- module answers first; then a teleport the playing player is in, to a place of the project, is let through and followed
 -- (Teleported says whether it is), and a ReserveServer goes through where the run plays a project's places (Reachable).
 -- Any other teleport request gets Studio's answer for a session with no web (Studio, engine/cli.rs studio_teleports), and

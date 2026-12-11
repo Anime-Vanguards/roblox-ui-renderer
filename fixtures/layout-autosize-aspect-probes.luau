@@ -1,4 +1,4 @@
--- The Studio probes behind rur's AutomaticSize + UIAspectRatioConstraint rule, rebuilt for a client capture:
+-- The Studio probes behind r-interface's AutomaticSize + UIAspectRatioConstraint rule, rebuilt for a client capture:
 -- tools/studio/layout-probe-autoaspect.luau (cells a_*: Size (300, 0) AutoY frames of ratio 4 around a (1, 1) frame and
 -- a label or a box, AutoX, AutoXY and ScaleWithParentSize variants) and layout-probe-autoaspect4.luau (cells w_*: which
 -- children decide the width of a Size (300, 0) AutoY frame of ratio 4). Each cell is the probe's 390 x 290 holder;

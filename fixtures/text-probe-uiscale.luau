@@ -2,7 +2,7 @@
 -- which pixel size are the glyphs rasterized and where do they sit? Rows under several scales, plain and
 -- rich, with and without a UIStroke, next to unscaled reference rows at the neighbouring sizes; white text
 -- on the holder's dark background.
--- rur compare --fixture fixtures/text-probe-uiscale.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-uiscale.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Column, Y = 0, 4
 	local function Row(Name, Scale, Props, Height, Stroke)

@@ -548,7 +548,7 @@ pub fn shape_paragraph(fonts: &mut FontRegistry, codepoints: &[Codepoint], face:
                 // A tab: four spaces of its run's face and size, drawn as nothing and wrapped as a space. Measured (a
                 // 0.747 client, fixtures/text-probe-tabs.luau): "Hello\t" is "Hello" + 16 logical px in SourceSansPro at 24
                 // (a space 4), 21.33 in FredokaOne (5.33), 24 in Arimo, 45.33 in RobotoMono; in every place, alignment,
-                // TextBox, rich run (<font size>) and TextScaled label, wherever the tab is in its line. rur took the
+                // TextBox, rich run (<font size>) and TextScaled label, wherever the tab is in its line. r-interface took the
                 // font's own glyph for U+0009 (SourceSansPro 13, FredokaOne 10).
                 let space = font.cmap.get(&32).unwrap_or(info.glyph);
                 out.push(Glyph {
@@ -1382,7 +1382,7 @@ fn candidate_lines(glyphs: &[Glyph], ellipsis_width: f64, max_width: f64) -> usi
 /// not even the first character fits beside the ellipsis it is drawn alone ("u" of "S" / "u" / "p" in 13 px), unless
 /// AtEnd would drop it beside the next ("…" of "G" / "uil"); SplitWord draws it alone with the lone ellipsis'
 /// TextBounds (fixtures/layout-truncate.luau SplitWord_w_16), and in a box narrower than the ellipsis either mode draws
-/// it alone ("u" of "G" / "ui" in 10 px, where rur kept "ui").
+/// it alone ("u" of "G" / "ui" in 10 px, where r-interface kept "ui").
 fn cut_inside_word(line: &Line, count: usize, max_width: f64, ellipsis: &[Glyph], ellipsis_width: f64, mode: Truncate) -> Line {
     let glyphs = &line.glyphs[..count];
     let Some(first) = glyphs.first() else {
@@ -1415,9 +1415,9 @@ fn cut_inside_word(line: &Line, count: usize, max_width: f64, ellipsis: &[Glyph]
 /// glyph; held out: styled runs, fixtures/text-probe-richwrap-trunc-styled.luau, a UIScale of 1.3, 1x and 3x). The box
 /// counts up to its next whole pixel, as for an unwrapped rich line (`truncate_rich_drawn`). AtEnd appends the ellipsis
 /// to the line when both fit and otherwise draws the line as it is, a line broken inside a word too ("Guil" in 37.5 px,
-/// where rur drew "G…"): 280 of 280. SplitWord cuts the line and the rest of its paragraph as one line: the longest
+/// where r-interface drew "G…"): 280 of 280. SplitWord cuts the line and the rest of its paragraph as one line: the longest
 /// character prefix that fits beside the ellipsis, without the whitespace it ends with ("A…" in 33 px and 37.5 px, where
-/// rur kept the whole line "A " and drew "A" and "A …"), and the line as it is when no character fits: 240 of 280. Open
+/// r-interface kept the whole line "A " and drew "A" and "A …"), and the line as it is when no character fits: 240 of 280. Open
 /// (RICH-SPLITWORD-BAND): the others keep one character more with the ellipsis past the box ("A somewh…" in 100.5 px),
 /// or a prefix without it ("Supercali" in 96 px). The ellipsis takes the run of the glyph before it.
 fn truncate_wrapped_rich(line: &Line, rest: &[Glyph], max_width: f64, mode: Truncate, ellipses: &mut impl RichEllipsisLookup) -> Option<Line> {
@@ -1988,7 +1988,7 @@ mod truncation_tests {
         let cut = truncate_wrapped(&line, Some(&source), 71.0, &dots.0, dots.1, Truncate::SplitWord, true, &[]).unwrap();
         assert_eq!(shown(&cut), "A som\u{2026}");
         // A box narrower than the ellipsis shows nothing of a first line broken inside a word, nor of a later
-        // paragraph's (a 0.747 client draws "A" over nothing for "A\nsomewhat" in 10 px, where rur drew "s"), and
+        // paragraph's (a 0.747 client draws "A" over nothing for "A\nsomewhat" in 10 px, where r-interface drew "s"), and
         // leaves a whole first word as it is
         let word = glyphs("Super", 10.0, 0..0, faces);
         let split = Line { split: true, ..make_line(&word, 0, 1, true, false) };
@@ -2075,7 +2075,7 @@ mod truncation_tests {
         let faces: [FaceId; 2] = [1, 2];
         let dots = ellipsis(13.0, faces[0]);
         // "A\nsomewhat" (EMPTY-LINE-FIT, 1x): the second paragraph's "so" / "me…" in 22 px is "s…" (SplitWord) and "…"
-        // (AtEnd: "s" goes beside "o", no wider than the ellipsis), where rur drew "s" alone and "…"
+        // (AtEnd: "s" goes beside "o", no wider than the ellipsis), where r-interface drew "s" alone and "…"
         let source = pens("somewhat", &[6.0, 7.0, 11.0, 7.0, 10.0, 7.0, 7.0, 5.0], faces);
         let mut lines = Vec::new();
         wrap_paragraph(&source, Some(22.0), false, false, &mut lines);

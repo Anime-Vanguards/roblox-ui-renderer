@@ -1,9 +1,9 @@
-"""Attributes the pixels that differ between Studio and rur to the node drawn on top there.
+"""Attributes the pixels that differ between Studio and r-interface to the node drawn on top there.
 
 Paints every visible node's (clipped, axis-aligned bounding) rect into an owner map in draw order,
 so each physical pixel belongs to the topmost node covering it (shadows and strokes spill outside
 their rect and are credited to whatever is underneath). Prints the nodes with the most differing
-pixels, with the visuals that live on them, and optionally writes zoomed Studio | rur | diff crops.
+pixels, with the visuals that live on them, and optionally writes zoomed Studio | r-interface | diff crops.
 
 usage: python diff_owners.py <out/compare/name> [--top 15] [--threshold 2] [--crops dir] [--crop-count 6]
 """

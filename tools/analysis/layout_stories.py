@@ -1,4 +1,4 @@
-"""Re-runs `rur compare` for stories / fixtures and prints a layout summary table.
+"""Re-runs `r-interface compare` for stories / fixtures and prints a layout summary table.
 
     python tools/analysis/layout_stories.py [--known] [--fixtures] [<story or fixture path> ...]
         [--time 1] [--viewport 1200x900] [--summary-only]

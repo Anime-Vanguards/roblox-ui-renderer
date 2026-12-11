@@ -2,7 +2,7 @@
 -- stems, next to frames with the same gradient, so fully covered text pixels show the gradient colour
 -- column by column. Variants: text colour, TextTransparency, label width, Offset, Rotation 180, a
 -- multi-key sequence and a transparency ramp. tools/analysis/text_gradient.py fits the model.
--- rur compare --fixture fixtures/text-probe-gradient.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-gradient.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Ramp = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 64)),

@@ -278,7 +278,7 @@ mod tests {
     }
     /// A Path2D's rect is GetBoundingRect's box of its end points: fixtures/path2d-curves.luau's loop has both
     /// end points at y = 660 and its handles carry the curve up to about 465, so in a 640 px viewport the client
-    /// draws its top half (2,216 px at 1x, 8,928 at 2x) where rur culled the whole path by that rect.
+    /// draws its top half (2,216 px at 1x, 8,928 at 2x) where r-interface culled the whole path by that rect.
     #[test]
     fn a_path_is_culled_by_where_its_stroke_reaches_not_by_its_rect() {
         let path = |y: f64, handle: f64| {
@@ -781,7 +781,7 @@ pub struct DrawPreparer {
     /// ([`Self::skipping_failed_text`])
     skip_failed_text: bool,
 }
-/// How long a render's frame waits for its Sky backdrop (ror starting, a place's sky textures downloading)
+/// How long a render's frame waits for its Sky backdrop (r-object starting, a place's sky textures downloading)
 pub const BACKDROP_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 /// A stroke's coverage and ring mask (coverage::border_stroke_alpha_modes) for its layer's pixels
 pub(crate) struct StrokeCoverage {
@@ -2375,7 +2375,7 @@ impl DrawPreparer {
         let (.., id) = self.cached_layer_with(key, at.x as i32, at.y as i32, width, height, Box::new(raster), probation);
         self.layer(ctx, at, id, clip, 0, &[]);
     }
-    /// The Sky backdrop under everything, texel for pixel: the header's `sky` drawn by ror at the frame's
+    /// The Sky backdrop under everything, texel for pixel: the header's `sky` drawn by r-object at the frame's
     /// size (crate::backdrop). Without its picture the frame keeps its clear colour (the Grey backdrop).
     fn backdrop(&mut self, ctx: &mut BuildContext, scene: &SceneStore, assets: &AssetStore, width: u32, height: u32) {
         self.backdrop_pending = false;

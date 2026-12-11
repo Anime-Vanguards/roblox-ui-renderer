@@ -4,7 +4,7 @@
 -- changes along the rows; if it belongs to the text, it does not. (UDim offsets are integers, so the fractions are
 -- dropped and the groups sit on the same half pixels; the second column's 225 px groups have a float32 width of
 -- 150.00002 logical px and so a resampled 227-texel texture: notes/text.md "Text in a turned CanvasGroup: the rule".)
--- rur compare --fixture fixtures/text-probe-groupturned-pos.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-groupturned-pos.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	for I = 0, 15 do
 		local Fx, Fy = (I % 4) / 6, (I // 4) / 6 -- a quarter device px at 1.5x is 1/6 logical px

@@ -1,6 +1,6 @@
 // The pinned FreeType source the native app builds against (tools/native-host/source.mjs). The
 // fingerprint covers these files, so a change to them rebuilds the app (tools/native-app/config.mjs).
-// (The Luau VM and Lune's datatypes come patched with the engine, roblox-engine-emulator.)
+// (The Luau VM and Lune's datatypes come patched with the engine, r-engine.)
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";

@@ -1,4 +1,4 @@
-// node --test tools/parity-page/collect.test.mjs: rur's collect.mjs, its Play category (tools/play/README.md) and the
+// node --test tools/parity-page/collect.test.mjs: r-interface's collect.mjs, its Play category (tools/play/README.md) and the
 // links from a failing step to the cases elsewhere that cause it (tools/play/causes.json): a link to a case its site
 // doesn't have stops the collect.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { captureFile, checkCauses, checkScenarios, id, loadCauses, loadScenarios
 import { causeLink, playCategory } from './collect.mjs';
 import { renderSite, validate, validateResults } from './render.mjs';
 
-// What ree's site publishes, cut down: a probe group and a physics group
+// What r-engine's site publishes, cut down: a probe group and a physics group
 const rEngine = () => ({
 	categories: [
 		{ id: 'scripts', name: 'Script API', groups: [{ name: 'Client', total: 3, match: 1, failing: [{ name: 'humanoid_move' }, { name: 'tween_args' }], passing: [{ name: 'lists' }] }] },
@@ -23,24 +23,24 @@ const sites = () => ({ "r-engine": rEngine(), "r-object": { categories: [] }, "r
 
 test('a cause is a link to its case\'s row on its group\'s page, on its own site', () => {
 	assert.deepEqual(causeLink({ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'humanoid_move' }, sites()),
-		{ site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'ree › Script API › Client › humanoid_move', failing: true });
+		{ site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'r-engine › Script API › Client › humanoid_move', failing: true });
 	// (the group's and the case's folder names are the page's own: unique among their siblings)
 	assert.deepEqual(causeLink({ engine: 'r-engine', category: 'physics', group: 'a-b', case: 'client walk' }, sites()),
-		{ site: 'r-engine', href: 'physics/a-b-2/#client-walk-2', label: 'ree › Physics › a-b › client walk', failing: true });
+		{ site: 'r-engine', href: 'physics/a-b-2/#client-walk-2', label: 'r-engine › Physics › a-b › client walk', failing: true });
 	assert.equal(causeLink({ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'lists' }, sites()).failing, false);
-	assert.deepEqual(causeLink({ engine: 'r-engine', category: 'physics', group: 'a b' }, sites()), { site: 'r-engine', href: 'physics/a-b/', label: 'ree › Physics › a b', failing: false });
+	assert.deepEqual(causeLink({ engine: 'r-engine', category: 'physics', group: 'a b' }, sites()), { site: 'r-engine', href: 'physics/a-b/', label: 'r-engine › Physics › a b', failing: false });
 });
 
 test('a cause its site doesn\'t have is a dead link', () => {
 	for (const [cause, what] of [
-		[{ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'gone' }, /dead link .* ree has no case gone in scripts \/ Client/],
-		[{ engine: 'r-engine', category: 'scripts', group: 'Server', case: 'x' }, /ree has no group Server in scripts/],
-		[{ engine: 'r-engine', category: 'networking', group: 'x' }, /ree has no category networking/],
-		[{ engine: 'r-object', category: 'rendering', group: 'x' }, /ror has no category rendering/],
+		[{ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'gone' }, /dead link .* r-engine has no case gone in scripts \/ Client/],
+		[{ engine: 'r-engine', category: 'scripts', group: 'Server', case: 'x' }, /r-engine has no group Server in scripts/],
+		[{ engine: 'r-engine', category: 'networking', group: 'x' }, /r-engine has no category networking/],
+		[{ engine: 'r-object', category: 'rendering', group: 'x' }, /r-object has no category rendering/],
 	]) assert.throws(() => causeLink(cause, sites()), what);
 });
 
-// A scenario kit in a folder of its own: two scenarios of one group, their captures, and what rur play read
+// A scenario kit in a folder of its own: two scenarios of one group, their captures, and what r-interface play read
 function kit({ played, causes = {} }) {
 	const root = mkdtempSync(join(tmpdir(), 'r-interface-play-collect-'));
 	const scenarios = {
@@ -85,34 +85,34 @@ test('Play: a scenario is a case, its steps its results, compared within each st
 		// (the step that differs names its failing cause, not the one that now matches; the step that matches names none)
 		assert.deepEqual(results.Boot.walks, {
 			lines: ['walks: Running', 'moves: root at 0.00 3.00 -1.00'],
-			differ: [[1, 'moves: root at 0.00 3.00 0.00', [{ site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'ree › Script API › Client › humanoid_move' }]]],
+			differ: [[1, 'moves: root at 0.00 3.00 0.00', [{ site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'r-engine › Script API › Client › humanoid_move' }]]],
 		});
 		assert.deepEqual(results.Boot.joins.differ, []);
-		// (the page takes it: the data and the results validate, and the step's row links to ree's page)
+		// (the page takes it: the data and the results validate, and the step's row links to r-engine's page)
 		const data = { schema: 1, engine: 'r-interface', repo: 'o/r', commit: 'c', measured: '2026-12-04T00:00:00Z', categories: [category] };
 		const all = { schema: 1, engine: 'r-interface', commit: 'c', categories: { play: results } };
 		assert.deepEqual(validate(data), []);
 		assert.deepEqual(validateResults(data, all), []);
 		const page = renderSite(data, all).find((p) => p.dir === 'play/boot/walks/').html;
-		assert.match(page, /<tr class="cause"><td colspan="2">Cause: <a href="..\/..\/..\/..\/roblox-engine-emulator\/scripts\/client\/#humanoid_move">ree › Script API › Client › humanoid_move<\/a><\/td><\/tr>/);
+		assert.match(page, /<tr class="cause"><td colspan="2">Cause: <a href="..\/..\/..\/..\/r-engine\/scripts\/client\/#humanoid_move">r-engine › Script API › Client › humanoid_move<\/a><\/td><\/tr>/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
 test('Play: a dead cause stops the collect even while its step matches, and so does a missing run or capture', () => {
-	const played = { 'Boot/joins': { lines: ['spawns: R15, a root', 'stands: root at 0.00 3.00 0.00'] }, 'Boot/walks': { error: 'rur play is not built' }, 'Input/studio': { note: 'needs Studio' } };
+	const played = { 'Boot/joins': { lines: ['spawns: R15, a root', 'stands: root at 0.00 3.00 0.00'] }, 'Boot/walks': { error: 'r-interface play is not built' }, 'Input/studio': { note: 'needs Studio' } };
 	const dead = kit({ played, causes: { 'Boot/joins': { spawns: [{ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'renamed' }] } } });
 	try {
-		assert.throws(() => playCategory(dead.records, sites(), dead), /dead link in tools\/play\/causes\.json: ree has no case renamed/);
-		// (rur play missing: the first step says so, the others were never read, and none blames a cause)
+		assert.throws(() => playCategory(dead.records, sites(), dead), /dead link in tools\/play\/causes\.json: r-engine has no case renamed/);
+		// (r-interface play missing: the first step says so, the others were never read, and none blames a cause)
 		const live = { 'Boot/walks': { walks: [{ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'humanoid_move' }], moves: [{ engine: 'r-engine', category: 'scripts', group: 'Client', case: 'humanoid_move' }] } };
 		const { results } = playCategory(dead.records, sites(), { ...dead, causes: live });
-		assert.deepEqual(results.Boot.walks.differ, [[0, 'walks: rur play is not built'], [1, null]]);
-		// (a step read names its cause; one where rur play stopped on an error doesn't)
-		writeFileSync(join(dead.records, 'play.json'), JSON.stringify({ schema: 1, scenarios: { ...played, 'Boot/walks': { lines: ['walks: Sitting', 'moves: error rur play exited (1)'] } } }));
-		const cause = { site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'ree › Script API › Client › humanoid_move' };
-		assert.deepEqual(playCategory(dead.records, sites(), { ...dead, causes: live }).results.Boot.walks.differ, [[0, 'walks: Sitting', [cause]], [1, 'moves: error rur play exited (1)']]);
+		assert.deepEqual(results.Boot.walks.differ, [[0, 'walks: r-interface play is not built'], [1, null]]);
+		// (a step read names its cause; one where r-interface play stopped on an error doesn't)
+		writeFileSync(join(dead.records, 'play.json'), JSON.stringify({ schema: 1, scenarios: { ...played, 'Boot/walks': { lines: ['walks: Sitting', 'moves: error r-interface play exited (1)'] } } }));
+		const cause = { site: 'r-engine', href: 'scripts/client/#humanoid_move', label: 'r-engine › Script API › Client › humanoid_move' };
+		assert.deepEqual(playCategory(dead.records, sites(), { ...dead, causes: live }).results.Boot.walks.differ, [[0, 'walks: Sitting', [cause]], [1, 'moves: error r-interface play exited (1)']]);
 		writeFileSync(join(dead.records, 'play.json'), JSON.stringify({ schema: 1, scenarios: { 'Boot/joins': played['Boot/joins'] } }));
 		assert.throws(() => playCategory(dead.records, sites(), { ...dead, causes: {} }), /has no scenario Boot\/walks/);
 		writeFileSync(join(dead.records, 'play.json'), JSON.stringify({ schema: 1, scenarios: played }));
@@ -164,7 +164,7 @@ test('a step matches within its tolerance, word for word', () => {
 	assert.ok(sameLine('x', 'x'));
 });
 
-test('events go to rur play in its session\'s shapes and to a client through VirtualInputManager', () => {
+test('events go to r-interface play in its session\'s shapes and to a client through VirtualInputManager', () => {
 	assert.deepEqual(rInterfaceEvent({ f: 1, mouse: 'down', button: 2, x: 3, y: 4 }), { type: 'down', button: 2, x: 3, y: 4 });
 	assert.deepEqual(rInterfaceEvent({ f: 1, wheel: -1, x: 3, y: 4 }), { type: 'wheel', x: 3, y: 4, notches: -1 });
 	assert.deepEqual(rInterfaceEvent({ f: 1, touch: 1, state: 'change', x: 3, y: 4 }), { type: 'move', x: 3, y: 4, finger: 1 });

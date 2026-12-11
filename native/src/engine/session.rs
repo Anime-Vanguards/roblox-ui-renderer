@@ -9,7 +9,7 @@
 //!   {"cmd":"frame","dt":0.0167,"events":[...],"cadence":"display"?}  input events, then whole
 //!        frames of virtual time (display cadence: the elapsed Heartbeats, one render step), layout,
 //!        export; the reply carries the scene delta, or `unchanged` when nothing could have changed.
-//!        `"server":s` (a loopback display frame, rur play's window): the server steps s seconds, or stands at 0
+//!        `"server":s` (a loopback display frame, r-interface play's window): the server steps s seconds, or stands at 0
 //!   {"cmd":"control","path":["Group","Name"],"value":...}   sets a UI Labs control source
 //!   {"cmd":"scene"}   the full one-shot export of the current state
 //!   {"cmd":"inspect","inspect":{"at":[x,y],"depth":n,"pinned":id}}   the storybook's element inspector (inspect.rs)
@@ -58,7 +58,7 @@ type Change = (super::InstanceId, Option<super::NameId>);
 pub struct Stepper {
     frame: f64,
     pending: f64,
-    /// The loopback server's step in the next display frame, when its frame command gives one (`server`: rur play's window
+    /// The loopback server's step in the next display frame, when its frame command gives one (`server`: r-interface play's window
     /// keeps a live server's 60 Hz, `R_INTERFACE_PLAY_FIXED_SERVER`): 0 it stands, else it steps that many seconds; None, it steps
     /// with the client, as before
     server: Option<f64>,
@@ -492,7 +492,7 @@ impl Session {
             self.dirty_mismatches += 1;
             let frame = self.engine.state.borrow().sched.frame;
             eprintln!(
-                "rur: R_INTERFACE_SESSION_DIRTY_CHECK: frame {frame}, left clean by the filter, changed the export ({} nodes, {} removed{}{}{})",
+                "r-interface: R_INTERFACE_SESSION_DIRTY_CHECK: frame {frame}, left clean by the filter, changed the export ({} nodes, {} removed{}{}{})",
                 update.nodes.len(),
                 update.removed.len(),
                 if update.layers.is_some() { ", layers" } else { "" },
@@ -670,7 +670,7 @@ impl Session {
         self.with_clipboard(result.unwrap_or_else(|error| error_reply(&error)))
     }
 
-    /// [`Session::frame_with`] for an in-process caller that reads the reply as fields (`rur play`'s window): the same
+    /// [`Session::frame_with`] for an in-process caller that reads the reply as fields (`r-interface play`'s window): the same
     /// frame as a `frame` command without `inspect` or `output` ([`Session::handle`]), its JSON reply built only when
     /// the frame is not clean (or under `R_INTERFACE_MEMTRACE`, whose replies carry more). `server`: the command's `server`, the
     /// loopback server's step. Errors as the error reply's message.
@@ -903,7 +903,7 @@ impl Session {
     }
 
     /// A frame command's `output` (the storybook's output panel, while it is open): the engine's output lines written since the
-    /// last reply that carried them, the newest [`OUTPUT_LINES`] of them, each as `ree run` writes it (`kind`, `message`,
+    /// last reply that carried them, the newest [`OUTPUT_LINES`] of them, each as `r-engine run` writes it (`kind`, `message`,
     /// `time`, `trace`, `side`), and `skipped`: how many before those the client never had. Left out when nothing is new, and
     /// when the command doesn't ask, so a closed panel costs nothing. A session in process (`keep_output`) takes the oldest
     /// lines out of the engine's list once it holds twice as many as a reply can carry.
@@ -1498,7 +1498,7 @@ struct WorldWatchState {
     workspace: Option<super::InstanceId>,
     /// The DataModel: an instance with another topmost ancestor is drawn by nothing
     game: Option<super::InstanceId>,
-    /// Lighting: the world's look (sky, atmosphere, post effects), which ror draws; the screen GUI reads none of it
+    /// Lighting: the world's look (sky, atmosphere, post effects), which r-object draws; the screen GUI reads none of it
     lighting: Option<super::InstanceId>,
     /// LayerCollector: a ScreenGui's, SurfaceGui's or BillboardGui's contents are left to the retained cache's marks
     layer_collector: Option<super::ClassId>,

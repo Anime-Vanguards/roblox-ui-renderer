@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Starts Roblox Studio for parity work where nobody sees it: on a Windows desktop of its own, so none of its windows
-// (splash, main window, dialogs) is ever on a monitor or takes the keyboard focus. Every Studio rur's tooling uses
+// (splash, main window, dialogs) is ever on a monitor or takes the keyboard focus. Every Studio r-interface's tooling uses
 // starts here. StudioLaunch.cs has what was measured.
 //
 //   node tools/studio/launch.mjs --place <file.rbxl|.rbxlx> [--version 0.747.0.7471481 | --exe <RobloxStudioBeta.exe>]
@@ -10,7 +10,7 @@
 //
 // A Studio of the same build, place and scale that this launcher started and that still runs is reused (its pid is
 // printed and nothing starts): keep one per task and close it when the task ends. --new starts another.
-// Studio renders on its desktop, and `rur compare` captures it through the engine (cli/studio.mjs captureEngine),
+// Studio renders on its desktop, and `r-interface compare` captures it through the engine (cli/studio.mjs captureEngine),
 // mounted under StarterGui. --scale 1 starts it at display scale 1 (Qt's per-process scale variables); otherwise
 // it has the primary monitor's scale.
 //

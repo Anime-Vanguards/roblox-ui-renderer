@@ -9,7 +9,7 @@
 //! Roots are relative to the project directory (absolute ones are kept as they are). The engine reads
 //! its per-root settings from the same `r-interface.json` (`placeIds`, `modelAssets`, ...) keyed by the root
 //! folder's name, so roots are usually direct children of the project. The first place is the default.
-//! A project without `places` (or without a `r-interface.json`) has one place, `default`, whose root is the
+//! A project without `places` (or without an `r-interface.json`) has one place, `default`, whose root is the
 //! project directory itself. cli/places.mjs reads the same file the same way.
 
 use std::path::{Path, PathBuf};

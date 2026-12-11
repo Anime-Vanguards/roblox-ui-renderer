@@ -1,4 +1,4 @@
-//! `rur cost` (`r-interface cost`): deterministic Roblox UI render-cost pass.
+//! `r-interface cost` (also the Node CLI's `cost`): deterministic Roblox UI render-cost pass.
 //!
 //! Counts deterministic UI work for a screen (or a saved `scene.json`) without a GPU device,
 //! rasterization, or host wall-clock timing fields:
@@ -7,7 +7,7 @@
 //! - The client's UI batching (measured in RenderDoc captures of a rendered Studio 0.747 client):
 //!   draw calls and batch breaks by cause (renderTarget, clip, ownDraw, shader, texture, constants,
 //!   batchLimit) for a frame that re-renders every CanvasGroup, and for a static frame
-//!   (`staticDrawCalls`), where each group keeps its texture; informational in `rur cost compare`.
+//!   (`staticDrawCalls`), where each group keeps its texture; informational in `r-interface cost compare`.
 //! - `CanvasGroup` offscreen render-target allocations using exact Studio rectangular RGBA8
 //!   dimensions (`render::geometry::group_texture_dims`: float32 logical size, 2048 px side cap,
 //!   2048 x 1024 px area cap, skipping culled, empty, and fully transparent groups), RT switches,
@@ -19,7 +19,7 @@
 //!   `phone-mid` ranges (2.77x..3.53x central, 1.80x..6.90x full band: whole-UI captured ratio *
 //!   measured capture factor * recorded live frame weight), and an explicit refusal (`status:
 //!   "refused"`, `ms: null`) for GPU UI milliseconds.
-//! - `rur cost compare <before> <after>` deterministic A/B diff (`rrr-ab/1`).
+//! - `r-interface cost compare <before> <after>` deterministic A/B diff (`rrr-ab/1`).
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -44,7 +44,7 @@ use crate::{
 };
 
 /// What a client's per-frame layout (UpdateUILayouts) costs on the reference desktop: a rendered Studio 0.747 client, LibMP
-/// captured and the frame log uncaptured, fitted to rur's per-frame counters over 83 single-factor scenes (P11's card grids
+/// captured and the frame log uncaptured, fitted to r-interface's per-frame counters over 83 single-factor scenes (P11's card grids
 /// scrolled and edited, frame chains of depth 1 to 32, lists, moved subtrees and text, and P11b's one write among 100 to 3,000
 /// objects of each kind; median error 13 %) and checked on four held-out animations; notes/cost-calibration.md "Per-frame
 /// layout" and "Re-laid objects". A layout pass and a scroll pass cost the same base; a text the pass lays out costs more
@@ -952,7 +952,7 @@ fn slice_cells(image: &Value, uri: &str, raw: Rect, scale: f64, ui_scale: f64) -
     crate::render::images::image_quads(image, texture, [raw.x, raw.y, raw.w, raw.h], scale, ui_scale).len() as u64
 }
 
-/// Where `rur cost` looks up texture sizes (its checkout: `set_texture_root`); unset, no texture's size is known.
+/// Where `r-interface cost` looks up texture sizes (its checkout: `set_texture_root`); unset, no texture's size is known.
 static TEXTURE_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 static TEXTURE_SIZES: std::sync::Mutex<BTreeMap<String, Option<[u32; 2]>>> = std::sync::Mutex::new(BTreeMap::new());
 
@@ -1901,7 +1901,7 @@ fn desktop_layout_extrapolation(desk_ms: f64, scope: &'static str, extrapolated_
         "scope": scope,
         "ms": round9(desk_ms),
         "extrapolatedFrom": extrapolated_from,
-        "source": "Studio 0.747 rendered client, per-frame UpdateUILayouts fitted to rur's per-frame counters: 27 us a layout or scroll pass + 1.22 us a stored record + 1.30 us a moved record + 0.12 us a record a scroll moves + 17.7 us a text laid out + 0.92 us an unchanged object re-laid after a geometry write + 0.19 us a record under one + 0.19 us a record sorted again after a ZIndex write (83 scenes: median error 13 %; held-out animations: median error 42 %)"
+        "source": "Studio 0.747 rendered client, per-frame UpdateUILayouts fitted to r-interface's per-frame counters: 27 us a layout or scroll pass + 1.22 us a stored record + 1.30 us a moved record + 0.12 us a record a scroll moves + 17.7 us a text laid out + 0.92 us an unchanged object re-laid after a geometry write + 0.19 us a record under one + 0.19 us a record sorted again after a ZIndex write (83 scenes: median error 13 %; held-out animations: median error 42 %)"
     })
 }
 
@@ -1955,7 +1955,7 @@ fn phone_extrapolation(desk_ms: f64, scope: &'static str, extrapolated_from: &'s
 
 pub fn predicted_sequence_json(desk_ms: f64, scope: &'static str, draw: Option<(Value, Value)>) -> Value {
     let (desk_draw, phone_draw) = draw_pass_or_refusal(draw);
-    let desk_from = "Studio 0.747 client per-frame UpdateUILayouts (grids, chains, lists, moved subtrees, text) fitted to rur's per-frame counters";
+    let desk_from = "Studio 0.747 client per-frame UpdateUILayouts (grids, chains, lists, moved subtrees, text) fitted to r-interface's per-frame counters";
     let phone_from = "desktop-ref extrapolated layoutCpuMs scaled by the derived phone ratio (4.09 * measured 0.88..1.12 capture factor * 0.77)";
     json!({
         "desktop-ref": {
@@ -1985,7 +1985,7 @@ fn predicted_single_live_json(stats: LayoutStats, pass: PassCost) -> Value {
         "scope": "per_frame_unavailable_in_single_moment",
         "ms": Value::Null,
         "reason": "Single-moment mode runs an export full-tree layout pass, not a frame's incremental layout churn; see fullTreeLayoutCpuMs for the one-shot full-tree cost.",
-        "settledBy": "Run `rur cost` with --from and --frames (and --fps) to measure per-frame layout churn."
+        "settledBy": "Run `r-interface cost` with --from and --frames (and --fps) to measure per-frame layout churn."
     });
     let desk_from = "Studio 0.747 client per-frame layout slopes applied to laying the whole tree out once during export (a mount's full-tree layout is not measured against a client)";
     let phone_from = "desktop-ref fullTreeLayoutCpuMs scaled by the derived phone ratio (4.09 * measured 0.88..1.12 capture factor * 0.77)";
@@ -2200,7 +2200,7 @@ fn extract_waiting_at(value: &Value) -> Option<String> {
     let frame = waiting
         .get("trace")
         .and_then(Value::as_str)
-        .and_then(|trace| trace.lines().map(str::trim).find(|frame| !frame.is_empty() && !frame.starts_with("rur.")));
+        .and_then(|trace| trace.lines().map(str::trim).find(|frame| !frame.is_empty() && !frame.starts_with("r-interface.")));
     Some(match frame {
         Some(f) => crate::hints::story_frame(f, None),
         None => "the story's require".to_string(),
@@ -2218,7 +2218,7 @@ fn is_error_wrapper_line(line: &str) -> bool {
 fn is_internal_trace_frame(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.ends_with("function traceback")
-        || trimmed.starts_with("rur.")
+        || trimmed.starts_with("r-interface.")
         || trimmed.contains(".vide.")
         || trimmed.starts_with("vide.")
 }
@@ -3011,24 +3011,24 @@ pub fn analyze_scene_with_mode(
 
 fn describe_non_cost_report(value: &Value) -> String {
     let Some(obj) = value.as_object() else {
-        return "not a JSON object (expected a r-interface-cost/1 cost report)".into();
+        return "not a JSON object (expected an r-interface-cost/1 cost report)".into();
     };
     if let Some(schema) = obj.get("schema").and_then(Value::as_str) {
         if schema == "rrr-ab/1" {
-            return "a rur cost compare (rrr-ab/1) diff report, not a r-interface-cost/1 cost report".into();
+            return "an r-interface cost compare (rrr-ab/1) diff report, not an r-interface-cost/1 cost report".into();
         }
-        return format!("schema \"{schema}\", not a r-interface-cost/1 cost report");
+        return format!("schema \"{schema}\", not an r-interface-cost/1 cost report");
     }
     if obj.get("nodes").is_some_and(Value::is_array) && obj.get("layers").is_some_and(Value::is_array) {
-        return "a scene.json export, not a r-interface-cost/1 cost report (run `rur cost --scene <file>` first)".into();
+        return "a scene.json export, not an r-interface-cost/1 cost report (run `r-interface cost --scene <file>` first)".into();
     }
     if obj.get("units").is_some_and(Value::is_string) && obj.get("nodes").is_some_and(Value::is_array) {
-        return "a sequence trace.json file, not a r-interface-cost/1 cost report".into();
+        return "a sequence trace.json file, not an r-interface-cost/1 cost report".into();
     }
     if obj.contains_key("renderErrors") || obj.contains_key("framesDir") || obj.contains_key("png") {
-        return "a summary.json file, not a r-interface-cost/1 cost report".into();
+        return "a summary.json file, not an r-interface-cost/1 cost report".into();
     }
-    "a JSON object without \"schema\": \"r-interface-cost/1\" (not a rur cost report)".into()
+    "a JSON object without \"schema\": \"r-interface-cost/1\" (not an r-interface cost report)".into()
 }
 
 /// Validates that `value` is a well-formed `r-interface-cost/1` cost report before comparison.
@@ -3163,7 +3163,7 @@ fn check_compare_equivalence(before: &Value, after: &Value) -> EquivalenceResult
             before: json!(b_mode),
             after: json!(a_mode),
             reason: format!("mode differs (before=\"{b_mode}\", after=\"{a_mode}\")"),
-            remedy: "Compare two single-moment reports (`rur cost ...`) or two matching sequence reports (`rur cost --from ... --frames ... --fps ...`).".into(),
+            remedy: "Compare two single-moment reports (`r-interface cost ...`) or two matching sequence reports (`r-interface cost --from ... --frames ... --fps ...`).".into(),
         });
     } else if b_mode == "sequence" {
         if let (Some(bfrom), Some(afrom)) = (
@@ -3252,7 +3252,7 @@ fn check_compare_equivalence(before: &Value, after: &Value) -> EquivalenceResult
             reason: format!(
                 "input mode / hiddenInShown.complete differs (before: input=\"{b_input}\" complete={b_complete}, after: input=\"{a_input}\" complete={a_complete})"
             ),
-            remedy: "Run both arms live (`rur cost --story/--fixture/--module/--model ...`) or both from saved scenes (`rur cost --scene ...`).".into(),
+            remedy: "Run both arms live (`r-interface cost --story/--fixture/--module/--model ...`) or both from saved scenes (`r-interface cost --scene ...`).".into(),
         });
     }
 
@@ -3670,7 +3670,7 @@ struct FrameMetrics {
 }
 
 /// Accumulates per-frame deterministic UI cost and incremental `Layout.Stats` churn across a
-/// multi-frame sequence (`rur cost --from/--to/--frames/--duration/--fps` and `rur sequence --cost`).
+/// multi-frame sequence (`r-interface cost --from/--to/--frames/--duration/--fps` and `r-interface sequence --cost`).
 pub struct SequenceAccumulator {
     fps: f64,
     client_hz: f64,
@@ -4474,7 +4474,7 @@ fn format_signed_num(v: f64) -> String {
     }
 }
 
-/// Formats a `r-interface-cost/1` report as a compact, agent-readable one-screen stdout summary
+/// Formats an `r-interface-cost/1` report as a compact, agent-readable one-screen stdout summary
 /// (always <= 32 non-empty lines and well under 4 KiB; full JSON lives in `dest` or `--json`).
 pub fn format_one_screen_report(report: &Value, dest: &Path) -> String {
     use std::fmt::Write as _;
@@ -4506,7 +4506,7 @@ pub fn format_one_screen_report(report: &Value, dest: &Path) -> String {
     if let Some(seq) = seq_summary {
         let _ = writeln!(
             out,
-            "rur cost: {status} (sequence, {} samples @ {} fps, mode={mode_cadence}; headline=last sample; defaults: single=edit, seq=play) | {}x{} @ {}x ({}x{} px)",
+            "r-interface cost: {status} (sequence, {} samples @ {} fps, mode={mode_cadence}; headline=last sample; defaults: single=edit, seq=play) | {}x{} @ {}x ({}x{} px)",
             seq["frameCount"].as_u64().unwrap_or(0),
             format_hz(seq["fps"].as_f64().unwrap_or(60.0)),
             vp["width"].as_f64().unwrap_or(0.0),
@@ -4518,7 +4518,7 @@ pub fn format_one_screen_report(report: &Value, dest: &Path) -> String {
     } else {
         let _ = writeln!(
             out,
-            "rur cost: {status} ({mode}, mode={mode_cadence}; defaults: single=edit, seq=play) | {}x{} @ {}x ({}x{} px)",
+            "r-interface cost: {status} ({mode}, mode={mode_cadence}; defaults: single=edit, seq=play) | {}x{} @ {}x ({}x{} px)",
             vp["width"].as_f64().unwrap_or(0.0),
             vp["height"].as_f64().unwrap_or(0.0),
             vp["scale"].as_f64().unwrap_or(1.0),
@@ -4951,7 +4951,7 @@ pub fn format_one_screen_compare(diff: &Value, dest: Option<&Path>) -> String {
     let mut out = String::new();
     let verdict = diff["verdict"].as_str().unwrap_or("?");
     if verdict == "refused" {
-        let _ = writeln!(out, "rur cost compare: refused");
+        let _ = writeln!(out, "r-interface cost compare: refused");
         let _ = writeln!(out, "  reason: {}", diff["reason"].as_str().unwrap_or("incomparable reports"));
         let _ = writeln!(out, "  remedy: {}", diff["remedy"].as_str().unwrap_or(""));
         if let Some(p) = dest {
@@ -4960,7 +4960,7 @@ pub fn format_one_screen_compare(diff: &Value, dest: Option<&Path>) -> String {
         return out;
     }
 
-    let _ = writeln!(out, "rur cost compare: {verdict} (measured counts only; noise=0.0)");
+    let _ = writeln!(out, "r-interface cost compare: {verdict} (measured counts only; noise=0.0)");
     if let Some(note) = diff.pointer("/equivalence/uncheckedNote").and_then(Value::as_str) {
         let _ = writeln!(out, "  note:      {note}");
     }
@@ -5052,14 +5052,14 @@ fn print_summary(report: &Value, dest: &Path) {
     let run_mode = report["runMode"].as_str().unwrap_or("unknown");
     if status != "ok" {
         if let Some(failure) = report.get("failure").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-            eprintln!("rur cost: {status}: {}", failure_headline(failure, 200));
+            eprintln!("r-interface cost: {status}: {}", failure_headline(failure, 200));
         }
         if let Some(hint) = report.get("hint").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-            eprintln!("rur cost: hint: {hint}");
+            eprintln!("r-interface cost: hint: {hint}");
         }
         if report.pointer("/editModeFallback/mountsInEditMode").and_then(Value::as_bool) == Some(true) {
             eprintln!(
-                "rur cost: story mounts in edit mode, not play; per-frame layoutCpuMs is unavailable as-is (pass --mode edit for counts/RT/overdraw/hidden DOM, or fix the wait/error above)"
+                "r-interface cost: story mounts in edit mode, not play; per-frame layoutCpuMs is unavailable as-is (pass --mode edit for counts/RT/overdraw/hidden DOM, or fix the wait/error above)"
             );
         }
     }
@@ -5100,7 +5100,7 @@ fn print_summary(report: &Value, dest: &Path) {
             )
         };
         eprintln!(
-            "rur cost: {} ({} samples @ {} fps, {}) | quads={} glyphs={} | rt={} ({} targets) | overdraw={:.3}x screen / {:.3}x rt | steady layout={:.2}p/{:.1}s/{:.1}m/{:.1}sp/{:.1}sm ({}) | model draws={} breaks={} -> {}",
+            "r-interface cost: {} ({} samples @ {} fps, {}) | quads={} glyphs={} | rt={} ({} targets) | overdraw={:.3}x screen / {:.3}x rt | steady layout={:.2}p/{:.1}s/{:.1}m/{:.1}sp/{:.1}sm ({}) | model draws={} breaks={} -> {}",
             status,
             frames,
             format_hz(fps),
@@ -5136,7 +5136,7 @@ fn print_summary(report: &Value, dest: &Path) {
             )
         };
         eprintln!(
-            "rur cost: {} (mode={}) | guis={} (disabled={}) | quads={} glyphs={} | rt={} ({} targets, {} switches) | overdraw={:.3}x screen / {:.3}x rt | hidden={} roots / {} guiObjects | full-tree layout={}p/{}s ({}) | model draws={} breaks={} -> {}",
+            "r-interface cost: {} (mode={}) | guis={} (disabled={}) | quads={} glyphs={} | rt={} ({} targets, {} switches) | overdraw={:.3}x screen / {:.3}x rt | hidden={} roots / {} guiObjects | full-tree layout={}p/{}s ({}) | model draws={} breaks={} -> {}",
             status,
             run_mode,
             t["screenGuis"].as_u64().unwrap_or(0),
@@ -5159,7 +5159,7 @@ fn print_summary(report: &Value, dest: &Path) {
         );
     } else {
         eprintln!(
-            "rur cost: {} (scene, mode={}) | guis={} (disabled={}) | quads={} glyphs={} | rt={} ({} targets, {} switches) | overdraw={:.3}x screen / {:.3}x rt | hidden={} roots / {} guiObjects (incomplete) | layout=unavailable (--scene; run live with --from and --frames; draw/gpu refused) | model draws={} breaks={} -> {}",
+            "r-interface cost: {} (scene, mode={}) | guis={} (disabled={}) | quads={} glyphs={} | rt={} ({} targets, {} switches) | overdraw={:.3}x screen / {:.3}x rt | hidden={} roots / {} guiObjects (incomplete) | layout=unavailable (--scene; run live with --from and --frames; draw/gpu refused) | model draws={} breaks={} -> {}",
             report["status"].as_str().unwrap_or("?"),
             run_mode,
             t["screenGuis"].as_u64().unwrap_or(0),
@@ -5242,22 +5242,22 @@ fn build_engine_args(context: &Context, args: &Args) -> Result<engine::cli::Args
 }
 
 const HELP: &str = "\
-rur cost — deterministic Roblox UI render-cost accounting
+r-interface cost — deterministic Roblox UI render-cost accounting
 
 Usage:
-  rur cost --story <file.story.luau> | --module <file> | --model <file.rbxm> | --fixture <file>
+  r-interface cost --story <file.story.luau> | --module <file> | --model <file.rbxm> | --fixture <file>
            [--out <dir|file.json>] [--viewport WxH] [--scale S] [--time T] [--all-layers]
            [--from S] [--to S | --frames N | --duration S] [--fps N] [--client-hz N]
            [--mode edit|play] [--device desktop|touch|gamepad] [--topbar-inset px]
            [--controls <json|file>] [--actions <json|file>] [--compare <before>] [--json]
-  rur cost --scene <scene.json> [--out <dir|file.json>] [--json]
-  rur cost compare <before> <after> [--out <dir|file.json>] [--json]
+  r-interface cost --scene <scene.json> [--out <dir|file.json>] [--json]
+  r-interface cost compare <before> <after> [--out <dir|file.json>] [--json]
 
 Cadence:
   Sequence mode (--from/--frames/--to/--duration/--fps) defaults to --mode play at 60 Hz client
   cadence (--client-hz defaults to 60); --fps controls only how often samples are captured, and
   per-frame figures are normalized to one client frame (or refused when 0 client frames step).
-  Explicit --mode edit (or `rur sequence --cost` without --mode play) refuses per-frame layoutCpuMs.
+  Explicit --mode edit (or `r-interface sequence --cost` without --mode play) refuses per-frame layoutCpuMs.
 
 Outputs:
   stdout             compact one-screen summary (or full JSON with --json).
@@ -5333,9 +5333,9 @@ fn validate_cost_cli_args(args: &Args, is_compare: bool) -> Result<(), Failure> 
     let allowed = if is_compare { COMPARE_OPTIONS } else { COST_OPTIONS };
     for opt in args.option_names() {
         if !allowed.contains(&opt.as_str()) {
-            let cmd = if is_compare { "rur cost compare" } else { "rur cost" };
+            let cmd = if is_compare { "r-interface cost compare" } else { "r-interface cost" };
             return Err(Failure::Usage(format!(
-                "unknown option for `{cmd}`: {opt} (run `rur cost --help` for supported options)"
+                "unknown option for `{cmd}`: {opt} (run `r-interface cost --help` for supported options)"
             )));
         }
     }
@@ -5348,12 +5348,12 @@ fn validate_cost_cli_args(args: &Args, is_compare: bool) -> Result<(), Failure> 
         }
     } else if let Some(extra) = args.positional.first() {
         return Err(Failure::Usage(format!(
-            "unexpected positional argument for `rur cost`: \"{extra}\" (use --story/--fixture/--module/--model/--scene, or `rur cost compare <before> <after>`)"
+            "unexpected positional argument for `r-interface cost`: \"{extra}\" (use --story/--fixture/--module/--model/--scene, or `r-interface cost compare <before> <after>`)"
         )));
     }
     if !is_compare && args.present("--time") {
         let raw = args.given("--time").ok_or_else(|| {
-            Failure::Usage("--time in `rur cost` takes a single moment in seconds (e.g. --time 0.5)".into())
+            Failure::Usage("--time in `r-interface cost` takes a single moment in seconds (e.g. --time 0.5)".into())
         })?;
         let trimmed = raw.trim();
         let valid = !trimmed.contains(',')
@@ -5361,7 +5361,7 @@ fn validate_cost_cli_args(args: &Args, is_compare: bool) -> Result<(), Failure> 
             && trimmed.parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.0);
         if !valid {
             return Err(Failure::Usage(format!(
-                "--time in `rur cost` takes a single moment in seconds, got \"{raw}\" (use --from and --frames/--to/--duration with --fps for multiple moments)"
+                "--time in `r-interface cost` takes a single moment in seconds, got \"{raw}\" (use --from and --frames/--to/--duration with --fps for multiple moments)"
             )));
         }
     }
@@ -5530,24 +5530,24 @@ fn run_cli(argv: &[String]) -> Result<CliOutput, Failure> {
             write_json_file(&out, &diff)?;
             if refused {
                 eprintln!(
-                    "rur cost compare: refused — {} | Remedy: {} -> {}",
+                    "r-interface cost compare: refused — {} | Remedy: {} -> {}",
                     diff["reason"].as_str().unwrap_or("incomparable reports"),
                     diff["remedy"].as_str().unwrap_or(""),
                     out.display()
                 );
             } else {
-                eprintln!("rur cost compare: {} -> {}", diff["verdict"].as_str().unwrap_or("?"), out.display());
+                eprintln!("r-interface cost compare: {} -> {}", diff["verdict"].as_str().unwrap_or("?"), out.display());
             }
             Some(out)
         } else {
             if refused {
                 eprintln!(
-                    "rur cost compare: refused — {} | Remedy: {}",
+                    "r-interface cost compare: refused — {} | Remedy: {}",
                     diff["reason"].as_str().unwrap_or("incomparable reports"),
                     diff["remedy"].as_str().unwrap_or("")
                 );
             } else {
-                eprintln!("rur cost compare: {}", diff["verdict"].as_str().unwrap_or("?"));
+                eprintln!("r-interface cost compare: {}", diff["verdict"].as_str().unwrap_or("?"));
             }
             None
         };
@@ -5678,13 +5678,13 @@ fn run_cli(argv: &[String]) -> Result<CliOutput, Failure> {
             write_json_file(&cmp_path, &diff)?;
             if refused {
                 eprintln!(
-                    "rur cost compare: refused — {} | Remedy: {} -> {}",
+                    "r-interface cost compare: refused — {} | Remedy: {} -> {}",
                     diff["reason"].as_str().unwrap_or("incomparable reports"),
                     diff["remedy"].as_str().unwrap_or(""),
                     cmp_path.display()
                 );
             } else {
-                eprintln!("rur cost compare: {} -> {}", diff["verdict"].as_str().unwrap_or("?"), cmp_path.display());
+                eprintln!("r-interface cost compare: {} -> {}", diff["verdict"].as_str().unwrap_or("?"), cmp_path.display());
             }
             Some(cmp_path)
         } else {
@@ -5736,7 +5736,7 @@ pub(crate) fn validate_arguments(argv: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes `text` to stdout, returning `Ok(false)` when the reader closed the pipe early so `rur cost`
+/// Writes `text` to stdout, returning `Ok(false)` when the reader closed the pipe early so `r-interface cost`
 /// can exit `0` quietly instead of panicking with exit code 101.
 fn write_stdout_quiet_pipe(text: &str) -> Result<bool, std::io::Error> {
     use std::io::Write as _;
@@ -5752,7 +5752,7 @@ fn write_stdout_quiet_pipe(text: &str) -> Result<bool, std::io::Error> {
 pub fn cli(argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         if let Err(err) = write_stdout_quiet_pipe(HELP) {
-            eprintln!("rur cost: stdout: {err}");
+            eprintln!("r-interface cost: stdout: {err}");
             return 1;
         }
         return 0;
@@ -5773,13 +5773,13 @@ pub fn cli(argv: &[String]) -> i32 {
                 }
                 Ok(false) => 0,
                 Err(err) => {
-                    eprintln!("rur cost: stdout: {err}");
+                    eprintln!("r-interface cost: stdout: {err}");
                     1
                 }
             }
         }
         Err(failure) => {
-            eprintln!("rur cost: {}", failure.message());
+            eprintln!("r-interface cost: {}", failure.message());
             failure.code()
         }
     }
@@ -6155,13 +6155,13 @@ mod tests {
         let diff = compare_reports(&before, &after).unwrap();
         let cmp_text = format_one_screen_compare(&diff, Some(Path::new("out/compare.json")));
         assert!(cmp_text.lines().filter(|l| !l.trim().is_empty()).count() <= 20 && cmp_text.len() <= 2048, "{cmp_text}");
-        assert!(cmp_text.contains("rur cost compare: improved") && cmp_text.contains("compare.json"), "{cmp_text}");
+        assert!(cmp_text.contains("r-interface cost compare: improved") && cmp_text.contains("compare.json"), "{cmp_text}");
 
         let mut play_before = before.clone();
         play_before["runMode"] = json!("play");
         let ref_diff = compare_reports(&before, &play_before).unwrap();
         let ref_text = format_one_screen_compare(&ref_diff, None);
-        assert!(ref_text.contains("rur cost compare: refused") && ref_text.contains("runMode"), "{ref_text}");
+        assert!(ref_text.contains("r-interface cost compare: refused") && ref_text.contains("runMode"), "{ref_text}");
     }
 
     #[test]
@@ -6973,7 +6973,7 @@ end
         assert!(rep_empty["predicted"]["desktop-ref"]["layoutCpuMs"]["ms"].is_null());
         assert_eq!(rep_empty["editModeFallback"]["mountsInEditMode"], true);
         let screen_empty = format_one_screen_report(&rep_empty, dest);
-        assert!(screen_empty.contains("rur cost: empty"), "{screen_empty}");
+        assert!(screen_empty.contains("r-interface cost: empty"), "{screen_empty}");
         assert!(screen_empty.contains("mounted nothing"), "{screen_empty}");
         assert!(screen_empty.contains("--mode edit"), "{screen_empty}");
         assert!(screen_empty.contains("per-frame layoutCpuMs is unavailable as-is"), "{screen_empty}");

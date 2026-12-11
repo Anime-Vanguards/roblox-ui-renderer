@@ -1,7 +1,7 @@
 //! The Device control: how the story runs (Edit or Play, beside it in the top bar: Studio's edit viewport or a playing
 //! client, whose top bar and player list are drawn over the story; the input device; in Play, the top bar's inset and the
 //! backdrop behind the GUI, grey or the sky a client shows) and at what screen size, each applied at once by opening the
-//! story again with the same controls. The preview is then what `rur render` draws with the same options (`--mode`,
+//! story again with the same controls. The preview is then what `r-interface render` draws with the same options (`--mode`,
 //! `--device`, `--topbar-inset`, `--background sky`, `--viewport`, `--scale`; in play there is no canvas around the
 //! screen, as render has none).
 
@@ -210,7 +210,7 @@ impl NativeApp {
 mod tests {
     use super::*;
 
-    /// The device's engine options are `rur render`'s: none for edit mode on a desktop (the storybook as it always ran),
+    /// The device's engine options are `r-interface render`'s: none for edit mode on a desktop (the storybook as it always ran),
     /// and the top bar's inset only in play and only when it is not a client's 58
     #[test]
     fn a_device_runs_the_story_with_render_s_options() {

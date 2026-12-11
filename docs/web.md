@@ -1,6 +1,6 @@
 # Browser build (WebAssembly)
 
-`rur` compiles the same engine and wgpu renderer to `wasm32-unknown-emscripten` (`--features web`, `native/src/web.rs`). The browser build renders single-threaded onto a WebGL2 canvas through wgpu's GLES backend. Output frames are pixel-identical to native headless replays of the same input.
+`r-interface` compiles the same engine and wgpu renderer to `wasm32-unknown-emscripten` (`--features web`, `native/src/web.rs`). The browser build renders single-threaded onto a WebGL2 canvas through wgpu's GLES backend. Output frames are pixel-identical to native headless replays of the same input.
 
 ## Commands
 

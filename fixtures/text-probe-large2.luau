@@ -1,8 +1,8 @@
--- Large text (fixtures/text-probe-large.luau: from TextSize 68, 102 px at 1.5x, the client's glyphs differ from rur's
+-- Large text (fixtures/text-probe-large.luau: from TextSize 68, 102 px at 1.5x, the client's glyphs differ from r-interface's
 -- by about a column): "Hg" and "Il" in SourceSans, FredokaOne and Arimo at TextSize 64 .. 100 in plain Frames, white on
 -- a dark background, left aligned at whole device pixels, to see where the change starts and what it is (a glyph size
 -- cap with scaled quads, other hinting, or placement).
--- rur compare --fixture fixtures/text-probe-large2.luau --viewport 1500x1000 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-large2.luau --viewport 1500x1000 --time 0.2 --background 0,0,0
 return function(Target)
 	local Faces = {
 		{ "Source", Font.new("rbxasset://fonts/families/SourceSansPro.json") },

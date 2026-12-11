@@ -3,7 +3,7 @@
 -- cell (seeded), except the first columns: white on black (coverage reference), black on white and a few
 -- saturated pairs. tools/analysis/text_blend.py fits Studio's blend of (text colour, background,
 -- coverage, transparency).
--- rur compare --fixture fixtures/text-probe-blend.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-blend.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Transparencies = { 0, 0, 0, 0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 0.95, 0.98 }
 	local Fixed = {

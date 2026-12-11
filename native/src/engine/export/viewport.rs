@@ -1,4 +1,4 @@
-//! A content-addressed 3D snapshot. The 3D helper reconstructs its DOM and ror (roblox-object-renderer)
+//! A content-addressed 3D snapshot. The 3D helper reconstructs its DOM and r-object (r-object)
 //! draws it; the resulting
 //! transparent texture takes the same clipping, tint and compositing path as every other image.
 use super::*;
@@ -87,7 +87,7 @@ pub(super) fn export(ctx: &Ctx, _out: &Export, id: InstanceId, record: &Record, 
             }
         }
         // What the model file held that the engine does not model. Without a MeshPart's InitialSize,
-        // ror draws the mesh at its native size, so Size (ScaleTo, accessory sizing) is ignored and
+        // r-object draws the mesh at its native size, so Size (ScaleTo, accessory sizing) is ignored and
         // a scaled model shows oversized parts.
         if let Some(unmodeled) = &instance.cold().unmodeled {
             for (name, property) in unmodeled.iter() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// rur's parity data for the parity page (README.md here), from the records CI's Rust tests wrote with
+// r-interface's parity data for the parity page (README.md here), from the records CI's Rust tests wrote with
 // R_INTERFACE_PARITY_RECORDS set (native/src/parity_record.rs: one <id>.json per group, every case compared and the ones that
 // differ from the client, known differences included), and the Play scenarios' record tools/play/run.mjs wrote there as
 // play.json (tools/play/README.md).
@@ -12,7 +12,7 @@
 //
 // Play: a scenario is a case and its steps are its results, each compared with the client's capture
 // (data/studio/play/). A step that differs links to the failing cases elsewhere that cause it (tools/play/causes.json),
-// on this site or ree's or ror's: --siblings is where their parity.json are (<it>/<repo>/parity.json, a folder or a site;
+// on this site or r-engine's or r-object's: --siblings is where their parity.json are (<it>/<repo>/parity.json, a folder or a site;
 // by default this owner's GitHub Pages in CI), and a cause that names a case they don't have stops the collect.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -67,7 +67,7 @@ function recordedCategories(records) {
 	});
 }
 
-// The three sites' parity data a cause can point into: rur's own (being collected) and its siblings', from a folder or a
+// The three sites' parity data a cause can point into: r-interface's own (being collected) and its siblings', from a folder or a
 // site (<source>/<repo>/parity.json)
 export async function siblingSites(source) {
 	const sites = {};
@@ -142,8 +142,8 @@ export function playCategory(records, sites, { scenarios = loadScenarios(), caus
 		const differ = [];
 		for (const [k, step] of s.steps.entries()) {
 			if (sameLine(truth[k], lines[k], step.tol)) continue;
-			// (a step rur play never read has no line to blame on a cause: one it never reached, or where it stopped on an
-			// error, never got ready, or has no rur play at all)
+			// (a step r-interface play never read has no line to blame on a cause: one it never reached, or where it stopped on an
+			// error, never got ready, or has no r-interface play at all)
 			const read = Boolean(run.lines) && typeof lines[k] === 'string' && !/^(error |never ready: )/.test(lines[k].slice(step.label.length + 2));
 			const shown = read ? (links.get(`${id(s)}\n${step.label}`) ?? []).filter((link) => link.failing).map(({ site, href, label }) => ({ site, href, label })) : [];
 			differ.push(shown.length ? [k, lines[k] ?? null, shown] : [k, lines[k] ?? null]);

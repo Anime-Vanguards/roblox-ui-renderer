@@ -1,4 +1,4 @@
-// Runs an engine-oracle script (tools/tests/*.luau: a fixture using the `rur` test hooks of
+// Runs an engine-oracle script (tools/tests/*.luau: a fixture using the `r-interface` test hooks of
 // `r-interface engine --test-hooks 1`, native/src/engine/cli.rs) and returns the value it emitted
 // with rInterface.emit(prefix, value).
 import path from "node:path";

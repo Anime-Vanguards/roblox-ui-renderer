@@ -1,27 +1,27 @@
 # Rendering from the command line
 
-CLI reference for `node cli/r-interface.mjs` (or `npm run rur -- <command>`), standalone `r-interface` subcommands, frame-by-frame sequences, Git diffs, sweeps, profiling, and text-first inspection.
+CLI reference for `node cli/r-interface.mjs` (or `npm run r-interface -- <command>`), standalone `r-interface` subcommands, frame-by-frame sequences, Git diffs, sweeps, profiling, and text-first inspection.
 
 ## Command overview
 
 | Command | Purpose |
 |---|---|
-| `rur render --story <file>` | Render a story (or `--module`, `--model`, `--fixture`, `--scene`) to PNG and `scene.json` |
-| `rur sequence --story <file>` | Capture an animation frame by frame as PNGs, layout trace, and MP4 videos |
-| `rur stories [--place <name>\|all]` | List stories discovered in the project |
-| `rur sweep` | Render every story in the project and group failures by root cause |
-| `rur compare --story <file>` | Capture in Roblox Studio and offline, diffing layout rects and pixels ([studio.md](studio.md)) |
-| `rur diff --git-ref <ref> --story <file>` | Render a story at `<ref>` vs. your working tree and diff layout + pixels |
-| `rur cost --story <file>` | Deterministic UI cost pass: quads/glyphs, overdraw, CanvasGroup RT bytes, hidden DOM, sequence layout churn, and an unmeasured draw/batch model ([cost.md](cost.md)) |
-| `rur cost compare <before> <after>` | Deterministic A/B diff between two `cost.json` reports ([cost.md](cost.md)) |
-| `rur record --harness <file.luau>` | Run a Luau harness in play mode and record the 3D `Workspace` for `ror` |
-| `rur profile diff <before> <after>` | Compare two engine profiles ([Profiles](#profiles---profile)) |
-| `rur profile view <dir> [<dir2>]` | Interactive terminal viewer for a profile or diff ([Profiles](#profiles---profile)) |
-| `rur profile render <dir> --view <name\|all> --out <path>` | Export profile viewer screens to PNG, SVG, or text |
-| `rur native` | Launch the interactive desktop storybook ([storybook.md](storybook.md)) |
-| `rur doctor [--fix]` / `rur clean` / `rur selftest` | Check environment, prune output dir, run offline selftests |
+| `r-interface render --story <file>` | Render a story (or `--module`, `--model`, `--fixture`, `--scene`) to PNG and `scene.json` |
+| `r-interface sequence --story <file>` | Capture an animation frame by frame as PNGs, layout trace, and MP4 videos |
+| `r-interface stories [--place <name>\|all]` | List stories discovered in the project |
+| `r-interface sweep` | Render every story in the project and group failures by root cause |
+| `r-interface compare --story <file>` | Capture in Roblox Studio and offline, diffing layout rects and pixels ([studio.md](studio.md)) |
+| `r-interface diff --git-ref <ref> --story <file>` | Render a story at `<ref>` vs. your working tree and diff layout + pixels |
+| `r-interface cost --story <file>` | Deterministic UI cost pass: quads/glyphs, overdraw, CanvasGroup RT bytes, hidden DOM, sequence layout churn, and an unmeasured draw/batch model ([cost.md](cost.md)) |
+| `r-interface cost compare <before> <after>` | Deterministic A/B diff between two `cost.json` reports ([cost.md](cost.md)) |
+| `r-interface record --harness <file.luau>` | Run a Luau harness in play mode and record the 3D `Workspace` for `r-object` |
+| `r-interface profile diff <before> <after>` | Compare two engine profiles ([Profiles](#profiles---profile)) |
+| `r-interface profile view <dir> [<dir2>]` | Interactive terminal viewer for a profile or diff ([Profiles](#profiles---profile)) |
+| `r-interface profile render <dir> --view <name\|all> --out <path>` | Export profile viewer screens to PNG, SVG, or text |
+| `r-interface native` | Launch the interactive desktop storybook ([storybook.md](storybook.md)) |
+| `r-interface doctor [--fix]` / `r-interface clean` / `r-interface selftest` | Check environment, prune output dir, run offline selftests |
 
-`rur sweep`, `rur diff`, and `rur cost` delegate directly to `r-interface sweep`, `r-interface diff`, and `r-interface cost`, so release binaries support them identically without Node.
+In this table `r-interface` is the Node CLI, `node cli/r-interface.mjs` (`npm run r-interface -- <command>`). Its `sweep`, `diff`, `cost`, `play` and `profile` hand their arguments to the `r-interface` binary's own, so release binaries support them identically without Node; `compare`, `stories`, `native`, `doctor`, `clean` and `selftest` are the Node CLI's alone.
 
 **Global flags & environment:** `--state-dir <dir>` (`R_INTERFACE_STATE_DIR`), `R_INTERFACE_OUT_DIR`, `--json` (JSON-only stdout), `--isolated`, and `--no-service` ([live-preview.md](live-preview.md#how-a-render-runs)).
 
@@ -58,7 +58,7 @@ Every render writes into `--out` (and prints diagnostics to stderr):
 - `render.png`: physical-pixel RGBA8 image (straight alpha).
 - `scene.json`: full laid-out tree, visual properties, glyph placements, and draw order.
 - `summary.json`: status, script errors, unemulated APIs, missing images/fonts (stderr names the first images and why each failed), `styleLinks` (each `StyleLink` that styles nothing: no `StyleSheet`, or one that is not in the DataModel; also on stderr, and in `scene.json`'s `diagnostics.styleLinks`), per-stage timings, `culled` AutomaticSize nodes, `textLinesDropped`, `missingGlyphs`, and script `output`. `missingFonts` lists the cloud fonts that could not be downloaded, then the font families whose text was not drawn at all: neither the family nor the Source Sans Pro fallback had a face, as on a machine without Studio's fonts ([text.md](text.md#fonts-and-fallback)); `scene.json` names those in `diagnostics.unavailableFonts`. Like missing glyphs, missing fonts leave `status` as it is and don't make a sweep's story unclean; the sweep lists them per story and counts them under "Missing fonts".
-- A render that could not draw its picture writes no `render.png` (and removes the one an earlier render left there): `summary.json` lists why under `renderErrors`, its `status` is `error`, its `failure` starts with `drawing failed:` (unless the story failed first) and its `png` is `null`, and `rur render` exits with code `2`, as for a story that failed. A viewport wider or taller than the GPU's texture limit (8192 px) is one; an element of any size is drawn, as only the part of it that shows needs a texture.
+- A render that could not draw its picture writes no `render.png` (and removes the one an earlier render left there): `summary.json` lists why under `renderErrors`, its `status` is `error`, its `failure` starts with `drawing failed:` (unless the story failed first) and its `png` is `null`, and `r-interface render` exits with code `2`, as for a story that failed. A viewport wider or taller than the GPU's texture limit (8192 px) is one; an element of any size is drawn, as only the part of it that shows needs a texture.
 - `dependencies.json`: every source file required during the run.
 - `manifest.json`, `glyphs.png`, and `assets/`: bundled glyph atlas and hard links to cached images.
 
@@ -71,7 +71,7 @@ For details on the background render service, kept runs, `--no-service`, and `--
 node cli/r-interface.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop Stage
 ```
 
-`rur sequence` mounts the story once and captures frames at `from + i / fps`. Whenever `fps` divides 60, frame `i` is pixel-identical to `rur render --time <t>`.
+`r-interface sequence` mounts the story once and captures frames at `from + i / fps`. Whenever `fps` divides 60, frame `i` is pixel-identical to `r-interface render --time <t>`.
 
 - **Range:** `--from` plus `--to` (exclusive), `--frames N`, or `--duration S` (default 1 s); `--fps` (default 60).
 - **Cropping & options:** `--crop <node>` (bounding box on frame 0, rounded to even dimensions for video) or `--crop x,y,w,h`; `--pad px`; `--actions`; `--cursor` (draw the platform's default cursor at scripted pointer positions with hover, text, drag and click states at the device scale; off by default); `--no-png`; `--no-video`; `--scenes` (save every frame's `scene.json`); `--cost` (write per-frame deterministic `cost.json`, [cost.md](cost.md)).
@@ -81,10 +81,10 @@ node cli/r-interface.mjs sequence --story <file> --from 0 --to 4 --fps 60 --crop
 
 Use `--rojo <file.project.json>` or repeatable `--mount Service/Name=<dir|file>` without declaring `r-interface.json` places. Running a story with no project flags auto-detects the nearest `default.project.json` (or sole `*.project.json`). See [projects.md](projects.md#rojo-projects-and-explicit-mounts).
 
-## Git ref renders and before/after diffs (`--git-ref`, `rur diff`)
+## Git ref renders and before/after diffs (`--git-ref`, `r-interface diff`)
 
 - **`--git-ref <ref>`:** Extracts project roots, Rojo `$path`s, `--mount` sources, and the story from `<ref>` into `<state dir>/git-refs/` using a temporary Git index (with `core.longpaths` on Windows). Your working tree and index are left untouched. Files missing at `<ref>` (e.g., newly added stories or gitignored Wally `Packages/`) fall back to the working tree with a stderr note. Requires `git` on `PATH` (`native/src/gitref.rs`).
-- **`rur diff --git-ref <ref> --story <file>` (`r-interface diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes. It prints summaries and up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and writes pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
+- **`r-interface diff --git-ref <ref> --story <file>` (the binary's `diff`):** Renders `<ref>` (`<out>/before`) and your working tree (`<out>/after`) concurrently in two processes. It prints summaries and up to 200 layout diffs (`- removed`, `+ added`, `~ changed`), and writes pixel differences into `<out>/diff.png` (unchanged pixels in grayscale; changes shaded yellow to red). Defaults `--out` to `out/<name>-diff`, accepts all `render` flags plus `--json`, and exits with code `2` if either side fails.
 
 ## Plugin UIs (`--plugin`)
 
@@ -112,7 +112,7 @@ and 1.5:
 
 Without the attribute (or with another value) a `ScreenGui` is a `ScreenGui`. The scene's layer for such a `ScreenGui`
 names its kind (`"world": "BillboardGui"`), and the render service's summary counts them (`worldGuis`, when there are
-any), so a caller can recognize an older rur, which draws them as `ScreenGui`s.
+any), so a caller can recognize an older r-interface, which draws them as `ScreenGui`s.
 
 ```lua
 local screen = Instance.new("ScreenGui")
@@ -123,12 +123,12 @@ screen:SetAttribute("RInterfaceWorldGui", "BillboardGui") -- a billboard's conte
 
 A loopback run (`--mode play --run-context loopback`) can hold several players: give `--client-profile` a roster, a JSON array of client profiles (inline or a file), and each entry becomes a real client of the one server, laid out and driven at its own profile's viewport and device. The engine's roster rules apply: each entry goes over the profile the other layers make, an entry without a user id takes the lowest free one, an entry after the first without a name is `Player<n>`, two entries can't share an id, and a roster lists 64 clients at most.
 
-- **Who runs what:** the story or fixture mounts on the first client, the run's own. The harness (`--server-harness`) runs its `Server(Context)` once and its `Client(Context)` on every client: the others' first, in roster order, then the first's, as `ree run` starts them. With a roster the `Client` entry runs on the first client too, which a run of one client never does. Without a harness, the place's own scripts start on each side.
+- **Who runs what:** the story or fixture mounts on the first client, the run's own. The harness (`--server-harness`) runs its `Server(Context)` once and its `Client(Context)` on every client: the others' first, in roster order, then the first's, as `r-engine run` starts them. With a roster the `Client` entry runs on the first client too, which a run of one client never does. Without a harness, the place's own scripts start on each side.
 - **Actions:** one `--actions` timeline, its clock the server's from the join, drives every client. An action's `client` (a user id) names the client it goes to; without it, the first. Actions at the same `t` go in list order. A click, drag or wheel at a `node` finds the node in that client's own layout, and every move, down, wheel and up it becomes goes to that client. Two clients' input is separate: a press held on one lasts through another's click.
 - **The picture:** `render.png` and `scene.json` show one client's screen, `--render-client <userId>`'s (default: the first). The first client's screen is the story, with `--all-layers` as ever; another client's is every enabled `ScreenGui` of its `PlayerGui` and `CoreGui`, laid out at its own viewport. To check two screens, render twice with the same arguments, each with its own `--render-client` and `--out`.
 - **Output:** `diagnostics.output` holds every side's lines in the order they were written, each client's with `"side": "client"` and its `"userId"`, the server's with `"side": "server"`. The summary's lines and `--verbose` start with `[client <userId>]` or `[server]`.
 - **Failures:** a harness entry that fails on any side, after a yield too, fails the render (`status` `error`, exit code `2`), as does a captured client that has left (`Context.Leave`). An action sent to a client that has left fails the run at its end, as an action whose node isn't found does. A `--render-client` or `client` id that no client of the run has is an error before anything runs, and the error names the option or action, the id and the run's clients; both need a loopback run. A client that can't start fails the run with its roster place and id, and a join the server's harness holds for 600 frames fails it too.
-- **Not covered:** `rur compare` refuses a roster of several clients (its Studio or sim capture is one client's); live sessions (`--session`) and `rur sequence` take one client. The render service runs each such render in a VM of its own.
+- **Not covered:** `r-interface compare` refuses a roster of several clients (its Studio or sim capture is one client's); live sessions (`--session`) and `r-interface sequence` take one client. The render service runs each such render in a VM of its own.
 - **One client:** a run with a roster of one renders exactly as a run without a roster: neither has `side` or `userId` in its output, and neither runs its harness's `Client`.
 
 `examples/trade` is a two-player trade: Ana (the story's client) offers an item, Bo's phone shows the offer, Bo taps Accept, and the server checks both by 1 s:
@@ -144,7 +144,7 @@ Each client costs the run an engine, a VM, its copy of the replicated containers
 ## Roblox's own GUI
 
 A playing Roblox client draws its own GUI over the game's: the top bar's buttons, the player list and the health bar.
-`rur` draws them in play mode (`--mode play`), as a Roblox 0.747 client running its core scripts draws them at every
+`r-interface` draws them in play mode (`--mode play`), as a Roblox 0.747 client running its core scripts draws them at every
 device scale, so a play render looks like a client's screen. Edit mode emulates Studio's edit viewport, which has none,
 and draws none; so does a play run with `--topbar-inset 0` (a client without the top bar, whose GuiService inset is 0).
 
@@ -190,7 +190,7 @@ press or click, `UserInputService` reports a press there as processed, and the b
 buttons are round. The x button and Tab hide the player list, and Tab shows it again. What else a click there opens
 (Roblox's menu, the chat window, a player's menu) is not drawn.
 Their icons and names are text in Roblox's BuilderIcons and BuilderSans fonts, and the health bar and the flash are
-images, all read from your Roblox install at run time (as other `rbxasset://` content is); `rur` ships none of them.
+images, all read from your Roblox install at run time (as other `rbxasset://` content is); `r-interface` ships none of them.
 Without an install the dark shapes are drawn and the icons, names and images are not. Not drawn either: a touch
 device's thumbstick and jump button, Roblox's chat window, and the menu a click on the menu button opens.
 
@@ -207,11 +207,11 @@ the preview and a render with the same options are the same picture, pixel for p
   sun. A place without a `Sky` shows Roblox's default sky.
 - **From where:** a new camera's view, at (0, 20, 20) looking at the origin with a `FieldOfView` of 70, as a client
   shows before a camera script moves it. Only the sky is drawn, not the world's parts or terrain.
-- **How:** roblox-object-renderer (`ror`, linked into `rur`) draws it once per Lighting state and frame size, and the
+- **How:** r-object (`r-object`, linked into `r-interface`) draws it once per Lighting state and frame size, and the
   same picture is used under every frame with them. `scene.json`'s header holds what it drew from under `sky`: the
   camera and the instances with every property Studio saves.
 - **Textures:** Roblox's default sky, sun and moon textures are read from your Roblox Studio install at run time, as its
-  fonts are (`R_INTERFACE_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `rur` ships none
+  fonts are (`R_INTERFACE_ROBLOX_CONTENT`; a copied install needs its `PlatformContent` folder beside `content`). `r-interface` ships none
   of them. A place's own `Sky` textures download unless `--offline`.
 - **When it fails** (no Studio install for the default sky, a texture that did not download): the frame keeps the
   default fill, and `summary.json` lists the sky under `missingImages` as `r-interface-sky://<digest>` with the reason.
@@ -222,7 +222,7 @@ the preview and a render with the same options are the same picture, pixel for p
 node cli/r-interface.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out out/sweep]
 ```
 
-`rur sweep` renders every story in the project in `--jobs` worker processes (`r-interface render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `R_INTERFACE_SWEEP_ISOLATED=1` (or `--profile`) renders each story in a `r-interface render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
+`r-interface sweep` renders every story in the project in `--jobs` worker processes (the binary's `r-interface render --worker`), each rendering one story after another with its GPU device, fonts and caches kept. A story that hangs is killed with its worker after `--timeout` seconds, a story that crashes its worker is retried at the end (`--retries 1`), and the next story starts a fresh worker. `R_INTERFACE_SWEEP_ISOLATED=1` (or `--profile`) renders each story in an `r-interface render` process of its own instead. The sweep writes `report.json`, `summary.md` (status per story, grouped failure causes, unemulated APIs, missing images/fonts, slowest stories), and per-story outputs under `<out>/stories/<story>/`.
 
 **Sweep options:**
 - `--filter a|b`: render only stories whose path matches any pipe-separated substring.
@@ -231,7 +231,7 @@ node cli/r-interface.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out ou
 - `--summarize`: regenerate `summary.md` and totals from `report.json` without rendering.
 - **Forwarded render flags:** `--viewport` (default `1200x900`), `--time` (`1`), `--scale` (`1.5`), `--mode`, `--player`, `--background` (`sky` too), `--project`, `--roots`, `--place-id`, `--rotation-clipping`, `--device`, `--topbar-inset`, `--rojo`, `--rojo-at`, `--git-ref`, `--plugin`, `--mount`, `--offline`, `--no-png`.
 
-**Exit codes:** `rur sweep` and `r-interface sweep` exit with the same code, which agrees with the report. A story is clean when it rendered with status `ok`, no script errors and no render errors (`clean` in each record of `report.json`; the totals count them). A story that ran but could not be drawn has status `error` and is grouped under a `render:` cause.
+**Exit codes:** `node cli/r-interface.mjs sweep` and the binary's `r-interface sweep` exit with the same code, which agrees with the report. A story is clean when it rendered with status `ok`, no script errors and no render errors (`clean` in each record of `report.json`; the totals count them). A story that ran but could not be drawn has status `error` and is grouped under a `render:` cause.
 
 | Code | Meaning |
 |---|---|
@@ -241,9 +241,9 @@ node cli/r-interface.mjs sweep [--place all] [--jobs 4] [--timeout 90] [--out ou
 
 A caller should read the headline or `report.json` whenever stdout has one: exit `1` with a headline is a sweep with failing stories, not a crash. `--failed` and `--summarize` exit by the merged or rebuilt totals.
 
-## Recording 3D scenes (`rur record`)
+## Recording 3D scenes (`r-interface record`)
 
-`rur record` runs a Luau harness in play mode using the emulator's 3D recorder (`ree record`; see [ree's CLI docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md)) with `rur`'s project setup. It produces `scene.rbxm`, `playback.json`, `events.json`, `camera.json`, and `summary.json`, ready for [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer).
+`r-interface record` runs a Luau harness in play mode using the emulator's 3D recorder (`r-engine record`; see [r-engine's CLI docs](https://github.com/Anime-Vanguards/r-engine/blob/main/docs/cli.md)) with `r-interface`'s project setup. It produces `scene.rbxm`, `playback.json`, `events.json`, `camera.json`, and `summary.json`, ready for [r-object](https://github.com/Anime-Vanguards/r-object).
 
 ```powershell
 node cli/r-interface.mjs record --harness path/to/Harness.luau --seconds 3 --fps 60 --out out/record/demo --context '{"Scenario":"rain"}'
@@ -251,7 +251,7 @@ node cli/r-interface.mjs record --harness path/to/Harness.luau --seconds 3 --fps
 
 ## Profiles (`--profile`)
 
-`rur render`, `rur sequence`, and `rur record` expose `ree`'s profiling suite via `--profile <kinds> [--profile-out <dir>]` where `<kinds>` is any comma-separated combination of `work`, `caches`, `alloc`, `heap`, `timeline`, `cpu`, `phases`, `time`, `boundary`, or `all` (see [ree's profiling docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md#profiles-and-caches)).
+`r-interface render`, `r-interface sequence`, and `r-interface record` expose `r-engine`'s profiling suite via `--profile <kinds> [--profile-out <dir>]` where `<kinds>` is any comma-separated combination of `work`, `caches`, `alloc`, `heap`, `timeline`, `cpu`, `phases`, `time`, `boundary`, or `all` (see [r-engine's profiling docs](https://github.com/Anime-Vanguards/r-engine/blob/main/docs/cli.md#profiles-and-caches)).
 
 - Real GUI layout and text shaping costs are attributed directly to the Luau lines that triggered them, and `caches` tracks layout records, `AutomaticSize` results, shaped paragraphs, and rich-text caches alongside engine caches.
 - Outputs go to `<out>/profile/` (`summary.txt`, `profile.json`, `report.html`, folded stacks) split into `startup` (mount) and `frames` phases.
@@ -266,9 +266,9 @@ node cli/r-interface.mjs profile render out/Shop/after/profile --view all --out 
 node cli/r-interface.mjs profile render out/Shop/after/profile --view issues --out -
 ```
 
-- `rur profile diff <before> <after>` diffs headline metrics, changed functions/lines, caches, and heap usage by type. `rur profile report <dir>` regenerates `report.html`.
-- `rur profile view <dir> [<dir2>]` opens the interactive terminal viewer (Overview, Flame, Calls, Source, Allocations, Heap, Timeline, Caches, Issues, Diff; press `m` to switch metrics, `?` for keybindings).
-- `rur profile render` renders any view headlessly to `.png`, `.svg`, `.txt`, a directory (`--view all`), or stdout (`--out -`). See [ree's profile viewer docs](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md#the-profile-viewer).
+- `r-interface profile diff <before> <after>` diffs headline metrics, changed functions/lines, caches, and heap usage by type. `r-interface profile report <dir>` regenerates `report.html`.
+- `r-interface profile view <dir> [<dir2>]` opens the interactive terminal viewer (Overview, Flame, Calls, Source, Allocations, Heap, Timeline, Caches, Issues, Diff; press `m` to switch metrics, `?` for keybindings).
+- `r-interface profile render` renders any view headlessly to `.png`, `.svg`, `.txt`, a directory (`--view all`), or stdout (`--out -`). See [r-engine's profile viewer docs](https://github.com/Anime-Vanguards/r-engine/blob/main/docs/cli.md#the-profile-viewer).
 
 ## Inspect (text-first, for agents)
 

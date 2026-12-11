@@ -2,7 +2,7 @@
 -- 0.75 -> radius 1.1 px) draws the "W" band (25 px bitmap, 27 px quad with its padding) over a 28 px wide quad.
 -- One glyph per label, far apart, so no neighbour hides a band edge: letters, digits and punctuation of
 -- FredokaOne / GothamSSm / SourceSansPro at several sizes and thin / thick strokes, white on a flat dark ground.
--- rur compare --fixture fixtures/text-probe-strokequad.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-strokequad.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&%?@#"
 	local Configs = {

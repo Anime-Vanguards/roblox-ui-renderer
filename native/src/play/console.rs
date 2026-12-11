@@ -1,4 +1,4 @@
-//! `rur play`'s Developer Console (F9), as a Roblox client's Log shows the output: the client's lines or the server's,
+//! `r-interface play`'s Developer Console (F9), as a Roblox client's Log shows the output: the client's lines or the server's,
 //! each kind in its colour, an error's or a warning's stack under it, filtered by kind and by text. The game doesn't get
 //! F9, and while the console is open the mouse is the window's: the cursor shows and the game doesn't lock it.
 
@@ -19,7 +19,7 @@ const ERROR: Color32 = Color32::from_rgb(0xff, 0x5f, 0x5f);
 const DIM: Color32 = Color32::from_rgb(0x9c, 0x9c, 0x9c);
 const TRACE: Color32 = Color32::from_rgb(0x8c, 0xb4, 0xe6);
 
-/// A line's kind, as `ree run` writes it (`print`, `info`, `warn`, `error`; `missing` for a member the engine does not
+/// A line's kind, as `r-engine run` writes it (`print`, `info`, `warn`, `error`; `missing` for a member the engine does not
 /// emulate, shown with the warnings)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

@@ -1,4 +1,4 @@
-// Stacks Studio, rur and a >2-level diff mask for one node of a compare, zoomed.
+// Stacks Studio, r-interface and a >2-level diff mask for one node of a compare, zoomed.
 //   node tools/analysis/compare_crop.mjs out/compare/<name> <NodeName> <out.png> [zoom]
 import fs from "node:fs"; import path from "node:path";
 import { PNG } from "pngjs";

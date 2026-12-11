@@ -97,7 +97,7 @@ export function fileStates(roots, sandbox, shallowRoots = [], ignoreShallowFile)
 	return stateByFile;
 }
 
-// The folders where rur keeps its cache when its redirection does not apply: the per-user cache
+// The folders where r-interface keeps its cache when its redirection does not apply: the per-user cache
 // location of each platform, under every home folder and the cache variables.
 function realCacheFolders(homes, env) {
 	const caches = homes.flatMap(home => [path.join(home, ".cache/r-interface"), path.join(home, "Library/Caches/r-interface")]);
@@ -107,7 +107,7 @@ function realCacheFolders(homes, env) {
 	return caches;
 }
 
-// The entries named "rur…" (any case) directly in the real temporary folders, other than the sandbox
+// The entries named "r-interface…" (any case) directly in the real temporary folders, other than the sandbox
 // itself, which the run writes to. Symbolic links are left out, as they are while walking.
 function rInterfaceTemporaryEntries(sandbox, env, temp) {
 	const excludedSandbox = fs.realpathSync(sandbox);
@@ -146,8 +146,8 @@ function windowsProfileFile(name) {
 }
 
 // The smoke test's inventory of everything outside its sandbox that a stray write could change.
-// Watched recursively: the input `roots` (checkout, workspace, extracted binary, project), rur's real
-// cache folders and the "rur…" entries of the real temporary folders. Watched one level deep: the
+// Watched recursively: the input `roots` (checkout, workspace, extracted binary, project), r-interface's real
+// cache folders and the "r-interface…" entries of the real temporary folders. Watched one level deep: the
 // real home folders, which catches a new dotfile or folder in them. They cannot be walked fully,
 // because the runner writes its own logs and bookkeeping elsewhere under its home during the job,
 // which would fail a correct binary. On Windows their OS-owned registry/profile files are also

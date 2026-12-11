@@ -8,7 +8,7 @@
 -- second ScreenGui that resets on spawn, a Tool in StarterPack, the place's log (place/PlayLog.client.luau), its server
 -- (place/PlayServer.server.luau) and its own controls (place/PlayerModule.luau) in place of Roblox's player scripts,
 -- which a client then leaves out (as it leaves out RbxCharacterSounds and the character's Animate here: empty ones).
--- tools/play/places/roblox-scripts.rbxlx: the same without the controls and the empty scripts, so a client (and rur
+-- tools/play/places/roblox-scripts.rbxlx: the same without the controls and the empty scripts, so a client (and r-interface
 -- play) adds Roblox's own. Characters spawn without the avatar's appearance; signals are deferred.
 local fs = require("@lune/fs")
 local process = require("@lune/process")

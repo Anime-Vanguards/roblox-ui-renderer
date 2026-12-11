@@ -2,7 +2,7 @@
 -- emoji before and after letters, at several sizes, in three label faces, top, centre and bottom aligned,
 -- wrapped over two lines, and rich text with an emoji run larger or smaller than the rest
 -- (notes/text.md "Baseline of fallback glyphs").
--- rur compare --fixture fixtures/text-probe-emoji-line.luau --viewport 1320x700 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/text-probe-emoji-line.luau --viewport 1320x700 --time 0.2 --background 20,20,26
 return function(Target)
 	local Faces = {
 		Font.new("rbxasset://fonts/families/FredokaOne.json"),

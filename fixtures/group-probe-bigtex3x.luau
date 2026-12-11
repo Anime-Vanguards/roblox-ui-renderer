@@ -1,7 +1,7 @@
 -- CanvasGroup texture resolution at device scale 3: group-probe-bigtex's rows (sharp bars and a 1.34 px ring in groups 50
 -- logical px high) around the 2048 device px side limit, 682.7 logical px at 3x, and rows wider than a GPU texture can be
 -- at 3x (2730, 2800 and 3000.4 logical: 8190 to 9001 px). A client caps every row's texture at 2049 texels as at 1.5x;
--- rur draws what the wide rows put on the screen's grid in tiles (render/groups.rs segment_tiles).
+-- r-interface draws what the wide rows put on the screen's grid in tiles (render/groups.rs segment_tiles).
 -- compare: --viewport 1200x700 --time 0.2 --background 0,0,0 --dpi 3
 local Rows = {
 	{ X = 0, W = 600 },

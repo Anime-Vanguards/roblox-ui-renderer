@@ -1,7 +1,7 @@
 // Images read from Roblox Studio: the asset ids asset delivery refuses (an image private to the
 // game's creator, with no cookie or another account's) are read from an open Studio, which has the
 // owner's access, through a Studio MCP bridge. Studio decodes each image (AssetService
-// CreateEditableImageAsync) and hands back its pixels; rur stores them as a PNG in the asset cache
+// CreateEditableImageAsync) and hands back its pixels; r-interface stores them as a PNG in the asset cache
 // (cli/assets.mjs storeStudioImage), recorded as read from Studio. Nothing leaves the machine: an HTTP
 // bridge must be on it (127.0.0.0/8, ::1 or localhost; any other host is refused before a request) and a
 // redirect is refused, never followed. The Luau only reads (the EditableImage is destroyed, nothing is
@@ -10,7 +10,7 @@
 // expects, and never printed or written anywhere (error text that could quote it has it taken out).
 //
 // Bridges (docs/assets.md):
-//   R_INTERFACE_STUDIO_MCP_PORT   the TCP bridge `rur compare` uses (cli/studio.mjs, docs/studio.md)
+//   R_INTERFACE_STUDIO_MCP_PORT   the TCP bridge `r-interface compare` uses (cli/studio.mjs, docs/studio.md)
 //   R_INTERFACE_STUDIO_MCP_URL    an HTTP bridge on this machine, e.g. http://127.0.0.1:58741. Its GET /health picks
 //                         the API: robloxstudio-mcp 3 or later (v3Bridge), else GET /instances and POST
 //                         /mcp/execute_luau (robloxstudio-mcp --http-only)
@@ -28,7 +28,7 @@ import zlib from "node:zlib";
 import { isMain } from "./entry.mjs";
 import { assetKeyFromUri, assetKeyUri, isAssetKey } from "./assets.mjs";
 
-// pngjs, loaded when a read needs it: without rur's npm packages `store` still answers, with the command
+// pngjs, loaded when a read needs it: without r-interface's npm packages `store` still answers, with the command
 // that installs them (cli/assets.mjs storeFromStudio)
 let PNG = null;
 

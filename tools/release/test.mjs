@@ -84,7 +84,7 @@ test("smoke file inventory excludes a sandbox through linked temporary roots", (
 	assert.notDeepEqual(fileStates([alias], sandbox), before);
 }));
 
-test("smoke watches inputs and real rur locations without walking runner bookkeeping", t => temporary(dir => {
+test("smoke watches inputs and real r-interface locations without walking runner bookkeeping", t => temporary(dir => {
 	// A made-up runner. Each real location is its own folder, so a write is traced to the one it hit.
 	const base = fs.realpathSync(dir);
 	const folder = name => {
@@ -140,7 +140,7 @@ test("smoke watches inputs and real rur locations without walking runner bookkee
 	}
 
 	// An empty folder, then a file, directly in `root` must show up and leave no trace once removed.
-	// In a temporary folder only an entry with a rur name counts.
+	// In a temporary folder only an entry with an r-interface name counts.
 	function assertStrayEntriesAreSeen(root) {
 		const [folderName, fileName] = root === temp ? ["r-interface-empty", "r-interface-spool.txt"] : [".stray-folder", ".stray-file"];
 		const previous = snapshot();
@@ -331,7 +331,7 @@ test("installer ZIP is flat, binary first, only one executable, with license and
 		assert.equal(entries[0].bytes.toString(), "MZtest-binary");
 		// SOURCE.md links the exact commit, which for the canary is not its version tag's, and names the version as text
 		const sourceNotes = entries.at(-1).bytes.toString();
-		const site = "https://github.com/Anime-Vanguards/roblox-ui-renderer";
+		const site = "https://github.com/Anime-Vanguards/r-interface";
 		assert.ok(sourceNotes.includes(`Source: ${site}/tree/${"a".repeat(40)}\n`));
 		assert.ok(sourceNotes.includes(`Commit: ${"a".repeat(40)} (version v${version(ROOT)})\n`));
 		assert.ok(sourceNotes.includes(`GitHub source archive: ${site}/archive/${"a".repeat(40)}.tar.gz\n`));
@@ -425,7 +425,7 @@ test("canary notes link the commit and the comparison with the latest version re
 	git(["tag", "canary"]);
 	const commit = git(["rev-parse", "HEAD"]);
 	output = canaryNotes(dir, built);
-	const repository = "https://github.com/Anime-Vanguards/roblox-ui-renderer";
+	const repository = "https://github.com/Anime-Vanguards/r-interface";
 	assert.match(output, new RegExp(`^This is a build of main, not a release, and it may break: for a release, see \\[Releases\\]\\(${repository}/releases\\)\\.$`, "m"));
 	assert.ok(output.includes(`Commit: [${commit.slice(0, 10)}](${repository}/commit/${commit}) on main`));
 	assert.ok(output.includes(`Built: 2026-11-15 01:51 UTC, by [release run 123](${repository}/actions/runs/123)`));

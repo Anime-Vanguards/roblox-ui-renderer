@@ -1,4 +1,4 @@
-//! `rur play`'s window: the frame ror and rur draw, shown at the display's rate, and the window's input given to the client
+//! `r-interface play`'s window: the frame r-object and r-interface draw, shown at the display's rate, and the window's input given to the client
 //! as a Roblox client takes it (keys, text, mouse buttons, the wheel and movement, a locked mouse's deltas, touches as
 //! fingers, gamepads through gilrs).
 //!
@@ -32,12 +32,12 @@ pub fn run(options: Options) -> Result<()> {
         play.keep_server_rate();
     }
     let [width, height] = play.pixels();
-    let mut viewport = egui::ViewportBuilder::default().with_title("rur play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]).with_fullscreen(options.fullscreen);
+    let mut viewport = egui::ViewportBuilder::default().with_title("r-interface play").with_inner_size([width as f32, height as f32]).with_min_inner_size([320.0, 180.0]).with_fullscreen(options.fullscreen);
     // (on a desktop of its own the window leaves the cursor and the gamepads, shared with the desktop on the monitors,
     // alone: play/desktop.rs)
     let own_desktop = super::desktop::OwnDesktop::of_this_thread();
     if let Some(desktop) = &own_desktop {
-        eprintln!("rur play: on desktop {}, not the one on the monitors: the window opens inactive, reads no gamepads and never grabs or moves the cursor", desktop.name);
+        eprintln!("r-interface play: on desktop {}, not the one on the monitors: the window opens inactive, reads no gamepads and never grabs or moves the cursor", desktop.name);
     }
     // R_INTERFACE_NO_ACTIVATE=1: the window opens without taking the keyboard focus (automated desktop runs, as the storybook's);
     // R_INTERFACE_PLAY_OFFSCREEN=1 also puts it off the screen and out of the taskbar (the window's own tests)
@@ -80,10 +80,10 @@ pub fn run(options: Options) -> Result<()> {
         return super::direct::run(gpu, native.viewport, options.vsync, own_desktop, move || app(if own { Gamepads::None } else { Gamepads::threaded() }, true));
     }
     eframe::run_native(
-        "rur play",
+        "r-interface play",
         native,
         Box::new(move |context| {
-            let render_state = context.wgpu_render_state.clone().ok_or_else(|| -> Box<dyn std::error::Error + Send + Sync> { "rur play needs a wgpu device".into() })?;
+            let render_state = context.wgpu_render_state.clone().ok_or_else(|| -> Box<dyn std::error::Error + Send + Sync> { "r-interface play needs a wgpu device".into() })?;
             let app = app(if own { Gamepads::None } else { Gamepads::polled() }, false);
             Ok(Box::new(EframeApp { app, render_state, world: None, gui: None }))
         }),
@@ -95,7 +95,7 @@ pub fn run(options: Options) -> Result<()> {
 pub(super) struct FrameTextures {
     pub world: wgpu::Texture,
     pub gui: wgpu::TextureView,
-    /// Changes when rur's frame texture is replaced
+    /// Changes when r-interface's frame texture is replaced
     pub generation: u64,
 }
 
@@ -429,11 +429,11 @@ impl PlayApp {
         let dir = flag::bundle_dir(&self.flags, self.play.frame());
         match self.play.flag(&dir, "") {
             Ok(_) => {
-                eprintln!("rur play: flagged {}", dir.display());
+                eprintln!("r-interface play: flagged {}", dir.display());
                 self.noting = Some((dir, String::new()));
             }
             Err(error) => {
-                eprintln!("rur play: the flag failed: {error:#}");
+                eprintln!("r-interface play: the flag failed: {error:#}");
                 self.notice = Some((format!("the flag failed: {error:#}"), Instant::now()));
             }
         }
@@ -451,7 +451,7 @@ impl PlayApp {
                 self.profile = Some(recorder);
             }
             Err(error) => {
-                eprintln!("rur play: the profile failed to start: {error:#}");
+                eprintln!("r-interface play: the profile failed to start: {error:#}");
                 self.notice = Some((format!("the profile failed to start: {error:#}"), Instant::now()));
             }
         }
@@ -463,7 +463,7 @@ impl PlayApp {
         match recorder.finish(&mut self.play, ended) {
             Ok(dir) => self.notice = Some((format!("Profile saved: {}", dir.display()), Instant::now())),
             Err(error) => {
-                eprintln!("rur play: the profile failed to save: {error:#}");
+                eprintln!("r-interface play: the profile failed to save: {error:#}");
                 self.notice = Some((format!("the profile failed to save: {error:#}"), Instant::now()));
             }
         }
@@ -518,7 +518,7 @@ impl PlayApp {
                 && !text.trim().is_empty()
                 && let Err(error) = flag::set_note(&dir, text.trim())
             {
-                eprintln!("rur play: the flag's note: {error:#}");
+                eprintln!("r-interface play: the flag's note: {error:#}");
             }
             self.notice = Some((format!("Flag saved: {}", dir.display()), Instant::now()));
         }
@@ -570,7 +570,7 @@ impl PlayApp {
             if let (Some(object), Some(left)) = (summary.as_object_mut(), self.play.left_out().summary()) {
                 object.insert("notDrawn".into(), left);
             }
-            eprintln!("rur play: frame times {summary}");
+            eprintln!("r-interface play: frame times {summary}");
         }
     }
 }
@@ -670,7 +670,7 @@ impl Gamepads {
         match gilrs::Gilrs::new() {
             Ok(gilrs) => Self::Polled(Box::new(gilrs)),
             Err(error) => {
-                eprintln!("rur play: no gamepads ({error})");
+                eprintln!("r-interface play: no gamepads ({error})");
                 Self::None
             }
         }
@@ -684,7 +684,7 @@ impl Gamepads {
             let mut gilrs = match gilrs::Gilrs::new() {
                 Ok(gilrs) => gilrs,
                 Err(error) => {
-                    eprintln!("rur play: no gamepads ({error})");
+                    eprintln!("r-interface play: no gamepads ({error})");
                     return;
                 }
             };
@@ -700,7 +700,7 @@ impl Gamepads {
         match spawned {
             Ok(_) => Self::Threaded(pads),
             Err(error) => {
-                eprintln!("rur play: no gamepads ({error})");
+                eprintln!("r-interface play: no gamepads ({error})");
                 Self::None
             }
         }
@@ -818,7 +818,7 @@ impl PlayApp {
         if let Some(error) = &step_error
             && self.error.as_ref() != Some(error)
         {
-            eprintln!("rur play: {error}");
+            eprintln!("r-interface play: {error}");
         }
         let drawn = match drawn {
             Ok(textures) => {
@@ -828,7 +828,7 @@ impl PlayApp {
             Err(error) => {
                 // (counted and said with its count by Play's left_out, unless R_INTERFACE_PLAY_LEFT_OUT=0)
                 if self.error.is_none() && !self.play.left_out().on() {
-                    eprintln!("rur play: {error:#}");
+                    eprintln!("r-interface play: {error:#}");
                 }
                 self.error = Some(format!("{error:#}"));
                 None

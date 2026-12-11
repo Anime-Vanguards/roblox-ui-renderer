@@ -499,7 +499,7 @@ impl Recorder {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        // (x264's threads sized to the frame as `rur sequence` sizes them: its default, one and a half per CPU, only holds
+        // (x264's threads sized to the frame as `r-interface sequence` sizes them: its default, one and a half per CPU, only holds
         // more frames)
         let threads = crate::sequence::x264_threads(size[0] as u64 * size[1] as u64).to_string();
         let mut child = std::process::Command::new(ffmpeg)

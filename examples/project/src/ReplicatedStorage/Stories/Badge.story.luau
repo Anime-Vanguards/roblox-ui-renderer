@@ -1,5 +1,5 @@
 -- A UI Labs generic story: `render` builds the UI once, then follows control changes through
--- `props.subscribe`. `rur render --controls '{"Label": "Sale", "Style.Wide": true}'` and the desktop
+-- `props.subscribe`. `r-interface render --controls '{"Label": "Sale", "Style.Wide": true}'` and the desktop
 -- storybook change them.
 return {
 	summary = "A badge that follows its controls",

@@ -170,7 +170,7 @@ pub struct AssetStore {
     request_state: u64,
     /// The request_state of the last full request_missing pass, when that pass found nothing to request
     clean_at: Option<u64>,
-    /// The repo the store was made for (a Sky backdrop's ror caches sit in its state dir, backdrop.rs)
+    /// The repo the store was made for (a Sky backdrop's r-object caches sit in its state dir, backdrop.rs)
     repo: PathBuf,
     /// The decoded images its workers keep between scenes, once [`AssetStore::keeping_decoded`] gave them their own
     decoded: StoreDecoded,
@@ -709,7 +709,7 @@ impl AssetStore {
         self.active_fonts = Value::Null;
         self.activate_fonts(scene.fonts());
         self.diagnostics.clear();
-        // A ViewportFrame's picture failed for a reason a reload may have fixed (ror installed, a worker
+        // A ViewportFrame's picture failed for a reason a reload may have fixed (r-object installed, a worker
         // that crashed or hung): it is asked for again. Other images keep their failure.
         self.failed_images.retain(|uri| viewport_slot(uri).is_none());
         self.image_errors.retain(|uri, _| viewport_slot(uri).is_none());
@@ -1877,7 +1877,7 @@ pub(crate) fn asset_trace() -> bool {
 }
 
 /// The diagnostic for an image that could not be had. A ViewportFrame's says why without its URI, so
-/// the frames that fail for one reason (ror not installed) show it once.
+/// the frames that fail for one reason (r-object not installed) show it once.
 fn missing_image(uri: &str, error: &str) -> String {
     if crate::resolve::is_viewport(uri) {
         format!("ViewportFrames: {error}")

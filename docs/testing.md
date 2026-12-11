@@ -1,6 +1,6 @@
 # Testing and golden suites
 
-How to run `rur`'s unit tests, golden engine checks, text corpus verification, and renderer pixel baselines, and what each suite requires.
+How to run `r-interface`'s unit tests, golden engine checks, text corpus verification, and renderer pixel baselines, and what each suite requires.
 
 ```powershell
 npm test                                        # Offline selftest (cli/selftest.mjs; needs Studio fonts)
@@ -9,7 +9,7 @@ node tools/engine/golden.mjs --fast             # Engine golden digests (also ru
 node tools/regress/renderer.mjs                 # Renderer frame-hash regression suite (local scenes)
 ```
 
-> Only update goldens (`--write`) or baselines after `rur compare` proves the change matches Roblox Studio. Pure refactors must produce 0 differences.
+> Only update goldens (`--write`) or baselines after `r-interface compare` proves the change matches Roblox Studio. Pure refactors must produce 0 differences.
 
 ## Test requirements matrix
 
@@ -22,9 +22,9 @@ node tools/regress/renderer.mjs                 # Renderer frame-hash regression
 | `tools/tests/native-assets.mjs` | Compiled `r-interface` (runs offline). |
 | `tools/engine/golden.mjs --fast` | Compiled `r-interface`, Studio fonts, and network access for any cloud fonts used by fixtures. |
 | `tools/tests/cli.mjs`, `kept-runs.mjs`, `examples.mjs` | Compiled `r-interface` and Studio fonts (`kept-runs` also needs a GPU for the render service). |
-| `tools/tests/viewports.mjs` | `ror` installed ([viewports.md](viewports.md)). |
+| `tools/tests/viewports.mjs` | `r-object` installed ([viewports.md](viewports.md)). |
 | `tools/regress/renderer.mjs` | Local saved scenes in `out/regress/` and a GPU. |
-| `rur compare`, `tools/interaction/*`, `tools/studio/*` | Windows, running Roblox Studio, and a Studio MCP bridge ([studio.md](studio.md)). |
+| `r-interface compare`, `tools/interaction/*`, `tools/studio/*` | Windows, running Roblox Studio, and a Studio MCP bridge ([studio.md](studio.md)). |
 
 ## Engine golden suite (`tools/engine/golden.mjs`)
 

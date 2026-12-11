@@ -1,4 +1,4 @@
-// `rur compare` asks Studio for a story where the run's project mounts it, as the offline run mounts it (cli/rojo.mjs
+// `r-interface compare` asks Studio for a story where the run's project mounts it, as the offline run mounts it (cli/rojo.mjs
 // instancePathOf, cli/compare.mjs storyInstancePath): Rojo projects (--rojo, --project <file.project.json>, the one
 // found beside the story), --mount, --roots and a project's r-interface.json places. A story no mount holds is refused before
 // Studio is asked (exit 64), and a story that does not mount in Studio is not scored against an empty capture (exit 2).
@@ -122,7 +122,7 @@ try {
 	write("auto/default.project.json", JSON.stringify({ name: "Auto", tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } } } }));
 	write("auto/src/shared/Stories/Card.story.luau", STORY);
 	const detected = { story: at("auto/src/shared/Stories/Card.story.luau") };
-	assert.match(detectRojoProject(detected, at("elsewhere")), /^rur: Rojo project /);
+	assert.match(detectRojoProject(detected, at("elsewhere")), /^r-interface: Rojo project /);
 	assert.equal(parts("auto/src/shared/Stories/Card.story.luau", detected), "ReplicatedStorage.Shared.Stories.Card.story");
 	// A project's r-interface.json places are layout roots
 	write("placed/r-interface.json", JSON.stringify({ places: [{ name: "client", roots: ["shared", "client"] }] }));
@@ -261,7 +261,7 @@ return function() end
 	const asked = seen.mounts.length;
 	const outside = await compare("outside", "--rojo", at("game.project.json"), "--story", at("stories/Outside.story.luau"));
 	assert.equal(outside.status, 64, outside.stderr);
-	assert.match(outside.stderr, /^rur: compare: .*Outside\.story\.luau is not in the run's project/m);
+	assert.match(outside.stderr, /^r-interface: compare: .*Outside\.story\.luau is not in the run's project/m);
 	assert.equal(seen.mounts.length, asked);
 } finally {
 	server?.close();

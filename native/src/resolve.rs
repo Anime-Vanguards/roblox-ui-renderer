@@ -1,4 +1,4 @@
-//! Content URI -> local file, for `rur render` output directories (story_render.rs), the desktop app's
+//! Content URI -> local file, for `r-interface render` output directories (story_render.rs), the desktop app's
 //! asset worker (assets.rs) and the Node CLI (`r-interface assets fetch`, download.rs).
 //!
 //! `rbxasset://` comes from the local Studio install, `rbxassetid://N` (and `roblox.com/asset/?id=N`,
@@ -284,7 +284,7 @@ impl Resolver {
             return None;
         }
         let bytes = std::fs::read(&file).ok()?;
-        // A file rur did not download under this name is downloaded again
+        // A file r-interface did not download under this name is downloaded again
         if !self.offline && !downloaded(&file, &bytes) {
             return None;
         }
@@ -333,11 +333,11 @@ pub(crate) fn record_file(file: &Path) -> PathBuf {
     file.parent().unwrap_or(Path::new(".")).join("downloaded").join(format!("{name}.json"))
 }
 
-/// Whether `file` holds what rur downloaded under its name: its sha256 and size in
+/// Whether `file` holds what r-interface downloaded under its name: its sha256 and size in
 /// `assets/downloaded/<file name>.json`. A file is hashed once per length and modification time (per
 /// process: every resolver and download thread shares the answers).
 ///
-/// What rur downloaded under each cache name is recorded because a file under an asset's name is not
+/// What r-interface downloaded under each cache name is recorded because a file under an asset's name is not
 /// that asset because it is there: the cache is a plain folder, and on 2026-09-30 agents filled it with
 /// stand-ins for assets this renderer could not download (thumbnails.roblox.com 700 x 700 and 420 x 420
 /// renditions cropped to their alpha bounds, and render directories' copies of them), which every later
@@ -507,14 +507,14 @@ pub fn asset_ref(uri: &str) -> Option<Result<AssetRef, String>> {
 /// (measured on Studio 0.747's client): the id may have white space around it, but nothing else before the
 /// `&`. The query's keys and values are form-decoded (`+` a space, then `%xx`) and trimmed. `version` (any
 /// case) reads as [`VersionReader`]; a lowercase `id` holding an id names that asset instead; any other key is
-/// ignored, but for `assetversionid` (any case), which names an asset version by its own id: rur does not
+/// ignored, but for `assetversionid` (any case), which names an asset version by its own id: r-interface does not
 /// fetch those.
 fn pinned(id: &str, query: &str) -> Result<AssetRef, String> {
     let mut id = canonical_id(id.trim()).ok_or_else(|| "a Roblox client loads nothing for this content id: no asset id comes before its &".to_string())?;
     let mut version = VersionReader::default();
     for (key, value) in query_pairs(query) {
         if key.eq_ignore_ascii_case("assetversionid") {
-            return Err("an assetversionid names an asset version by its own id, which rur does not fetch".into());
+            return Err("an assetversionid names an asset version by its own id, which r-interface does not fetch".into());
         }
         if key == "id" {
             if let Some(other) = value.as_deref().and_then(canonical_id) {
@@ -583,7 +583,7 @@ fn version_integer(text: &str) -> Option<i64> {
 }
 
 /// The UnapprovedImage icon's bytes (4,085, sha256 below): what the thumbnail service served for a Blocked
-/// thumbnail before rur drew Studio's placeholder in its place
+/// thumbnail before r-interface drew Studio's placeholder in its place
 fn unapproved_icon(file: &Path) -> bool {
     use sha2::{Digest, Sha256};
     const SHA256: &str = "6eb7d741e290870a88e2cbbe6aaa55c0e6ff638de4daa01244dc2863ddfacbbf";
@@ -726,7 +726,7 @@ pub(crate) fn model_texture(text: &str) -> Option<AssetRef> {
     best.and_then(|(_, id)| AssetRef::latest(&id))
 }
 
-/// The Studio install rur finds when `R_INTERFACE_ROBLOX_CONTENT` names none (the best of [`content_roots`] after it; the
+/// The Studio install r-interface finds when `R_INTERFACE_ROBLOX_CONTENT` names none (the best of [`content_roots`] after it; the
 /// doctor's `studio` check)
 pub fn studio_install() -> Option<PathBuf> {
     content_roots_from(None).into_iter().next()
@@ -941,7 +941,7 @@ pub(crate) mod tests {
         assert_eq!(missing["r-interface-viewport://1/x"].as_ref().unwrap_err(), "Missing ViewportFrame snapshot");
         assert!(missing["rbxassetid://456"].is_err());
         assert_eq!(fake.urls(), ["https://assetdelivery.roblox.com/v1/assetId/456"], "the one missing id was asked for, once");
-        // rur's download (its record matches)
+        // r-interface's download (its record matches)
         std::fs::write(assets.join("downloaded").join("123.png.json"), record.to_string()).unwrap();
         assert_eq!(online.local("rbxassetid://123"), Some(Ok(file.clone())));
         // Changed since: other bytes under the name

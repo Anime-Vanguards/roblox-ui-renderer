@@ -1,8 +1,8 @@
-// rur play's flags (docs/play.md "Flags and replays"): a headless run of the Play category's playground walks, takes a
-// screenshot and runs an eval, then flags the moment; the bundle holds what docs/play.md lists, and `rur play --replay`
+// r-interface play's flags (docs/play.md "Flags and replays"): a headless run of the Play category's playground walks, takes a
+// screenshot and runs an eval, then flags the moment; the bundle holds what docs/play.md lists, and `r-interface play --replay`
 // of it draws the bundle's screenshot again, pixel for pixel.
 //
-// Needs a GPU (the world is drawn by ror): the merge train's selftest runs it, public CI (no GPU) does not.
+// Needs a GPU (the world is drawn by r-object): the merge train's selftest runs it, public CI (no GPU) does not.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -29,7 +29,7 @@ function session(argv) {
 		}
 	});
 	const exited = new Promise((done) => child.once("close", done));
-	exited.then((code) => { for (const waiter of waiting.splice(0)) waiter.reject(new Error(`rur play exited (${code}): ${stderr.trim().split("\n").at(-1)}`)); });
+	exited.then((code) => { for (const waiter of waiting.splice(0)) waiter.reject(new Error(`r-interface play exited (${code}): ${stderr.trim().split("\n").at(-1)}`)); });
 	const next = () => new Promise((resolve, reject) => waiting.push({ resolve, reject }));
 	return {
 		ready: next(),

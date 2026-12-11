@@ -1,21 +1,21 @@
-# Playing a place (`rur play`)
+# Playing a place (`r-interface play`)
 
-`rur play` opens a window and plays a place as a Roblox client does: the place's own scripts run on a server and a client
-in this process, your keyboard, mouse, gamepads and touchscreen reach the client live, roblox-object-renderer (`ror`)
-draws the 3D world and rur draws the GUI over it, at your display's rate.
+`r-interface play` opens a window and plays a place as a Roblox client does: the place's own scripts run on a server and a client
+in this process, your keyboard, mouse, gamepads and touchscreen reach the client live, r-object (`r-object`)
+draws the 3D world and r-interface draws the GUI over it, at your display's rate.
 
 ```sh
-rur play path/to/default.project.json        # a Rojo project
-rur play path/to/project-folder              # a folder with a default.project.json
-rur play path/to/place.rbxl                  # a place file
-rur play --project <dir> --place <name>      # a project's place (r-interface.json), as rur render takes it
+r-interface play path/to/default.project.json        # a Rojo project
+r-interface play path/to/project-folder              # a folder with a default.project.json
+r-interface play path/to/place.rbxl                  # a place file
+r-interface play --project <dir> --place <name>      # a project's place (r-interface.json), as r-interface render takes it
 ```
 
 `node cli/r-interface.mjs play ...` and `r-interface play ...` are the same command.
 
 ## What runs
 
-- **The engine:** roblox-engine-emulator runs a loopback server and client in one process, as `--run-context loopback`
+- **The engine:** r-engine runs a loopback server and client in one process, as `--run-context loopback`
   does without a harness: the server's scripts start, the player joins, the client's scripts start (StarterPlayerScripts,
   the PlayerGui's LocalScripts), and the client steps by the wall clock: a frame's Heartbeats as a client's and one render
   step per frame shown. A frame that runs long is one long frame for the client, as on a Roblox client.
@@ -28,12 +28,12 @@ rur play --project <dir> --place <name>      # a project's place (r-interface.js
 - **Unemulated members:** what a script uses and the engine does not emulate answers a stand-in value and is reported once;
   `--unemulated error` (or `R_ENGINE_UNEMULATED=error`) makes every use raise `<Class.Member> is not emulated` in the script
   instead, each with a `missing` line of its own
-  ([the engine's options](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/cli.md#engine-options)).
-- **The world:** each frame the engine's recorder hands what changed in the world to `ror`'s live scene, which draws it as
-  `ror video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera` as the client's scripts
-  left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `ror` draws them, by rur in this
+  ([the engine's options](https://github.com/Anime-Vanguards/r-engine/blob/main/docs/cli.md#engine-options)).
+- **The world:** each frame the engine's recorder hands what changed in the world to `r-object`'s live scene, which draws it as
+  `r-object video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera` as the client's scripts
+  left it at the frame's render step. SurfaceGuis, BillboardGuis and name tags draw as `r-object` draws them, by r-interface in this
   process.
-- **The GUI:** the client's PlayerGui, Roblox's top bar and player list, as `rur render --mode play` draws them.
+- **The GUI:** the client's PlayerGui, Roblox's top bar and player list, as `r-interface render --mode play` draws them.
 - **Teleports** of the player to another place of the project go there ([below](#teleports)). Any other fails as it
   does in a Studio session that reaches no web: `TeleportAsync` of a reserved server (by access code, or a new one) and
   `ReserveServer` (in a run of no project's places) raise `HTTP unknown error (HttpError: ConnectFail)`, any other
@@ -45,12 +45,12 @@ rur play --project <dir> --place <name>      # a project's place (r-interface.js
   takes about as long as the slowest of the three instead of their sum. `R_INTERFACE_PLAY_PIPELINE=0` steps each frame, then
   draws it.
 - **Hot script functions run as native code** on x86-64, the client's and the server's: a function called 16 times, or
-  a loop past 64 turns, compiles while the engine counts the same work as when it interprets it. rur's own chunks and
+  a loop past 64 turns, compiles while the engine counts the same work as when it interprets it. r-interface's own chunks and
   the engine's Luau stay interpreted. `R_ENGINE_DISABLE_WORK_JIT=1` interprets everything.
 - **The server steps at 60 Hz:** the window steps the place's server once 1/60 s has gathered, by the time gathered,
   and the client every frame. A frame of 16.7 ms or longer steps both, as `--headless`, `--replay` and record runs
   always do. `R_INTERFACE_PLAY_FIXED_SERVER=0` steps the server with every frame.
-- **Input** goes through rur's input layer, the rules measured against Studio and a 0.747 client
+- **Input** goes through r-interface's input layer, the rules measured against Studio and a 0.747 client
   ([interaction.md](interaction.md)):
   - keys and text (the modifier keys as the left ones: a window can't tell the sides apart);
   - mouse buttons, the wheel and movement; while `UserInputService.MouseBehavior` is `LockCenter` or
@@ -68,14 +68,14 @@ rur play --project <dir> --place <name>      # a project's place (r-interface.js
 
 ## Options
 
-The options rur's other commands take, with the same names: `--project`, `--place`, `--roots`, `--rojo`, `--mount`,
+The options r-interface's other commands take, with the same names: `--project`, `--place`, `--roots`, `--rojo`, `--mount`,
 `--snapshot`, `--player`, `--device desktop|touch|gamepad|phone`, `--client-profile`, `--viewport WxH` (the GUI's size,
 default 1600x900), `--scale S` (device pixels per GUI pixel, default 1), `--physics on|off`, `--offline`, `--verbose`.
 And:
 
 | Option | |
 |---|---|
-| `--quality <1-21>` | Draw the world as a Roblox client at that graphics quality level does (`ror render --quality`); default 21 |
+| `--quality <1-21>` | Draw the world as a Roblox client at that graphics quality level does (`r-object render --quality`); default 21 |
 | `--session` | Programs drive the session over stdio (below) |
 | `--headless` | No window: the session's commands step the frames, `1 / --fps` seconds of the engine's clock each (implies `--session`) |
 | `--fps <n>` | A headless run's frame rate (60) |
@@ -95,7 +95,7 @@ And:
 A place's server that teleports the player (`TeleportService:TeleportAsync` with the player in its list) sends it to the
 place it names, as a Roblox client goes:
 
-- **The request goes through.** The server's requests reach a handler of rur's (the engine's `Context.OnRequest`, in place
+- **The request goes through.** The server's requests reach a handler of r-interface's (the engine's `Context.OnRequest`, in place
   before the place's scripts start): `ReserveServer` answers an access code, and a `TeleportAsync` the playing player is in
   to a place of the project comes back as it does with a harness that lets it through (a `TeleportAsyncResult` where the
   options name a private server).
@@ -110,16 +110,16 @@ place it names, as a Roblox client goes:
   `TeleportService:GetLocalPlayerTeleportData()` its `TeleportData`. A reserved server's `game.PrivateServerId` is an id
   of the access code's.
 - **A teleport that cannot go fails** as in a Studio session with no web (above): a place id no place of the project
-  has, say. rur play's output names the project's places (`rur play: a teleport to place id <id> fails as with no web`).
+  has, say. r-interface play's output names the project's places (`r-interface play: a teleport to place id <id> fails as with no web`).
 - **A session** sees the frame that followed a teleport: its reply's `teleport` says where it went (`placeId`, `place`,
   `privateServerId`), and the output goes on from the new place. Time starts again at 0 there.
 
-`rur play` plays one client: a teleport of several players carries every one of them in `joinData.Members`, and only the
+`r-interface play` plays one client: a teleport of several players carries every one of them in `joinData.Members`, and only the
 playing player arrives. Nothing else of the old run carries over: the new place's data stores start as a new run's do
 (empty, or the client profile's `data`), so a game that saves a player in one place and loads it in the next sees a new
 player there.
 
-`--requests <module.luau>` answers the server's requests before rur does: a Luau file that returns its handler,
+`--requests <module.luau>` answers the server's requests before r-interface does: a Luau file that returns its handler,
 `function(Request)`, run on the server as a ModuleScript (with `game`, as the place's scripts have it). It gets each
 request a harness's `Context.OnRequest` handler gets (the engine's docs/engine.md: the data stores, MessagingService,
 teleports and HttpService's `GetAsync`, `PostAsync` and `RequestAsync`) and answers as one does: nil to go on, a string
@@ -127,7 +127,7 @@ to fail the request with, or an HTTP request's response (`{ StatusCode, Body, He
 that calls a web service of its own, with a local stand-in for it.
 
 ```sh
-rur play --project <dir> --place lobby --snapshot lobby=lobby.rbxl --snapshot game=match.rbxl --requests matchmaking.luau
+r-interface play --project <dir> --place lobby --snapshot lobby=lobby.rbxl --snapshot game=match.rbxl --requests matchmaking.luau
 ```
 
 ## While playing
@@ -136,7 +136,7 @@ rur play --project <dir> --place lobby --snapshot lobby=lobby.rbxl --snapshot ga
 |---|---|
 | Ctrl+Shift+F1 | Stats: summary. FPS, the frame time graph, memory, instances, deferred jobs |
 | Ctrl+Shift+F2 | Stats: render. Each part of the frame now, at p50 and p95, and its share |
-| Ctrl+Shift+F3 | Stats: network. The loopback's server and client, the world's stream to ror |
+| Ctrl+Shift+F3 | Stats: network. The loopback's server and client, the world's stream to r-object |
 | Ctrl+Shift+F4 | Stats: physics. Whether it runs, its step and the engine's buckets |
 | Ctrl+F6 | The MicroProfiler: every scope of each frame on one time axis (Ctrl+P pauses it) |
 | F7 | Start a profile, or end the one recording and save it ([below](#profiles)) |
@@ -153,19 +153,19 @@ one bar each, split into the frame's parts bottom to top:
 
 | Part | What it times |
 |---|---|
-| `ree` | the engine's frame: the input, the step (the server's and the client's, physics and scripts), the PlayerGui's layout and export |
-| `bridge` | the frame's change handed from the engine's recorder to ror's live scene |
-| `live scene` | ror resolving the world at the frame's moment |
-| `ror draw` | ror drawing the world |
-| `rur GUI` | rur making the GUI's scene ready, then drawing it |
+| `r-engine` | the engine's frame: the input, the step (the server's and the client's, physics and scripts), the PlayerGui's layout and export |
+| `bridge` | the frame's change handed from the engine's recorder to r-object's live scene |
+| `live scene` | r-object resolving the world at the frame's moment |
+| `r-object draw` | r-object drawing the world |
+| `r-interface GUI` | r-interface making the GUI's scene ready, then drawing it |
 | `present` | the rest of the frame: the window's own work and the wait for the display |
 
 Lines mark 60 and 30 FPS. A frame that took at least twice the median and 8 ms more is a spike: a red ▲ over its
-bar, the largest written beside it. Hover a bar for its breakdown. The render pane splits `ree` further: input, step,
+bar, the largest written beside it. Hover a bar for its breakdown. The render pane splits `r-engine` further: input, step,
 and GUI layout and export; the physics pane lists the step's buckets (heartbeat, deferred, timers, tweens and the rest).
 
 The world and the GUI are drawn on threads of their own, beside the engine's step: their parts in the graph are what the
-frame waited for them past the step (the world's draw counted from its end); the render pane's `live scene` and `ror
+frame waited for them past the step (the world's draw counted from its end); the render pane's `live scene` and `r-object
 draw` rows are the world's whole times. The numbers are each frame's own; nothing is smoothed or averaged away. Closed,
 the overlay costs nothing: it reads no counts and draws nothing, and the MicroProfiler records only while it is open.
 The engine steps the server and the client together, so the step is one number for both.
@@ -174,7 +174,7 @@ The engine steps the server and the client together, so the step is one number f
 
 A check that must not disturb someone working at the PC can run the window on a Windows desktop of its own (made with
 `CreateDesktop`, the process started with `STARTUPINFO.lpDesktop`): nothing of it shows on a monitor, it can't take the
-keyboard focus, and only messages posted to its window reach it. `rur play` notices that its desktop isn't the one on
+keyboard focus, and only messages posted to its window reach it. `r-interface play` notices that its desktop isn't the one on
 the monitors and leaves alone what that desktop shares with it: the window opens inactive, reads no gamepads, and never
 grabs or moves the cursor (a locked mouse's point is held all the same). It draws and presents as on a monitor, and its
 screenshots, flags and profiles come from its own frames; as no display paces a present there, with vsync it waits out
@@ -195,17 +195,17 @@ F8 saves the moment as a bundle in `--flags` (`<out>/flags`), a folder named by 
 
 | File | |
 |---|---|
-| `bundle.json` | the moment (frame, game time), the note, the run's options, the build (rur's version and commit, the engine's and ror's commits, the executable) |
+| `bundle.json` | the moment (frame, game time), the note, the run's options, the build (r-interface's version and commit, the engine's and r-object's commits, the executable) |
 | `screenshot.png` | the frame as shown, the GUI over the world |
 | `inputs.jsonl` | every frame from the run's first: the time it covered, the input that went in and the server's step |
 | `timings.json` | the last 15 s of frames, each with its split and counts |
 | `output.json` | the last 15 s of output lines |
-| `recording/` | the run's recording, which `ror video` draws ([Recordings](#recordings)) |
+| `recording/` | the run's recording, which `r-object video` draws ([Recordings](#recordings)) |
 | `note.txt` | the note typed after F8 |
 
 ```sh
-rur play --replay <bundle>                   # replay.png, replay.json, replay-diff.png when it differs
-rur play --replay <bundle> --session         # then a session from that frame on
+r-interface play --replay <bundle>                   # replay.png, replay.json, replay-diff.png when it differs
+r-interface play --replay <bundle> --session         # then a session from that frame on
 ```
 
 `--replay` opens the bundle's place with its options, from the folder the run started in, plays the input log
@@ -231,7 +231,7 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 | `play-profile.json` | when and why it started (`key`, `launch`), how it ended (`key`, `closed`; none: cut short), the run's arguments, options, environment and build, the input files' identity, the window's size and scale |
 | `inputs.jsonl` | every frame from the run's first, in every place the run was in (`seg`), even when the profile started later, with the work each side's clock took in (`clocks`): what a replay plays |
 | `segments.jsonl` | each place: its options, the wall clock, zone and random seed its engines started with, its fast-boot frames, the work its opening's clocks took in and the modules it prefetched |
-| `frames.jsonl` | every frame of the span: its time, its split (ree, step, ror, rur, present) and counts, and the profiler's own cost |
+| `frames.jsonl` | every frame of the span: its time, its split (r-engine, step, r-object, r-interface, present) and counts, and the profiler's own cost |
 | `output.jsonl` | every output line of the span, with its place |
 | `checkpoints.jsonl` | a checkpoint each second of game time and at each screenshot: instance counts, heaps and Luau work of both sides, the output count, the camera and the GUI scene's hash |
 | `scenes/` | the GUI's scene whole at the first two checkpoints: where a replay that differs usually differs first; the replay writes its own there into its `--out` (`scene-s<place>-f<frame>.json`) to compare node by node |
@@ -242,11 +242,11 @@ frame (its `play-profile.json` then has no `ended`). An hour costs about 300 MB 
 | `README.txt` | these commands |
 
 ```sh
-rur profile report <profile>                  # p50/p95/p99 by stage, the worst frames and the PC then, errors; report.txt, report.json
-rur profile replay <profile>                  # from boot through the span, headless; every checkpoint and screenshot checked
-rur profile replay <profile> --frames 0:900,1:120 --to 1:4000 --out <dir>   # PNGs of chosen frames, stop early
-rur profile replay <profile> --exe <other r-interface.exe> --time          # another build, timed per frame (frames.jsonl)
-rur profile compare <a> <b>                   # two profiles or replays, by stage
+r-interface profile report <profile>                  # p50/p95/p99 by stage, the worst frames and the PC then, errors; report.txt, report.json
+r-interface profile replay <profile>                  # from boot through the span, headless; every checkpoint and screenshot checked
+r-interface profile replay <profile> --frames 0:900,1:120 --to 1:4000 --out <dir>   # PNGs of chosen frames, stop early
+r-interface profile replay <profile> --exe <other r-interface.exe> --time          # another build, timed per frame (frames.jsonl)
+r-interface profile compare <a> <b>                   # two profiles or replays, by stage
 ```
 
 A replay opens the run's first place with its options and environment, pins each place's wall clock and random seed
@@ -271,7 +271,7 @@ Kill switches: `R_INTERFACE_PROFILE=0` (no profiles, and the places a run left k
 ## Programs: `--session`
 
 One JSON command a line on stdin; each reply is one line on stdout starting `@@R-INTERFACE ` (other lines are not replies). The
-first reply is `ready`. The commands and input events are rur's live session's ([live-preview.md](live-preview.md)), plus
+first reply is `ready`. The commands and input events are r-interface's live session's ([live-preview.md](live-preview.md)), plus
 play's own:
 
 | Command | |
@@ -280,8 +280,8 @@ play's own:
 | `{"cmd":"step","frames":n,"dt":0.0167,"events":[...]}` | Headless: `n` whole frames at a fixed `dt` (default `1 / --fps`), the events in the first |
 | `{"cmd":"screenshot","file":"x.png"}` | The frame as a PNG (default `<out>/screenshot-<time>.png`): the GUI over the world; `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone (transparent where it draws nothing) |
 | `{"cmd":"eval","side":"client","source":"return workspace.CurrentCamera.CFrame"}` | Luau on the `client` or the `server` at a game script's identity; its values as JSON (an Instance or a function as its `tostring`) |
-| `{"cmd":"record","action":"start"}`, `{"cmd":"record","action":"stop","out":"<dir>"}` | A recording `ror video` draws (below) |
-| `{"cmd":"stats"}` | The frame times so far: p50, p95, p99 and mean of the frame and of each part (`ree`, `bridge`, `ror`, `rur`, `present`, and within them `input`, `step`, `gui`, `live`, `draw`); with `"reset":true` the times from then on start from none (to leave the start out) |
+| `{"cmd":"record","action":"start"}`, `{"cmd":"record","action":"stop","out":"<dir>"}` | A recording `r-object video` draws (below) |
+| `{"cmd":"stats"}` | The frame times so far: p50, p95, p99 and mean of the frame and of each part (`r-engine`, `bridge`, `r-object`, `r-interface`, `present`, and within them `input`, `step`, `gui`, `live`, `draw`); with `"reset":true` the times from then on start from none (to leave the start out) |
 | `{"cmd":"flag","note":"..."}` | A flag's bundle of this moment, as F8 saves it, into `"dir"` or `--flags`; replied with its `bundle.json` and `dir` |
 | `{"cmd":"console","open":true,"side":"server","search":"text"}` | In a window: opens or closes the Developer Console, shows the `client`'s or the `server`'s lines, filters them by text; replied with the rows it shows |
 | `{"cmd":"overlay","panes":["summary","render"],"hover":"spike"}` | In a window: opens exactly the stats panes named (`summary`, `render`, `network`, `physics`), `"micro":true` the MicroProfiler; `hover` hovers the graph at `[x, y]` (the window's points), at its largest spike (`"spike"`) or with the pointer again (`null`). For programs and recordings |
@@ -298,32 +298,32 @@ headless run draws the same frames.
 
 ### Recordings
 
-`record stop` writes what `ree record` writes (`scene.rbxm`, `playback.json`, `events.json`, `camera.json`,
+`record stop` writes what `r-engine record` writes (`scene.rbxm`, `playback.json`, `events.json`, `camera.json`,
 `summary.json`) and replies with `from` and `to`, the moments `record start` and `record stop` were asked at. A play
 recording holds the run from its first frame, every frame's change as it was drawn (no tweens fitted, no key dropped);
 draw the part you recorded with:
 
 ```sh
-ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json --start <from> --duration <to - from>
+r-object video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json --start <from> --duration <to - from>
 ```
 
-At the moments `rur play` drew (each frame reply's `time`), the clip's world is the world play drew, pixel for pixel:
+At the moments `r-interface play` drew (each frame reply's `time`), the clip's world is the world play drew, pixel for pixel:
 
 ```sh
-R_OBJECT_NO_GUIS=screen ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json \
+R_OBJECT_NO_GUIS=screen r-object video <out>/scene.rbxm --playback <out>/playback.json --camera-track <out>/camera.json \
   --keep-default-camera --times <time>,<time>,...
 ```
 
 compared with `{"cmd":"screenshot","layer":"world"}` at those frames. `R_OBJECT_NO_GUIS=screen` leaves out the PlayerGui and
-Roblox's own GUI, which play draws with rur (the `"layer":"gui"` screenshot is `r-interface render`'s frame), and
+Roblox's own GUI, which play draws with r-interface (the `"layer":"gui"` screenshot is `r-interface render`'s frame), and
 `--keep-default-camera` keeps a new Camera's first key, which play draws too. SurfaceGuis and BillboardGuis can differ
-by a few levels here and there: ror draws the world GUIs a frame lacks together, and a GUI's pixels depend on what it
+by a few levels here and there: r-object draws the world GUIs a frame lacks together, and a GUI's pixels depend on what it
 was drawn with, which differs between a frame drawn live and a video of several moments. With `R_OBJECT_NO_GUIS=1` on both sides
 the two are the same pixel for pixel.
 
 ## Library: `r_interface::play`
 
-A program that embeds rur (the `desktop` feature) plays a place with [`Play`](../native/src/play/mod.rs):
+A program that embeds r-interface (the `desktop` feature) plays a place with [`Play`](../native/src/play/mod.rs):
 
 ```rust
 let options = r_interface::play::Options::parse(&["path/to/default.project.json".into()])?;

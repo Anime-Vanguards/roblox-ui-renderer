@@ -1,7 +1,7 @@
 -- A list row's "VIEW" (Round 8, notes/text.md): the button label (FredokaOne, RichText, TextScaled,
 -- TextWrapped, TextSize 17, 80 x 30, UIStroke 0.75, an identity UIGradient) draws its "W" stroke band 1 px wider
 -- than our 27 px quad. The label and variants: without the gradient, not rich, other TextSizes, other texts.
--- rur compare --fixture fixtures/text-probe-view.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-view.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Texts = { "VIEW", "PLAY", "WWW", "VIEW W", "WAVE" }
 	local Variants = {

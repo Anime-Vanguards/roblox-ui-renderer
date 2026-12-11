@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { ROOT, isMain, options, version } from "./version.mjs";
 import { source } from "./package.mjs";
 
-const REPOSITORY = "https://github.com/Anime-Vanguards/roblox-ui-renderer";
+const REPOSITORY = "https://github.com/Anime-Vanguards/r-interface";
 // The rolling prerelease's tag, moved to newer commits of main by the export
 export const CANARY = "canary";
 // The canary lists at most this many commit subjects; the comparison link shows them all
@@ -38,10 +38,10 @@ ${subjects.map(subject => `- ${subject}`).join("\n")}
 
 Download the zip for your platform from this release, or put this entry in rokit.toml:
 
-r-interface = "Anime-Vanguards/roblox-ui-renderer@${tag.slice(1)}"
+r-interface = "Anime-Vanguards/r-interface@${tag.slice(1)}"
 
 Rokit 1.0+ is required on Linux and macOS; 0.2.x cannot select this binary's name there.
-The executable runs on local content; downloads require the rur CLI from a checkout with Node.js.
+The executable runs on local content; downloads require the r-interface CLI from a checkout with Node.js.
 A root's settings come from r-interface.json in the folder that contains the root, as in a checkout.
 With no places declared, the project folder is the root and settings are read from the folder above it.
 See docs/setup.md at this tag for requirements and state paths.
@@ -50,7 +50,7 @@ See docs/setup.md at this tag for requirements and state paths.
 
 Check the asset's SHA-256 against SHA256SUMS, then run:
 
-gh attestation verify <zip> -R Anime-Vanguards/roblox-ui-renderer
+gh attestation verify <zip> -R Anime-Vanguards/r-interface
 
 To check how the executable behaves, prepare FreeType in a checkout of this tag, set
 R_INTERFACE_TEST_STANDALONE_BINARY to the absolute path of the extracted executable, and run this from native/:

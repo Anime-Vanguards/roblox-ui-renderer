@@ -231,7 +231,7 @@ pub fn recorded_clock(engine: &super::Engine) {
             state.sched.use_recorded_clock(Some(&clock));
             state.sched.reseed_pending = false;
         }
-        Err(error) => eprintln!("rur: R_INTERFACE_CLOCK {path}: {error}"),
+        Err(error) => eprintln!("r-interface: R_INTERFACE_CLOCK {path}: {error}"),
     }
 }
 

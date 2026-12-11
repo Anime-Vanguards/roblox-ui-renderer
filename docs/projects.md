@@ -1,6 +1,6 @@
 # Projects, places, and mounts
 
-When `rur` renders a story, it mounts your game or plugin source tree into an emulated `DataModel` so `require()` calls resolve to real modules.
+When `r-interface` renders a story, it mounts your game or plugin source tree into an emulated `DataModel` so `require()` calls resolve to real modules.
 
 Implementation: [cli/places.mjs](../cli/places.mjs), [native/src/places.rs](../native/src/places.rs), [cli/rojo.mjs](../cli/rojo.mjs), and [native/src/rojo.rs](../native/src/rojo.rs).
 
@@ -16,7 +16,7 @@ Pass `--roots "<dir>;<dir>"` to specify roots directly instead of using a projec
 
 ## Projects and `r-interface.json` places
 
-`rur` picks the project from `--project <dir>`, else `R_INTERFACE_PROJECT`, else `examples/project` (in a source checkout) or the current directory (in a release binary).
+`r-interface` picks the project from `--project <dir>`, else `R_INTERFACE_PROJECT`, else `examples/project` (in a source checkout) or the current directory (in a release binary).
 
 Declare named sets of roots (**places**) in `<project>/r-interface.json`:
 
@@ -32,7 +32,7 @@ Declare named sets of roots (**places**) in `<project>/r-interface.json`:
 - Root paths are relative to the project folder and should be direct children of it (per-root settings below key off the root folder's name).
 - Without `places` or `r-interface.json`, the project has a single place named `default` rooted at the project folder itself.
 - Story resolution: uses `--place <name>` if passed, else the first place whose roots contain the story file, else the first place. A story outside all mounted roots is mounted standalone under `ReplicatedStorage.RInterfaceFixtures` (so its `require` calls must go through services rather than `script.Parent`).
-- `rur stories [--place <name>|all]` lists discovered stories (a story in a shared root appears once under the first matching place). The desktop storybook lists stories across all places and watches those roots for edits.
+- `r-interface stories [--place <name>|all]` lists discovered stories (a story in a shared root appears once under the first matching place). The desktop storybook lists stories across all places and watches those roots for edits.
 
 ### Additional `r-interface.json` settings
 
@@ -49,7 +49,7 @@ Project-wide setting:
 
 | Key | Description |
 |---|---|
-| `compareProbes` | `{ "<name>": { "luau": "<expr>", "fresh": <value> } }` — expressions `rur compare` checks in Studio before mounting to detect stale state left by a previous compare. |
+| `compareProbes` | `{ "<name>": { "luau": "<expr>", "fresh": <value> } }` — expressions `r-interface compare` checks in Studio before mounting to detect stale state left by a previous compare. |
 
 ## Rojo projects and explicit mounts
 
@@ -61,27 +61,27 @@ Pass a Rojo project file via `--rojo <file.project.json>` or `--project <file.pr
 - Children come in the order `rojo build` makes them, which is the order `GetChildren` returns: a folder's entries by file name, and a project node's own children by name after what its `$path` makes, both compared byte by byte (capital letters before lower case, `10` before `9`). Layout roots that share a folder list it as one listing of all their entries.
 - `globIgnorePaths` leaves out what `rojo build` 7.6.1 leaves out: each glob is matched with the path of every file and folder that a mounted folder lists, from the project file's folder on and spelled as the `$path`s spell it (`src/shared/a.spec.luau`, `../shared/a.luau` below `"$path": "../shared"`), and nothing is made for a match or for anything below it (`src/tests` leaves the folder out, `src/tests/**` keeps it empty). `*` and `?` also cross `/`, and `**/` stands for any folders. A `$path`'s own target and the files Rojo opens by path (a folder's init script and `init.meta.json`, a folder's `default.project.json`) are kept. A project inside the project adds its own globs for its part of the tree. A project with a glob that Rojo can't read is an error.
 - `emitLegacyScripts` decides what a `.server` / `.client` file mounts as, as `rojo build` 7.6.1 makes it: true, absent or null gives a `Script` (RunContext `Legacy`) and a `LocalScript`; false gives `Script`s of RunContext `Server` and `Client` (`init.server` / `init.client` and the `.lua` spellings alike). Each project file's own setting holds for its tree: a `$path` to another project file, a folder's own `default.project.json` and a project file beside other files take their own, and one without the setting is true inside a false one. Modules, `.plugin` scripts, `$className` nodes and `.model.json` files are the same either way, and a meta file's `RunContext` is written over the file's. The setting does not change any instance's name. A project whose `emitLegacyScripts` is not a boolean (or null) is an error, as it is in `rojo build`.
-- `$properties` and `$attributes` do not change instance names either: the engine gives them to the node's instance as `rojo build` writes them when it reads the project itself (`--rojo`, as `ree run --rojo`). A project whose `$properties` or `$attributes` Rojo can't parse (not an object, a `null` value, an array no value takes such as `[[0, 100], [0, 50]]` for a UDim2) is an error, as it is in `rojo build`.
+- `$properties` and `$attributes` do not change instance names either: the engine gives them to the node's instance as `rojo build` writes them when it reads the project itself (`--rojo`, as `r-engine run --rojo`). A project whose `$properties` or `$attributes` Rojo can't parse (not an object, a `null` value, an array no value takes such as `[[0, 100], [0, 50]]` for a UDim2) is an error, as it is in `rojo build`.
 - With `--git-ref`, a project whose `$path`s the ref can't hold (missing there, or in another repository) is mounted as plain `--mount` / `--instance` entries, which carry neither `globIgnorePaths`, `emitLegacyScripts` nor `$properties` / `$attributes`: its `.server` / `.client` files mount as a `Script` and a `LocalScript`, and its nodes keep their classes' defaults.
 
 Add extra mounts with repeatable `--mount Service/Name=<dir|file>` (applied after project mounts). When `--rojo` or `--mount` is passed without `--roots`, default project roots are not mounted. Each run logs what it mounted:
 
 ```text
-rur: Rojo project C:\game\default.project.json: mounted ReplicatedStorage.Packages, ReplicatedStorage.Shared
+r-interface: Rojo project C:\game\default.project.json: mounted ReplicatedStorage.Packages, ReplicatedStorage.Shared
 ```
 
 See [examples/rojo-wally](../examples/rojo-wally) for a working Rojo + Wally setup.
 
 ### Automatic Rojo detection
 
-When you run a `--story` or `--module` command with no project flags (`--rojo`, `--project`, `--roots`, `--mount`, `--place`, `R_INTERFACE_PROJECT`), `rur` walks up from the story folder (then checks the current directory) looking for `default.project.json`, or a lone `*.project.json`. If a folder contains multiple `*.project.json` files without `default.project.json`, `rur` mounts none and lists them so you can choose with `--rojo`.
+When you run a `--story` or `--module` command with no project flags (`--rojo`, `--project`, `--roots`, `--mount`, `--place`, `R_INTERFACE_PROJECT`), `r-interface` walks up from the story folder (then checks the current directory) looking for `default.project.json`, or a lone `*.project.json`. If a folder contains multiple `*.project.json` files without `default.project.json`, `r-interface` mounts none and lists them so you can choose with `--rojo`.
 
-In a Wally package, `default.project.json` is usually the package's own tree, not a DataModel. The package's code finds its dependencies as siblings (`script:FindFirstAncestor("MyPackage").Parent` is the `Packages` folder that holds Wally's link modules), and only the DataModel dev project beside it, the one you serve into Studio to run the stories, has them. So when the `default.project.json` that `rur` finds is not a DataModel tree, `rur` checks the other `*.project.json` files beside it:
+In a Wally package, `default.project.json` is usually the package's own tree, not a DataModel. The package's code finds its dependencies as siblings (`script:FindFirstAncestor("MyPackage").Parent` is the `Packages` folder that holds Wally's link modules), and only the DataModel dev project beside it, the one you serve into Studio to run the stories, has them. So when the `default.project.json` that `r-interface` finds is not a DataModel tree, `r-interface` checks the other `*.project.json` files beside it:
 
-- If exactly one of them is a DataModel tree that mounts the story's file, `rur` mounts that one. The storybook without `--story` asks for a project that mounts every folder the package maps.
-- If several qualify, `rur` keeps `default.project.json`.
+- If exactly one of them is a DataModel tree that mounts the story's file, `r-interface` mounts that one. The storybook without `--story` asks for a project that mounts every folder the package maps.
+- If several qualify, `r-interface` keeps `default.project.json`.
 
-Either way, the `rur: Rojo project ...` line says which file was used and why, and names the candidates; `--rojo` picks another.
+Either way, the `r-interface: Rojo project ...` line says which file was used and why, and names the candidates; `--rojo` picks another.
 
 ```powershell
 cd my-game
@@ -90,7 +90,7 @@ r-interface                                    # Open storybook on the current R
 r-interface C:\games\my-game                   # Same as cd + r-interface (also accepts a *.project.json)
 ```
 
-Detection never overrides a configured project (a release build respects a `r-interface.json` with `places`, and a checkout build keeps its default project for stories inside it).
+Detection never overrides a configured project (a release build respects an `r-interface.json` with `places`, and a checkout build keeps its default project for stories inside it).
 
 **Safety guards:**
 - Passing `/` (or a drive root like `C:\`) as a project is rejected so `r-interface` never scans an entire drive.
@@ -100,8 +100,8 @@ Detection never overrides a configured project (a release build respects a `r-in
 ### Missing paths and failure hints
 
 - A missing `$path` logs a warning; if it is a Wally folder (`Packages`, `ServerPackages`, `DevPackages`) beside a `wally.toml`, the warning reminds you to run `wally install`.
-- When a story fails with a missing member error (e.g., `Packages is not a valid member of ReplicatedStorage`) or hangs in `WaitForChild`, `rur` inspects the project on disk (`native/src/hints.rs`) and prints an actionable hint on stderr, in `scene.json` (`diagnostics.hint`), and above the storybook preview. The hint points out missing `$path`s, unmounted project files (`--rojo`), missing files in mounted folders, unmapped sibling folders, or the DataModel project beside a package's own tree that the run should have mounted.
-- When a required module fails, Roblox logs the module's own error and raises `Requested module experienced an error while loading` to the caller. `rur render`, headless captures and the storybook show the logged error instead of that wrapper, and work out the hint from it.
+- When a story fails with a missing member error (e.g., `Packages is not a valid member of ReplicatedStorage`) or hangs in `WaitForChild`, `r-interface` inspects the project on disk (`native/src/hints.rs`) and prints an actionable hint on stderr, in `scene.json` (`diagnostics.hint`), and above the storybook preview. The hint points out missing `$path`s, unmounted project files (`--rojo`), missing files in mounted folders, unmapped sibling folders, or the DataModel project beside a package's own tree that the run should have mounted.
+- When a required module fails, Roblox logs the module's own error and raises `Requested module experienced an error while loading` to the caller. `r-interface render`, headless captures and the storybook show the logged error instead of that wrapper, and work out the hint from it.
 
 ## Studio snapshots
 

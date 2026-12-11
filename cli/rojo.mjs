@@ -15,7 +15,7 @@
 //   StarterPlayerScripts, StarterCharacterScripts, Terrain) as an instance of its class, with its children, and leaves out a
 //   node with neither and its children, as rojo build 7.6.1 builds it; `$ignoreUnknownInstances` is ignored.
 // - A node's `$properties` and `$attributes` change no mount: the engine gives them to the node's instance when it reads the
-//   project itself (the emulator's project::apply_node_values: `ree run --rojo`, and r-interface's --rojo once it reads through
+//   project itself (the emulator's project::apply_node_values: `r-engine run --rojo`, and r-interface's --rojo once it reads through
 //   rojo::Tree::read_with), as `rojo build` 7.6.1 writes them; the mounts given here carry none, as they carry no globs. A
 //   project they make Rojo refuse to parse is refused (valuesProblem), as the engine refuses it.
 // - `globIgnorePaths` leaves out what `rojo build` 7.6.1 leaves out (the emulator's src/project/ignore_paths.rs):
@@ -31,10 +31,10 @@
 //   the project, as `rojo build` 7.6.1 and the engine refuse it.
 //
 // `--mount Service/Name=<dir|file>` (repeatable, `;`-separated too) adds explicit mounts. instancePathOf names the
-// instance a run mounts a story file at, for `rur compare` to ask Studio for.
+// instance a run mounts a story file at, for `r-interface compare` to ask Studio for.
 // native/src/rojo.rs is the same in Rust (`r-interface render --rojo`, and `r-interface rojo-mounts <file>`, which
 // tools/tests/cli.mjs compares with rojoMounts); its reader is the engine's (r_engine::rojo, which
-// `ree run --rojo` uses too), so a rule changes here and in the engine together.
+// `r-engine run --rojo` uses too), so a rule changes here and in the engine together.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -414,7 +414,7 @@ export function rojoMounts(projectFile, { at, onPath, quiet, ignored: listIgnore
 		if (segments.length < 2) throw new Error(`--rojo-at ${at}: needs Service/Name`);
 		place(tree, segments);
 	}
-	if (!quiet) for (const [where, source] of missing) process.stderr.write(`rur: warning: ${missingPath(file, where, source)}\n`);
+	if (!quiet) for (const [where, source] of missing) process.stderr.write(`r-interface: warning: ${missingPath(file, where, source)}\n`);
 	return mounts;
 }
 
@@ -530,7 +530,7 @@ export function detectRojoProject(args, defaultProject) {
 	dirs.push(process.cwd());
 	for (const dir of dirs) {
 		const { file: found, several } = projectFileIn(dir);
-		if (several) return `rur: warning: ${dir} has several Rojo projects (${several.map(file => path.basename(file)).join(", ")}), so none was mounted: pass --rojo <file> to mount one`;
+		if (several) return `r-interface: warning: ${dir} has several Rojo projects (${several.map(file => path.basename(file)).join(", ")}), so none was mounted: pass --rojo <file> to mount one`;
 		if (!found) continue;
 		const beside = dataModelsBeside(found, file);
 		const what = path.basename(file);
@@ -539,7 +539,7 @@ export function detectRojoProject(args, defaultProject) {
 			: beside.length > 1 ? `this is the package's own tree, not a DataModel, and several DataModel projects beside it mount ${what} (${beside.map(other => path.basename(other)).join(", ")}); ` : "";
 		args.rojo = beside.length === 1 ? beside[0] : found;
 		const mounted = rojoMounts(args.rojo).filter(mount => mount.kind === "mount").map(mount => mount.path.replaceAll("/", "."));
-		return `rur: Rojo project ${args.rojo} (found beside the story; ${why}--rojo picks another): mounted ${mounted.length ? mounted.join(", ") : "nothing"}`;
+		return `r-interface: Rojo project ${args.rojo} (found beside the story; ${why}--rojo picks another): mounted ${mounted.length ? mounted.join(", ") : "nothing"}`;
 	}
 	return null;
 }
@@ -686,7 +686,7 @@ function mountedPath(target, at, value, depth = 0, plain = false, rules = []) {
 // The instance path ([names]) the engine mounts script file `file` at in a run with layout roots `roots`
 // (<root>/<Service>/...: --roots, a project's places) and `mounts` (runMounts: a Rojo project, --mount), as the emulator's
 // src/project.rs names what it mounts: a script by its file name less its suffix, an init script as its folder, a folder
-// with a default.project.json as that project, nothing in a .git below a mount. So `rur compare` asks Studio for
+// with a default.project.json as that project, nothing in a .git below a mount. So `r-interface compare` asks Studio for
 // the module the offline run requires. The first mount that holds the file wins, then the first root; null when none
 // does (render then runs the file as a fixture of its own).
 export function instancePathOf(file, { roots = [], mounts = [] } = {}) {

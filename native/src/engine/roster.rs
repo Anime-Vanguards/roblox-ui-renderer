@@ -1,8 +1,8 @@
 //! Several players' screens in one loopback run: `--mode play --run-context loopback --client-profile <roster>` (a JSON array of
 //! client profiles, the emulator's launch.rs). Every roster entry is a real client of the one server, each an engine of its own
-//! with rur's GUI layer, laid out at its own profile's viewport and device (the emulator's loopback.rs `start_others`). The
+//! with r-interface's GUI layer, laid out at its own profile's viewport and device (the emulator's loopback.rs `start_others`). The
 //! story or fixture mounts on the first entry, the run's own client; the harness's `Client(Context)` runs on every client and
-//! its `Server(Context)` once, in the order a `ree run` starts them (record/run.rs `begin_session`); without a harness the
+//! its `Server(Context)` once, in the order an `r-engine run` starts them (record/run.rs `begin_session`); without a harness the
 //! place's own scripts boot on each side.
 //!
 //! One `--actions` timeline drives the session, its clock the server's from the join (so the others go on when the first
@@ -92,7 +92,7 @@ fn server_now(engine: &Engine) -> f64 {
 
 impl Session {
     /// The session of a story's client `engine` (its VM `lua`) once it is linked to its server: the roster's other clients
-    /// (`options.roster`, the run's options as prepared) started with rur's GUI layer and linked, the server's part of
+    /// (`options.roster`, the run's options as prepared) started with r-interface's GUI layer and linked, the server's part of
     /// `harness` started and the players joined, then each client's part (the emulator's `begin_session`). `draw_scale`: the
     /// story's (`--glyph-scale`), each client's too. `render_client`: the client captured (checked: [`check_selectors`]).
     pub fn begin(lua: &Lua, engine: &Rc<Engine>, options: &Options, latency: u32, harness: Option<&std::path::Path>, draw_scale: Option<f64>, render_client: Option<f64>) -> Result<Session, String> {

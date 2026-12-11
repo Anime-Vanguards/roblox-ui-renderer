@@ -570,7 +570,7 @@ pub fn fnv1a(bytes: &[u8]) -> String {
 /// a frame that repeats one already stored (a still stretch, an A/B side identical to the other in a
 /// directory beside it) costs neither the bytes nor the PNG encode. The store is shared by the
 /// directories under one parent (the `{before,after}-{run}` of tools/native-app/scroll-bench.mjs);
-/// `rur clean` drops entries no frame links to any more. Standalone builds keep the store inside
+/// `r-interface clean` drops entries no frame links to any more. Standalone builds keep the store inside
 /// the named output directory instead, so a capture writes only there.
 struct FrameStore {
     directory: std::path::PathBuf,
@@ -675,7 +675,7 @@ impl Replay {
             }
             // Located against the layout when a timeline reaches them (engine/input/actions.rs)
             if crate::engine::input::actions::is_compound(event) {
-                bail!("click / drag actions and a wheel at a node run in `rur render --actions` timelines; a native replay takes move, down, up and wheel events by x, y");
+                bail!("click / drag actions and a wheel at a node run in `r-interface render --actions` timelines; a native replay takes move, down, up and wheel events by x, y");
             }
             let time = event.get("t").and_then(Value::as_f64).unwrap_or(0.0);
             if !time.is_finite() || time < 0.0 || time > 3600.0 {

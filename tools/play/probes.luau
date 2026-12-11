@@ -1,5 +1,5 @@
 -- The Play scenarios' probes (tools/play/README.md). Each reads what a step checks on the client and returns it as one
--- line, the same on a Roblox client (the capture's job) and in rur play (the session's eval), so the two lines can be
+-- line, the same on a Roblox client (the capture's job) and in r-interface play (the session's eval), so the two lines can be
 -- compared (a step's line is its label, a colon and what its probe returned). A probe never yields. Numbers have two decimals unless a probe says otherwise; a step may compare them
 -- within a tolerance. Nothing a probe returns names the player or the account: the captures are public.
 local Players = game:GetService("Players")
@@ -176,7 +176,7 @@ end
 
 -- GuiService's insets: GetGuiInset's two corners, then where the top bar's Rect ends. Not where it starts: the
 -- capture's clients (Roblox clients with core scripts on a fixed frame clock, headless or rendered) read 0 there, where the
--- rendered clients of rur's earlier measurements read 164, past the menu button and the Unibar (notes/interaction.md,
+-- rendered clients of r-interface's earlier measurements read 164, past the menu button and the Unibar (notes/interaction.md,
 -- "Roblox's own GUI"); which one a player's client reads is not settled here
 function Probe.inset()
 	local GuiService = game:GetService("GuiService")

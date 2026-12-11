@@ -1,7 +1,7 @@
 -- Rich text decorations at every TextSize from 8 to 60 (FredokaOne; text-probe-decor showed the <u> / <s> rects
 -- depend on the size only): an underline under glyphs, then a strike and an underline over spaces only, so the
 -- lines can be read without glyphs over them. White on the label's dark background.
--- rur compare --fixture fixtures/text-probe-decor2.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-decor2.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Column, Y = 0, 4
 	for Size = 8, 60 do

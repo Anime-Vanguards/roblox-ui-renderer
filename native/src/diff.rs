@@ -1,15 +1,15 @@
-//! `r-interface diff` (`rur diff`): the same source rendered as it is at a git ref (before) and in the working tree
+//! `r-interface diff` (also the Node CLI's `diff`): the same source rendered as it is at a git ref (before) and in the working tree
 //! (after), then their layout and pixels compared.
 //!
 //!   r-interface diff --git-ref <ref> --story <file> | --module | --model | --fixture <file> [--out dir] [--json]
-//!                   [the render options of `rur render`]
+//!                   [the render options of `r-interface render`]
 //!
-//! Writes `<out>/before/` and `<out>/after/` (each what `rur render` writes) and `<out>/diff.png` (unchanged pixels in
+//! Writes `<out>/before/` and `<out>/after/` (each what `r-interface render` writes) and `<out>/diff.png` (unchanged pixels in
 //! grey, changed ones from yellow to red by how much they changed); `<out>` is `--out`, else `<out dir>/<name>-diff`
 //! (`--tag`, `--keep` as for a render). stdout holds the result as JSON (`--json`: one line): both renders' summaries,
 //! the layout changes (`- removed <path>`, `+ added <path>`, `~ <path>` with each side's description; the first 200)
 //! and the pixel counts. Exit code 2 when either render's story failed, 64 for a bad option, 1 when it could not run.
-//! The two renders run at the same time, each in a `r-interface render` process of its own.
+//! The two renders run at the same time, each in an `r-interface render` process of its own.
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -233,12 +233,12 @@ pub fn diff_renders(a: &Path, b: &Path, out: &Path) -> Result<(Vec<String>, Json
 /// The diff: both renders, their summaries and the differences
 pub fn diff(context: &Context, args: &Args) -> Result<Json, Failure> {
     if args.value("--git-ref").is_none() {
-        return Err(Failure::Error("rur diff needs --git-ref <ref> (the 'before' commit)".into()));
+        return Err(Failure::Error("r-interface diff needs --git-ref <ref> (the 'before' commit)".into()));
     }
     let source = ["--story", "--module", "--model", "--fixture"]
         .iter()
         .find_map(|key| args.value(key))
-        .ok_or_else(|| Failure::Error("rur diff needs --story, --module, --model or --fixture".into()))?;
+        .ok_or_else(|| Failure::Error("r-interface diff needs --story, --module, --model or --fixture".into()))?;
     let name = crate::story_args::source_name(&source, false);
     let out = context.render_out_dir(args, &format!("{name}-diff"));
     let mut own = args.clone();
@@ -285,7 +285,7 @@ pub fn cli(argv: &[String]) -> i32 {
             if ["before", "after"].iter().any(|side| result.get(side).get("status").as_str() == Some("error")) { 2 } else { 0 }
         }
         Err(failure) => {
-            eprintln!("rur diff: {}", failure.message());
+            eprintln!("r-interface diff: {}", failure.message());
             failure.code()
         }
     }

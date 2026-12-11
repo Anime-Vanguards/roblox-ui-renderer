@@ -1,6 +1,6 @@
-//! What a render reports about itself (summary.json, and what `rur diff` and `rur sweep` read): the scene's status, its
+//! What a render reports about itself (summary.json, and what `r-interface diff` and `r-interface sweep` read): the scene's status, its
 //! counts, the images and fonts it lacked, and the scene diagnostics, which are what the render left out or could not
-//! draw. The Node CLI's `rur render` writes the same summary (cli/r-interface.mjs render, cli/diagnostics.mjs).
+//! draw. The Node CLI's `r-interface render` writes the same summary (cli/r-interface.mjs render, cli/diagnostics.mjs).
 //!
 //!   culled nodes     `culled: true` (export.rs): Studio's AutomaticSize culling (an AutomaticSize object whose centre
 //!                    is not strictly inside its clip is not drawn, nor its subtree), or a rotated node wholly outside

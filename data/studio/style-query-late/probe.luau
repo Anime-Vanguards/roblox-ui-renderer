@@ -1,4 +1,4 @@
--- (the parity backlog's probe/rur-U03 job style_late, as a 0.747 client ran it: client.json; rur's layout test
+-- (the parity backlog's probe U03 job style_late, as a 0.747 client ran it: client.json; r-interface's layout test
 -- style_queries_take_the_sizes_written_before_the_frames_layout_point replays it)
 -- U03 STYLE-QUERY-LATE-WRITES: when a client's StyleQuery takes a size written at each point of the frame.
 -- A frame F (100 x 50) holds a StyleQuery "Wide" (MinSize 150 x 0); a rule "@Wide" sets F's BackgroundTransparency 0.5.

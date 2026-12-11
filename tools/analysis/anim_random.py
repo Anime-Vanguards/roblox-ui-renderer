@@ -6,7 +6,7 @@ math.random and the Random datatype are both Luau's PCG32 (lmathlib.cpp): math.r
 Random.new(n) seed it the same way, math.random() / Random:NextNumber() build a double from two
 draws, math.random(l, u) / Random:NextInteger(l, u) scale one draw (two for ranges of 2^32 or more).
 The values below were read in Studio (2026-09-24) and are reproduced exactly; Lune's
-math.random gives the same stream, so seeding both sides (rur compare seeds math.random with 1 right
+math.random gives the same stream, so seeding both sides (r-interface compare seeds math.random with 1 right
 before the build, runtime/engine/scheduler.luau does the same offline) makes them draw alike.
 """
 

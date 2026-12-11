@@ -1,5 +1,5 @@
--- The touch-respawn probe as a rur fixture (input::tests::touch_buttons_stay_through_respawns_like_a_client): a 0.747 touch
--- client ran the same job (parity-backlog probe/rur-U16 jobs/respawn.luau, made with rur/torur.mjs --slim); its lines, normalized, are
+-- The touch-respawn probe as an r-interface fixture (input::tests::touch_buttons_stay_through_respawns_like_a_client): a 0.747 touch
+-- client ran the same job (parity-backlog probe U16 jobs/respawn.luau, made with the backlog's torur.mjs --slim); its lines, normalized, are
 -- data/studio/touch-respawn.json.
 return function(Target)
 	task.spawn(function()

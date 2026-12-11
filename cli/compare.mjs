@@ -33,7 +33,7 @@ export function storyInstancePath(file, { roots = [], mounts = [] } = {}) {
 }
 
 // Studio's side of a compare failed: the story did not mount there (its module is missing, it or a module it requires
-// raised an error) or no capture came back. Nothing is scored against that: `rur compare` exits 2 with the reason.
+// raised an error) or no capture came back. Nothing is scored against that: `r-interface compare` exits 2 with the reason.
 export class StudioFailed extends Error {}
 
 // The mount script's answer, refused unless the story mounted (`where` names the side, `hint` says what to check when
@@ -932,7 +932,7 @@ function staleProbes(probes, values = {}) {
 		if ("fresh" in Probe && value !== undefined && value !== Probe.fresh) stale[Name] = { studio: value, fresh: Probe.fresh };
 	}
 	if (Object.keys(stale).length) {
-		process.stderr.write(`rur compare: Studio kept state from earlier runs (${Object.entries(stale).map(([Name, V]) => `${Name} = ${V.studio}, fresh ${V.fresh}`).join("; ")}); reopen the place for a clean capture
+		process.stderr.write(`r-interface compare: Studio kept state from earlier runs (${Object.entries(stale).map(([Name, V]) => `${Name} = ${V.studio}, fresh ${V.fresh}`).join("; ")}); reopen the place for a clean capture
 `);
 	}
 	return Object.keys(stale).length ? stale : undefined;
@@ -1047,18 +1047,18 @@ return tostring(Before)`;
 const mouseIconLuau = enabled => `game:GetService("UserInputService").MouseIconEnabled = ${enabled ? "true" : "false"}
 return "ok"`;
 
-// A capture in the other text state than rur's text mode differs in every glyph: refused, with the switch
+// A capture in the other text state than r-interface's text mode differs in every glyph: refused, with the switch
 export function checkTextState(flag, subpixel = textSubpixel()) {
 	if (flag !== "true" && flag !== "false") return;
 	const studioOn = flag === "true";
 	if (studioOn === subpixel) return;
-	throw new Error(`Studio draws text with FFlagLegacyTextSubpixelRendering ${flag} but rur is in its ${subpixel ? "quarter" : "whole"}-pixel text mode: `
+	throw new Error(`Studio draws text with FFlagLegacyTextSubpixelRendering ${flag} but r-interface is in its ${subpixel ? "quarter" : "whole"}-pixel text mode: `
 		+ `pass --text-subpixel ${studioOn ? "on" : "off"} (docs/text.md, "Text modes")`);
 }
 
 export async function compare(args) {
 	// Several clients have no reference to compare with: Studio's or the sim's capture is one client's (native/src/engine/roster.rs)
-	if (rosterClients(args) > 1) throw new UsageError("compare: a --client-profile roster of several clients has no Studio or sim reference yet (the capture is one client's): compare one client, or render the others with rur render --render-client");
+	if (rosterClients(args) > 1) throw new UsageError("compare: a --client-profile roster of several clients has no Studio or sim reference yet (the capture is one client's): compare one client, or render the others with r-interface render --render-client");
 	const [width, height] = String(args.viewport || "1200x900").split("x").map(Number);
 	const background = args.background ? String(args.background).split(",").map(Number) : [46, 46, 46];
 	const time = Number(args.time || 1);
@@ -1111,16 +1111,16 @@ export async function compare(args) {
 		calibration = reuse.record.calibration || undefined;
 		colourKeyed = reuse.record.colourKeyed;
 		studioPng = readPng(studioFile);
-		process.stderr.write(`rur compare: reusing the ${backend === "sim" ? "sim" : "Studio"} capture from ${reuse.record.capturedAt} (its inputs are unchanged; --recapture captures again)
+		process.stderr.write(`r-interface compare: reusing the ${backend === "sim" ? "sim" : "Studio"} capture from ${reuse.record.capturedAt} (its inputs are unchanged; --recapture captures again)
 `);
 	} else {
-		if (reuse.reason !== "no earlier capture") process.stderr.write(`rur compare: capturing in Studio: ${reuse.reason}
+		if (reuse.reason !== "no earlier capture") process.stderr.write(`r-interface compare: capturing in Studio: ${reuse.reason}
 `);
 		// Studio's projection stretch (notes/text.md "Capture environment"), unless disabled or this is the probe
 		calibrationRoots = args.rootsResolved;
 		calibration = args["no-calibrate"] ? undefined : await captureCalibration(studio);
 		if (calibration && calibration.stretched) {
-			process.stderr.write(`rur compare: Studio's viewport projection is stretched (text dy grows ${calibration.overHeight} px over 1350 px); text and images in this capture are blurred
+			process.stderr.write(`r-interface compare: Studio's viewport projection is stretched (text dy grows ${calibration.overHeight} px over 1350 px); text and images in this capture are blurred
 `);
 		}
 		// Studio has a single viewport: mount + capture + unmount must not interleave with other runs
@@ -1190,7 +1190,7 @@ export async function compare(args) {
 		// projection is stretched by ~0.4 px over the height and text / images blur; a whole-number height
 		// (resize the Studio window by a pixel) captures clean (fixtures/text-probe-place.luau)
 		if (Math.abs(studioResult.viewport[1] - Math.round(studioResult.viewport[1])) > 0.01) {
-			process.stderr.write(`rur compare: Studio's viewport is ${studioResult.viewport.map(v => +v.toFixed(2)).join("x")} logical px; a fractional height stretches its projection (blurred captures). Resize the Studio window by a pixel so the height is whole.
+			process.stderr.write(`r-interface compare: Studio's viewport is ${studioResult.viewport.map(v => +v.toFixed(2)).join("x")} logical px; a fractional height stretches its projection (blurred captures). Resize the Studio window by a pixel so the height is whole.
 `);
 		}
 		if (studioResult.viewport[0] < width || studioResult.viewport[1] < height) {
@@ -1225,11 +1225,11 @@ export async function compare(args) {
 	const player = studioResult.localPlayer || null;
 	const summary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(clockFile, () => render(renderArgs))));
 	// A render that drew no picture (summary.failure: a GPU limit at a high device scale, say) has nothing to compare
-	if (!summary.png) throw new Error(`rur drew no picture of ${name}: ${summary.failure || (summary.renderErrors || []).join("; ") || "no png"} (${path.join(outDir, "r-interface", "summary.json")})`);
+	if (!summary.png) throw new Error(`r-interface drew no picture of ${name}: ${summary.failure || (summary.renderErrors || []).join("; ") || "no png"} (${path.join(outDir, "r-interface", "summary.json")})`);
 	const ours = readPng(summary.png);
 	const unstable = unstableOf(fixtureSource);
 	const pixels = comparePngs(ours, studioPng, path.join(outDir, "diff.png"), unstable, dpi);
-	process.stderr.write(`rur compare: ${name}: ${pixelLine(pixels)}\n`);
+	process.stderr.write(`r-interface compare: ${name}: ${pixelLine(pixels)}\n`);
 	sideBySide(ours, studioPng, path.join(outDir, "side-by-side.png"));
 
 	const scene = readScene(path.join(outDir, "r-interface", "scene.json"));
@@ -1264,7 +1264,7 @@ export async function compare(args) {
 		files: { studio: studioFile, ours: summary.png, diff: path.join(outDir, "diff.png"), sideBySide: path.join(outDir, "side-by-side.png") },
 	};
 	report.studio.reused = reuse.record ? reuse.record.capturedAt : false;
-	// What drew the rur side and in which state Studio drew its side: a report is only read with the engine that
+	// What drew the r-interface side and in which state Studio drew its side: a report is only read with the engine that
 	// wrote it (readReport), and a capture in the other text state is refused before it gets here
 	report.engine = { ...engineIdentity(), textSubpixel: textSubpixel() };
 	// The text flag the reference was drawn in: read from Studio, or the one the sim session was started with

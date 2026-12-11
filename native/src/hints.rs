@@ -1,7 +1,7 @@
 //! Advice for a story that reads an instance nothing mounted (`Packages is not a valid member of ReplicatedStorage
 //! "ReplicatedStorage"`) or whose mount still waits when the run ends: what the Rojo project files and folders on disk
-//! say about it, against what the run mounted. A hint names the cause rur checked and the change that fixes it; when
-//! rur finds no cause there is no hint.
+//! say about it, against what the run mounted. A hint names the cause r-interface checked and the change that fixes it; when
+//! r-interface finds no cause there is no hint.
 //!
 //! The engine puts the hint in a scene's `diagnostics.hint` (`r-interface render` prints it), and the storybook shows
 //! it under a failed or waiting story.
@@ -21,7 +21,7 @@ pub fn is_require_wrapper(message: &str) -> bool {
 }
 
 /// A story's failure as a person needs to read it, and as its hint is worked out from: when a required module fails,
-/// Roblox logs the module's own error to output and raises a generic wrapper to the caller (ree does the same), so the
+/// Roblox logs the module's own error to output and raises a generic wrapper to the caller (r-engine does the same), so the
 /// first logged script error that is not the wrapper stands in for it. `output` is the run's script output (a scene's
 /// `diagnostics.output`: entries of `kind` and `message`).
 pub fn failure_cause<'a>(failure: &'a str, output: &'a Value) -> &'a str {
@@ -275,7 +275,7 @@ fn nearby_project_files(sources: &Sources, story: Option<&Path>) -> Vec<PathBuf>
     dirs.iter().flat_map(|dir| rojo::project_files_in(dir)).collect()
 }
 
-/// Why the run did not mount `file`, when rur can tell
+/// Why the run did not mount `file`, when r-interface can tell
 fn why_unused(file: &Path, sources: &Sources, projects: &[PathBuf]) -> String {
     let dir = file.parent().unwrap_or(Path::new(""));
     if let Some(other) = projects.iter().find(|other| other.as_path() != file && sources.used(other)) {
@@ -285,7 +285,7 @@ fn why_unused(file: &Path, sources: &Sources, projects: &[PathBuf]) -> String {
         return "this run used the places in r-interface.json beside it".into();
     }
     if let Err(several) = rojo::project_file_in(dir) {
-        return format!("rur picks none of the {} project files there by itself", several.len());
+        return format!("r-interface picks none of the {} project files there by itself", several.len());
     }
     "this run didn't mount it".into()
 }
@@ -294,7 +294,7 @@ fn file_name(file: &Path) -> String {
     file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Whether `rur --rojo <file>` accepts this project file instead of exiting with an error
+/// Whether `r-interface --rojo <file>` accepts this project file instead of exiting with an error
 /// (for example, a DataModel project with non-service top-level entries that `--rojo` rejects).
 fn rojo_mountable(file: &Path) -> bool {
     let Ok(mounts) = rojo::mounts(file, None, &mut Vec::new()) else {
@@ -654,7 +654,7 @@ mod tests {
         // Only one of them maps it: that one, and why the run didn't use it
         write(&dir.join("dev.project.json"), r#"{"name":"g","tree":{"$className":"DataModel","ReplicatedStorage":{"Shared":{"$path":"src/shared"}}}}"#);
         let hint = missing_child_hint(MISSING, &none, Some(&story)).unwrap();
-        assert!(hint.starts_with("place.project.json maps ReplicatedStorage.Packages, but rur picks none of the 2 project files there by itself: pass --rojo"), "{hint}");
+        assert!(hint.starts_with("place.project.json maps ReplicatedStorage.Packages, but r-interface picks none of the 2 project files there by itself: pass --rojo"), "{hint}");
         // The one the run used is named instead
         let used = mounted(&dir, "place.project.json");
         assert!(waiting_hint(&used, Some(&story), Some(&wait_packages)).is_none());
@@ -785,7 +785,7 @@ mod tests {
         assert!(waiting_hint(&via_roots, Some(&story), Some(&wait_init)).is_none(), "folders mounted through --roots must not trigger a --rojo hint");
         let _ = std::fs::remove_dir_all(&dir);
 
-        // 2. A DataModel project with a non-service top-level key (which `rur --rojo` rejects) must never be recommended
+        // 2. A DataModel project with a non-service top-level key (which `r-interface --rojo` rejects) must never be recommended
         let bad = temp_dir("unmountable-rojo");
         write(
             &bad.join("default.project.json"),

@@ -1,11 +1,11 @@
 -- World GUIs drawn as ScreenGuis (docs/render.md "World GUIs"): this fixture's ScreenGui holds a BillboardGui's content
 -- (RInterfaceWorldGui = "BillboardGui"), and a ScreenGui inside it a SurfaceGui's (a root of its own). Measured in a 0.747
--- client at device scales 1 and 1.5 beside the same labels in a ScreenGui (rur R11b): a billboard's TextScaled text is its
+-- client at device scales 1 and 1.5 beside the same labels in a ScreenGui (r-interface R11b): a billboard's TextScaled text is its
 -- layout at TextSize 100 scaled to 0.99 of the largest fit, wrapped as it scales, a UITextSizeConstraint ignored, its
 -- TextBounds fractional ("Larry" 37.8675 x 16.83, "Constrained" 79.2 x 19.36, three wrapped lines of 16.5, "Cap" 135 x
 -- 100); a SurfaceGui's keeps a ScreenGui's whole sizes. A Path2D in either is its Thickness + 1 strip, solid at 4
 -- samples a pixel. Each label prints its TextBounds and TextFits.
--- rur render --fixture fixtures/world-guis.luau --viewport 720x500 --scale 1
+-- r-interface render --fixture fixtures/world-guis.luau --viewport 720x500 --scale 1
 return function(Target)
 	local Screen = Target:FindFirstAncestorOfClass("ScreenGui")
 	Screen:SetAttribute("RInterfaceWorldGui", "BillboardGui")

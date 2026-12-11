@@ -330,7 +330,7 @@
 			"group": "Frame", "name": "live equals clip", "needs": "r-object", "frames": 60,
 			"events": [{ "f": 10, "key": "W", "down": true }, { "f": 40, "key": "W", "down": false }],
 			"steps": [
-				{ "f": 20, "frame": true, "label": "the world at frame 20 is ror video's" },
+				{ "f": 20, "frame": true, "label": "the world at frame 20 is r-object video's" },
 				{ "f": 40, "frame": true, "label": "at frame 40" },
 				{ "f": 60, "frame": true, "label": "at frame 60" }
 			]

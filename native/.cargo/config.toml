@@ -1,4 +1,4 @@
-# Git dependencies (the engine, roblox-engine-emulator) are fetched with the git command line, which
+# Git dependencies (the engine, r-engine) are fetched with the git command line, which
 # uses git's own settings and credential helpers
 [net]
 git-fetch-with-cli = true

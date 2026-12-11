@@ -1,7 +1,7 @@
 -- Synthetic bold / italic: faces without a bold or italic file (FredokaOne, Bangers, LuckiestGuy,
 -- PermanentMarker) asked for weight 700 / italic, through rich text tags and through FontFace, at several
 -- sizes; white text on the label's dark background.
--- rur compare --fixture fixtures/text-probe-synth.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-synth.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Column, Y = 0, 4
 	local function Label(Name, Props, Height)

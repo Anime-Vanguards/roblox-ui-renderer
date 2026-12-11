@@ -1,7 +1,7 @@
 {
 	"captured": "2026-12-01",
 	"studio": "Roblox 0.747.0.7471481 client (rendered, device scales 1, 1.5 and 3), FFlagLegacyTextSubpixelRendering off",
-	"how": "each fixture captured through rur compare's sim backend (its studio-nodes.json), twice, identical; TextBounds with FFlagTextBoundsRoundUpToLogicalPixels off at 1.5 and 3 (exact), with it on at 1 (whole there). Keyed by device scale, fixture and label path",
+	"how": "each fixture captured through r-interface compare's sim backend (its studio-nodes.json), twice, identical; TextBounds with FFlagTextBoundsRoundUpToLogicalPixels off at 1.5 and 3 (exact), with it on at 1 (whole there). Keyed by device scale, fixture and label path",
 	"scales": {
 		"1": {
 			"text-probe-tiny": {

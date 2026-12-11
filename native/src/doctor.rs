@@ -1,7 +1,7 @@
 //! `r-interface doctor [--json]`: what this install uses and what it is missing, each with how to fix it:
 //! the build, the state directory, the Roblox Studio install fonts and textures come from, the account
 //! private assets are downloaded with (never its secret), whether Roblox Studio's signed-in account can be that
-//! account (`R_OBJECT_STUDIO_COOKIE=1`), and ror, which draws ViewportFrames.
+//! account (`R_OBJECT_STUDIO_COOKIE=1`), and r-object, which draws ViewportFrames.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -51,8 +51,8 @@ pub(crate) fn checks() -> Vec<(&'static str, String, bool)> {
 }
 
 /// The `studio` check: where fonts and built-in textures come from, from `content` (R_INTERFACE_ROBLOX_CONTENT, when set) and
-/// `install` (the Studio install rur finds without it). A `content` that is not a folder, or lacks the `fonts` or
-/// `textures` folder rur reads (the font lookup takes any folder it names, so text is then not drawn), is a problem
+/// `install` (the Studio install r-interface finds without it). A `content` that is not a folder, or lacks the `fonts` or
+/// `textures` folder r-interface reads (the font lookup takes any folder it names, so text is then not drawn), is a problem
 /// as much as no Studio at all.
 fn studio_check(content: Option<&Path>, install: Option<PathBuf>) -> (&'static str, String, bool) {
     const FIX: &str = "set R_INTERFACE_ROBLOX_CONTENT to a Roblox Studio content folder, the one that holds fonts/ and textures/";
@@ -97,14 +97,14 @@ fn worker_version(worker: &Path) -> Result<String, String> {
     let version = version.unwrap_or_else(|| "version unknown".into());
     match run(&["viewport-worker", "--help"]) {
         Ok(output) if output.status.success() => Ok(version),
-        Ok(_) => Err(format!("{} ({version}) has no viewport worker: ViewportFrames need ror 0.5.0 or later", worker.display())),
+        Ok(_) => Err(format!("{} ({version}) has no viewport worker: ViewportFrames need r-object 0.5.0 or later", worker.display())),
         Err(error) => Err(format!("{} can't be started: {error}", worker.display())),
     }
 }
 
 pub fn cli(args: &[String]) -> i32 {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("usage: r-interface doctor [--json]\n\nWhat this install uses and what it is missing: the build, the state directory, the Roblox\nStudio install, the account for private assets and ror, which draws ViewportFrames.");
+        println!("usage: r-interface doctor [--json]\n\nWhat this install uses and what it is missing: the build, the state directory, the Roblox\nStudio install, the account for private assets and r-object, which draws ViewportFrames.");
         return 0;
     }
     if let Some(unknown) = args.iter().find(|arg| *arg != "--json") {

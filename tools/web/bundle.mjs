@@ -52,7 +52,7 @@ const HINTED_MAXIMUM = 2048;
 
 const sha256 = data => crypto.createHash("sha256").update(data).digest("hex");
 
-// Gzipped bytes as a valid WebAssembly file: the header and one custom section ("rur.gz") holding them.
+// Gzipped bytes as a valid WebAssembly file: the header and one custom section ("r-interface.gz") holding them.
 // Some static hosts serve .wasm but no archive type; native/web/host.js unwraps and inflates it.
 export function gzipWasm(bytes) {
 	const gz = zlib.gzipSync(bytes, { level: 9 });
@@ -66,7 +66,7 @@ export function gzipWasm(bytes) {
 		} while (value);
 		return Buffer.from(out);
 	};
-	const name = Buffer.from("rur.gz");
+	const name = Buffer.from("r-interface.gz");
 	const payload = Buffer.concat([leb(name.length), name, gz]);
 	return Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x00]), leb(payload.length), payload]);
 }
@@ -119,7 +119,7 @@ function parseArgs(argv) {
 }
 
 // Bundles `stories` (paths, absolute or relative to the project) into `out`. Returns the summary.
-// `place`: a place of the project (its source roots, as `rur render --place`; cli/places.mjs), one for
+// `place`: a place of the project (its source roots, as `r-interface render --place`; cli/places.mjs), one for
 // every story or an array of one per story; a story without one runs in the place whose roots hold it.
 // A story whose native run fails to mount stops the bundle with the engine's message.
 // `explore`: {<story index> | "*": [{actions: [...], time}]}: extra native runs whose required modules
@@ -137,7 +137,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	web ||= WEB_DIRECTORY;
 	if (!fs.existsSync(path.join(web, "r_interface_web.wasm"))) throw new Error(`no web module in ${web}: run \`node tools/native-app/build.mjs --wasm\``);
 	const webStatus = webModuleStatus();
-	if (web === WEB_DIRECTORY && webStatus.state !== "current") log(`rur: the web module in ${web} was built from other sources (${webStatus.state}); rebuild with \`node tools/native-app/build.mjs --wasm\``);
+	if (web === WEB_DIRECTORY && webStatus.state !== "current") log(`r-interface: the web module in ${web} was built from other sources (${webStatus.state}); rebuild with \`node tools/native-app/build.mjs --wasm\``);
 	const studio = studioContentRoots().find(root => fs.existsSync(path.join(root, "content", "fonts")));
 	if (!studio) throw new Error("no Roblox Studio install with content/fonts (fonts and rbxasset:// images come from it)");
 	const files = stories.map(story => path.resolve(fs.existsSync(story) ? story : path.join(project, story)));
@@ -147,7 +147,7 @@ export async function bundle({ stories, project = defaultProject(), out, place, 
 	out = path.resolve(out);
 	const inside = path.relative(REPO, out);
 	if (!inside || (!inside.startsWith("..") && !path.isAbsolute(inside))) throw new Error(`${out} is inside this checkout: a bundle holds Roblox Studio's fonts, which must not be committed or published; pick a directory outside it`);
-	log("rur: the bundle holds Roblox Studio's installed fonts (Roblox's or licensed to Roblox): keep it on this machine, never commit, publish or share it");
+	log("r-interface: the bundle holds Roblox Studio's installed fonts (Roblox's or licensed to Roblox): keep it on this machine, never commit, publish or share it");
 	const [vw, vh] = viewport.split("x").map(Number);
 
 	// Virtual paths: /project (the project), /r-interface (this checkout: data/), /state (the state dir: asset

@@ -1,4 +1,4 @@
-//! r-interface's own stderr lines, labelled and colored: `rur: error:` red, `rur: warning:` yellow, `rur: hint:` cyan, a
+//! r-interface's own stderr lines, labelled and colored: `r-interface: error:` red, `r-interface: warning:` yellow, `r-interface: hint:` cyan, a
 //! run's status by outcome. The colors reach a terminal only (anstream drops them in a pipe or a file, and with
 //! NO_COLOR; CLICOLOR_FORCE=1 keeps them), so what programs read is the plain text.
 use std::io::Write;
@@ -15,33 +15,33 @@ fn print(text: std::fmt::Arguments) {
 }
 
 fn labelled(label: &str, style: Style, text: &str) {
-    print(format_args!("rur: {style}{label}:{style:#} {text}"));
+    print(format_args!("r-interface: {style}{label}:{style:#} {text}"));
 }
 
-/// `rur: error: <text>`
+/// `r-interface: error: <text>`
 pub fn error(text: &str) {
     labelled("error", ERROR, text);
 }
 
-/// `rur: warning: <text>`
+/// `r-interface: warning: <text>`
 pub fn warning(text: &str) {
     labelled("warning", WARNING, text);
 }
 
-/// `rur: hint: <text>`
+/// `r-interface: hint: <text>`
 pub fn hint(text: &str) {
     labelled("hint", HINT, text);
 }
 
-/// `rur: <text>`
+/// `r-interface: <text>`
 pub fn note(text: &str) {
-    print(format_args!("rur: {text}"));
+    print(format_args!("r-interface: {text}"));
 }
 
-/// A line that already starts with `rur: `: a project's note (`rur: Rojo project ...`) as it is, anything else (a
+/// A line that already starts with `r-interface: `: a project's note (`r-interface: Rojo project ...`) as it is, anything else (a
 /// `$path` that doesn't exist, several project files) as a warning
 pub fn project_line(line: &str) {
-    let text = line.strip_prefix("rur: ").unwrap_or(line);
+    let text = line.strip_prefix("r-interface: ").unwrap_or(line);
     if text.starts_with("Rojo project ") {
         note(text);
     } else {
@@ -59,7 +59,7 @@ pub fn status(status: &str) -> String {
     format!("{style}{status}{style:#}")
 }
 
-/// `rur: <status>; <rest>` with the status in its color
+/// `r-interface: <status>; <rest>` with the status in its color
 pub fn summary(status_word: &str, rest: &str) {
-    print(format_args!("rur: {}; {rest}", status(status_word)));
+    print(format_args!("r-interface: {}; {rest}", status(status_word)));
 }

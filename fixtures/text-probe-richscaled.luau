@@ -2,7 +2,7 @@
 -- Studio's size search tries whole unscaled pixel sizes N and draws floor(N x UIScale) px glyphs; which N
 -- (two can give the same floor) decides the quad scale unfloored / floor. 133 centred labels, pseudo-random
 -- text, box, TextSize and UIScale; white text on flat holders.
--- rur compare --fixture fixtures/text-probe-richscaled.luau --viewport 2000x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richscaled.luau --viewport 2000x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Texts = { "Mystery", "Dark neutral", "Interact", "Review & craft", "Purple", "Hide Prompt", "Waxo 42", "Small" }
 	local Sizes = { 14, 24, 36, 50 }

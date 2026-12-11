@@ -7,15 +7,15 @@ use serde_json::Value;
 #[cfg(feature = "desktop")]
 pub mod app;
 pub mod assets;
-/// The Sky backdrop: the sky a Roblox client shows behind its GUI, drawn by ror (`--background sky`)
+/// The Sky backdrop: the sky a Roblox client shows behind its GUI, drawn by r-object (`--background sky`)
 pub mod backdrop;
 #[cfg(feature = "native")]
 pub mod catalog;
-/// `rur cost` (`r-interface cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
+/// `r-interface cost` (also the Node CLI's `cost`): deterministic Roblox UI render-cost pass, CanvasGroup RT accounting,
 /// hidden-in-shown DOM accounting, multi-frame layout churn, and calibrated/refused timing estimates
 #[cfg(feature = "native")]
 pub mod cost;
-/// Scripted cursor compositing for `rur sequence --cursor`
+/// Scripted cursor compositing for `r-interface sequence --cursor`
 #[cfg(feature = "native")]
 pub mod cursor;
 /// Asset downloads, the account and Studio reads (`r-interface assets`); the web build only draws its bundle
@@ -23,7 +23,7 @@ pub mod cursor;
 pub mod download;
 #[cfg(feature = "native")]
 pub mod doctor;
-/// `rur diff` (r-interface diff): a source rendered at a git ref and in the working tree, compared
+/// `r-interface diff` (also the Node CLI's `diff`): a source rendered at a git ref and in the working tree, compared
 #[cfg(feature = "native")]
 pub mod diff;
 /// `r-interface debug-report`: a shareable report of the project's stories (report.rs)
@@ -48,7 +48,7 @@ pub mod microprofiler_ui;
 // (written by story_render, which the browser module does not have)
 #[cfg(feature = "native")]
 pub mod placeholder;
-// `rur play`: a place played live in a window, ror drawing the world (src/play/)
+// `r-interface play`: a place played live in a window, r-object drawing the world (src/play/)
 #[cfg(feature = "desktop")]
 pub mod play;
 pub mod places;
@@ -85,7 +85,7 @@ pub mod story_render;
 /// A render's summary.json and scene diagnostics
 #[cfg(feature = "native")]
 pub mod summary;
-/// `rur sweep` (r-interface sweep): every story of a project rendered and reported on
+/// `r-interface sweep` (also the Node CLI's `sweep`): every story of a project rendered and reported on
 #[cfg(feature = "native")]
 pub mod sweep;
 #[cfg(feature = "native")]
@@ -101,7 +101,7 @@ pub mod web;
 #[command(
     name = "r-interface",
     version,
-    about = "Render Roblox UI natively: the desktop storybook, headless captures, rur render and its service"
+    about = "Render Roblox UI natively: the desktop storybook, headless captures, r-interface render and its service"
 )]
 pub struct NativeOptions {
     /// The project to open, as the folder you would run r-interface from (`r-interface ../my-game`, `.` for the
@@ -179,7 +179,7 @@ pub struct NativeOptions {
     /// viewport following the window's size at --scale, with no canvas around it
     #[arg(long, requires = "story", conflicts_with_all = ["headless", "batch", "benchmark", "scene"])]
     pub app: bool,
-    /// The window's title (default: the story's name with --app, else RUR Storybook)
+    /// The window's title (default: the story's name with --app, else r-interface Storybook)
     #[arg(long, conflicts_with_all = ["headless", "batch", "benchmark"])]
     pub title: Option<String>,
     /// The window's icon, a PNG file (the title bar's and the taskbar's)
@@ -197,7 +197,7 @@ pub struct NativeOptions {
     pub device: StoryDevice,
 }
 
-/// How the desktop storybook runs a story, as `rur render`'s options give it: Studio's edit viewport or a playing client
+/// How the desktop storybook runs a story, as `r-interface render`'s options give it: Studio's edit viewport or a playing client
 /// (Roblox's top bar and player list drawn over the story), the client's input device, and the top bar's inset and the
 /// backdrop in play
 #[derive(Clone, Debug, PartialEq)]
@@ -295,7 +295,7 @@ impl NativeOptions {
         } else if self.rojo.is_none() && self.roots.is_none() && (paths::is_standalone() || named.is_some()) && !rojo::declares_places(&self.project) {
             match rojo::project_for_source(&self.project, self.story.as_deref()) {
                 Ok(found) => (self.rojo, why) = found.map_or((None, None), |(file, why)| (Some(file), why)),
-                Err(several) => self.notes.push(format!("rur: {}", rojo::several_projects(&several))),
+                Err(several) => self.notes.push(format!("r-interface: {}", rojo::several_projects(&several))),
             }
         }
         // A project at a drive or filesystem root (`r-interface /`, `--project \`) would make the whole drive its
@@ -310,7 +310,7 @@ impl NativeOptions {
         if let (Some(file), None) = (&self.rojo, &self.roots) {
             let mounts = rojo::mounts(file, None, &mut self.notes).map_err(anyhow::Error::msg)?;
             let why = why.map(|why| format!(" ({why}; --rojo picks another)")).unwrap_or_default();
-            self.notes.insert(0, format!("rur: Rojo project {}{why}: mounted {}", file.display(), rojo::mounted_list(&mounts)));
+            self.notes.insert(0, format!("r-interface: Rojo project {}{why}: mounted {}", file.display(), rojo::mounted_list(&mounts)));
         }
         for note in &self.notes {
             term::project_line(note);

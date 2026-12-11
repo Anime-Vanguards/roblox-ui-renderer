@@ -1,12 +1,12 @@
-//! The Sky backdrop's descriptor (`--background sky`, the scene header's `sky`): what ror needs to draw
+//! The Sky backdrop's descriptor (`--background sky`, the scene header's `sky`): what r-object needs to draw
 //! the sky a Roblox client shows behind its GUI. That is the place's Lighting with everything under it
 //! (its Sky, Atmosphere and post effects) and the Terrain's Clouds, seen from a new Camera. A place
-//! without a Sky shows Roblox's default sky, whose textures ror reads from the Studio install (never
+//! without a Sky shows Roblox's default sky, whose textures r-object reads from the Studio install (never
 //! from a repo). crate::backdrop draws it.
 //!
-//! Every property Studio saves is written, a class default too: ror reads a missing one as its own
+//! Every property Studio saves is written, a class default too: r-object reads a missing one as its own
 //! capture place has it, not as Roblox's default. The instances are written as a recording's scene file
-//! writes them (ree's record::encode), in the format of ror's ViewportFrame snapshots (r_object::viewport::Instance).
+//! writes them (r-engine's record::encode), in the format of r-object's ViewportFrame snapshots (r_object::viewport::Instance).
 use super::*;
 use rbx_dom_weak::types::Variant;
 use serde_json::{Map, Value as Json, json};
@@ -15,14 +15,14 @@ use serde_json::{Map, Value as Json, json};
 pub const VERSION: u32 = 1;
 
 /// A new Camera's view, which a client with no CurrentCamera draws from: (0, 20, 20) looking at the origin,
-/// FieldOfView 70 (ree's record::camera_view, measured). The sky depends only on its rotation and field of view.
+/// FieldOfView 70 (r-engine's record::camera_view, measured). The sky depends only on its rotation and field of view.
 pub fn default_camera() -> Json {
     let h = f64::from(std::f32::consts::FRAC_1_SQRT_2);
     json!({"mode": "cFrame", "components": [0., 20., 20., 1., 0., 0., 0., h, h, 0., -h, h], "fov": 70.})
 }
 
 /// Properties never written: the instance's identity (the builder sets Name and the class), what a sky
-/// does not read, and ClockTime, a view of TimeOfDay that ree does not keep (ror reads ClockTime first)
+/// does not read, and ClockTime, a view of TimeOfDay that r-engine does not keep (r-object reads ClockTime first)
 fn skipped(property: &str) -> bool {
     matches!(property, "Parent" | "Name" | "ClassName" | "Tags" | "Attributes" | "Source" | "ClockTime" | "UniqueId" | "HistoryId" | "Technology")
 }
@@ -57,7 +57,7 @@ fn properties(engine: &Engine, state: &State, id: InstanceId) -> Map<String, Jso
         };
         put(&property, variant);
     }
-    // the ones Studio saves that rbx-dom does not know (newer Lighting properties), by ree's type
+    // the ones Studio saves that rbx-dom does not know (newer Lighting properties), by r-engine's type
     let info = engine.reflection.class(class);
     let mut extra: Vec<(&str, NameId, reflection::EngineType)> = info
         .properties
@@ -110,11 +110,11 @@ pub fn descriptor(engine: &Engine) -> Json {
     if let Some((workspace, terrain)) = terrain
         && let Some(clouds) = child(engine, &state, terrain, "Clouds")
     {
-        // (ror finds the Clouds at Workspace.Terrain.Clouds, by name)
+        // (r-object finds the Clouds at Workspace.Terrain.Clouds, by name)
         let workspace = instance(workspace, 0, Map::new());
         let terrain = instance(terrain, workspace, Map::new());
         instance(clouds, terrain, properties(engine, &state, clouds));
     }
-    // (whether ror may download the textures of the place's own Sky: the run's --offline)
+    // (whether r-object may download the textures of the place's own Sky: the run's --offline)
     json!({"version": VERSION, "camera": default_camera(), "instances": instances, "offline": engine.options.offline})
 }

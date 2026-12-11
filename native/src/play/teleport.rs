@@ -1,7 +1,7 @@
-//! Teleports in `rur play` (docs/play.md "Teleports"): the place a game's server sends the player to opens, as a Roblox client
+//! Teleports in `r-interface play` (docs/play.md "Teleports"): the place a game's server sends the player to opens, as a Roblox client
 //! arrives there.
 //!
-//! The run's server answers its scripts' requests through a handler of rur's (the emulator's `Context.OnRequest`, installed
+//! The run's server answers its scripts' requests through a handler of r-interface's (the emulator's `Context.OnRequest`, installed
 //! before the place's scripts start: teleport.luau). The launcher's `--requests` module answers first (a stand-in for a web
 //! service the game calls over HttpService, say). Then a `TeleportService:TeleportAsync` whose players include the playing one
 //! goes through, as the emulator's teleport with a handler does (`ReserveServer` too, where the run plays a project's places),
@@ -11,7 +11,7 @@
 //! `joinData` holds the source place, the players teleported together and their teleport data (`Player:GetJoinData()` on the
 //! new server, `TeleportService:GetLocalPlayerTeleportData()` on the client). Any other teleport request (a place id no place
 //! of the project has, a teleport without the playing player, `ReserveServer` in a run of no project's places) gets the
-//! answer a play run's server gives with no handler of rur play's: Studio's for a session that reaches no web
+//! answer a play run's server gives with no handler of r-interface play's: Studio's for a session that reaches no web
 //! (engine/cli.rs `studio_teleports`). The request raises, and where the options name a reserved server `OnTeleport`
 //! (Failed) and `TeleportInitFailed` fire.
 //!
@@ -78,8 +78,8 @@ impl Teleports {
         let reachable = lua.create_function(move |_, ()| Ok(!teleports.places().is_empty())).map_err(|error| error.to_string())?;
         let studio = engine::cli::studio_teleports(lua)?;
         let arguments = vec![requests.map_or(LuaValue::Nil, LuaValue::Function), LuaValue::Function(teleported), LuaValue::Function(reachable), LuaValue::Function(studio)];
-        let handler = run_module(lua, server, HANDLER, "=rur.play.teleport", LuaMultiValue::from_vec(arguments))?;
-        let LuaValue::Function(handler) = handler else { return Err("rur play's request handler is no function".into()) };
+        let handler = run_module(lua, server, HANDLER, "=r-interface.play.teleport", LuaMultiValue::from_vec(arguments))?;
+        let LuaValue::Function(handler) = handler else { return Err("r-interface play's request handler is no function".into()) };
         let on_request = engine::lua::stubs::on_request(lua).ok_or("the server takes no request handler (Context.OnRequest)")?;
         on_request.call::<()>(handler).map_err(|error| error.to_string())
     }
@@ -102,7 +102,7 @@ impl Teleports {
         let Some((place, _)) = places.iter().find(|(_, id)| *id == place_id) else {
             let known: Vec<String> = places.iter().map(|(name, id)| format!("{name} {id}")).collect();
             eprintln!(
-                "rur play: a teleport to place id {place_id} fails as with no web: no place of the project has it ({})",
+                "r-interface play: a teleport to place id {place_id} fails as with no web: no place of the project has it ({})",
                 if known.is_empty() { "the run plays no project's place".to_string() } else { format!("its places: {}", known.join(", ")) }
             );
             return false;

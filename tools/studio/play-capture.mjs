@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Play-mode comparison of a fixture that builds its own ScreenGuis (fixtures/screen-layers.luau): `rur compare`
+// Play-mode comparison of a fixture that builds its own ScreenGuis (fixtures/screen-layers.luau): `r-interface compare`
 // mounts in the edit datamodel, where Players.LocalPlayer is nil and one ScreenGui under CoreGui is captured.
 // This starts a play session in the named Studio, runs the fixture in the client datamodel, captures the
-// composed viewport and compares it with `rur render --all-layers --mode play`.
+// composed viewport and compares it with `r-interface render --all-layers --mode play`.
 //
 //   node tools/studio/play-capture.mjs --fixture fixtures/screen-layers.luau --studio <name> [--viewport 400x300]
 //       [--background 20,20,26] [--time 1] [--out out/compare/<fixture>-play] [--reuse]
@@ -212,7 +212,7 @@ const scale = args.reuse ? JSON.parse(fs.readFileSync(path.join(out, "studio-cap
 const rendered = path.join(out, "r-interface");
 const render = spawnSync(process.execPath, [path.join(ROOT, "cli", "r-interface.mjs"), "render", "--fixture", fixture, "--all-layers", "--mode", "play", "--viewport", `${width}x${height}`, "--scale", String(scale),
 	"--time", String(seconds), "--background", background.join(","), "--out", rendered], { encoding: "utf8" });
-if (render.status !== 0) throw new Error(`rur render failed: ${render.stderr || render.stdout}`);
+if (render.status !== 0) throw new Error(`r-interface render failed: ${render.stderr || render.stdout}`);
 const studio = readPng(path.join(out, "studio-viewport.png")), chrome = readPng(path.join(out, "studio-chrome.png")), ours = readPng(path.join(rendered, "render.png"));
 const w = Math.round(width * scale), h = Math.round(height * scale);
 if (ours.width !== w || ours.height !== h) throw new Error(`the render is ${ours.width}x${ours.height}, expected ${w}x${h}`);

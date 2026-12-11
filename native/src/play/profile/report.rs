@@ -1,6 +1,6 @@
-//! `rur profile report <profile>`: a profile in a screenful for an agent (frame times by stage, the worst frames with
+//! `r-interface profile report <profile>`: a profile in a screenful for an agent (frame times by stage, the worst frames with
 //! their split and what the PC was doing then, the output's errors and warnings, the unemulated members, what recording
-//! cost), naming the files that hold the rest; `rur profile compare <a> <b>`: two runs' frame times by stage, the
+//! cost), naming the files that hold the rest; `r-interface profile compare <a> <b>`: two runs' frame times by stage, the
 //! frames both have side by side (a profile, or a replay's `--time` folder).
 
 use std::{collections::BTreeMap, fmt::Write as _, path::Path};
@@ -10,14 +10,14 @@ use serde_json::{Value, json};
 
 use super::{MANIFEST, read_lines};
 
-/// The stages of a frame as `frames.jsonl` keeps them (ree's parts indented under it, ror's under it)
+/// The stages of a frame as `frames.jsonl` keeps them (r-engine's parts indented under it, r-object's under it)
 const STAGES: [&str; 10] = ["r-engine", "input", "step", "gui", "bridge", "r-object", "live", "draw", "r-interface", "present"];
 const SUBSTAGES: [&str; 5] = ["input", "step", "gui", "live", "draw"];
 
 /// The worst frames the report lists
 const WORST: usize = 8;
 
-/// Whether `dir` is a play profile (`rur profile report` reads ree's profiles too).
+/// Whether `dir` is a play profile (`r-interface profile report` reads r-engine's profiles too).
 pub fn is_play_profile(dir: &Path) -> bool {
     dir.join(MANIFEST).is_file() || dir.join("frames.jsonl").is_file()
 }
@@ -98,7 +98,7 @@ fn pc_line(sample: &Value, top: Option<&Value>) -> String {
     parts.join(", ")
 }
 
-/// The stages that took most of a frame, largest first, with ree's largest step parts.
+/// The stages that took most of a frame, largest first, with r-engine's largest step parts.
 fn split_line(frame: &Value) -> String {
     let mut stages: Vec<(&str, f64)> = ["r-engine", "bridge", "r-object", "r-interface", "present"].iter().map(|key| (*key, number(frame, key))).filter(|(_, ms)| *ms >= 0.5).collect();
     stages.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -152,7 +152,7 @@ pub fn report(dir: &Path) -> Result<(String, Value)> {
         "places: {}; build {} {}; window {}x{} px at {}",
         places.join(", "),
         build["rInterfaceCommit"].as_str().or(build["r-interface"].as_str()).unwrap_or("?"),
-        build["engine"].as_str().map(|commit| format!("(ree {})", &commit[..commit.len().min(10)])).unwrap_or_default(),
+        build["engine"].as_str().map(|commit| format!("(r-engine {})", &commit[..commit.len().min(10)])).unwrap_or_default(),
         manifest["window"]["pixels"][0],
         manifest["window"]["pixels"][1],
         manifest["window"]["scale"]
@@ -247,7 +247,7 @@ pub fn report(dir: &Path) -> Result<(String, Value)> {
     );
     let worst_at = worst.first().map(|frame| format!("{}:{}", frame["seg"], frame["frame"])).unwrap_or_default();
     let _ = writeln!(text, "\nfiles: frames.jsonl (every frame's split), pc.jsonl, output.jsonl, unemulated.json, checkpoints.jsonl, shots/");
-    let _ = writeln!(text, "replay: rur profile replay \"{}\" --frames {worst_at}   (exit 0: every checkpoint and screenshot the same)", dir.display());
+    let _ = writeln!(text, "replay: r-interface profile replay \"{}\" --frames {worst_at}   (exit 0: every checkpoint and screenshot the same)", dir.display());
     let numbers = json!({
         "frames": frames.len(),
         "seconds": seconds,
@@ -264,11 +264,11 @@ pub fn report(dir: &Path) -> Result<(String, Value)> {
     Ok((text, numbers))
 }
 
-/// `rur profile report <profile> [--json]`
+/// `r-interface profile report <profile> [--json]`
 pub fn report_cli(argv: &[String]) -> i32 {
     let json_out = argv.iter().any(|arg| arg == "--json");
     let Some(dir) = argv.iter().find(|arg| !arg.starts_with("--")) else {
-        eprintln!("usage: rur profile report <profile> [--json]");
+        eprintln!("usage: r-interface profile report <profile> [--json]");
         return 2;
     };
     match report(Path::new(dir)) {
@@ -281,7 +281,7 @@ pub fn report_cli(argv: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("rur profile report: {error:#}");
+            eprintln!("r-interface profile report: {error:#}");
             1
         }
     }
@@ -340,12 +340,12 @@ pub fn compare(a: &Path, b: &Path) -> Result<(String, Value)> {
     Ok((text, json!({"frames": a_used.len(), "stages": rows})))
 }
 
-/// `rur profile compare <a> <b> [--json]`
+/// `r-interface profile compare <a> <b> [--json]`
 pub fn compare_cli(argv: &[String]) -> i32 {
     let json_out = argv.iter().any(|arg| arg == "--json");
     let dirs: Vec<&String> = argv.iter().filter(|arg| !arg.starts_with("--")).collect();
     let [a, b] = dirs.as_slice() else {
-        eprintln!("usage: rur profile compare <a> <b> [--json]   (each a profile, or a replay's --time --out folder)");
+        eprintln!("usage: r-interface profile compare <a> <b> [--json]   (each a profile, or a replay's --time --out folder)");
         return 2;
     };
     match compare(Path::new(a.as_str()), Path::new(b.as_str())) {
@@ -358,7 +358,7 @@ pub fn compare_cli(argv: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("rur profile compare: {error:#}");
+            eprintln!("r-interface profile compare: {error:#}");
             1
         }
     }

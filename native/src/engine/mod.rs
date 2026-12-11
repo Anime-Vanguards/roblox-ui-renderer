@@ -1,4 +1,4 @@
-//! The engine as rur runs it: roblox-engine-emulator (the emulated Roblox engine: instances,
+//! The engine as r-interface runs it: r-engine (the emulated Roblox engine: instances,
 //! reflection, values, signals, the scheduler, services, project mounting, the 3D world and the
 //! recorder), re-exported here so that `engine::dom`, `engine::lua`, `engine::scheduler`, ... are its
 //! modules, plus the GUI side this crate adds through the emulator's layer hooks ([`GuiLayer`]):
@@ -75,7 +75,7 @@ impl Extension for Gui {
     }
 }
 
-/// What rur adds to every engine (Engine.Start installs it after the core's behaviours, derived
+/// What r-interface adds to every engine (Engine.Start installs it after the core's behaviours, derived
 /// views, world and GUI layout, before the DataModel): TextService's measurements and ContentText, the
 /// layout's text (laid out with this crate's fonts: `text_service::FontText`), runtime/input (live
 /// UserInputService state, GuiState, scrolling, TextBox, drag; a script's read of an object's rectangle
@@ -126,7 +126,7 @@ impl GuiEngine for Engine {
     }
 }
 
-/// An engine as rur runs it: with the GUI layer and (on the desktop) manifest bundles from the 3D
+/// An engine as r-interface runs it: with the GUI layer and (on the desktop) manifest bundles from the 3D
 /// worker that draws ViewportFrames (viewports.rs). A server (a loopback run's, or `--run-context
 /// server`) has neither: it lays nothing out and draws no ViewportFrame (bundles it mounts come
 /// through the emulator's own asset worker).
@@ -144,7 +144,7 @@ pub fn new_engine(options: Options) -> Result<Rc<Engine>, String> {
     Ok(engine)
 }
 
-/// rur as an emulator host: `r-interface record` runs the emulator's recorder with rur's engines.
+/// r-interface as an emulator host: `r-interface record` runs the emulator's recorder with r-interface's engines.
 pub fn host() -> launch::Host {
     launch::Host { name: "r-interface", repo: default_repo(), new_engine: Rc::new(new_engine) }
 }

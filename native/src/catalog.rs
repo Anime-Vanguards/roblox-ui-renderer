@@ -85,13 +85,13 @@ impl Catalog {
             let scanned = match scan_project(&project, roots.as_deref(), Budget::default(), &progress) {
                 Ok(scanned) => scanned,
                 Err(error) => {
-                    eprintln!("rur: storybook: {error}");
+                    eprintln!("r-interface: storybook: {error}");
                     let _ = sender.send(Found::Failed(error));
                     return;
                 }
             };
             eprintln!(
-                "rur: storybook: {} stories in {} ({} folders, {:.1} s)",
+                "r-interface: storybook: {} stories in {} ({} folders, {:.1} s)",
                 scanned.entries.len(),
                 project.display(),
                 progress.load(Ordering::Relaxed),
@@ -118,14 +118,14 @@ impl Catalog {
                     crate::runtime::storybook_index(&options, stories, GROUPING_LIMIT)
                 });
                 eprintln!(
-                    "rur: storybook: {} storybooks hold {} of {} stories ({:.1} s)",
+                    "r-interface: storybook: {} storybooks hold {} of {} stories ({:.1} s)",
                     groups.storybooks.len(),
                     groups.owner.iter().filter(|owner| owner.is_some()).count(),
                     entries.len(),
                     started.elapsed().as_secs_f64()
                 );
                 for problem in &groups.problems {
-                    eprintln!("rur: storybook: {problem}");
+                    eprintln!("r-interface: storybook: {problem}");
                 }
                 let _ = sorted_sender.send(groups);
             });
@@ -562,7 +562,7 @@ impl Walk<'_> {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if kind.is_dir() {
-                // Dot folders (.git, editor and tool state) and node_modules hold no stories, as `rur stories` skips them
+                // Dot folders (.git, editor and tool state) and node_modules hold no stories, as `r-interface stories` skips them
                 // in a Rojo project
                 if name.starts_with('.') || name == "node_modules" {
                     continue;

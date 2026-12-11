@@ -474,7 +474,7 @@ jobs:
           path: ~/apt-archives
       # Build tools only; none of these packages ship in the zip. mesa-vulkan-drivers is the software
       # Vulkan the installed release tests need to draw a PNG, because the runner has no GPU.
-      # libudev-dev is for gamepad input in `rur play` (gilrs): libudev-sys's build script finds it
+      # libudev-dev is for gamepad input in `r-interface play` (gilrs): libudev-sys's build script finds it
       # through pkg-config, and the binary links the system's libudev.so.1 (docs/setup.md).
       # Installed before the build, which looks for some of them. A mirror that does not answer is
       # given up after 10 seconds and the next one tried: on 2026-11-19 one that kept each package

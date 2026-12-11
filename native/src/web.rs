@@ -329,7 +329,7 @@ impl Presenter {
             ..limits
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("RUR web device"),
+            label: Some("r-interface web device"),
             required_features: wgpu::Features::empty(),
             required_limits: limits,
             ..Default::default()
@@ -348,9 +348,9 @@ impl Presenter {
             .or_else(|| caps.formats.first().copied())
             .context("the canvas surface has no formats")?;
         let alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) { wgpu::CompositeAlphaMode::Opaque } else { caps.alpha_modes[0] };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("RUR canvas blit"), source: wgpu::ShaderSource::Wgsl(BLIT.into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r-interface canvas blit"), source: wgpu::ShaderSource::Wgsl(BLIT.into()) });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("RUR canvas blit source"),
+            label: Some("r-interface canvas blit source"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -363,12 +363,12 @@ impl Presenter {
             }],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("RUR canvas blit"),
+            label: Some("r-interface canvas blit"),
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("RUR canvas blit"),
+            label: Some("r-interface canvas blit"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             primitive: wgpu::PrimitiveState::default(),
@@ -403,14 +403,14 @@ impl Presenter {
         let output = self.surface.get_current_texture().context("acquiring the canvas texture")?;
         let target = output.texture.create_view(&Default::default());
         let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("RUR canvas blit source"),
+            label: Some("r-interface canvas blit source"),
             layout: &self.layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }],
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("RUR canvas blit"),
+                label: Some("r-interface canvas blit"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &target,
                     resolve_target: None,

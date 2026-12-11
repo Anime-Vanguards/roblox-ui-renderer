@@ -156,7 +156,7 @@ impl NativeApp {
                 ui.add_space(4.0);
                 theme::menu_heading(ui, "Save");
                 let png = ui.add_enabled_ui(has_texture, |ui| theme::menu_row(ui, Some(Icon::Image), "Preview as PNG", Some("render.png"), false)).inner;
-                if png.on_hover_text(format!("The preview's pixels, as rur render draws them, to {}", self.options.out.join("render.png").display())).clicked() {
+                if png.on_hover_text(format!("The preview's pixels, as r-interface render draws them, to {}", self.options.out.join("render.png").display())).clicked() {
                     action = Some("png");
                 }
                 let trace = ui.add_enabled_ui(has_trace, |ui| theme::menu_row(ui, Some(Icon::Download), "Profiler trace", None, false)).inner;
@@ -278,7 +278,7 @@ impl NativeApp {
             ui.add(egui::Label::new(theme::weak(problem)).wrap());
         }
         for note in &self.options.notes {
-            let note = note.strip_prefix("rur: ").unwrap_or(note);
+            let note = note.strip_prefix("r-interface: ").unwrap_or(note);
             if self.hint.as_deref() == Some(note) {
                 continue;
             }

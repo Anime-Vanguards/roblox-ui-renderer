@@ -1,4 +1,4 @@
-//! `rur render`: a story (module, model, fixture) run once and written into an output directory:
+//! `r-interface render`: a story (module, model, fixture) run once and written into an output directory:
 //! scene.json, dependencies.json, the glyph atlas (glyphs.png + glyphs.json), the images it uses
 //! (assets/), manifest.json and render.png, drawn by the native renderer. `r-interface render ...`
 //! does one in a process of its own; the render service (serve.rs) keeps a [`StoryRenderer`] with its
@@ -572,7 +572,7 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
         "scriptErrors": script_errors,
     });
     // The layers drawn as a world GUI's content (engine/world.rs), when there are any: a caller that sent some learns
-    // this rur draws them so
+    // this r-interface draws them so
     let world = scene["layers"].as_array().map_or(0, |layers| layers.iter().filter(|layer| layer["world"].is_string()).count());
     if world > 0 {
         summary["worldGuis"] = json!(world);
@@ -867,12 +867,12 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
         });
         let at = waiting
             .and_then(|entry| entry["trace"].as_str())
-            .and_then(|trace| trace.lines().map(str::trim).find(|frame| !frame.is_empty() && !frame.starts_with("rur.")))
+            .and_then(|trace| trace.lines().map(str::trim).find(|frame| !frame.is_empty() && !frame.starts_with("r-interface.")))
             .map_or_else(|| "the story's require".to_string(), |frame| crate::hints::story_frame(frame, story));
         lines.push((crate::term::warning, format!("the story's mount is still waiting, at {at}")));
     }
     if let Some(hint) = scene.pointer("/diagnostics/hint").and_then(Value::as_str)
-        && !printed.iter().any(|line| line.strip_prefix("rur: ") == Some(hint))
+        && !printed.iter().any(|line| line.strip_prefix("r-interface: ") == Some(hint))
     {
         lines.push((crate::term::hint, hint.to_string()));
     }
@@ -884,7 +884,7 @@ fn problem_lines(scene: &Value, printed: &[String], story: Option<&Path>) -> Vec
 pub const WORKER_REPLY: &str = "@r-interface-render-worker ";
 pub const WORKER_STDERR_END: &str = "@r-interface-render-worker-end";
 
-/// `r-interface render --worker`: renders one after another in this process, for `rur sweep` (story_args.rs
+/// `r-interface render --worker`: renders one after another in this process, for the sweep (story_args.rs
 /// RenderWorker). Each line on stdin is a job, `{"id", "argv": [...]}` with the words that follow `render` in a render's
 /// own command line (checked as that command line is at startup); the job is rendered as `r-interface render <argv>`
 /// renders it, by one [`StoryRenderer`] that keeps its GPU device, glyph rasterizer, decoded images and draw caches from
@@ -1110,7 +1110,7 @@ pub fn cli(argv: &[String]) -> i32 {
                 Err(_) => "failed".into(),
             };
             let (frames, seconds, fps) = clock;
-            // (rur's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
+            // (r-interface's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
             let run = profiler::Run { command: "render".into(), status, harness: source_file(&args), frames, seconds, fps, script_timeouts: 0, host_backstop_timeouts: 0 };
             match session.finish(run) {
                 Ok(summary) => {

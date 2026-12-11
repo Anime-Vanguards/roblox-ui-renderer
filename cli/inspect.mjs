@@ -8,11 +8,11 @@
 //   node cli/inspect.mjs crop <render dir> <path substring> [--pad 8] [--zoom 2] [--out file.png]
 //   node cli/inspect.mjs diff <render dir A> <render dir B> [--out diff.png]  layout + pixel differences between two renders
 //
-// A render dir is what `rur render` writes (scene.json + render.png); `rur compare` puts one at
+// A render dir is what `r-interface render` writes (scene.json + render.png); `r-interface compare` puts one at
 // out/compare/<name>/r-interface. Paths match against instance paths such as StoryTarget.Stack.Button.Label;
 // names holding dots are written quoted (Holder["Item.Name"].Label), and either form matches.
 // Nodes the render left out or drew incompletely are marked [culled: ...], [N wrapped lines dropped ...],
-// [missing glyph ...] (cli/diagnostics.mjs; `rur render` counts them in its summary).
+// [missing glyph ...] (cli/diagnostics.mjs; `r-interface render` counts them in its summary).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -277,7 +277,7 @@ function diff(targetA, targetB, args) {
 
 // Layout/visual changes between two renders: { changes: [text], pixels: { changed, total, file,
 // message } | null }, writing a diff PNG (changed pixels red/yellow over a gray copy) when both have
-// render.png. `rur diff` uses it.
+// render.png. `r-interface diff` uses it.
 export function diffRenders(targetA, targetB, args = {}) {
 	const A = loadScene(targetA), B = loadScene(targetB);
 	const byPath = new Map();
@@ -327,7 +327,7 @@ export function diffRenders(targetA, targetB, args = {}) {
 	return { changes, pixels: { changed, total, file, message: `pixels: ${changed} of ${total} differ (${(changed / total * 100).toFixed(3)}%) → ${file}` } };
 }
 
-// Also called in-process by tools that load this module (a preview tool embedding rur)
+// Also called in-process by tools that load this module (a preview tool embedding r-interface)
 export function main(argv = process.argv.slice(2)) {
 	const args = parseArgs(argv);
 	const [command, target, extra, extra2] = args._;

@@ -1,6 +1,6 @@
-# Comparing with Roblox Studio (`rur compare`)
+# Comparing with Roblox Studio (`r-interface compare`)
 
-`rur compare` mounts the same story or fixture inside a running Roblox Studio (temporarily under `CoreGui` or `StarterGui`, cleaned up afterward), captures Studio's viewport losslessly, renders it offline in `rur` at the same DPI scale, and diffs both layout rects and pixels.
+`r-interface compare` mounts the same story or fixture inside a running Roblox Studio (temporarily under `CoreGui` or `StarterGui`, cleaned up afterward), captures Studio's viewport losslessly, renders it offline in `r-interface` at the same DPI scale, and diffs both layout rects and pixels.
 
 Requires Windows, Roblox Studio, and a local Studio MCP bridge.
 
@@ -10,12 +10,12 @@ node cli/r-interface.mjs compare --story <file> --viewport 1200x900 --time 1
 node cli/r-interface.mjs compare --fixture fixtures/corners.luau --viewport 800x480 --time 0.2 --background 20,20,26
 ```
 
-`rur compare` asks Studio for a story's module where the run's project mounts it, as `rur render` mounts it: below a root
+`r-interface compare` asks Studio for a story's module where the run's project mounts it, as `r-interface render` mounts it: below a root
 (`<root>/<Service>/...`: `--roots`, a project's places) or at the instance path that a Rojo project (`--rojo`,
 `--project <file.project.json>`, the one found beside the story) or `--mount` gives its folder. A story that none of them
 holds is an error before Studio is asked (exit 64). When Studio's side fails (the module is not in that Studio, the
 story or a module it requires raises an error there, no capture comes back), nothing is scored: the reason goes to
-stderr and `rur compare` exits 2 without a report.
+stderr and `r-interface compare` exits 2 without a report.
 
 ## Outputs and unstable regions
 
@@ -47,14 +47,14 @@ node tools/studio/launch.mjs --close <pid>            # Shut down when done
 The launcher reuses an existing launcher Studio with matching build, place, and scale unless `--new` is passed. Options: `--version` (default `0.747.0.7471481`), `--exe`, `--scale 1` (default: primary monitor scale).
 
 **Engine capture vs. PrintWindow:**
-- Because Windows does not composite hidden desktops, `rur compare` captures hidden Studios via `CaptureService:CaptureScreenshot` read back losslessly through an `EditableImage` (mounting under `StarterGui` since `CaptureScreenshot` omits `CoreGui`). Verified on Studio 0.747.0.7471481 (24/24 captures at 1.5x and 10/10 at 1x identical to on-screen captures; 0.2–0.3 s/frame). Override with `R_INTERFACE_STUDIO_CAPTURE=engine|window`.
+- Because Windows does not composite hidden desktops, `r-interface compare` captures hidden Studios via `CaptureService:CaptureScreenshot` read back losslessly through an `EditableImage` (mounting under `StarterGui` since `CaptureScreenshot` omits `CoreGui`). Verified on Studio 0.747.0.7471481 (24/24 captures at 1.5x and 10/10 at 1x identical to on-screen captures; 0.2–0.3 s/frame). Override with `R_INTERFACE_STUDIO_CAPTURE=engine|window`.
 - Hidden Studios cannot capture play sessions (play clients reject screenshot readback) and render uncapped (~3.5 GB RAM, ~0.65 CPU core idle).
-- Pass `--user-desktop` to launch on your normal desktop for PrintWindow / play-mode captures (minimized, parked off-screen with a 4 px visible strip so Windows keeps compositing; Studio's splash still appears for ~10 s while booting). `rur` never foregrounds Studio (`--focus` and `R_INTERFACE_FOCUS` are ignored).
+- Pass `--user-desktop` to launch on your normal desktop for PrintWindow / play-mode captures (minimized, parked off-screen with a 4 px visible strip so Windows keeps compositing; Studio's splash still appears for ~10 s while booting). `r-interface` never foregrounds Studio (`--focus` and `R_INTERFACE_FOCUS` are ignored).
 
 
 ## Studio MCP bridge
 
-`rur` communicates with Studio over a local newline-delimited JSON-RPC 2.0 TCP MCP server implementing `initialize` and `tools/call` for two tools:
+`r-interface` communicates with Studio over a local newline-delimited JSON-RPC 2.0 TCP MCP server implementing `initialize` and `tools/call` for two tools:
 
 | Tool | Arguments | Expected return |
 |---|---|---|
@@ -71,11 +71,11 @@ Helper CLI: `node tools/studio-mcp.cjs list` and `node tools/studio-mcp.cjs luau
 
 ## Capture details and caching
 
-- **Fresh reports:** `rur compare` deletes any existing `report.json` before starting so aborted runs never leave stale metrics. Reports stamp the `rur` binary SHA-256/build time/commit (`engine`) and Studio's `FFlagLegacyTextSubpixelRendering` flag (`capture`); mismatched text modes fail with the exact `--text-subpixel on|off` switch needed, and `readReport` rejects reports from other builds.
+- **Fresh reports:** `r-interface compare` deletes any existing `report.json` before starting so aborted runs never leave stale metrics. Reports stamp the `r-interface` binary SHA-256/build time/commit (`engine`) and Studio's `FFlagLegacyTextSubpixelRendering` flag (`capture`); mismatched text modes fail with the exact `--text-subpixel on|off` switch needed, and `readReport` rejects reports from other builds.
 - **Deterministic replay:** Studio's frame clock and sibling iteration order are recorded and replayed offline (`--no-clock`, `--ideal` disable). The Studio mouse cursor is hidden during capture, and `tools/wincap/` nudges the viewport to whole logical pixels to prevent fractional-pixel blur.
 - **Capture reuse:** Captures are stored alongside `studio-capture.json` (mount, Studio build/DPI, source file hashes) and reused automatically when inputs match. Pass `--recapture` to force a fresh capture, or `--reuse-only` to run strictly offline.
 - **Shared lock:** Wrap any custom script that mounts UI in Studio with `node tools/studio-lock.mjs <command...>`.
 
 ## Parity workflow
 
-Write a minimal single-rule fixture ([stories.md](stories.md#writing-a-fixture)) → run `rur compare` → inspect `diff.png`, `node tools/analysis/compare_crop.mjs`, and `tools/sweep/attribute.mjs <compare dir>` → fix layout or renderer → re-run `rur compare` (reuses the cached Studio capture) → re-record goldens only after Studio confirms parity.
+Write a minimal single-rule fixture ([stories.md](stories.md#writing-a-fixture)) → run `r-interface compare` → inspect `diff.png`, `node tools/analysis/compare_crop.mjs`, and `tools/sweep/attribute.mjs <compare dir>` → fix layout or renderer → re-run `r-interface compare` (reuses the cached Studio capture) → re-record goldens only after Studio confirms parity.

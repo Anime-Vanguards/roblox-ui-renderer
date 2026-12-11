@@ -3,7 +3,7 @@
 -- corners snapped to whole px; over ~200 labels of letters of every width some corners fall within 1/640 px
 -- below k + 0.5, where the snap rule shows (a button "Review & craft": "v" right edge 796.4994). Half the
 -- labels carry a UIStroke (its bands scale the same way). White on flat dark holders.
--- rur compare --fixture fixtures/text-probe-quadties.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-quadties.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Texts = {
 		"abcdefgh", "ijklmnop", "qrstuvwx", "yzABCDEF", "GHIJKLMN", "OPQRSTUV", "WXYZ0123", "456789&?",

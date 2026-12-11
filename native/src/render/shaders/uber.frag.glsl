@@ -1401,7 +1401,7 @@ vec4 resampledQuad(int mode, vec4 h, vec2 X) {
 	float dv = min(l.y, size.y - l.y) / (abs(m.y) + abs(m.w));
 	// A glyph layer of turned text (TEXT_QUAD with rec(4).z set) has hard edges, as a client's rasterizer draws a quad:
 	// its 1 px transparent border keeps the outside empty, and an anti-aliased edge dimmed the faint outer pixel of a
-	// stem (text-probe-rotate-quarter at 30 and 45 degrees: 12 in rur, 14-15 in a 0.747 client)
+	// stem (text-probe-rotate-quarter at 30 and 45 degrees: 12 in r-interface, 14-15 in a 0.747 client)
 	float coverage = mode == 4 && rec(4).z > 0.5 ? 1.0 : clamp(min(du, dv) + 0.5, 0.0, 1.0);
 	if (coverage <= 0.0) {
 		DISCARD

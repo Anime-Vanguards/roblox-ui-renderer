@@ -1,7 +1,7 @@
 -- Fractional pixel sizes: TextSize x UIScale x DPI that is not a whole number of device px (odd TextSizes at
 -- 1.5x, UIScale 0.625 like a scaled-down popup). Plain vs rich text, a rich <font size> run, TextScaled, the Legacy
 -- font's 1.5x size, a UIStroke, and the same labels rotated, in large glyphs so a quad scale shows.
--- rur compare --fixture fixtures/text-probe-fracsize.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/text-probe-fracsize.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Y = 6
 	local function Label(Name, Props, Parent)

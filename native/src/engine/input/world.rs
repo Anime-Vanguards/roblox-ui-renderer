@@ -4,7 +4,7 @@
 //! the camera and within MaxDistance). Every ScreenGui is above every BillboardGui, an AlwaysOnTop one above the others, the
 //! nearer above the farther (as they are drawn; the client's own input order among BillboardGuis is not measured).
 //!
-//! Each frame [`places`] works out where each one is on the screen as ror draws it (roblox-object-renderer render/guis.rs
+//! Each frame [`places`] works out where each one is on the screen as r-object draws it (r-object render/guis.rs
 //! `GuiKind::Billboard`, scene/guis.rs `billboard_anchor` and `BillboardGui::offset`, measured there against 0.747 clients):
 //! the adornee's centre, moved by StudsOffsetWorldSpace and ExtentsOffsetWorldSpace in its axes and by StudsOffset and
 //! ExtentsOffset in the camera's, sized by its depth before the camera, the corner on a whole device pixel. Its content is laid
@@ -100,7 +100,7 @@ struct Frame {
     at: V3,
 }
 
-/// The engine's transform (glam's Affine3A, which rur does not name) as a [`Frame`]
+/// The engine's transform (glam's Affine3A, which r-interface does not name) as a [`Frame`]
 macro_rules! frame_of {
     ($affine:expr) => {{
         let affine = $affine;
@@ -165,7 +165,7 @@ pub(crate) fn places(input: &Input, engine: &Engine, state: &State, layout: &Lay
     let (width, height) = r_engine_world::camera::viewport_size(engine, camera);
     let near = r_engine_world::camera::near_plane(engine, camera);
     let scale = layout.pixel_scale.max(1e-6);
-    // the device pixels the world is drawn in (play/mod.rs `Play::pixels`), ror's GUI scale there in whole 1/1024 steps
+    // the device pixels the world is drawn in (play/mod.rs `Play::pixels`), r-object's GUI scale there in whole 1/1024 steps
     // (play/mod.rs `world_view`), and its pixels per stud at one stud of depth
     let grid = [(f64::from(width) * scale).round() as f32, (f64::from(height) * scale).round() as f32];
     let gui_scale = (scale as f32 * 1024.0).floor().max(1.0) / 1024.0;
@@ -227,7 +227,7 @@ pub(crate) fn places(input: &Input, engine: &Engine, state: &State, layout: &Lay
 }
 
 /// The frame a BillboardGui sits on and the half size of its box (zero for an attachment): its Adornee, else its parent; a
-/// part's frame, an attachment's world frame, a model's box turned as its pivot (ror scene/guis.rs `billboard_anchor`)
+/// part's frame, an attachment's world frame, a model's box turned as its pivot (r-object scene/guis.rs `billboard_anchor`)
 fn anchor(input: &Input, engine: &Engine, state: &State, root: InstanceId) -> Option<(Frame, V3)> {
     let n = &input.n;
     let target = match state.dom.raw_get(root, n.Adornee) {

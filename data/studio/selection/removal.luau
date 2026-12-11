@@ -1,4 +1,4 @@
--- U04 (IN3 target removal, rur SELECTION-DESTROY-RESELECT): what a client selects when the selected object is destroyed,
+-- U04 (IN3 target removal, r-interface SELECTION-DESTROY-RESELECT): what a client selects when the selected object is destroyed,
 -- unparented, hidden, made unselectable or non-interactable, with neighbours in different places; when (inside the write,
 -- or later in the frame), with which signals and directions; with and without a gamepad connected.
 local Offset = UDim2.fromOffset

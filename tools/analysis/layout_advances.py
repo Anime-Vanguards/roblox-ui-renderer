@@ -1,4 +1,4 @@
-"""Per-glyph advances of a string under the rur text model (for probing TextBounds rules).
+"""Per-glyph advances of a string under the r-interface text model (for probing TextBounds rules).
 
     python tools/analysis/layout_advances.py <font file> <S (physical px size)> "<text>"
 

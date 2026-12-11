@@ -1,4 +1,4 @@
-//! Generic native launcher for a packaged `rur play` desktop app.
+//! Generic native launcher for a packaged `r-interface play` desktop app.
 //!
 //! Reads `launch.json` and `options.txt` beside this executable, records a monotonic
 //! launch timestamp in `R_INTERFACE_LAUNCH_QPC` (Windows QPC ticks), spawns `bin/r-interface.exe`
@@ -249,7 +249,7 @@ struct LaunchConfig {
 impl Default for LaunchConfig {
     fn default() -> Self {
         Self {
-            title: "rur play".to_string(),
+            title: "r-interface play".to_string(),
             engine: if cfg!(windows) { "bin\\r-interface.exe" } else { "bin/r-interface" }.to_string(),
             log: if cfg!(windows) { "logs\\last-run.log" } else { "logs/last-run.log" }.to_string(),
             options_file: "options.txt".to_string(),
@@ -963,7 +963,7 @@ fn prepare(app_dir: &Path, version_dir: Option<&Path>, extra_cli: &[String], qpc
             Ok(cfg) => cfg,
             Err(err) => {
                 if show_dialog {
-                    show_error_dialog("rur play", &format!("Failed to parse {}: {err}", config_path.display()));
+                    show_error_dialog("r-interface play", &format!("Failed to parse {}: {err}", config_path.display()));
                 }
                 return Err(2);
             }
@@ -1061,7 +1061,7 @@ fn run_in(app_dir: &Path, extra_cli: &[String], qpc: i64, show_dialog: bool) -> 
         let version = layout.previous();
         if !version.is_dir() {
             if show_dialog {
-                show_error_dialog("rur play", &format!("No previous version is kept in {}.", version.display()));
+                show_error_dialog("r-interface play", &format!("No previous version is kept in {}.", version.display()));
             }
             return 1;
         }
@@ -1155,7 +1155,7 @@ fn main() {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(err) => {
-            show_error_dialog("rur play", &format!("Could not locate launcher executable: {err}"));
+            show_error_dialog("r-interface play", &format!("Could not locate launcher executable: {err}"));
             std::process::exit(1);
         }
     };

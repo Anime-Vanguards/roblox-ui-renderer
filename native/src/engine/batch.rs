@@ -405,7 +405,7 @@ impl Cancel {
     }
 }
 
-const STOPPED: &str = "rur: the batch job ran past its time limit";
+const STOPPED: &str = "r-interface: the batch job ran past its time limit";
 
 /// The interrupt of a VM whose job ran past its limit: every safepoint raises, so each script ends
 /// where it next loops or calls, and the run's frame loop finds nothing left to resume.

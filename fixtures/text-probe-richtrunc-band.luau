@@ -2,7 +2,7 @@
 -- 1.5x) around the width of the first letter and the ellipsis, for eight letters and three ways to the same drawn size:
 -- TextSize 14 under UIScale 2, TextSize 28 unscaled, TextSize 26 under UIScale 1.3. Where the box only reaches that width
 -- through its next whole pixel, the client draws the letter alone in some of them (fixtures/text-probe-richtrunc-edge.luau).
--- rur compare --fixture fixtures/text-probe-richtrunc-band.luau --viewport 1000x840 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richtrunc-band.luau --viewport 1000x840 --time 0.2 --background 0,0,0
 return function(Target)
 	local TextService = game:GetService("TextService")
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")

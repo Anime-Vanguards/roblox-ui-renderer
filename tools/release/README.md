@@ -48,7 +48,7 @@ is the same rule that decides when a release is due.
 A version tag (`vMAJOR.MINOR.PATCH`) publishes a release from the passing dry run of its commit, or
 builds first when there is none. The `canary` tag, moved by the export to the newest commit of main
 with a passing run, refreshes the
-[canary prerelease](https://github.com/Anime-Vanguards/roblox-ui-renderer/releases/tag/canary): a
+[canary prerelease](https://github.com/Anime-Vanguards/r-interface/releases/tag/canary): a
 build of main between releases, never marked latest. A canary run never builds. `dry-run.mjs
 --required` fails it when the commit has no passing dry run whose artifacts are still kept, and the
 release then stays as it was until the tag moves again.
@@ -122,7 +122,7 @@ the binary and project explicitly inside it.
 To catch leaked redirection, it also watches the real user's `.cache/r-interface`, `Library/Caches/r-interface`,
 `$XDG_CACHE_HOME/r-interface` and `%LOCALAPPDATA%/r-interface` recursively. Home means `os.homedir()`, `HOME` and
 `USERPROFILE` before redirection, with duplicates removed. Their top-level files and directory names
-are checked without descending into unrelated folders. Finally, entries whose names start with `rur`
+are checked without descending into unrelated folders. Finally, entries whose names start with `r-interface`
 (case insensitive) in the real temporary folders (`os.tmpdir()`, `TMPDIR`, `TMP`, `TEMP`) are checked
 recursively, except this smoke's sandbox. The list is rebuilt after the run to catch newly created
 cache and temp entries, including empty directories. Directory timestamps are not compared.
@@ -138,7 +138,7 @@ An entry removed while a snapshot resolves its path, reads its metadata or lists
 that snapshot.
 Only `ENOENT` is ignored; permission, I/O and other errors still stop the smoke.
 
-This catches writes to rur's fallback locations and new home dotfiles or folders without walking the
+This catches writes to r-interface's fallback locations and new home dotfiles or folders without walking the
 runner's diagnostic logs under `~/runners/<version>/_diag` or other unrelated user data. It does not
 claim to monitor every arbitrary path on the runner.
 

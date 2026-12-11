@@ -1,21 +1,21 @@
-"""Runs `rur play` windows (or anything else) on a Windows desktop of their own, and drives them with posted window
+"""Runs `r-interface play` windows (or anything else) on a Windows desktop of their own, and drives them with posted window
 messages: checks that need a real window, run while someone works at the PC without showing them anything.
 
     python tools/play/hidden_desktop.py run [--desktop NAME] [--cwd DIR] [--env NAME=VALUE ...] [--timeout S] -- <command ...>
     python tools/play/hidden_desktop.py where     # this process's desktop, the input desktop, whether they differ
-    python tools/play/hidden_desktop.py find      # (on a desktop of its own) the rur play window: handle, pid, client, scale
+    python tools/play/hidden_desktop.py find      # (on a desktop of its own) the r-interface play window: handle, pid, client, scale
 
 `run` makes a desktop (CreateDesktop; NAME defaults to `r-interface-hidden-<pid>`), starts the command there
 (STARTUPINFO.lpDesktop), relays its output to ours and exits with its exit code. Start the driver itself there: what
-it starts (the app, `rur play`) inherits the desktop, and its window lookups and messages stay on it. Nothing on that
+it starts (the app, `r-interface play`) inherits the desktop, and its window lookups and messages stay on it. Nothing on that
 desktop is shown on a monitor or takes the keyboard focus. The command and all it starts run in a job that is killed
 when `run` exits, and the desktop goes with its last process.
 
 The driver, on that desktop:
 
     import hidden_desktop
-    window = hidden_desktop.Window.wait(viewport=(1600, 900))   # the rur play window, its viewport in GUI pixels
-    window.click(900, 689)          # GUI pixels: where rur draws the frame in the window (letterboxed) is worked out
+    window = hidden_desktop.Window.wait(viewport=(1600, 900))   # the r-interface play window, its viewport in GUI pixels
+    window.click(900, 689)          # GUI pixels: where r-interface draws the frame in the window (letterboxed) is worked out
     window.key('W', 2.0)            # held 2 s: WM_KEYDOWN / WM_KEYUP with the key's scan code
     window.text('hello')            # WM_CHAR
     window.wheel(-1, 800, 450)
@@ -24,7 +24,7 @@ The driver, on that desktop:
 
 Every input is a posted window message, which winit translates as it does real input; the driver never sends OS input
 (SendInput), moves or clips the cursor, or brings a window to the front: the cursor, its clip and the clipboard belong
-to the window station, shared with the desktop on the monitors. It refuses to run on the input desktop. `rur play`
+to the window station, shared with the desktop on the monitors. It refuses to run on the input desktop. `r-interface play`
 notices it is on a desktop of its own and leaves those alone too (docs/play.md, "On a desktop of its own").
 
 That desktop's mouse is never over the window, so each move that enters it is followed by a leave (winit's
@@ -147,7 +147,7 @@ def input_desktop():
 
 
 def off_input_desktop():
-    """Whether this thread is on a desktop of its own: not the user's `Default`, and not the one on the monitors (rur
+    """Whether this thread is on a desktop of its own: not the user's `Default`, and not the one on the monitors (r-interface
     play's own check, native/src/play/desktop.rs)."""
     mine, shown = own_desktop(), input_desktop()
     return mine is not None and mine.lower() != 'default' and (shown is None or mine.lower() != shown.lower())
@@ -277,7 +277,7 @@ def refuse_on_input_desktop():
         sys.exit(9)
 
 
-def windows(title='rur play'):
+def windows(title='r-interface play'):
     """This desktop's visible top-level windows with that title: (hwnd, pid)."""
     found = []
 
@@ -297,7 +297,7 @@ def windows(title='rur play'):
 
 
 def letterbox(available, viewport):
-    """rur's `letterbox` (native/src/play/window.rs): the frame's rect (x, y, w, h) in `available` (w, h)."""
+    """r-interface's `letterbox` (native/src/play/window.rs): the frame's rect (x, y, w, h) in `available` (w, h)."""
     (aw, ah), (vw, vh) = available, viewport
     if aw / ah > vw / vh:
         w, h = ah * vw / vh, ah
@@ -307,7 +307,7 @@ def letterbox(available, viewport):
 
 
 class Window:
-    """A rur play window on this desktop, its input posted (module docs)."""
+    """An r-interface play window on this desktop, its input posted (module docs)."""
 
     def __init__(self, hwnd, pid, viewport=(1600, 900), script=None):
         self.hwnd, self.pid, self.viewport = hwnd, pid, viewport
@@ -315,7 +315,7 @@ class Window:
         self.buttons = 0
 
     @classmethod
-    def wait(cls, viewport=(1600, 900), timeout=120, title='rur play'):
+    def wait(cls, viewport=(1600, 900), timeout=120, title='r-interface play'):
         refuse_on_input_desktop()
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -335,7 +335,7 @@ class Window:
         return rect.right, rect.bottom, user32.GetDpiForWindow(self.hwnd) / 96.0
 
     def pixel(self, x, y):
-        """A GUI pixel of the viewport as the window's client pixel, where rur shows the frame."""
+        """A GUI pixel of the viewport as the window's client pixel, where r-interface shows the frame."""
         width, height, scale = self.client()
         left, top, w, h = letterbox((width / scale, height / scale), self.viewport)
         return round((left + x / self.viewport[0] * w) * scale), round((top + y / self.viewport[1] * h) * scale)
@@ -395,9 +395,9 @@ class Window:
         self.post(WM_MOUSEWHEEL, (int(notches * 120) & 0xFFFF) << 16, self._lparam(x, y))
 
     def motion(self, dx, dy):
-        """A locked mouse's raw motion (winit's DeviceEvent::MouseMotion), through rur play's R_INTERFACE_PLAY_INPUT_SCRIPT."""
+        """A locked mouse's raw motion (winit's DeviceEvent::MouseMotion), through r-interface play's R_INTERFACE_PLAY_INPUT_SCRIPT."""
         if not self.script:
-            raise RuntimeError('raw motion needs R_INTERFACE_PLAY_INPUT_SCRIPT=<file> set for rur play')
+            raise RuntimeError('raw motion needs R_INTERFACE_PLAY_INPUT_SCRIPT=<file> set for r-interface play')
         with open(self.script, 'a', encoding='utf-8') as out:
             out.write(json.dumps({'motion': [dx, dy]}) + '\n')
 
@@ -414,7 +414,7 @@ def main():
         refuse_on_input_desktop()
         found = windows()
         if not found:
-            print('no rur play window on this desktop')
+            print('no r-interface play window on this desktop')
             sys.exit(4)
         window = Window(*found[0])
         print(window.hwnd, window.pid, *window.client())

@@ -1,4 +1,4 @@
-// rur's resource workloads (tools/resources/measure.mjs runs them; AGENTS.md "Resource budgets" says when).
+// r-interface's resource workloads (tools/resources/measure.mjs runs them; AGENTS.md "Resource budgets" says when).
 //
 // - golden-fast-*: the golden check's fast corpus (`tools/engine/golden.mjs --fast`: every fixture and probe in edit
 //   mode, and three live sessions, in one threaded batch runner) on a cold and then a warm state folder. It runs from a copy of the

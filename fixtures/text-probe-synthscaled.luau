@@ -3,7 +3,7 @@
 -- quad 22.5 / 22 as large), as FontFace Italic, as rich <i>, with descenders, with a UIStroke and with the legacy
 -- TextStroke. Glyphs that end above the baseline (quotes, "^", "*") lean the other way. The last two sizes are
 -- whole pixels (unscaled quads, control).
--- rur compare --fixture fixtures/text-probe-synthscaled.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-synthscaled.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Families = { "FredokaOne", "Bangers", "LuckiestGuy" }
 	local Sizes = { 15, 21, 35, 49, 16, 36 }

@@ -1,4 +1,4 @@
-// Studio frame clock for `rur compare` (animation agent, notes/animation.md "Recorded clock").
+// Studio frame clock for `r-interface compare` (animation agent, notes/animation.md "Recorded clock").
 //
 // Studio and the offline run must show the same moment. The Studio side (CLOCK_LUAU, spliced into the
 // compare mount script) seeds math.random right before the story is built, logs every Heartbeat and

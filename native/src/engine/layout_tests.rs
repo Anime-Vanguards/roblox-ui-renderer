@@ -1,5 +1,5 @@
-//! Layout tests through the script API of what rur's text engine lays out: the layout is the engine's
-//! (roblox-engine-emulator's gui::layout, its own tests cover what needs no font), the text this crate's (GuiLayer gives
+//! Layout tests through the script API of what r-interface's text engine lays out: the layout is the engine's
+//! (r-engine's gui::layout, its own tests cover what needs no font), the text this crate's (GuiLayer gives
 //! the layout its text engine). Expected values were recorded from the Luau runtime (the reference) running the same
 //! script as a fixture (`node cli/r-interface.mjs render --fixture ...`) or from a Roblox client's captures (data/studio); the
 //! golden corpus (`tools/engine/golden.mjs`) covers the stories.
@@ -473,7 +473,7 @@ const FLOAT32_FIXTURES: [(&str, &str, (f64, f64)); 11] = [
     ("layout-canvas-window2", include_str!("../../../fixtures/layout-canvas-window2.luau"), (2200.0, 1300.0)),
 ];
 
-/// Not reproduced yet (rur.md CANVAS-PADDING-ORIGIN): the children of one padded canvas (UIScale 0.885, a 0.029 scale top
+/// Not reproduced yet (r-interface.md CANVAS-PADDING-ORIGIN): the children of one padded canvas (UIScale 0.885, a 0.029 scale top
 /// padding, scrolled 22 px), placed an ulp above the client's on Y at every device scale. Each must still differ: one that
 /// matches is taken out.
 const FLOAT32_KNOWN_RECTS: [(&str, &str); 5] = [
@@ -1051,7 +1051,7 @@ fn style_queries_take_the_sizes_written_before_the_frames_layout_point() {
 /// A ScreenGui a script makes is laid out at the next frame's layout point, read or not: its objects' AbsolutePosition,
 /// AbsoluteSize and TextBounds Changed fire at that frame's PreRender, an AutomaticSize label's TextBounds before its
 /// AbsoluteSize, and again after a write (a 0.747 client, data/studio/gui-frame-layout: a ScreenGui in CoreGui, made at
-/// script identity 8, and one in the PlayerGui log alike). A game script reaches no CoreGui, in rur as in a client, so the
+/// script identity 8, and one in the PlayerGui log alike). A game script reaches no CoreGui, in r-interface as in a client, so the
 /// PlayerGui part is replayed.
 #[test]
 fn new_screen_guis_lay_out_at_the_frames_layout_point() {
@@ -1076,7 +1076,7 @@ fn new_screen_guis_lay_out_at_the_frames_layout_point() {
 /// runs on one line the last ("ab " -> "a b\t" is stale by the tab), and in a label wrapped at 30 px a run a wrap ends an
 /// earlier line with does not count ("a  b" -> " a b" reads fresh). Every stale pair of 18 texts with two runs, in four faces,
 /// unwrapped and wrapped at 300 and 30 px, at 1x and 1.5x, as a 0.747 client (data/studio/text-first-read-runs; its gui
-/// moved from CoreGui to the PlayerGui, which rur's game scripts reach). Needs Studio's fonts.
+/// moved from CoreGui to the PlayerGui, which r-interface's game scripts reach). Needs Studio's fonts.
 #[test]
 fn text_bounds_first_read_counts_the_last_lines_run() {
     if crate::engine::text::fonts::discover_content_root().is_none() {
@@ -1143,7 +1143,7 @@ fn a_joiner_takes_the_character_before_it_into_a_face_that_has_both() {
 /// TextBounds 280 x 169.56 where unscaled it is 189 x 113.04, pass.rs `layout_root`). A window whose UIScale follows the
 /// screen holds a UIListLayout column of wrapped AutomaticSize Y labels and of blocks sized as a game sizes its notes
 /// (TextBounds over the UIScale above, again on each TextBounds change): no text runs into the block below it, at the start
-/// and after the screen is resized (a window's resize, layout::resize_screen). rur ignored a ScreenGui's UIScale: TextBounds
+/// and after the screen is resized (a window's resize, layout::resize_screen). r-interface ignored a ScreenGui's UIScale: TextBounds
 /// stayed unscaled, so those blocks came out shorter than their text by the scale and the text below drew over it.
 #[test]
 fn a_screen_guis_ui_scale_scales_its_text_and_wrapped_blocks_keep_their_height() {

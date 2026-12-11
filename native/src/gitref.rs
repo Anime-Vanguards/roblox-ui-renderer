@@ -1,5 +1,5 @@
 //! `--git-ref <ref>`: a run against the project's sources as they are at a git commit, for before/after renders
-//! without a second checkout (`rur diff`, `rur render --git-ref`, `rur sweep --git-ref`).
+//! without a second checkout (`r-interface diff`, `r-interface render --git-ref`, `r-interface sweep --git-ref`).
 //!
 //! The files a run reads (the roots and the project files next to them, the Rojo project and every `$path` it maps,
 //! `--mount` sources, the story) are extracted from each repository's `<ref>` into
@@ -235,7 +235,7 @@ impl GitRef {
                 // the one a package manager installs into): the working tree's, as for a story or a mount
                 let working = snapshot.top.join(&relative);
                 if !real.exists() && working.exists() {
-                    eprintln!("rur: --git-ref {}: {relative} does not exist at {}; using the working tree's", self.reference, &snapshot.commit[..10.min(snapshot.commit.len())]);
+                    eprintln!("r-interface: --git-ref {}: {relative} does not exist at {}; using the working tree's", self.reference, &snapshot.commit[..10.min(snapshot.commit.len())]);
                     return Ok(working);
                 }
                 return Ok(real);
@@ -245,7 +245,7 @@ impl GitRef {
             if required {
                 return Err(format!("--git-ref: {} is not inside a git repository", file.display()));
             }
-            eprintln!("rur: --git-ref {}: {} is not in a git repository; using it as it is", self.reference, file.display());
+            eprintln!("r-interface: --git-ref {}: {} is not in a git repository; using it as it is", self.reference, file.display());
             return Ok(file.to_path_buf());
         };
         let snapshot = &mut self.snapshots[index];
@@ -255,7 +255,7 @@ impl GitRef {
         snapshot.extract(&specs)?;
         let mapped = if relative.is_empty() { snapshot.dir.clone() } else { snapshot.dir.join(&relative) };
         if !mapped.exists() {
-            eprintln!("rur: --git-ref {}: {relative} does not exist at {}; using the working tree's", self.reference, &snapshot.commit[..10.min(snapshot.commit.len())]);
+            eprintln!("r-interface: --git-ref {}: {relative} does not exist at {}; using the working tree's", self.reference, &snapshot.commit[..10.min(snapshot.commit.len())]);
             return Ok(file.to_path_buf());
         }
         Ok(mapped)
@@ -289,7 +289,7 @@ impl GitRef {
 
 /// `r-interface git-ref --git-ref <ref> [--roots <dir;dir>] [--rojo <file.project.json> [--rojo-at Service/Name]]
 /// [--mount Service/Name=<path>]... [--story | --module | --model | --fixture <file>]`: a run's sources extracted at the
-/// ref, for the Node CLI's `rur render --git-ref` (cli/gitref.mjs). Prints `{"project": [the engine's --roots and
+/// ref, for the Node CLI's `r-interface render --git-ref` (cli/gitref.mjs). Prints `{"project": [the engine's --roots and
 /// mounts], "sources": {"story": <file at the ref>, ...}, "gitRef": {ref, commits}}`; `--roots` given (even empty) are
 /// the run's roots, else they come from the project as for a render. Returns the exit code.
 pub fn cli(argv: &[String]) -> i32 {
@@ -402,7 +402,7 @@ mod tests {
     use super::*;
 
     fn run(dir: &Path, args: &[&str]) {
-        let status = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=rur", "-c", "user.email=rur@localhost", "-c", "core.autocrlf=false"]).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+        let status = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=r-interface", "-c", "user.email=r-interface@localhost", "-c", "core.autocrlf=false"]).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
         assert!(status.success(), "git {args:?}");
     }
 

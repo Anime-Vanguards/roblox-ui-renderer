@@ -1,5 +1,5 @@
 //! Flags: the flag key (F8) saves the moment a player wants someone to look at as a bundle in a folder of its own, and
-//! `rur play --replay <bundle>` plays it again headless to that moment, deterministic, so whoever reads the bundle sees
+//! `r-interface play --replay <bundle>` plays it again headless to that moment, deterministic, so whoever reads the bundle sees
 //! what the player saw (docs/play.md "Flags and replays").
 //!
 //! A bundle (`<flags>/<date>-<time>-f<frame>/`):
@@ -11,7 +11,7 @@
 //! | `inputs.jsonl` | every frame from the run's first: the time it covered, the input that went in and the server's step (what the replay steps) |
 //! | `timings.json` | the window's frames: their time and its split ([`super::FrameTimes`], [`super::FrameDetail`]) |
 //! | `output.json` | the output lines of the window (print, warn, error) |
-//! | `recording/` | the run's recording (`ror video recording/scene.rbxm --playback recording/playback.json --camera-track recording/camera.json --start <from>`) |
+//! | `recording/` | the run's recording (`r-object video recording/scene.rbxm --playback recording/playback.json --camera-track recording/camera.json --start <from>`) |
 //! | `note.txt` | what the player typed (may be empty) |
 
 use std::{
@@ -73,8 +73,8 @@ impl History {
     }
 }
 
-/// The build that played the run: rur's version, the engine's and ror's commits (from the Cargo.lock it was built with),
-/// the executable, and `R_INTERFACE_BUILD_COMMIT` when the launcher that started it names rur's commit.
+/// The build that played the run: r-interface's version, the engine's and r-object's commits (from the Cargo.lock it was built with),
+/// the executable, and `R_INTERFACE_BUILD_COMMIT` when the launcher that started it names r-interface's commit.
 pub fn build_info() -> Value {
     const LOCK: &str = include_str!("../../Cargo.lock");
     const MANIFEST: &str = include_str!("../../Cargo.toml");
@@ -263,7 +263,7 @@ pub fn read_log(bundle: &Path) -> Result<Vec<LoggedFrame>> {
 
 /// Plays `log`'s frames on `play` as they were played: each frame's Luau, its input, its step, and its draw where the run
 /// drew it (a window draws every frame it steps, a session where it took a screenshot: the live scene takes up its
-/// history from the frame it last drew, and ror's world GUIs depend on what was drawn before). `progress` hears each
+/// history from the frame it last drew, and r-object's world GUIs depend on what was drawn before). `progress` hears each
 /// frame.
 pub fn play_log(play: &mut Play, log: &[LoggedFrame], mut progress: impl FnMut(usize)) -> Result<()> {
     for (index, frame) in log.iter().enumerate() {
@@ -292,7 +292,7 @@ pub fn play_frame(play: &mut Play, frame: &LoggedFrame) -> Result<()> {
     Ok(())
 }
 
-/// `rur play --replay <bundle>`: opens the bundle's place as the run did (its options, from its working folder), plays
+/// `r-interface play --replay <bundle>`: opens the bundle's place as the run did (its options, from its working folder), plays
 /// its input log to its moment, and writes the frame there (`replay.png`, and `replay-diff.png` where it differs from
 /// the bundle's screenshot) into `--out` (default `<bundle>/replay`). With `--session` the session goes on from there.
 pub fn replay(options: &Options) -> Result<()> {
@@ -316,7 +316,7 @@ pub fn replay(options: &Options) -> Result<()> {
     let started = std::time::Instant::now();
     play_log(&mut play, &log[..moment], |done| {
         if done % 600 == 0 {
-            eprintln!("rur play: replayed {done} of {moment} frames ({:.0} s)", started.elapsed().as_secs_f64());
+            eprintln!("r-interface play: replayed {done} of {moment} frames ({:.0} s)", started.elapsed().as_secs_f64());
         }
     })?;
     let after: Vec<(String, String)> = serde_json::from_value(bundle["evalsAfter"].clone()).unwrap_or_default();
@@ -354,7 +354,7 @@ pub fn replay(options: &Options) -> Result<()> {
     reply["type"] = json!("replayed");
     std::fs::write(out.join("replay.json"), serde_json::to_string_pretty(&reply)?)?;
     eprintln!(
-        "rur play: replayed {} frames to {:.3} s: {}",
+        "r-interface play: replayed {} frames to {:.3} s: {}",
         replayed.frame,
         replayed.time,
         if replayed.same { "the same frame as the bundle's screenshot".to_string() } else { format!("{} pixels differ from the bundle's screenshot (up to {})", replayed.differing, replayed.max_delta) }

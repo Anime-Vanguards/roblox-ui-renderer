@@ -1,43 +1,43 @@
 #!/usr/bin/env node
-// rur — offline Roblox UI renderer.
+// r-interface — offline Roblox UI renderer.
 //
-//   rur render --story <file.story.luau> [--out dir] [--viewport 1920x1080] [--scale 1.5] [--time 1]
-//   rur render --model <file.rbxm|.rbxmx|.rbx> ...      render a saved instance tree (.rbx: a Roblox archive)
-//   rur render --module <file.luau> ...                 require a module (function(target) or Instance)
-//   rur sequence --story <file> [--from 0] [--to 4 | --frames 240 | --duration 4] [--fps 60] [--crop <node>|x,y,w,h]
+//   r-interface render --story <file.story.luau> [--out dir] [--viewport 1920x1080] [--scale 1.5] [--time 1]
+//   r-interface render --model <file.rbxm|.rbxmx|.rbx> ...      render a saved instance tree (.rbx: a Roblox archive)
+//   r-interface render --module <file.luau> ...                 require a module (function(target) or Instance)
+//   r-interface sequence --story <file> [--from 0] [--to 4 | --frames 240 | --duration 4] [--fps 60] [--crop <node>|x,y,w,h]
 //             [--pad px] [--no-png] [--no-video] [--scenes] [--cost] [--cursor]  the story mounted once and captured frame by frame at
 //                                                       exact moments: frames/, trace.json, video.mp4, video-quarter.mp4, cost.json
-//   rur stories [--filter a|b] [--place <name>|all]     list storybook stories in the project
-//   rur sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep]
+//   r-interface stories [--filter a|b] [--place <name>|all]     list storybook stories in the project
+//   r-interface sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep]
 //                                                       render every story (every place), report failures;
 //                                                       exits 1 when a story is not clean (docs/render.md)
 //             [--failed]  re-run the non-clean stories of the last report, [--limit N], [--retries 1],
 //             [--summarize]  rebuild report totals + summary.md without rendering (r-interface sweep)
-//   rur compare --story <file> [--studio <name>]       render in Studio + offline, diff layout & pixels; the story is
+//   r-interface compare --story <file> [--studio <name>]       render in Studio + offline, diff layout & pixels; the story is
 //                                                       asked for where the project mounts it; exits 2 when Studio's
 //                                                       side fails (no report), 64 for a story outside the project
-//   rur doctor [--fix]                                  check the toolchain (--fix: remove build leftovers)
-//   rur clean [--older-than <days>] [--dry-run]         shrink the output root: copied images to hard links,
+//   r-interface doctor [--fix]                                  check the toolchain (--fix: remove build leftovers)
+//   r-interface clean [--older-than <days>] [--dry-run]         shrink the output root: copied images to hard links,
 //                                                       retired files out; --older-than: stale frames/ and
 //                                                       traces too (cli/clean.mjs)
-//   rur assets warm [--refresh]                         cache every image an open Studio's place uses: downloads,
+//   r-interface assets warm [--refresh]                         cache every image an open Studio's place uses: downloads,
 //                                                       and private ones read from Studio (docs/assets.md)
-//   rur selftest                                        run offline assertion checks
-//   rur play [<project.json|folder|place.rbxl>] [--session] [--headless]   play a place live in a window (docs/play.md)
-//   rur native [--story <file>]                         the desktop storybook (native/, wgpu)
-//   rur native --headless --scene <scene.json>           a saved scene to PNG (--batch: many)
-//   rur diff --git-ref <ref> --story <file> [--out dir]  render at <ref> and in the working tree, diff them (r-interface diff)
-//   rur cost --story <file> | --fixture <file> | --scene <scene.json> [--out dir] [--json]
+//   r-interface selftest                                        run offline assertion checks
+//   r-interface play [<project.json|folder|place.rbxl>] [--session] [--headless]   play a place live in a window (docs/play.md)
+//   r-interface native [--story <file>]                         the desktop storybook (native/, wgpu)
+//   r-interface native --headless --scene <scene.json>           a saved scene to PNG (--batch: many)
+//   r-interface diff --git-ref <ref> --story <file> [--out dir]  render at <ref> and in the working tree, diff them (the binary's diff)
+//   r-interface cost --story <file> | --fixture <file> | --scene <scene.json> [--out dir] [--json]
 //             [--all-layers] [--from 0 --frames 60 --fps 60] [--compare <before>]
 //                                                       deterministic UI quads, glyphs, overdraw, CanvasGroup RT, hidden-DOM, layout churn and unmeasured draw model
-//   rur cost compare <before> <after> [--out dir] [--json]  compare two cost.json reports (r-interface cost)
-//   rur record --harness <file.luau> [--place <name>] [--seconds 3] [--fps 60] [--out dir]
+//   r-interface cost compare <before> <after> [--out dir] [--json]  compare two cost.json reports (the binary's cost)
+//   r-interface record --harness <file.luau> [--place <name>] [--seconds 3] [--fps 60] [--out dir]
 //             [--context <json|file>] [--assets-at <Service.Path>] [--assets <prefix>,...] [--mode play|edit]
 //                                                       run a harness on the project frame by frame and record
-//                                                       the 3D world: scene.rbxm + playback.json (ror), events.json
-//   rur profile diff <before> <after> | report <dir>    compare two --profile directories, rewrite a profile's page
-//   rur profile view <dir> [<dir2>]                    explore a profile (or a before/after pair) in the terminal
-//   rur profile render <dir> --view <name|all> --out <file.png|.svg|.txt|dir|->   the viewer's screens as files
+//                                                       the 3D world: scene.rbxm + playback.json (r-object), events.json
+//   r-interface profile diff <before> <after> | report <dir>    compare two --profile directories, rewrite a profile's page
+//   r-interface profile view <dir> [<dir2>]                    explore a profile (or a before/after pair) in the terminal
+//   r-interface profile render <dir> --view <name|all> --out <file.png|.svg|.txt|dir|->   the viewer's screens as files
 //
 // Global: --state-dir <dir> (or R_INTERFACE_STATE_DIR): caches, builds, logs go there instead of .cache/;
 // R_INTERFACE_OUT_DIR replaces out/ as the default output root (cli/paths.mjs). Renders go through the render
@@ -47,14 +47,14 @@
 // (seconds): --isolated (R_INTERFACE_ISOLATED=1), a frozen engine while native/ is being edited (another agent's
 // work, a bisect): no service is started or contacted and the engine is the state dir's build as it is;
 // --no-service (R_INTERFACE_NO_SERVICE=1), debugging the service itself, or a story that must be killable on its
-// own (tests that need a state dir of their own; `rur sweep` runs its stories in worker processes of its own anyway).
+// own (tests that need a state dir of their own; `r-interface sweep` runs its stories in worker processes of its own anyway).
 // --actions '<JSON list>' | <file>: timed input (move, down, up, wheel, leave, key, text, paste, and
 // click / drag / wheel by coordinates or node path), checked first: a bad list exits 64 (cli/actions.mjs).
 // --profile <kinds> [--profile-out <dir>] (render, sequence, record): the engine's profiling suite (work, caches,
-// alloc, heap, timeline, cpu, phases, time, boundary or all: roblox-engine-emulator's docs/cli.md "Profiles and
+// alloc, heap, timeline, cpu, phases, time, boundary or all: r-engine's docs/cli.md "Profiles and
 // caches"), with the layout's and text's caches among the caches, written to <out>/profile: summary.txt (printed on
 // stderr), profile.json, report.html, folded stacks. A profiled render or sequence runs in a process of its own.
-// `rur doctor --fix` removes build leftovers from the state dir (superseded engine binaries, retired
+// `r-interface doctor --fix` removes build leftovers from the state dir (superseded engine binaries, retired
 // Python / FreeType installs).
 // Common options: --project <dir> (R_INTERFACE_PROJECT; default examples/project; its places come from its r-interface.json,
 // cli/places.mjs), --roots "<dir>;<dir>", --place <name> (default: the place whose roots hold the story, else the
@@ -181,7 +181,7 @@ export function projectRoots(args) {
 
 // Studio-only instances the stories reach (GUI templates kept in ServerStorage and the like), exported
 // from the open Studio by tools/sweep/studio-assets.mjs into .cache/snapshots/<studio>/. Runs load their
-// place's snapshot (IMPLICIT_SNAPSHOTS) when present, as `rur compare` does; --snapshot-dir <dir> picks
+// place's snapshot (IMPLICIT_SNAPSHOTS) when present, as `r-interface compare` does; --snapshot-dir <dir> picks
 // another directory and --no-snapshots none.
 export function snapshotDir(args) {
 	if (args["snapshot-dir"] && args["snapshot-dir"] !== true) {
@@ -244,12 +244,12 @@ export function runtimeArgs(args, scenePath = null, project = null) {
 	// --all-layers: every enabled ScreenGui under the PlayerGui and CoreGui is drawn, not only the story gui
 	if (args["all-layers"] !== undefined && args["all-layers"] !== false && String(args["all-layers"]) !== "0") result.push("--all-layers", "1");
 	if (args.verbose) result.push("--verbose");
-	// The source files the run required (rur compare keys its Studio captures on them)
+	// The source files the run required (r-interface compare keys its Studio captures on them)
 	if (scenePath) result.push("--dependencies", path.join(path.dirname(scenePath), "dependencies.json"));
 	return result;
 }
 
-// The layers of a --client-profile value as the engine splits them (roblox-engine-emulator's client_profile.rs
+// The layers of a --client-profile value as the engine splits them (r-engine's client_profile.rs
 // split_spec): parts separated by `;`, a part that starts with `{` or `[` (inline JSON, a roster) running to its
 // closing bracket first, as inline JSON may hold `;`
 export function profileLayers(spec) {
@@ -328,7 +328,7 @@ export function checkClientSelectors(args, actions) {
 }
 
 // --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-alloc-step <bytes>]
-// as `r-interface render`, `sequence` and `record` take them: the engine's profiling suite (roblox-engine-emulator's
+// as `r-interface render`, `sequence` and `record` take them: the engine's profiling suite (r-engine's
 // docs/cli.md "Profiles and caches"). A profiled render or sequence runs in a process of its own, never through the
 // render service; the profile goes to <out>/profile unless --profile-out names a directory.
 export function profileArgs(args) {
@@ -340,7 +340,8 @@ export function profileArgs(args) {
 	return result;
 }
 
-// One `rur render` output directory in a process of its own (`r-interface render`, native/src/story_render.rs):
+// One `node cli/r-interface.mjs render` output directory in a process of its own (the binary's `r-interface render`,
+// native/src/story_render.rs):
 // the run, scene.json, dependencies.json, the glyph atlas, the images, manifest.json and (unless
 // `png` is false) render.png. Resolves with its result ({ status, nodes, phases, renderErrors }).
 export async function renderNative(argv, outDir, { png = true, offline = false, placeholders = false, executable } = {}) {
@@ -370,9 +371,9 @@ export async function renderNative(argv, outDir, { png = true, offline = false, 
 	});
 }
 
-// `rur record`: a harness script (returning function(Context)) run against the project in play mode,
+// `r-interface record`: a harness script (returning function(Context)) run against the project in play mode,
 // the 3D world recorded frame by frame by the engine (the emulator's recorder: `r-interface record`)
-// into `<out>/scene.rbxm`, `playback.json` (ror's playback), `events.json`, `camera.json` and
+// into `<out>/scene.rbxm`, `playback.json` (r-object's playback), `events.json`, `camera.json` and
 // `summary.json`. The game place by default (as game stories); the summary is the result.
 export async function record(args) {
 	const harness = args.harness && args.harness !== true ? path.resolve(String(args.harness)) : null;
@@ -587,7 +588,7 @@ export async function sequenceNative(argv, outDir, options, { offline = false, e
 	});
 }
 
-// `rur sequence`: the story run once and captured frame by frame, every frame at an exact moment
+// `r-interface sequence`: the story run once and captured frame by frame, every frame at an exact moment
 // (`--from` + i / `--fps` s, on the engine's 60 Hz grid when the rate divides 60), as render --time
 // would show that moment (native/src/sequence.rs): frames/NNNNN.png, trace.json (every node's
 // AbsolutePosition / AbsoluteSize at each change), video.mp4 and video-quarter.mp4, with --scenes each
@@ -658,7 +659,7 @@ export async function sequence(args, { service = false, env = process.env } = {}
 	if (result.cost) summary.cost = result.cost;
 	if (result.costNote) {
 		summary.costNote = result.costNote;
-		if (viaService) process.stderr.write(`rur: sequence --cost: ${result.costNote}\n`);
+		if (viaService) process.stderr.write(`r-interface: sequence --cost: ${result.costNote}\n`);
 	}
 	if (result.profile) summary.profile = result.profile;
 	fs.writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
@@ -746,7 +747,7 @@ async function doctor({ fix = false } = {}) {
 	// The engine's downloader reads the cookie or the broker and the API key; it says only which (never a value)
 	const credentials = await accountAccess().catch(() => undefined);
 	const access = credentials?.access;
-	// ror, which draws ViewportFrames, and the Studio install fonts and textures come from (with what is wrong with
+	// r-object, which draws ViewportFrames, and the Studio install fonts and textures come from (with what is wrong with
 	// R_INTERFACE_ROBLOX_CONTENT): as the engine finds them (`r-interface doctor`)
 	const { findEngine } = await import("./engine.mjs");
 	let engine = null;
@@ -773,7 +774,7 @@ async function doctor({ fix = false } = {}) {
 			: engineStatus.state === "stale" && isolated() ? `${engineStatus.executable} (used as it is: --isolated; ${describeNativeApp(engineStatus).replace(/\. To use it anyway: .*$/, "")})`
 			: `${describeNativeApp(engineStatus)} (built on first use, or: node tools/native-app/build.mjs)`,
 		engineFingerprint: engineStatus.fingerprint || null,
-		// The engine core: roblox-engine-emulator at the commit native/Cargo.toml pins, or a linked checkout
+		// The engine core: r-engine at the commit native/Cargo.toml pins, or a linked checkout
 		emulator: emulatorLink() ? `linked: ${emulatorLink()} (node tools/emulator.mjs unlink: back to ${pinnedCommit().slice(0, 12)})` : `${pinnedCommit().slice(0, 12)} (pinned in native/Cargo.toml; node tools/emulator.mjs status)`,
 		text: textSubpixel() ? "quarter-pixel pens (R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel on: FFlagLegacyTextSubpixelRendering on)"
 			: "whole-pixel advances (the default: FFlagLegacyTextSubpixelRendering off, what production Roblox draws; --text-subpixel on for the other)",
@@ -783,7 +784,7 @@ async function doctor({ fix = false } = {}) {
 			: `not running (starts on first use on 127.0.0.1:${servicePorts().join("/")}${process.env.R_INTERFACE_SERVE_PORT ? ", R_INTERFACE_SERVE_PORT" : ""})`,
 		leftovers: fixed
 			? `removed ${megabytes(fixed.bytes)} in ${fixed.files} files${fixed.failed.length ? `; kept ${fixed.failed.map(item => `${item.path} (${item.error})`).join(", ")}` : ""}`
-			: leftovers.length ? `${megabytes(leftoverBytes)} in ${leftoverFiles} files of build leftovers (${[...new Set(leftovers.map(item => item.what))].join(", ")}): rur doctor --fix removes them`
+			: leftovers.length ? `${megabytes(leftoverBytes)} in ${leftoverFiles} files of build leftovers (${[...new Set(leftovers.map(item => item.what))].join(", ")}): r-interface doctor --fix removes them`
 			: "none",
 		studioLock: holder ? `held by pid ${holder.pid} (${holder.owner}) since ${new Date(holder.since).toISOString()}: ${holder.file}` : `free (${LOCK_FILE})`,
 		rust: rust.status === 0 ? rust.stdout.trim() : "missing: the engine is native (install Rust: https://rustup.rs)",
@@ -839,7 +840,7 @@ async function main() {
 			return render(args, { service: !serviceDisabled() });
 		});
 		// The diagnostics in words on stderr (stdout holds only the JSON)
-		for (const line of diagnosticLines(summary)) process.stderr.write(`rur: ${line}
+		for (const line of diagnosticLines(summary)) process.stderr.write(`r-interface: ${line}
 `);
 		if (summary.status === "error") process.exitCode = 2;
 	} else if (command === "sequence") {
@@ -870,7 +871,7 @@ async function main() {
 			// Studio's side failed (the story did not mount there, no capture): exit code 2, no report;
 			// --reuse-only and no reusable Studio capture: exit code 3, nothing else touched
 			if (!(error instanceof CaptureNeeded) && !(error instanceof StudioFailed)) throw error;
-			process.stderr.write(`rur compare: ${error.message}
+			process.stderr.write(`r-interface compare: ${error.message}
 `);
 			process.exitCode = error instanceof StudioFailed ? 2 : 3;
 		}
@@ -896,7 +897,7 @@ async function main() {
 		const { megabytes } = await import("./cleanup.mjs");
 		const days = args["older-than"];
 		if (days !== undefined && !(Number(days) >= 0)) throw new UsageError("--older-than needs a number of days");
-		const result = clean({ olderThanDays: days === undefined ? null : Number(days), dryRun: Boolean(args["dry-run"]), log: line => process.stderr.write(`rur: ${line}\n`) });
+		const result = clean({ olderThanDays: days === undefined ? null : Number(days), dryRun: Boolean(args["dry-run"]), log: line => process.stderr.write(`r-interface: ${line}\n`) });
 		const line = bucket => `${megabytes(bucket.bytes)} in ${bucket.files} files`;
 		console.log(JSON.stringify({
 			root: OUT_DIR,
@@ -910,11 +911,11 @@ async function main() {
 			failed: result.failed.slice(0, 20),
 		}, null, 2));
 	} else if (command === "assets") {
-		if (args._[1] !== "warm") throw new UsageError("rur assets: the only subcommand is warm (rur assets warm [--refresh])");
+		if (args._[1] !== "warm") throw new UsageError("r-interface assets: the only subcommand is warm (r-interface assets warm [--refresh])");
 		const { warmAssets } = await import("./asset-warm.mjs");
 		const result = await warmAssets({ refresh: Boolean(args.refresh) });
 		console.log(JSON.stringify({ ...result, missing: result.missing.slice(0, 50) }, null, 2));
-		if (result.missing.length) process.stderr.write(`rur: ${result.missing.length} of ${result.images} images could not be cached (missing)\n`);
+		if (result.missing.length) process.stderr.write(`r-interface: ${result.missing.length} of ${result.images} images could not be cached (missing)\n`);
 	} else if (command === "selftest") {
 		const { selftest } = await import("./selftest.mjs");
 		process.exitCode = await selftest();
@@ -935,7 +936,7 @@ if (isMain(import.meta.url)) {
 	main().catch(async error => {
 		// A bad option (e.g. --actions): the message alone, exit 64, nothing was run or written
 		if (error instanceof UsageError) {
-			console.error(`rur: ${error.message}`);
+			console.error(`r-interface: ${error.message}`);
 			process.exitCode = 64;
 			return;
 		}

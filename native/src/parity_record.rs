@@ -1,4 +1,4 @@
-//! What the tests that compare rur with a Roblox client's recorded answers found, for the parity page
+//! What the tests that compare r-interface with a Roblox client's recorded answers found, for the parity page
 //! (tools/parity-page/README.md). Each such test calls [`record`] with every case it compared and the ones that
 //! differ, known differences included, before it asserts. When `R_INTERFACE_PARITY_RECORDS` names a folder (CI sets it), the
 //! record is written there as `<id>.json`; otherwise nothing is written. A test that skips its cases (no Studio fonts)

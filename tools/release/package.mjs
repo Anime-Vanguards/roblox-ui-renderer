@@ -122,9 +122,9 @@ export function source(root, tag, commit) {
 
 This r-interface binary is distributed under GPL-3.0-or-later.
 
-Source: https://github.com/Anime-Vanguards/roblox-ui-renderer/tree/${commit}
+Source: https://github.com/Anime-Vanguards/r-interface/tree/${commit}
 Commit: ${commit} (version ${tag})
-GitHub source archive: https://github.com/Anime-Vanguards/roblox-ui-renderer/archive/${commit}.tar.gz
+GitHub source archive: https://github.com/Anime-Vanguards/r-interface/archive/${commit}.tar.gz
 For a dry run or the canary, the commit above identifies the source; the version tag may not exist yet, or name an older commit.
 
 Rust crates are pinned by native/Cargo.lock. Crates.io packages include their SHA-256 checksums there.

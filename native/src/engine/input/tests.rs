@@ -1030,7 +1030,7 @@ fn bad_action_lists_are_refused() {
 /// Replayed keys and mouse buttons (the `--actions` key, down and up events) drive bound InputActions through the
 /// engine's input_actions::deliver, after UserInputService's events: Pressed, Released and GetState follow them, a
 /// mouse button reaches the binding that names it (MouseLeftButton), and a key a focused TextBox takes reaches no
-/// action (ree notes "Input actions": measured in a 0.747 client).
+/// action (r-engine notes "Input actions": measured in a 0.747 client).
 #[test]
 fn replayed_input_drives_bound_input_actions() {
     let (lua, engine) = start(800.0, 600.0);
@@ -1142,7 +1142,7 @@ assert(CAS:GetBoundActionInfo("ActTouch").title == "true")
 CAS:SetTitle("ActTouch", {})
 assert(CAS:GetBoundActionInfo("ActTouch").title == "{}")
 
--- Rebinding clears title/image/description; stackOrder is the binding's place in the list by priority (measured, ree
+-- Rebinding clears title/image/description; stackOrder is the binding's place in the list by priority (measured, r-engine
 -- issue 74: 1 here, below ActNoTouch's 3000)
 CAS:BindAction("ActTouch", noop, true, Enum.KeyCode.F)
 local rebound = CAS:GetBoundActionInfo("ActTouch")
@@ -1535,7 +1535,7 @@ UpdateAll()
 Case("ML wrapped End at 2", M, "one two three four five six seven eight nine ten eleven twelve", 2, -1, { { "End" } }, "one two three four five six seven eight nine ten eleven twelve", 19, -1, true)
 Case("ML wrapped Home at 20", M, "one two three four five six seven eight nine ten eleven twelve", 20, -1, { { "Home" } }, "one two three four five six seven eight nine ten eleven twelve", 20, -1, true)
 -- (not matched: the client puts the caret at 21, after "f", because a client TextBox starts this line with the space
--- that did not fit on the full line above, drawn; rur lays a TextBox out as a label, the space hanging)
+-- that did not fit on the full line above, drawn; r-interface lays a TextBox out as a label, the space hanging)
 -- Case("ML wrapped Down at 2", M, "one two three four five six seven eight nine ten eleven twelve", 2, -1, { { "Down" } }, "one two three four five six seven eight nine ten eleven twelve", 21, -1, true)
 Case("ML wrapped Up at 20", M, "one two three four five six seven eight nine ten eleven twelve", 20, -1, { { "Up" } }, "one two three four five six seven eight nine ten eleven twelve", 1, -1, true)
 assert(#Failures == 0, table.concat(Failures, "\n"))
@@ -2976,7 +2976,7 @@ for Label, Expected in Client do
 	for I = 1, math.max(#Lines, #Expected) do
 		if Lines[I] ~= Expected[I] then
 			Same = false
-			table.insert(Problems, Label .. " #" .. I .. "\n  rur:    " .. tostring(Lines[I]) .. "\n  client: " .. tostring(Expected[I]))
+			table.insert(Problems, Label .. " #" .. I .. "\n  r-interface:    " .. tostring(Lines[I]) .. "\n  client: " .. tostring(Expected[I]))
 			break
 		end
 	end
@@ -3132,7 +3132,7 @@ for Label, Case in Cases do
 	local Got = Run(Case[1], #Expected)
 	for K, Y in Expected do
 		if math.abs(Got[K].y - Y) > 2e-3 then
-			table.insert(Problems, string.format("%s row %d: rur %.4f, client %.4f", Label, K, Got[K].y, Y))
+			table.insert(Problems, string.format("%s row %d: r-interface %.4f, client %.4f", Label, K, Got[K].y, Y))
 			break
 		end
 	end
@@ -3234,7 +3234,7 @@ Near(Rows[20].y, 0, 0, "never fling stays")
 
 /// A fling past an edge as a 0.747 client shows it (P6b): the coast carries on past the edge until a spring from rest
 /// that began at the last frame inside (band(0.1714 |v| - 0.89 p) out) is nearer the edge, then the spring brings it
-/// back. The client's two captures of each fling differ with their release velocities; rur's peak is within 10 % of
+/// back. The client's two captures of each fling differ with their release velocities; r-interface's peak is within 10 % of
 /// them and it settles within a frame of them.
 #[test]
 fn touch_flings_bounce_like_a_client() {
@@ -3269,7 +3269,7 @@ local Cases = {
 for _, Case in Cases do
 	Fresh(Case[3])
 	local Rows = Run(Case[2], 60)
-	-- (rur's release velocity is the model's, the client's varies with its frame timing: 10 % on the peak; the bounce
+	-- (r-interface's release velocity is the model's, the client's varies with its frame timing: 10 % on the peak; the bounce
 	-- itself is checked against the captures from their own velocities in touch.rs)
 	local Most = Peak(Rows, Case[4])
 	local Lo, Hi = math.min(Case[5][1], Case[5][2]), math.max(Case[5][1], Case[5][2])
@@ -3469,7 +3469,7 @@ local function Sel(N) return function() Target.SelectionStart = N end end
 local function SetText(S) return function() Target.Text = S end end
 local function Release() Target:ReleaseFocus() end
 local function Focus() Target:CaptureFocus() end
--- (the client waited 1 or 3 s here; rur's history has no clock)
+-- (the client waited 1 or 3 s here; r-interface's history has no clock)
 local function Wait() end
 local function Editable(On) return function() Target.TextEditable = On end end
 local function Click(X, Yp)
@@ -3869,7 +3869,7 @@ assert(#Failures == 0, table.concat(Failures, "\n"))
     }
 }
 
-/// The scene and plans of P6c's touch probes (a 0.747 touch client, parity backlog probe/rur-P6c-input): fresh 200 x
+/// The scene and plans of P6c's touch probes (a 0.747 touch client, parity backlog probe P6c-input): fresh 200 x
 /// 300 ScrollingFrames at 100, 100 (canvas 3000, bar 8), touches one event per frame, rows read before each frame's
 /// events. `Run` returns the frame's canvas, its GetScrollVelocity and an inner / overlapping frame's.
 const P6C_SCENE: &str = r##"
@@ -4128,7 +4128,7 @@ for Label, Expected in Client do
 		local X = Expected.x and Expected.x[K] or Expected.x0
 		local Row = Rows[K]
 		if not Near(Row.y, Y) or not Near(Row.x, X) or (Expected.inner and not Near(Row.iy, Expected.inner[K])) then
-			table.insert(Problems, string.format("%s row %d: rur %.4f, %.4f (inner %s), client %.4f, %.4f (inner %s)", Label, K, Row.y, Row.x, tostring(Row.iy), Y, X, tostring(Expected.inner and Expected.inner[K])))
+			table.insert(Problems, string.format("%s row %d: r-interface %.4f, %.4f (inner %s), client %.4f, %.4f (inner %s)", Label, K, Row.y, Row.x, tostring(Row.iy), Y, X, tostring(Expected.inner and Expected.inner[K])))
 			break
 		end
 	end
@@ -4139,7 +4139,7 @@ for Label, Expected in Client do
 		return N > 0 and 1 or N < 0 and -1 or 0
 	end
 	if Sign(Last.vy) ~= Sign(V[1]) or Sign(Last.vx) ~= Sign(V[2]) or Sign(Last.ivy or 0) ~= Sign(V[3]) then
-		table.insert(Problems, string.format("%s release: rur %.1f, %.1f, %.1f, client %s, %s, %s", Label, Last.vy, Last.vx, Last.ivy or 0, V[1], V[2], V[3]))
+		table.insert(Problems, string.format("%s release: r-interface %.1f, %.1f, %.1f, client %s, %s, %s", Label, Last.vy, Last.vx, Last.ivy or 0, V[1], V[2], V[3]))
 	end
 end
 assert(#Problems == 0, Checked .. " cases\n" .. table.concat(Problems, "\n"))
@@ -4349,7 +4349,7 @@ for Label, Expected in Client do
 	for K, Y in Expected.y do
 		local Row = Rows[K]
 		if math.abs(Row.y - Y) > 2e-3 or math.abs(Row.vy - Expected.v[K]) > 0.02 then
-			table.insert(Problems, string.format("%s row %d: rur %.4f v %.4f, client %.4f v %.4f", Label, K, Row.y, Row.vy, Y, Expected.v[K]))
+			table.insert(Problems, string.format("%s row %d: r-interface %.4f v %.4f, client %.4f v %.4f", Label, K, Row.y, Row.vy, Y, Expected.v[K]))
 			break
 		end
 	end
@@ -4492,7 +4492,7 @@ end
 
 "####;
 
-/// The check the gesture runners end with: `Out` (rur's lines) against `Client` (the client's), line by line
+/// The check the gesture runners end with: `Out` (r-interface's lines) against `Client` (the client's), line by line
 const TOUCH_GESTURE_CHECK: &str = r####"
 -- A line matches when its words match, numbers within 1e-4 of their size (the client's frame clock counts 100 ns ticks)
 local function Numbers(Word)
@@ -4527,7 +4527,7 @@ local function Same(A, B)
 	end
 	return true
 end
--- IN12d (open): the client does not scroll an XY frame a finger drags vertically, and coasts it from the lift; rur
+-- IN12d (open): the client does not scroll an XY frame a finger drags vertically, and coasts it from the lift; r-interface
 -- scrolls it as a Y frame (gui.luau's Z is one: its canvas is as wide as its window, which its bar narrows). Those cases' gestures are checked, their touch and CanvasPosition rows left out.
 local UNSETTLED = { ["### in12d xy down"] = true, ["### in12d xy up"] = true, ["### swipe Z"] = true }
 local function Settled(List)
@@ -4555,7 +4555,7 @@ for I = 1, math.max(#Out, #Expected) do
 		for J = math.max(1, I - 6), math.min(#Out, I + 6) do
 			table.insert(Context, (J == I and "> " or "  ") .. Out[J])
 		end
-		error(string.format("line %d (%s) differs:\n rur:    %s\n client: %s\nrur around it:\n%s", I, Label, tostring(A), tostring(B), table.concat(Context, "\n")))
+		error(string.format("line %d (%s) differs:\n r-interface:    %s\n client: %s\nr-interface around it:\n%s", I, Label, tostring(A), tostring(B), table.concat(Context, "\n")))
 	end
 end
 "####;
@@ -4831,8 +4831,8 @@ Stage("Far.TouchPinch connected")
 /// Touches that arrive between render steps (timed input, a script's touch after the render step), as the client's
 /// ("between": VirtualInputManager from Heartbeat): a gesture a finger's down or lift recognizes (a tap, a pinch's and a pan's
 /// End) fires before the next RenderStepped, in the window its TouchStarted / TouchEnded fired in. The Begin and Change
-/// lines are a move's and are left out: rur takes a move that arrives between frames at the next PreRender step, after
-/// RenderStepped, where the client takes it before (rur.md IN12e).
+/// lines are a move's and are left out: r-interface takes a move that arrives between frames at the next PreRender step, after
+/// RenderStepped, where the client takes it before (r-interface.md IN12e).
 #[test]
 fn touch_gestures_of_a_lift_between_frames_fire_before_the_render_step() {
     let (lua, engine) = start_with(800.0, 600.0, "play", Some(r_engine::client_profile::DeviceKind::Touch));
@@ -4896,7 +4896,7 @@ for _, Line in Lines do
 end
 local Want = string.split([===[--@CLIENT@]===], "\n")
 if table.concat(Got, "\n") ~= table.concat(Want, "\n") then
-	error("rur:\n" .. table.concat(Got, "\n") .. "\nclient:\n" .. table.concat(Want, "\n"))
+	error("r-interface:\n" .. table.concat(Got, "\n") .. "\nclient:\n" .. table.concat(Want, "\n"))
 end
 "#
     .replace("--@CLIENT@", &client.join("\n"));
@@ -5037,7 +5037,7 @@ local function Check(Client)
 	local A, B = string.split(Got, "\n"), string.split(Client, "\n")
 	for I = 1, math.max(#A, #B) do
 		if A[I] ~= B[I] then
-			error(`line {I} differs:\n rur:    {A[I]}\n client: {B[I]}\n--- rur's log:\n{Got}`)
+			error(`line {I} differs:\n r-interface:    {A[I]}\n client: {B[I]}\n--- r-interface's log:\n{Got}`)
 		end
 	end
 end
@@ -5408,7 +5408,7 @@ CAS:UnbindAllActions()
 
 /// UserInputService.PreferredInput and the touch buttons after a keyboard key, as 0.747 clients show them (U14, IN4b;
 /// VirtualInputManager input in touch, touch-and-keyboard and desktop sim clients, each finding in two sessions or more:
-/// parity-backlog probe/rur-U14 cases in4c, in4d). The first key turns PreferredInput KeyboardAndMouse right after
+/// parity-backlog probe U14 cases in4c, in4d). The first key turns PreferredInput KeyboardAndMouse right after
 /// LastInputTypeChanged and before UserInputService.InputBegan; the core script's frame hides with it and stays hidden:
 /// later touches leave PreferredInput (and so the buttons) as they are, as do writes of TouchControlsEnabled. A tap, mouse
 /// button 2 and the wheel before the key change nothing. A gamepad device's key turns it KeyboardAndMouse too.
@@ -5760,7 +5760,7 @@ frames(2)
     );
 }
 
-/// The core script makes its ContextActionGui once, as a 0.747 touch client's does (U16, parity-backlog probe/rur-U16
+/// The core script makes its ContextActionGui once, as a 0.747 touch client's does (U16, parity-backlog probe U16
 /// jobs/respawn.luau case 10, two sessions): a game that destroys it gets no other, a later bind's button goes into the
 /// destroyed frame (nothing shows) and GetButton returns it there; unbinding still cancels.
 #[test]
@@ -5795,7 +5795,7 @@ after unbind nogui";
     run(&lua, &engine, &format!("{TOUCH_BUTTON_PRELUDE}\n{body}\nCheck([===[{client}]===])\n"));
 }
 
-/// The respawn probe's lines as the client's are kept (parity-backlog probe/rur-U16 expect.mjs `normalize`, which made
+/// The respawn probe's lines as the client's are kept (parity-backlog probe U16 expect.mjs `normalize`, which made
 /// data/studio/touch-respawn.json): no frame or instance numbers; without the PlayerGui's children (a client's PlayerModule
 /// makes a TouchGui), the scripts' heartbeats, the mid-respawn snapshots and events, the character script's start lines and
 /// GetBoundActionInfo (stackOrder counts the client's PlayerModule's bindings)
@@ -5839,7 +5839,7 @@ fn respawn_lines(output: &[String]) -> Vec<String> {
     out
 }
 
-/// Touch buttons through respawns as a 0.747 touch client keeps them (U16: parity-backlog probe/rur-U16 jobs/respawn.luau, three
+/// Touch buttons through respawns as a 0.747 touch client keeps them (U16: parity-backlog probe U16 jobs/respawn.luau, three
 /// sessions alike, Immediate and Deferred signals; data/studio/touch-respawn): a loopback run whose server loads the character
 /// again, dead and alive, a character script binding an action. The ContextActionGui and every button stay through a respawn; the
 /// old character's script stops (its handler gets no Cancel) and its binding stays, button and all, until the new character's
@@ -5870,7 +5870,7 @@ fn touch_buttons_stay_through_respawns_like_a_client() {
     let client: Vec<String> = data["respawn"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_string()).collect();
     let mut got = respawn_lines(&output);
     got.retain(|line| line != "done");
-    assert_eq!(got, client, "rur's log:\n{}", output.join("\n"));
+    assert_eq!(got, client, "r-interface's log:\n{}", output.join("\n"));
 }
 
 /// The ContextActionGui is drawn with the story (export.rs drawn_roots): a scene of a touch device's story gets the
@@ -6059,7 +6059,7 @@ fn stacked_case_of(data: &Json, name: &str) -> Result<(), String> {
     if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
         let from = line.saturating_sub(6);
         let context = |log: &[String]| log[from.min(log.len())..(line + 4).min(log.len())].join("\n");
-        return Err(format!("{name}: line {} differs\n--- rur:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
+        return Err(format!("{name}: line {} differs\n--- r-interface:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
     }
     Ok(())
 }
@@ -6179,7 +6179,7 @@ fn input_is_kept_per_screen_gui_as_in_a_client() {
 }
 
 /// The second and third buttons during a UIDragDetector's drag, a dragged object's ancestor hidden, a TextBox with a detector, and a
-/// finger's Press coming back (U05; the scenes rur follows, notes/interaction.md names the others).
+/// finger's Press coming back (U05; the scenes r-interface follows, notes/interaction.md names the others).
 #[test]
 fn drags_and_presses_coming_back_match_a_client() {
     stacked_cases(&["u05_dragx_mouse", "u05_dragx_touch", "u05_touchkept_touch", "u05_touchkept2_touch"]);
@@ -6476,14 +6476,14 @@ fn screen_guis_draw_and_take_input_in_a_clients_order() {
         let client: Vec<String> = probe["log"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect();
         for i in 0..got.len().max(client.len()) {
             if got.get(i) != client.get(i) {
-                failures.push(format!("{name} log line {}: client {:?}, rur {:?}", i + 1, client.get(i), got.get(i)));
+                failures.push(format!("{name} log line {}: client {:?}, r-interface {:?}", i + 1, client.get(i), got.get(i)));
             }
         }
         for (scene, top) in tops.borrow().iter() {
             scenes += 1;
             let want = probe["draw"][scene.as_str()].as_str().unwrap_or("(no capture)");
             if want != top {
-                failures.push(format!("{name} {scene} on top at 350 250 450 150 550: client {want}, rur {top}"));
+                failures.push(format!("{name} {scene} on top at 350 250 450 150 550: client {want}, r-interface {top}"));
             }
         }
     }
@@ -6677,10 +6677,10 @@ case("hnormal", 200, 100, 12, true, 0, { { 3, 50 } })
 }
 
 /// Thumbstick pushes in a 0.747 client (VirtualInputManager:HandleGamepadAxisInput in a keyboard-and-mouse client with a
-/// gamepad connected, rur D3's st_ev probe, two sessions identical): the selection's moves and the direction its signals
+/// gamepad connected, r-interface D3's st_ev probe, two sessions identical): the selection's moves and the direction its signals
 /// carry, UserInputService's InputChanged / InputEnded and gameProcessed, re-arming, overrides, groups and skipped
 /// candidates. Every answer is the client's. (GuiState is left out: the client sets the new selection's Hover before its
-/// SelectionChanged, for the D-pad as for the stick, and rur after; backlog IN3d.) D3's place loaded the default PlayerModule,
+/// SelectionChanged, for the D-pad as for the stick, and r-interface after; backlog IN3d.) D3's place loaded the default PlayerModule,
 /// whose gamepad controls bind Thumbstick1 and sink it once a gamepad is connected (U-CAS-NAV-CANCEL's diag_empty, two sessions:
 /// moveThumbstick, every push gameProcessed with nothing ever selected): the test binds it as they do.
 #[test]
@@ -6918,8 +6918,8 @@ Check("eligibility", Covered .. " " .. Push(C, 0), "T2 T2")
 }
 
 /// Interactable's flips fire Changed "GuiState" once on each object whose GuiState they move, before Interactable's own: the
-/// core's (ree styles/mod.rs before_changed), not again from the input state this layer stores. Measured in a 0.747 client
-/// (ree tools/parity/probes/style_reach.luau, expected/style_reach.txt): "2 2 2 Top.GuiState,Child.GuiState,Deep.GuiState,
+/// core's (r-engine styles/mod.rs before_changed), not again from the input state this layer stores. Measured in a 0.747 client
+/// (r-engine tools/parity/probes/style_reach.luau, expected/style_reach.txt): "2 2 2 Top.GuiState,Child.GuiState,Deep.GuiState,
 /// Top.Interactable,Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable", and "2 0 0" once the child is not Interactable
 /// itself.
 #[test]
@@ -6981,13 +6981,13 @@ assert(table.concat(Got, "\n") == table.concat(Expected, "\n"), table.concat(Got
     );
 }
 
-/// The ST0 input cases' helpers (the styling captures' input prelude) on rur's input: `move`, `button` and `touch` send
+/// The ST0 input cases' helpers (the styling captures' input prelude) on r-interface's input: `move`, `button` and `touch` send
 /// their events in the next frame, after its Heartbeat count, as a client's VirtualInputManager events arrive; `frames` waits
 /// for Heartbeats as the captures' prelude does, while [`run_stepping`] steps the display (each frame runs the engine's style
 /// passes). A case starts between two frames. The expected logs are Roblox client captures of the same jobs in sessions whose
 /// job resumes from Heartbeat:Wait inside the Heartbeat, as a game script does (the probe kit's recapture, two rounds that
 /// agree line for line; each session's first job, wait_shape, logs `f2 HB` before `f3 changed1`): what a job writes after
-/// `frames` fires its events after the Heartbeat's counting handler, at the next count, as ree runs them (ree's
+/// `frames` fires its events after the Heartbeat's counting handler, at the next count, as r-engine runs them (r-engine's
 /// signal_wait_flush probe)
 const STYLE_INPUT_PRELUDE: &str = r##"
 local Players = game:GetService("Players")
@@ -7371,7 +7371,7 @@ f55 B.MouseLeave"##;
 }
 
 
-/// A rule's Interactable false, as a 0.747 client takes it (ree's st4_interact case, two Roblox sessions with native mouse
+/// A rule's Interactable false, as a 0.747 client takes it (r-engine's st4_interact case, two Roblox sessions with native mouse
 /// input that agree): the button and its child are NonInteractable with the :NonInteractable style, the mouse neither hovers
 /// nor presses them (GetGuiObjectsAtPosition still lists the button), and with the rule gone both are Idle under the cursor
 /// until the mouse comes back
@@ -7460,7 +7460,7 @@ f20 S.GuiState=Enum.GuiState.Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// A keyboard-and-mouse client's selections (ree's st4_select2 case, Roblox sessions with native mouse input and the
+/// A keyboard-and-mouse client's selections (r-engine's st4_select2 case, Roblox sessions with native mouse input and the
 /// client's `--viewport`, R100-NAV): every one holds and shows Hover, the session's first one 20 frames after a move too, a
 /// frame or ten after a move, hovered or not. (ST4b's captures, where the first did not hold, came from headless clients
 /// without a viewport, whose 1 x 1 camera drops it.)
@@ -7551,7 +7551,7 @@ f55 C.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// A session's first selection holds like the next (ree's st4_select3 case run twice in one session): with the client's
+/// A session's first selection holds like the next (r-engine's st4_select3 case run twice in one session): with the client's
 /// `--viewport` both runs' selections hold and show Hover (R100-NAV's F3 and st4b sel3 sessions). ST4b's first run did not
 /// hold because its headless client had no viewport (a 1 x 1 camera: F1, F4).
 #[test]
@@ -7587,7 +7587,7 @@ f8 X.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
 
-/// A pseudo UIPageLayout, as a 0.747 client lays it out and turns it (ree's st4_page case, two Roblox sessions that
+/// A pseudo UIPageLayout, as a 0.747 client lays it out and turns it (r-engine's st4_page case, two Roblox sessions that
 /// agree): its pages from the first, horizontal or vertical with its Padding, like a real one beside it; a wheel turned backward
 /// over each shows its next page
 #[test]
@@ -7901,7 +7901,7 @@ f26 STATE later B=Idle/bt0 F=Idle/bt0"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// The helpers of the U01 cases (data/studio/context-action-input.json): the kit's prelude with rur's Dispatch for
+/// The helpers of the U01 cases (data/studio/context-action-input.json): the kit's prelude with r-interface's Dispatch for
 /// VirtualInputManager; `take` flushes, steps two frames and logs what came since the last one
 const CONTEXT_ACTION_PRELUDE: &str = r##"
 local Players = game:GetService("Players")
@@ -8046,7 +8046,7 @@ fn context_action_case_dropping(name: &str, skip: &[&str], drop: &[&str], body: 
     if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
         let from = line.saturating_sub(4);
         let context = |log: &[String]| log[from.min(log.len())..(line + 4).min(log.len())].join("\n");
-        return Err(format!("{name}: line {} differs\n--- rur:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
+        return Err(format!("{name}: line {} differs\n--- r-interface:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
     }
     Ok(())
 }
@@ -8138,7 +8138,7 @@ for _, result in { "none", "pass", "sink" } do
 	GuiService.SelectedObject = nil
 	take(`{result} cleared`)
 end
--- (the kit's mouse sits where its phase B starts; rur's has not come in yet)
+-- (the kit's mouse sits where its phase B starts; r-interface's has not come in yet)
 move(600, 450)
 take("")
 table.remove(Log)
@@ -8747,7 +8747,7 @@ CAS:UnbindAllActions()
 }
 
 /// The E10 kit's helpers beside U01's prelude (parity-backlog/probe/e10-activate: its prelude.luau and cases/common.luau, with
-/// rur's Dispatch standing in for VirtualInputManager); its cases (data/studio/context-action-activate/*.luau) run after it unchanged
+/// r-interface's Dispatch standing in for VirtualInputManager); its cases (data/studio/context-action-activate/*.luau) run after it unchanged
 fn activate_case(name: &str, file: &str, (skip, drop): (&[&str], &[&str]), case: &str) -> Result<(), String> {
     const SHIM: &str = r##"
 local Conns, Guis = {}, {}
@@ -8782,14 +8782,14 @@ end
 }
 
 /// E10: MouseButton1 and the keys ContextActionService:BindActivate bound activate the local player's tool as in a 0.747 client
-/// (parity-backlog/probe/e10-activate, two sessions alike; ree's services/context_actions.rs "Activation"): after the bindings, a
+/// (parity-backlog/probe/e10-activate, two sessions alike; r-engine's services/context_actions.rs "Activation"): after the bindings, a
 /// bound key pressing MouseButton1 where the mouse is (the GUI under it, MouseButton1's bindings, the tool, the legacy Mouse's
 /// Button1Down) before its own legacy and UserInputService events, which a taken click makes processed; the tool the last that came
 /// into the character; BindActivate's lists of keys; a pad's bound button. Left out: a client-made tool put into a client-made
-/// model that is no character, which a client does not equip and the engine does outside a loopback run (ree backlog
+/// model that is no character, which a client does not equip and the engine does outside a loopback run (r-engine backlog
 /// CLIENT-RUN-NPC-EQUIP), and extra.luau's LastInputTypeChanged (a client ran a key's after its handlers, the engine before them,
-/// and a VirtualInputManager move between two keys changed nothing: rur backlog KEY-LAST-INPUT-TYPE), and a script's Deactivate
-/// and Activate while a bound key is held with no tool to activate (four events in the client, two here: ree backlog
+/// and a VirtualInputManager move between two keys changed nothing: r-interface backlog KEY-LAST-INPUT-TYPE), and a script's Deactivate
+/// and Activate while a bound key is held with no tool to activate (four events in the client, two here: r-engine backlog
 /// TOOL-ACTIVATE-HELD).
 #[test]
 fn bound_keys_and_the_mouse_activate_the_tool_as_in_a_client() {
@@ -8806,7 +8806,7 @@ fn bound_keys_and_the_mouse_activate_the_tool_as_in_a_client() {
     assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }
 
-/// The U04 kit's prelude (parity-backlog/probe/rur-U04-nav/prelude.luau) with rur's Dispatch standing in for VirtualInputManager
+/// The U04 kit's prelude (parity-backlog probe U04-nav/prelude.luau) with r-interface's Dispatch standing in for VirtualInputManager
 /// and the test stepping the frames itself; the kit's cases (data/studio/selection/*.luau) run after it unchanged
 const SELECTION_PRELUDE: &str = r##"
 local Players = game:GetService("Players")
@@ -8958,7 +8958,7 @@ end
 /// client and compares its lines with the client's (data/studio/selection-input.json, two 0.747 sessions agreeing), the frame
 /// marks RS / HB left out on both sides. `mouse`: where the session's earlier jobs left the mouse. Each
 /// difference the caller names is left out on both sides: `skip` the lines that start so, `drop` (line start, event start) the
-/// events of such lines that start so. SELECTION_DUMP=<dir> writes rur's lines.
+/// events of such lines that start so. SELECTION_DUMP=<dir> writes r-interface's lines.
 fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&str], drop: &[(&str, &str)]) -> Result<(), String> {
     let data: Json = serde_json::from_str(include_str!("../../../../data/studio/selection-input.json")).expect("selection-input.json");
     let (lua, engine) = start_with(800.0, 600.0, "play", None);
@@ -8977,7 +8977,7 @@ fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&
     if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
         panic!("{name}: script failed: {message}");
     }
-    // (the mouse's moves are compared with their Delta: 0 in the client, the mouse free, as in rur)
+    // (the mouse's moves are compared with their Delta: 0 in the client, the mouse free, as in r-interface)
     let marks = |line: String| match line.split_once(" | ") {
         Some((head, events)) => {
             let dropped = |e: &&str| drop.iter().any(|(line_start, event_start)| head.starts_with(line_start) && e.starts_with(event_start));
@@ -8997,7 +8997,7 @@ fn selection_case(name: &str, source: &str, mouse: Option<(f64, f64)>, skip: &[&
     if let Some(line) = (0..got.len().max(client.len())).find(|&i| got.get(i) != client.get(i)) {
         let from = line.saturating_sub(3);
         let context = |log: &[String]| log[from.min(log.len())..(line + 3).min(log.len())].join("\n");
-        return Err(format!("{name}: line {} differs\n--- rur:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
+        return Err(format!("{name}: line {} differs\n--- r-interface:\n{}\n--- client:\n{}", line + 1, context(&got), context(&client)));
     }
     Ok(())
 }
@@ -9009,7 +9009,7 @@ macro_rules! selection_source {
 }
 
 /// A destroyed selection's own SelectionLost and GuiState Idle: the client moves the selection inside Destroy, before it
-/// disconnects the object's handlers; rur moves it when the check settles (input/mod.rs settle_selection), after
+/// disconnects the object's handlers; r-interface moves it when the check settles (input/mod.rs settle_selection), after
 const DESTROYED_OWN: [&str; 2] = ["S.Lost", "S.GuiState=Idle"];
 
 /// U04 (IN3d): a selection's signals and GuiStates in a 0.747 client's order, the same for a script's write, the D-pad, the
@@ -9061,10 +9061,10 @@ fn triggers_and_pad_buttons_match_a_client() {
 /// hidden itself or by an ancestor, unselectable, not interactable, wholly off the screen, in a disabled ScreenGui) moves to the
 /// selectable object whose centre is nearest, or to nil, with None and no Cancels; checked at the first change of the selected
 /// object in a frame and at no other time. Left out: [`DESTROYED_OWN`]; the marks a script fires around the change, before
-/// which the client queues the move's signals and rur after (it settles at the next read or input); GuiState read in the same
-/// step (rur's reads the states of before); the NonInteractable a non-interactable object shows, which the client fires after the
-/// move and rur before; a TextLabel or ImageLabel a script selects from nothing (backlog LABEL-SELECTION-FROM-NIL: the client
-/// moved one 140 px from a button to it, kept one 360 px away and a hidden one; rur keeps all)
+/// which the client queues the move's signals and r-interface after (it settles at the next read or input); GuiState read in the same
+/// step (r-interface's reads the states of before); the NonInteractable a non-interactable object shows, which the client fires after the
+/// move and r-interface before; a TextLabel or ImageLabel a script selects from nothing (backlog LABEL-SELECTION-FROM-NIL: the client
+/// moved one 140 px from a button to it, kept one 360 px away and a hidden one; r-interface keeps all)
 #[test]
 fn removed_selections_move_as_a_clients() {
     let destroys = ["kbm destroy", "pad destroy", "destroy S then hide R", "cancels: destroy S (to R)", "cancels: destroy S alone", "parent destroyed"];
@@ -9180,7 +9180,7 @@ assert(table.concat(Last, ",") == "Gamepad1", table.concat(Last, ","))
     );
 }
 
-/// `rur play`'s window held right and dragged, the events it sends ([`crate::play::window::locked_motion`]) taken as the client
+/// `r-interface play`'s window held right and dragged, the events it sends ([`crate::play::window::locked_motion`]) taken as the client
 /// takes them: Roblox's camera (CameraInput) locks the mouse with LockCurrentPosition while right is held and turns by each
 /// MouseMovement InputChanged's Delta, so the window's motion has to come as Delta at the point the drag began, the mouse
 /// staying there. The window sent the held point moved by the motion, an absolute move, which a locked client turns into no

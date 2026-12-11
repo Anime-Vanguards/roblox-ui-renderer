@@ -1,7 +1,7 @@
 -- Synthetic italic under a rotation: faces without an italic file (FredokaOne, Bangers, LuckiestGuy) set Italic through
 -- FontFace and through rich <i>, at TextSize 21 (a fractional 31.5 px at 1.5x) and 36, turned -13, 13, 30 and 45 degrees,
 -- white on the holder's flat background (the labels are transparent). A row of the same labels unturned is the control.
--- rur compare --fixture fixtures/text-probe-synth-rotated.luau --viewport 1600x920 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-synth-rotated.luau --viewport 1600x920 --time 0.2 --background 0,0,0
 return function(Target)
 	local Holder = Instance.new("Frame")
 	Holder.Name = "Holder"

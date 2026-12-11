@@ -68,12 +68,12 @@ try {
 		const viaNode = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--story", smoke, "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-found")],
 			{ cwd: rojoProject, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_NO_SERVICE: "1" } });
 		assert.equal(viaNode.status, 0, viaNode.stderr);
-		checkSmoke(path.join(directory, "node-found"), "rur render (default.project.json found)");
+		checkSmoke(path.join(directory, "node-found"), "r-interface render (default.project.json found)");
 	}
 	const viaNodeRojo = spawnSync(process.execPath, [path.join(root, "cli", "r-interface.mjs"), "render", "--rojo", path.join(rojoProject, "default.project.json"), "--story", path.join(rojoProject, smoke), "--viewport", "800x450", "--no-png", "--offline", "--json", "--out", path.join(directory, "node-rojo")],
 		{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_NO_SERVICE: "1" } });
 	assert.equal(viaNodeRojo.status, 0, viaNodeRojo.stderr);
-	checkSmoke(path.join(directory, "node-rojo"), "rur render --rojo");
+	checkSmoke(path.join(directory, "node-rojo"), "r-interface render --rojo");
 	// An option r-interface does not know stops the command (it used to be skipped, with its value)
 	const typo = native("typo", "--rojoo", "default.project.json");
 	assert.equal(typo.result.status, 2, typo.result.stderr);
@@ -84,8 +84,8 @@ try {
 	const missingScene = JSON.parse(fs.readFileSync(path.join(missing.dir, "scene.json"), "utf8"));
 	assert.equal(missingScene.status, "error");
 	assert.match(missingScene.diagnostics.hint, /^default\.project\.json maps ReplicatedStorage\.Packages, but this run didn't mount it: pass --rojo .*default\.project\.json$/);
-	assert.match(missing.result.stderr, /r-interface: error: Packages is not a valid member of ReplicatedStorage "ReplicatedStorage"\r?\nrur: hint: default\.project\.json maps/);
-	console.log("Rojo + Wally example: r-interface render --rojo, with default.project.json found, and rur render mount its Packages; unknown options fail; a missing Packages gets a hint");
+	assert.match(missing.result.stderr, /r-interface: error: Packages is not a valid member of ReplicatedStorage "ReplicatedStorage"\r?\nr-interface: hint: default\.project\.json maps/);
+	console.log("Rojo + Wally example: the binary's render --rojo, with default.project.json found, and the Node CLI's render mount its Packages; unknown options fail; a missing Packages gets a hint");
 } finally {
 	assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
 	fs.rmSync(directory, { recursive: true, force: true });

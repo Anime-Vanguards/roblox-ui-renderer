@@ -1,4 +1,4 @@
-// `rur assets warm`: the asset cache filled ahead of renders with every image an open Studio's place uses.
+// `r-interface assets warm`: the asset cache filled ahead of renders with every image an open Studio's place uses.
 // The place is scanned for image ids (cli/studio-images.mjs studioImageIds); ids asset delivery gives are
 // downloaded (`r-interface assets fetch`, cli/assets.mjs resolveAll) and the ones it refuses are read from
 // Studio (readRefusedFromStudio), as a render would, so later renders find them all cached and need
@@ -10,7 +10,7 @@ import { studioImageIds } from "./studio-images.mjs";
 // `resolve`: how the ids are downloaded (resolveAll's signature; tests give their own)
 export async function warmAssets({ refresh = false, env = process.env, resolve = resolveAll } = {}) {
 	if (!studioImagesEnabled(env)) {
-		throw new Error("rur assets warm reads the place from Studio: set R_INTERFACE_STUDIO_MCP_URL or R_INTERFACE_STUDIO_MCP_PORT to a Studio MCP bridge (docs/assets.md), and leave R_INTERFACE_STUDIO_IMAGES unset");
+		throw new Error("r-interface assets warm reads the place from Studio: set R_INTERFACE_STUDIO_MCP_URL or R_INTERFACE_STUDIO_MCP_PORT to a Studio MCP bridge (docs/assets.md), and leave R_INTERFACE_STUDIO_IMAGES unset");
 	}
 	const started = Date.now();
 	const { ids, studios } = await studioImageIds(env);

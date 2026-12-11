@@ -115,7 +115,7 @@ async fn native_vulkan(options: &wgpu::RequestAdapterOptions<'_, '_>) -> Option<
 /// a texture with a single sampler).
 pub(crate) fn image_point_sampler() -> wgpu::SamplerDescriptor<'static> {
     wgpu::SamplerDescriptor {
-        label: Some("RUR repeating point sampling"),
+        label: Some("r-interface repeating point sampling"),
         address_mode_u: wgpu::AddressMode::Repeat,
         address_mode_v: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Nearest,
@@ -151,7 +151,7 @@ impl HeadlessGpu {
         let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("RUR headless device"),
+                label: Some("r-interface headless device"),
                 required_features: features,
                 required_limits: wgpu::Limits::default(),
                 // Smaller suballocation blocks, frame-sized buffers in allocations of their own: the
@@ -450,7 +450,7 @@ enum Damage {
 /// family of kinds (its R_INTERFACE_KINDS_* define), which leaves the other families out of the shader. A draw whose
 /// records are all of one family is drawn with that family's pipeline, any other with the whole one; the order and
 /// the blending of the draws are as they were. The whole shader's pipelines are made with the device. The families'
-/// are made on a thread of their own from the second frame on (a process that draws one frame, `rur render`, makes
+/// are made on a thread of their own from the second frame on (a process that draws one frame, `r-interface render`, makes
 /// none), and a draw takes its family's pipeline once it is there: no frame waits for a shader to compile.
 const VARIANTS: usize = 5;
 const VARIANT_DEFINES: [Option<&str>; VARIANTS] =
@@ -516,7 +516,7 @@ fn fragment_module(device: &wgpu::Device, data_buffer: bool, variant: usize) -> 
         defines.push((define, "1"));
     }
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("RUR calibrated fragment"),
+        label: Some("r-interface calibrated fragment"),
         source: wgpu::ShaderSource::Glsl {
             shader: Cow::Borrowed(include_str!("shaders/uber.frag.glsl")),
             stage: wgpu::naga::ShaderStage::Fragment,
@@ -528,7 +528,7 @@ fn fragment_module(device: &wgpu::Device, data_buffer: bool, variant: usize) -> 
 /// The draw pipeline of a fragment shader and a blend (premultiplied, or a straight image's)
 fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vertex: &wgpu::ShaderModule, fragment: &wgpu::ShaderModule, image: bool, cache: Option<&wgpu::PipelineCache>) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if image { "RUR straight image" } else { "RUR premultiplied" }),
+        label: Some(if image { "r-interface straight image" } else { "r-interface premultiplied" }),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: vertex,
@@ -836,7 +836,7 @@ impl GpuRenderer {
             bail!("The adapter needs at least 12 sampled textures per shader stage");
         }
         let target_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("RUR target uniforms"),
+            label: Some("r-interface target uniforms"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -892,16 +892,16 @@ impl GpuRenderer {
                 count: None,
             });
             let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("RUR record and pixel textures"),
+                label: Some("r-interface record and pixel textures"),
                 entries: &texture_entries,
             });
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("RUR draw layout"),
+                label: Some("r-interface draw layout"),
                 bind_group_layouts: &[&target_layout, &texture_layout],
                 push_constant_ranges: &[],
             });
             let vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("RUR calibrated vertex"),
+                label: Some("r-interface calibrated vertex"),
                 source: wgpu::ShaderSource::Glsl {
                     shader: Cow::Borrowed(include_str!("shaders/uber.vert.glsl")),
                     stage: wgpu::naga::ShaderStage::Vertex,
@@ -937,7 +937,7 @@ impl GpuRenderer {
         let record_buffer = pipelines.data_buffer.then(|| (record_buffer(&device, 4096), 4096, texture_version()));
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let clear_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("RUR partial clear colour"),
+            label: Some("r-interface partial clear colour"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -950,16 +950,16 @@ impl GpuRenderer {
             }],
         });
         let clear_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("RUR partial clear"),
+            label: Some("r-interface partial clear"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(CLEAR_WGSL)),
         });
         let clear_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("RUR partial clear layout"),
+            label: Some("r-interface partial clear layout"),
             bind_group_layouts: &[&clear_layout],
             push_constant_ranges: &[],
         });
         let clear = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("RUR partial clear"),
+            label: Some("r-interface partial clear"),
             layout: Some(&clear_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &clear_module,
@@ -983,9 +983,9 @@ impl GpuRenderer {
             multiview: None,
             cache: pipeline_cache,
         });
-        let clear_uniforms = stream_buffer(&device, "RUR partial clear colour", 16, wgpu::BufferUsages::UNIFORM);
+        let clear_uniforms = stream_buffer(&device, "r-interface partial clear colour", 16, wgpu::BufferUsages::UNIFORM);
         let clear_binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("RUR partial clear colour"),
+            label: Some("r-interface partial clear colour"),
             layout: &clear_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -996,14 +996,14 @@ impl GpuRenderer {
             bail!("Native GPU shader/pipeline validation failed: {error}");
         }
         let corners = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("RUR quad corners"),
+            label: Some("r-interface quad corners"),
             contents: bytemuck::cast_slice(&[[0.0f32, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let instance_capacity = 4096;
         let instances = stream_buffer(
             &device,
-            "RUR record offsets",
+            "r-interface record offsets",
             instance_capacity,
             wgpu::BufferUsages::VERTEX,
         );
@@ -1011,20 +1011,20 @@ impl GpuRenderer {
         let uniform_capacity = uniform_stride * 16;
         let target_uniforms = stream_buffer(
             &device,
-            "RUR target adjustments",
+            "r-interface target adjustments",
             uniform_capacity,
             wgpu::BufferUsages::UNIFORM,
         );
         let target_binding = uniform_binding(&device, &target_layout, &target_uniforms);
         let data = make_texture(
             &device,
-            "RUR record data",
+            "r-interface record data",
             DATA_WIDTH,
             16,
             1,
             wgpu::TextureFormat::Rgba32Float,
         );
-        let dummy = make_texture(&device, "RUR transparent fallback", 1, 1, 1, OUTPUT_FORMAT);
+        let dummy = make_texture(&device, "r-interface transparent fallback", 1, 1, 1, OUTPUT_FORMAT);
         queue.write_texture(
             dummy.texture.as_image_copy(),
             &[0, 0, 0, 0],
@@ -1037,7 +1037,7 @@ impl GpuRenderer {
         );
         let default_lut = make_texture(
             &device,
-            "RUR calibrated integer lookup",
+            "r-interface calibrated integer lookup",
             256,
             1024,
             1,
@@ -1054,7 +1054,7 @@ impl GpuRenderer {
             extent(256, 1024),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("RUR integer texture fetch"),
+            label: Some("r-interface integer texture fetch"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
             mipmap_filter: wgpu::FilterMode::Nearest,
@@ -1066,7 +1066,7 @@ impl GpuRenderer {
             .contains(wgpu::Features::TIMESTAMP_QUERY)
             .then(|| {
                 device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("RUR asynchronous frame timing"),
+                    label: Some("r-interface asynchronous frame timing"),
                     ty: wgpu::QueryType::Timestamp,
                     count: 2,
                 })
@@ -1075,13 +1075,13 @@ impl GpuRenderer {
             (0..6)
                 .map(|_| TimestampSlot {
                     resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("RUR timestamp resolve"),
+                        label: Some("r-interface timestamp resolve"),
                         size: 256,
                         usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
                         mapped_at_creation: false,
                     }),
                     read: device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("RUR timestamp readback"),
+                        label: Some("r-interface timestamp readback"),
                         size: 16,
                         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
@@ -1273,7 +1273,7 @@ impl GpuRenderer {
         } else if rows > self.data.height {
             self.data = make_texture(
                 &self.device,
-                "RUR record data",
+                "r-interface record data",
                 DATA_WIDTH,
                 rows.next_power_of_two()
                     .min(self.device.limits().max_texture_dimension_2d),
@@ -1436,7 +1436,7 @@ impl GpuRenderer {
             let placement = self.atlas.placements[&id];
             let texture = make_texture(
                 &self.device,
-                "RUR sampled pixels (from the layer atlas)",
+                "r-interface sampled pixels (from the layer atlas)",
                 placement.w,
                 placement.h,
                 1,
@@ -1454,7 +1454,7 @@ impl GpuRenderer {
             self.instance_capacity = instance_bytes.next_power_of_two();
             self.instances = stream_buffer(
                 &self.device,
-                "RUR record offsets",
+                "r-interface record offsets",
                 self.instance_capacity,
                 wgpu::BufferUsages::VERTEX,
             );
@@ -1469,7 +1469,7 @@ impl GpuRenderer {
             self.uniform_capacity = uniform_bytes.next_power_of_two();
             self.target_uniforms = stream_buffer(
                 &self.device,
-                "RUR target adjustments",
+                "r-interface target adjustments",
                 self.uniform_capacity,
                 wgpu::BufferUsages::UNIFORM,
             );
@@ -1543,7 +1543,7 @@ impl GpuRenderer {
             let mut encoder = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("RUR offscreen frame"),
+                    label: Some("r-interface offscreen frame"),
                 });
             for (id, placement) in &materialized {
                 encoder.copy_texture_to_texture(
@@ -1606,7 +1606,7 @@ impl GpuRenderer {
                         },
                     });
                     let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("RUR CanvasGroup or frame"),
+                        label: Some("r-interface CanvasGroup or frame"),
                         color_attachments: &[attachment],
                         depth_stencil_attachment: None,
                         timestamp_writes,
@@ -1850,7 +1850,7 @@ impl GpuRenderer {
             .get(&FRAME_TARGET)
             .context("No frame has been rendered")?;
         let copy = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("RUR frame copy"),
+            label: Some("r-interface frame copy"),
             size: extent(target.width, target.height),
             mip_level_count: 1,
             sample_count: 1,
@@ -1864,7 +1864,7 @@ impl GpuRenderer {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("RUR frame copy"),
+                label: Some("r-interface frame copy"),
             });
         encoder.copy_texture_to_texture(
             target.texture.as_image_copy(),
@@ -1893,7 +1893,7 @@ impl GpuRenderer {
         let mut slot = self.readback.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if slot.as_ref().is_none_or(|buffer| buffer.size() < size) {
             *slot = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("RUR explicit PNG readback"),
+                label: Some("r-interface explicit PNG readback"),
                 size,
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
@@ -1903,7 +1903,7 @@ impl GpuRenderer {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("RUR explicit readback"),
+                label: Some("r-interface explicit readback"),
             });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
@@ -1969,14 +1969,14 @@ impl GpuRenderer {
             match pool.iter().position(|buffer| buffer.size() >= size) {
                 Some(index) => pool.swap_remove(index),
                 None => self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("RUR sequence readback"),
+                    label: Some("r-interface sequence readback"),
                     size,
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 }),
             }
         };
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("RUR sequence readback") });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("r-interface sequence readback") });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture: &target.texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
@@ -2096,7 +2096,7 @@ impl GpuRenderer {
                 id,
                 make_texture(
                     &self.device,
-                    "RUR render target",
+                    "r-interface render target",
                     width,
                     height,
                     1,
@@ -2198,7 +2198,7 @@ impl GpuRenderer {
                 upload.id,
                 make_texture(
                     &self.device,
-                    "RUR sampled pixels",
+                    "r-interface sampled pixels",
                     first.width,
                     first.height,
                     levels,
@@ -2251,7 +2251,7 @@ impl GpuRenderer {
         let page = self.atlas.pages.len();
         self.textures.insert(
             atlas_page_id(page),
-            make_texture(&self.device, "RUR layer atlas", ATLAS_SIZE, ATLAS_SIZE, 1, OUTPUT_FORMAT),
+            make_texture(&self.device, "r-interface layer atlas", ATLAS_SIZE, ATLAS_SIZE, 1, OUTPUT_FORMAT),
         );
         self.atlas.pages.push(AtlasPage::default());
         self.atlas.allocate(w, h)
@@ -2338,7 +2338,7 @@ impl GpuRenderer {
                 },
             });
         let binding = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("RUR draw textures"),
+            label: Some("r-interface draw textures"),
             layout: &self.texture_layout,
             entries: &entries,
         });
@@ -2657,7 +2657,7 @@ fn uniform_binding(
     buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("RUR target"),
+        label: Some("r-interface target"),
         layout,
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
@@ -2677,7 +2677,7 @@ fn texture_version() -> u64 {
 /// The record storage buffer for `texels` records
 fn record_buffer(device: &wgpu::Device, texels: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("RUR record data"),
+        label: Some("r-interface record data"),
         size: texels * 16,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -3263,7 +3263,7 @@ mod tests {
     /// A turned text layer (TEXT_QUAD mode 4: one glyph quad's padded image) whose record asks for hard edges is
     /// sampled up to the quad's own edge, as a client's rasterizer draws a glyph quad; without the flag (a turned
     /// glow or shadow layer) its edge ramps over a pixel. Measured: the faint outer pixel of a turned stem was 12
-    /// in rur and 14-15 in a 0.747 client (text-probe-rotate-quarter at 30 and 45 degrees)
+    /// in r-interface and 14-15 in a 0.747 client (text-probe-rotate-quarter at 30 and 45 degrees)
     #[test]
     fn a_turned_glyph_layer_has_hard_edges() -> Result<()> {
         let mut gpu = match pollster::block_on(GpuRenderer::headless()) {

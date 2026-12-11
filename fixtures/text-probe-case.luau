@@ -1,7 +1,7 @@
 -- Rich text <uc> / <uppercase> and <sc> / <smallcaps>: fonts with and without a small-caps feature, mixed
 -- with bold / size / colour runs, centred and AutomaticSize X (their widths change with the case), accented
 -- and non-letter characters.
--- rur compare --fixture fixtures/text-probe-case.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/text-probe-case.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Fonts = {
 		"rbxasset://fonts/families/SourceSansPro.json",

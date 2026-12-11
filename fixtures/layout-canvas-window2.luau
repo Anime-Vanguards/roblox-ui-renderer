@@ -1,5 +1,5 @@
 -- AbsoluteWindowSize, AbsoluteCanvasSize and a canvas child of ScrollingFrames under a UIScale, read through the frame's
--- corners (LA5b-WINDOW): 474 frames of the parity backlog's probe/rur-R100-LAYOUT-2 window sweep (UIScale 0.5 to 2 in
+-- corners (LA5b-WINDOW): 474 frames of the parity backlog's probe R100-LAYOUT-2 window sweep (UIScale 0.5 to 2 in
 -- 0.005 steps and at random, bars 1 to 24 px with borders, frames at random places), each plain (p) and inset on either
 -- axis (x: VerticalScrollBarInset ScrollBar and no canvas width, y: likewise on Y). A holder H<n> (200 x 100, the
 -- UIScale) sits at any float position through a 1 x 1 frame at the target's origin; each copy holds a (1, 0, 1, 0) child

@@ -2,7 +2,7 @@
 -- device px below k + 0.5, through UDim scales of a 1000 px holder. Row set A is placed for 1.5x, set B for 3x and set C
 -- for 1x (at another scale a set's tops are not near a half pixel). Which row the client starts the text on shows how a
 -- line top rounds; frame edges round up from 4/15 x scale / 256 px below (render/geometry.rs snap_device).
--- rur compare --fixture fixtures/text-probe-toptie.luau --viewport 1200x600 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-toptie.luau --viewport 1200x600 --time 0.2 --background 0,0,0
 return function(Target)
 	local Holder = Instance.new("Frame")
 	Holder.Name = "Holder"

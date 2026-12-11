@@ -1,4 +1,4 @@
-// `rur clean`: the output root (cli/paths.mjs OUT_DIR) without what costs space and holds nothing.
+// `r-interface clean`: the output root (cli/paths.mjs OUT_DIR) without what costs space and holds nothing.
 // One walk of the tree; every step below is lossless:
 //
 //   <dir>/assets/<file>       an image a render copied before render directories linked them

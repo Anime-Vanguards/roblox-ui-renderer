@@ -2,7 +2,7 @@
 -- A group turned by a multiple of 90 degrees at whole device pixels with an even device size maps its texture 1:1
 -- onto the screen, so the capture shows the texture's text unresampled; the four turned groups draw the same
 -- texture (notes/text.md "Text in a turned CanvasGroup").
--- rur compare --fixture fixtures/text-probe-groupturned-quarter.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-groupturned-quarter.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Angles = { 0, 360, 180, 90, 270 }
 	for I, Angle in Angles do

@@ -53,7 +53,7 @@ const DELIVERY_HOST: &str = "assetdelivery.roblox.com";
 /// Open Cloud: the only host the API key is sent to
 const OPEN_CLOUD_HOST: &str = "apis.roblox.com";
 /// Open Cloud's asset delivery route, the only one the API key is sent to; the asset id follows it, and
-/// `/version/<version>` for a pinned version. rur asks for no other representation on the public route either.
+/// `/version/<version>` for a pinned version. r-interface asks for no other representation on the public route either.
 const OPEN_CLOUD_ROUTE: &str = "/asset-delivery-api/v1/assetId/";
 /// The variable (and R_INTERFACE_COOKIE_ENV file entry) that holds an Open Cloud API key for private assets. Not a
 /// `R_INTERFACE_*` name: those are a batch job's settings (engine/cli.rs), which the key must never travel in.
@@ -602,7 +602,7 @@ pub fn without_account(command: &mut Command) -> &mut Command {
 }
 
 /// The API key's variable (any case): kept from a child process that may download with an account of its own
-/// but never with rur's key, the ViewportFrame worker (ror)
+/// but never with r-interface's key, the ViewportFrame worker (r-object)
 pub fn without_api_key(command: &mut Command) -> &mut Command {
     without(command, &[API_KEY_VARIABLE])
 }
@@ -661,7 +661,7 @@ pub(crate) fn write_atomic(file: &Path, body: &[u8]) -> Result<(), String> {
     })
 }
 
-/// Records `body` as what rur downloaded (or read from Studio) under `file`'s name
+/// Records `body` as what r-interface downloaded (or read from Studio) under `file`'s name
 fn record_download(file: &Path, body: &[u8]) -> Result<(), String> {
     let record = crate::resolve::record_file(file);
     if let Some(directory) = record.parent() {
@@ -883,7 +883,7 @@ impl Downloader {
         crate::resolve::cached_file(&self.assets, key)
     }
 
-    /// Whether fetch_asset would download `asset`: nothing cached under it, or a file rur did not download
+    /// Whether fetch_asset would download `asset`: nothing cached under it, or a file r-interface did not download
     fn needs_download(&self, asset: &AssetRef) -> bool {
         match self.cached(&asset.key()) {
             Some(file) => std::fs::read(&file).is_ok_and(|bytes| !crate::resolve::downloaded(&file, &bytes)),
@@ -1290,7 +1290,7 @@ impl Downloader {
         })()
         .map_err(|error| match &cached {
             Some(file) => format!(
-                "{error}; the cached {} is not rur's download of it (no matching record in assets/downloaded) and is not used",
+                "{error}; the cached {} is not r-interface's download of it (no matching record in assets/downloaded) and is not used",
                 file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
             ),
             None => error,
@@ -2421,7 +2421,7 @@ pub(crate) mod tests {
         assert_eq!(render.get_envs().map(|(name, value)| (name.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned()))).collect::<Vec<_>>(), [(API_KEY_VARIABLE.to_string(), Some("dummy-startup-key".to_string()))]);
     }
 
-    /// The former tools/tests/asset_records.mjs: the cache serves only what rur downloaded
+    /// The former tools/tests/asset_records.mjs: the cache serves only what r-interface downloaded
     #[test]
     fn downloads_are_recorded_and_stand_ins_downloaded_again() {
         let temp = Temp::new("records");
@@ -2498,7 +2498,7 @@ pub(crate) mod tests {
         let refused = resolve("503", false).unwrap_err();
         assert_eq!(
             refused,
-            "asset 503 unavailable from asset delivery (401: Authentication required to access Asset.; private asset, no asset cookie is configured); the cached 503.png is not rur's download of it (no matching record in assets/downloaded) and is not used"
+            "asset 503 unavailable from asset delivery (401: Authentication required to access Asset.; private asset, no asset cookie is configured); the cached 503.png is not r-interface's download of it (no matching record in assets/downloaded) and is not used"
         );
         let offline = resolve("503", true).unwrap();
         assert!(fake.seen().is_empty());

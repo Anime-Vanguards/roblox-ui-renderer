@@ -1,5 +1,5 @@
 // Re-runs the offline side of saved Studio comparisons with the current runtime, exporter and renderer
-// (the same arguments and recorded frame clock as `rur compare`), next to the saved studio.png, so text
+// (the same arguments and recorded frame clock as `r-interface compare`), next to the saved studio.png, so text
 // work can be scored against a capture without taking Studio again.
 //
 //   node tools/analysis/text_rerun.mjs <out/compare/name>... [--out-root out/text/rerun]

@@ -1,7 +1,7 @@
 -- ScrollingFrames whose scroll bar thickness leaves a gap between the window and the bar (notes/layout.md
 -- "Scroll bar gap"): thickness 4 to 13 with both bars, with a border, without one, over a parent of another
 -- colour, with a bar on the left, and with only the vertical bar.
--- rur compare --fixture fixtures/layout-probe-scrollgap.luau --viewport 1200x700 --time 0.2 --background 0,60,0
+-- r-interface compare --fixture fixtures/layout-probe-scrollgap.luau --viewport 1200x700 --time 0.2 --background 0,60,0
 return function(Target)
 	local Count = 0
 	local function Scroller(Name, Thickness, Props)

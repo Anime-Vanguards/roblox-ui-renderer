@@ -1,15 +1,15 @@
-//! `r-interface sweep` (`rur sweep`): every story of the project rendered and reported on.
+//! `r-interface sweep` (also the Node CLI's `sweep`): every story of the project rendered and reported on.
 //!
 //!   r-interface sweep [--filter a|b] [--jobs N] [--timeout s] [--no-png] [--out out/sweep] [--place <name>|all]
 //!                    [--failed] [--limit N] [--retries 1] [--summarize] [the render options below]
 //!
-//! The stories render in `--jobs` worker processes (a third of the CPUs, at most 8), each a `r-interface render --worker`
+//! The stories render in `--jobs` worker processes (a third of the CPUs, at most 8), each an `r-interface render --worker`
 //! that renders one story after another with its GPU device, fonts, glyphs, decoded images and draw caches kept: a
 //! story that runs away is killed with its worker and everything it started after `--timeout` seconds (90), and one
 //! that crashes its worker is recorded as a crash and, with `--retries` (1), run again at the end; the next story
-//! starts a new worker. `R_INTERFACE_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in a `r-interface render` process
+//! starts a new worker. `R_INTERFACE_SWEEP_ISOLATED=1`, or a `--profile`, renders each story in an `r-interface render` process
 //! of its own instead. A story's output directory is
-//! `<out>/stories/<story>/` (what `rur render` writes, summary.json included). `report.json` holds a record per story
+//! `<out>/stories/<story>/` (what `r-interface render` writes, summary.json included). `report.json` holds a record per story
 //! and the totals (failure causes grouped, unemulated members, missing images and fonts, Studio-only instances, the
 //! slowest stories), `summary.md` the same as tables; stdout the totals' headline as JSON. `--failed` re-runs the
 //! stories the last report has as not clean and merges them into it, `--limit N` runs the first N, `--summarize`
@@ -350,11 +350,11 @@ fn sweep_one(
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
     let started = Instant::now();
-    // The render, as a child `rur render` of the Node CLI ran it: what it printed, and its summary when it finished
+    // The render, as a child `r-interface render` of the Node CLI ran it: what it printed, and its summary when it finished
     let (timed_out, code, stderr, summary) = match context.prepare_render(&story_args(entry, &dir, args, with_png), git_ref) {
         Err(failure) => {
             let printed = match &failure {
-                Failure::Usage(message) => format!("rur: {message}\n"),
+                Failure::Usage(message) => format!("r-interface: {message}\n"),
                 Failure::Error(message) => format!("Error: {message}\n"),
             };
             (false, Some(failure.code()), printed, None)
@@ -436,7 +436,7 @@ fn sweep_one(
         let lines: Vec<&str> = stderr
             .split('\n')
             .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with("at ") && !line.starts_with("rur: ") && *line != "[Stack Begin]" && *line != "[Stack End]" && !line.starts_with("Script '"))
+            .filter(|line| !line.is_empty() && !line.starts_with("at ") && !line.starts_with("r-interface: ") && *line != "[Stack Begin]" && *line != "[Stack End]" && !line.starts_with("Script '"))
             .collect();
         let failure = lines.iter().find(|line| !line.starts_with("Error: runtime failed")).or(lines.first()).map_or_else(|| format!("exit code {}", code.map_or("null".to_string(), |code| code.to_string())), |line| line.to_string());
         record.set("failure", failure);
@@ -864,7 +864,7 @@ pub fn sweep(context: &Context, args: &Args) -> Result<Json, Failure> {
     }
     let shown_jobs = crate::glyphs::js_number_string(jobs);
     let shown_timeout = crate::glyphs::js_number_string(timeout);
-    eprintln!("rur sweep: {} stories, {shown_jobs} jobs, timeout {shown_timeout}s{} -> {}", entries.len(), if with_png { "" } else { ", no png" }, out_root.display());
+    eprintln!("r-interface sweep: {} stories, {shown_jobs} jobs, timeout {shown_timeout}s{} -> {}", entries.len(), if with_png { "" } else { ", no png" }, out_root.display());
 
     let git_ref = args.value("--git-ref").map(|reference| Mutex::new(crate::gitref::GitRef::new(&reference, &context.state)));
     // (a profile is one run's, of a process of its own)
@@ -918,7 +918,7 @@ pub fn sweep(context: &Context, args: &Args) -> Result<Json, Failure> {
         if crashed.is_empty() {
             break;
         }
-        eprintln!("rur sweep: re-running {} crashed stories", crashed.len());
+        eprintln!("r-interface sweep: re-running {} crashed stories", crashed.len());
         let retry: Vec<Entry> = crashed.iter().filter_map(|story| entries.iter().find(|entry| entry.key == *story).cloned()).collect();
         for record in run(&retry, false) {
             let story = record.get("story").text();
@@ -1003,7 +1003,7 @@ pub fn cli(argv: &[String]) -> i32 {
             exit_code(&headline)
         }
         Err(failure) => {
-            eprintln!("rur sweep: {}", failure.message());
+            eprintln!("r-interface sweep: {}", failure.message());
             failure.code()
         }
     }

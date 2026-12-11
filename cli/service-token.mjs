@@ -1,5 +1,5 @@
 // The service token (native/src/serve/token.rs): what keeps other programs and user accounts on this machine from
-// driving rur's local services, whose jobs read and write files as the account that started them.
+// driving r-interface's local services, whose jobs read and write files as the account that started them.
 //
 // A request carries `X-R-Interface-Token: <proof>`, the hex HMAC-SHA256 of "<port>/<nonce>" keyed with the token file's text,
 // where the nonce is the service's own (the sim service's record has it; any service names it in the 403 that refuses

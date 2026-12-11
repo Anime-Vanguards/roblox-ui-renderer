@@ -8,5 +8,5 @@ __pycache__/
 .env.*
 !.env.example
 
-# A local roblox-engine-emulator link (tools/emulator.mjs link)
+# A local r-engine link (tools/emulator.mjs link)
 /.cargo/

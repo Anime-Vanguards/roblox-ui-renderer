@@ -1,4 +1,4 @@
-# Readout of fixtures/snap-probe-ties*.luau captures: for every probe frame, whether Studio (and rur) lit pixel
+# Readout of fixtures/snap-probe-ties*.luau captures: for every probe frame, whether Studio (and r-interface) lit pixel
 # row / column k of an edge at k + 0.5 - e, from Studio's own AbsolutePosition (studio-nodes.json).
 #   python tools/analysis/snap_ties.py out/compare/<dir> [--scale 1]
 import json, math, sys

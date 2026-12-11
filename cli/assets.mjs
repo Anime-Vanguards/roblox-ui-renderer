@@ -2,7 +2,7 @@
 // Cloud API key and the cache rules are the native engine's (native/src/download.rs): `r-interface assets
 // fetch` resolves URIs for the CLI's tools, as a render does, and `r-interface assets account` says how
 // private assets are asked for. What stays here: the state dir, the environment for child processes that
-// download nothing, the cache's records (which file was rur's download, which was read from Studio) and
+// download nothing, the cache's records (which file was r-interface's download, which was read from Studio) and
 // the images an open Studio reads for a render (cli/studio-images.mjs, storeStudioImage).
 //
 // rbxasset://      → the local Roblox Studio install (content/, ExtraContent/, PlatformContent/pc/)
@@ -75,7 +75,7 @@ export async function resolveAll(uris, { offline = false, fonts = false, studio 
 
 // How private assets are asked for: { access, apiKey }. access: "broker" (which comes before any cookie),
 // "cookie" or null (no account); apiKey: whether an Open Cloud API key is asked first. Undefined when there
-// is no native build to ask (`rur doctor` before the first build). Never a value.
+// is no native build to ask (`r-interface doctor` before the first build). Never a value.
 export async function accountAccess() {
 	const { findEngine } = await import("./engine.mjs");
 	const engine = findEngine();
@@ -123,7 +123,7 @@ function writeAtomic(file, body) {
 	}
 }
 
-// What rur stored under each cache name: assets/downloaded/<file name>.json, the bytes' sha256 and size.
+// What r-interface stored under each cache name: assets/downloaded/<file name>.json, the bytes' sha256 and size.
 // A cached file without a matching record is downloaded again before it is used (native/src/resolve.rs
 // downloaded, which says why).
 const RECORD_DIR = path.join(ASSET_DIR, "downloaded");
@@ -135,9 +135,9 @@ function recordDownload(file, body, extra = {}) {
 	writeAtomic(recordFile(file), JSON.stringify({ sha256: sha256(body), size: body.length, ...extra }));
 }
 
-// An image Studio decoded for rur (cli/studio-images.mjs), stored as assets/<key>.png (the id, or `<id>-v<version>`
+// An image Studio decoded for r-interface (cli/studio-images.mjs), stored as assets/<key>.png (the id, or `<id>-v<version>`
 // for a pinned version). Not a stand-in: its pixels are the asset's own, as Studio loads them, re-encoded
-// losslessly. Its record says "source": "studio", so the cache can tell it from a download (`rur assets warm
+// losslessly. Its record says "source": "studio", so the cache can tell it from a download (`r-interface assets warm
 // --refresh` reads it again).
 export function storeStudioImage(assetId, png) {
 	const id = keyOf(assetId);
@@ -243,7 +243,7 @@ function pinnedAsset(idText, query) {
 	const version = versionReader();
 	for (const [key, value] of queryPairs(query)) {
 		const lower = asciiLower(key);
-		if (lower === "assetversionid") return { error: "an assetversionid names an asset version by its own id, which rur does not fetch" };
+		if (lower === "assetversionid") return { error: "an assetversionid names an asset version by its own id, which r-interface does not fetch" };
 		if (key === "id") id = (value !== null && canonicalId(value)) || id;
 		else if (lower === "version") version.read(value);
 	}
@@ -342,7 +342,7 @@ export function studioImagesEnabled(env = process.env) {
 }
 
 // Reads `ids` from an open Studio (cli/studio-images.mjs) and stores each image it gives in the cache:
-// { files: Map<id, { file, kind, mime }>, errors: Map<id, reason> }. Without rur's npm packages every id's
+// { files: Map<id, { file, kind, mime }>, errors: Map<id, reason> }. Without r-interface's npm packages every id's
 // reason is the command that installs them, rather than Node's "Cannot find package".
 export async function storeFromStudio(ids, env = process.env) {
 	const files = new Map();

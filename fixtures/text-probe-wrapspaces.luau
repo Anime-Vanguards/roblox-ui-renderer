@@ -2,7 +2,7 @@
 -- 14 x 60 device px in the quarter-pixel client and 45 x 60 with whole pixels). The text in boxes 10 .. 60 px wide,
 -- SourceSansPro 20 and FredokaOne 14, left aligned, and the same texts with single spaces for reference; each box
 -- has a background so the lines show where the client breaks them. Captured flag off and flag on.
--- rur compare --fixture fixtures/text-probe-wrapspaces.luau --viewport 1000x760 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-wrapspaces.luau --viewport 1000x760 --time 0.2 --background 0,0,0
 return function(Target)
 	local Faces = {
 		{ "Source", Font.new("rbxasset://fonts/families/SourceSansPro.json"), 20 },

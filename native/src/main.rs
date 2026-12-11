@@ -198,7 +198,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(code) = r_interface::engine::cli::dispatch() {
         std::process::exit(code);
     }
-    // `r-interface render ...`: one `rur render` output directory (story_render.rs)
+    // `r-interface render ...`: one `node cli/r-interface.mjs render` output directory (story_render.rs)
     match argv.get(1).map(String::as_str) {
         Some("render") => {
             r_interface::process::watch_parent("render");
@@ -229,7 +229,7 @@ fn main() -> anyhow::Result<()> {
             std::process::exit(r_interface::story_render::sequence_cli(&argv[2..]));
         }
         // `r-interface sweep ...` / `diff ...`: every story rendered and reported on (sweep.rs), a source rendered at a git
-        // ref and in the working tree and compared (diff.rs); `rur sweep` and `rur diff` forward to them
+        // ref and in the working tree and compared (diff.rs); `r-interface sweep` and `r-interface diff` forward to them
         Some("sweep") => {
             r_interface::process::watch_parent("sweep");
             std::process::exit(r_interface::sweep::cli(&argv[2..]));
@@ -238,12 +238,12 @@ fn main() -> anyhow::Result<()> {
             r_interface::process::watch_parent("diff");
             std::process::exit(r_interface::diff::cli(&argv[2..]));
         }
-        // `r-interface cost ...`: deterministic Roblox UI cost accounting and A/B diff (cost.rs); `rur cost` forwards here
+        // `r-interface cost ...`: deterministic Roblox UI cost accounting and A/B diff (cost.rs); the Node CLI's `cost` forwards here
         Some("cost") => {
             r_interface::process::watch_parent("cost");
             std::process::exit(r_interface::cost::cli(&argv[2..]));
         }
-        // `r-interface git-ref ...`: a run's sources extracted at a git ref, for `rur render --git-ref` (gitref.rs)
+        // `r-interface git-ref ...`: a run's sources extracted at a git ref, for `node cli/r-interface.mjs render --git-ref` (gitref.rs)
         Some("git-ref") => {
             r_interface::process::watch_parent("git-ref");
             std::process::exit(r_interface::gitref::cli(&argv[2..]));
@@ -251,14 +251,14 @@ fn main() -> anyhow::Result<()> {
         // `r-interface serve ...`: the render service cli/client.mjs starts (serve.rs)
         Some("serve") => std::process::exit(r_interface::serve::cli(&argv[2..])),
         // `r-interface record ...`: a harness run recorded as a 3D scene and a playback: the emulator's
-        // recorder (`ree record`) with rur's engines (the GUI layer installed)
+        // recorder (`r-engine record`) with r-interface's engines (the GUI layer installed)
         Some("record") => {
             r_interface::process::watch_parent("record");
             let args = r_interface::engine::cli::with_rojo_project(&argv[2..]).and_then(|args| r_interface::paths::record_arguments(&args)).map_err(anyhow::Error::msg)?;
             std::process::exit(r_interface::engine::record::run::cli(&args, &r_interface::engine::host(), true));
         }
         // `r-interface profile diff <before> <after> | report <dir> | view <dir> [<dir2>] | render ...`: the emulator's
-        // `ree profile` on the profiles render, sequence and record write (`--profile`); view and render are its profile
+        // `r-engine profile` on the profiles render, sequence and record write (`--profile`); view and render are its profile
         // viewer (the terminal UI, and its screens as PNG, SVG or text). A play window's profiles (play/profile/):
         // `report <dir>` of one, `replay <dir>` and `compare <a> <b>`
         Some("profile") => std::process::exit(match argv.get(2).map(String::as_str) {
@@ -270,7 +270,7 @@ fn main() -> anyhow::Result<()> {
                 r_interface::play::profile::replay_cli(&argv[3..])
             }
             Some("compare") => r_interface::play::profile::compare_cli(&argv[3..]),
-            Some("view" | "render") => r_engine_profile_view::main("rur profile", &argv[2..]),
+            Some("view" | "render") => r_engine_profile_view::main("r-interface profile", &argv[2..]),
             _ => {
                 eprintln!(
                     "usage: r-interface profile diff <before dir> <after dir> [--out <dir>] [--top <n>] | report <profile dir>\n       r-interface profile view <dir> [<dir2>] | render <dir> [<dir2>] --view <name|all> --out <file|dir|->\n       a play window's profile: r-interface profile report <dir> | replay <dir> [--frames ...] [--time] [--exe <exe>] | compare <a> <b>"

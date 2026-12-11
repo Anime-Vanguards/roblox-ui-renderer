@@ -6,7 +6,7 @@ rust-version = "1.90"
 publish = false
 description = "Native desktop and headless Roblox UI renderer"
 license = "GPL-2.0-or-later"
-repository = "https://github.com/Anime-Vanguards/roblox-ui-renderer"
+repository = "https://github.com/Anime-Vanguards/r-interface"
 
 [workspace]
 resolver = "3"
@@ -38,8 +38,8 @@ default = ["desktop"]
 desktop = ["native", "dep:eframe", "dep:egui", "dep:egui-wgpu", "dep:egui-winit", "dep:winit", "dep:r-object", "dep:gilrs"]
 # Everything but the egui viewer: headless captures, the render service, the runtime worker thread,
 # asset downloads, the profile viewer, the Luau JIT and the native GPU backends. A program that
-# embeds rur without the viewer takes `default-features = false, features = ["native"]`
-# (docs/how-it-works.md "Using rur from another crate")
+# embeds r-interface without the viewer takes `default-features = false, features = ["native"]`
+# (docs/how-it-works.md "Using r-interface from another crate")
 native = ["dep:tokio", "dep:r-engine-profile-view", "dep:ureq", "dep:flate2", "dep:md-5", "mlua/luau-jit", "r-engine/jit", "r-engine/bundles", "r-engine/meshes", "wgpu/dx12", "wgpu/vulkan", "wgpu/metal"]
 # The engine and renderer in a browser: WebGL2 through wgpu's GLES backend, single-threaded, files
 # from the page's bundle (src/web.rs)
@@ -47,7 +47,7 @@ web = []
 # Live heap bytes by the phase that allocated them (src/memtrace.rs; R_INTERFACE_MEMTRACE=1 reports them)
 memtrace = []
 
-# Compatible versions (Cargo's ordinary requirements), so a program that embeds rur can take newer
+# Compatible versions (Cargo's ordinary requirements), so a program that embeds r-interface can take newer
 # releases of the crates it shares with it; our builds and releases take the tested versions from
 # Cargo.lock (`--locked`), and a weekly CI job builds and tests the newest compatible ones. Only mlua
 # and mlua-sys are exact (below).
@@ -61,7 +61,7 @@ anstyle = "1.0.14"
 eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"], optional = true }
 egui = { version = "0.33.3", optional = true }
 egui-wgpu = { version = "0.33.3", default-features = false, optional = true }
-# `rur play`'s window drawn straight to its swapchain (src/play/direct.rs): the window, its input as egui reads it, and
+# `r-interface play`'s window drawn straight to its swapchain (src/play/direct.rs): the window, its input as egui reads it, and
 # winit; the versions and features eframe already brings (no new crate)
 egui-winit = { version = "0.33.3", default-features = false, features = ["clipboard", "links"], optional = true }
 image = { version = "0.25.8", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
@@ -82,7 +82,7 @@ gilrs = { version = "0.11.0", optional = true }
 rbx_binary = "3.0.1"
 rbx_dom_weak = "4.2.0"
 # Roblox archives (.rbx) among downloaded assets: a decal model's texture read from the model an archive holds
-# (resolve.rs model_text). roblox-object-renderer's reader, at the commit the emulator depends on (which reads every
+# (resolve.rs model_text). r-object's reader, at the commit the emulator depends on (which reads every
 # model file through it), so cargo checks the repository out once; `node tools/emulator.mjs pin` moves it with the engine.
 r-object-archive = { package = "ror-archive", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
 rustc-hash = "2.1.3"
@@ -102,7 +102,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.145", features = ["float_roundtrip"] }
 tokio = { version = "1.48.0", features = ["rt", "sync", "time"], optional = true }
 # Asset downloads (src/download.rs, native only): HTTPS through rustls with its bundled root certificates,
-# no OpenSSL or system TLS library, the same client roblox-object-renderer downloads with
+# no OpenSSL or system TLS library, the same client r-object downloads with
 ureq = { version = "3.4.2", default-features = false, features = ["rustls", "gzip"], optional = true }
 # Bodies asset delivery sends gzip-wrapped without a Content-Encoding header (src/download.rs unwrap)
 flate2 = { version = "1.1.10", optional = true }
@@ -155,9 +155,9 @@ lto = false
 incremental = true
 codegen-units = 256
 
-# Iteration (`cargo test --profile iter <filter>`): release semantics, with rur's crate built cheaply. It inherits
+# Iteration (`cargo test --profile iter <filter>`): release semantics, with r-interface's crate built cheaply. It inherits
 # release, so debug assertions and overflow checks stay off and the panic strategy is the same: tests take release's
-# code paths. Only rur's crate drops to opt-level 1. Dependencies keep release's opt-level 3, but `lto = "off"` covers
+# code paths. Only r-interface's crate drops to opt-level 1. Dependencies keep release's opt-level 3, but `lto = "off"` covers
 # the whole profile, so they get no ThinLTO across their codegen units and run slower than under `--release` (the
 # engine's property reads and writes by 5-25 % at 256 units, as measured for lto = "off" above); 16 units here keep more
 # of their inlining. An opt-level once changed what a story drew (`web` below), so goldens, parity evidence,

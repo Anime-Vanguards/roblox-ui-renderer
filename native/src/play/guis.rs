@@ -1,5 +1,5 @@
-//! ror's world GUIs drawn by rur in this process (ror's `render::rur::InProcess`): the SurfaceGuis, BillboardGuis and name
-//! tags of the world, laid out and drawn as rur's render service draws ror's atlases, on a thread of their own with a
+//! r-object's world GUIs drawn by r-interface in this process (r-object's `render::rur::InProcess`): the SurfaceGuis, BillboardGuis and name
+//! tags of the world, laid out and drawn as r-interface's render service draws r-object's atlases, on a thread of their own with a
 //! [`StoryRenderer`] kept warm on the play run's GPU device.
 
 use std::{
@@ -33,15 +33,15 @@ const DECODED_BUDGET: usize = 64 << 20;
 /// frame (a BillboardGui scaled by distance) would otherwise fill the screen drawer's budgets, hundreds of MB
 const IMAGE_CACHE_LIMIT: usize = 32 << 20;
 
-/// The drawer ror calls ([`install`]).
+/// The drawer r-object calls ([`install`]).
 struct Drawer {
     jobs: Mutex<mpsc::Sender<Job>>,
     repo: PathBuf,
     revision: String,
 }
 
-/// What ror files this build's GUI images under (its cache is shared by every process and kept between runs): the
-/// running executable by its size and the time it was written, so a rebuilt rur draws them afresh; else ror's
+/// What r-object files this build's GUI images under (its cache is shared by every process and kept between runs): the
+/// running executable by its size and the time it was written, so a rebuilt r-interface draws them afresh; else r-object's
 /// `unbuilt`, under which nothing is kept.
 fn build_revision() -> String {
     let written = std::env::current_exe().and_then(std::fs::metadata).and_then(|metadata| Ok((metadata.len(), metadata.modified()?)));
@@ -53,7 +53,7 @@ fn build_revision() -> String {
 
 impl r_object::render::rur::InProcess for Drawer {
     fn name(&self) -> String {
-        "rur play (in process)".into()
+        "r-interface play (in process)".into()
     }
 
     fn revision(&self) -> String {
@@ -65,7 +65,7 @@ impl r_object::render::rur::InProcess for Drawer {
     }
 
     fn render_texture(&self, argv: &[String], out: &Path, offline: bool) -> Option<Result<(Value, wgpu::Texture)>> {
-        Some(self.draw(argv, out, offline, true).and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("rur drew no texture"))?))))
+        Some(self.draw(argv, out, offline, true).and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("r-interface drew no texture"))?))))
     }
 
     fn render_model_texture(&self, model: &[u8], args: &[String], offline: bool) -> Option<Result<(Value, wgpu::Texture)>> {
@@ -74,7 +74,7 @@ impl r_object::render::rur::InProcess for Drawer {
             Ok(drawn) => drawn?,
             Err(error) => Err(error),
         };
-        Some(drawn.and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("rur drew no texture"))?))))
+        Some(drawn.and_then(|(result, pixels)| Ok((result, pixels.texture.ok_or_else(|| anyhow!("r-interface drew no texture"))?))))
     }
 }
 
@@ -85,7 +85,7 @@ impl Drawer {
         self.ask(|answer| Job::File(args, out.to_path_buf(), offline, texture, answer))?
     }
 
-    /// `argv` with this build as the repo (ror names its checkout of rur as the repo).
+    /// `argv` with this build as the repo (r-object names its checkout of r-interface as the repo).
     fn with_repo(&self, argv: &[String]) -> Vec<String> {
         let mut args = Vec::with_capacity(argv.len() + 2);
         let mut words = argv.iter();
@@ -108,7 +108,7 @@ impl Drawer {
     }
 }
 
-/// Has ror draw its GUIs through rur in this process, on `gpu`'s device (once a process).
+/// Has r-object draw its GUIs through r-interface in this process, on `gpu`'s device (once a process).
 pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
     let (jobs, taken) = mpsc::channel::<Job>();
     let drawer = Arc::new(Drawer { jobs: Mutex::new(jobs), repo: repo.to_path_buf(), revision: build_revision() });
@@ -152,7 +152,7 @@ pub fn install(repo: &Path, gpu: Arc<r_object::render::gpu::Gpu>) {
         }
     });
     if let Err(error) = spawned {
-        eprintln!("rur play: the GUI drawer did not start: {error}");
+        eprintln!("r-interface play: the GUI drawer did not start: {error}");
     }
 }
 
@@ -168,7 +168,7 @@ fn render(renderer: &mut StoryRenderer, argv: &[String], out: &Path, offline: bo
         Err(error) => Err(error),
     };
     let (mut result, pixels) = renderer.render(&args, out, options, move |_| output, || {})?;
-    let pixels = pixels.ok_or_else(|| anyhow!("rur drew no pixels"))?;
+    let pixels = pixels.ok_or_else(|| anyhow!("r-interface drew no pixels"))?;
     result["width"] = json!(pixels.width);
     result["height"] = json!(pixels.height);
     Ok((result, pixels))
@@ -191,7 +191,7 @@ fn render_model(renderer: &mut StoryRenderer, model: &[u8], args: &[String], off
     };
     let options = RenderOptions { png: true, offline, pixels: true, no_files: true, texture: true, ..Default::default() };
     Some(renderer.render(&args, Path::new(""), options, move |_| output, || {}).and_then(|(mut result, pixels)| {
-        let pixels = pixels.ok_or_else(|| anyhow!("rur drew no pixels"))?;
+        let pixels = pixels.ok_or_else(|| anyhow!("r-interface drew no pixels"))?;
         result["width"] = json!(pixels.width);
         result["height"] = json!(pixels.height);
         Ok((result, pixels))

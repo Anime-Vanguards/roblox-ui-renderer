@@ -1,4 +1,4 @@
-// Re-renders saved `rur compare` outputs with the current renderer and scores them against their saved
+// Re-renders saved `r-interface compare` outputs with the current renderer and scores them against their saved
 // Studio captures (no Studio, no runtime): for renderer-only changes while Studio is busy.
 //   node tools/analysis/rerender_compare.mjs out/compare/<name> [out/compare/<name> ...] [--out out/rerender]
 // Prints the saved and the re-rendered exact % (pixels within 2 levels) per compare.

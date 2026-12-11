@@ -3,7 +3,7 @@
 // the CLI as each player sees it, in a process of its own and through the render service (which runs such a run in a VM of
 // its own every time, the same scene); a trade never accepted fails the run by the server's late check; ids the run has no
 // client of are refused, in a process and by the service's loaded projects and kept runs, and selectors outside a loopback
-// run are usage errors; `rur compare` refuses several clients.
+// run are usage errors; `r-interface compare` refuses several clients.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

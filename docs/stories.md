@@ -1,6 +1,6 @@
 # Stories, modules, models, and fixtures
 
-This page explains the input formats `rur` can mount, how UI Labs and Flipbook stories/controls work, how to replay timed input with `--actions`, and how to author measurement fixtures.
+This page explains the input formats `r-interface` can mount, how UI Labs and Flipbook stories/controls work, how to replay timed input with `--actions`, and how to author measurement fixtures.
 
 ## Input types
 
@@ -12,14 +12,14 @@ This page explains the input formats `rur` can mount, how UI Labs and Flipbook s
 | `--model <file.rbxm[x]>` or `<file.rbx>` | Saved Roblox model file, or a Roblox archive holding one | Top-level instances parented under `StoryTarget` |
 | `--scene <scene.json>` | Saved or hand-edited scene JSON | Rasterized directly without executing Luau |
 
-A Roblox archive (`.rbx`, the save format that holds a place or model with its content beside it) is read wherever a model file is (`--model`, `--load`, `--snapshot-dir`, `--mount`), as the model it holds, with the values that its writer kept outside the scene (script sources, long text) put back. An archive that cannot be read makes `--model` and `--load` fail with the reason; elsewhere it is a warning that names the file. Rojo project trees mount only what Rojo reads, so a `.rbx` inside one is left out. roblox-object-renderer's `docs/archives.md` describes the format.
+A Roblox archive (`.rbx`, the save format that holds a place or model with its content beside it) is read wherever a model file is (`--model`, `--load`, `--snapshot-dir`, `--mount`), as the model it holds, with the values that its writer kept outside the scene (script sources, long text) put back. An archive that cannot be read makes `--model` and `--load` fail with the reason; elsewhere it is a warning that names the file. Rojo project trees mount only what Rojo reads, so a `.rbx` inside one is left out. r-object's `docs/archives.md` describes the format.
 
 UI mounts into a `Frame` named `StoryTarget` inside a `ScreenGui` named `RInterfaceStory`, sized to `--viewport WxH` (logical pixels at `--scale`, default `1.5`) minus `--margin` on each side. Where `RInterfaceStory` sits depends on the mode:
 
 - **Edit mode** (the default): `CoreGui.RInterfaceStory`, where UI Labs mounts a story in Studio. Styles reach it, as they reach `CoreGui` and a plugin's widget in Studio's edit session.
 - **Play mode** (`--mode play`): the local player's `PlayerGui` (`Players.<player>.PlayerGui.RInterfaceStory`), where a client's own code puts its GUI. A client gives a game script no `CoreGui`, and code that looks for its GUI under the `PlayerGui` finds it there, as it would in a client: `PlayerGui:GetGuiObjectsAtPosition` lists the story's objects and `FindFirstAncestorOfClass("PlayerGui")` finds the `PlayerGui`. The story draws in Roblox's `PlayerGui` pass (its layer is `playerGui: true` in `scene.json`), ordered by `DisplayOrder` and then by when each `ScreenGui` came in. `RInterfaceStory` comes in before the story runs, so a `ScreenGui` the story parents to the `PlayerGui` later draws above it at the same `DisplayOrder`. Over all of it a play render draws Roblox's own GUI: the top bar's buttons, the player list and the health bar ([render.md](render.md#robloxs-own-gui)); `RInterfaceStory` ignores the 58 px top-bar inset, so the story's own frames start at the screen's top under them.
 
-A `--model`'s top-level `ScreenGui`s go beside `RInterfaceStory`. rur's own engine code puts `RInterfaceStory` in its container; the story host never asks for `CoreGui` itself. Action targets and `--crop` match node paths by their end (`StoryTarget.Stack.Button`, `Button`), so they work in both modes.
+A `--model`'s top-level `ScreenGui`s go beside `RInterfaceStory`. r-interface's own engine code puts `RInterfaceStory` in its container; the story host never asks for `CoreGui` itself. Action targets and `--crop` match node paths by their end (`StoryTarget.Stack.Button`, `Button`), so they work in both modes.
 
 ## Supported story formats
 
@@ -31,13 +31,13 @@ A story module can return:
    - Modules and fixtures returning this table shape also mount as stories.
 2. **UI Labs generic story:** `{ controls = {...}, render = function(props) ... end }`
    - `props` provides `target`, `controls` (plain values), `converted` (UI Labs-style control objects for `UILabs.CreateControlStates`: primitives wrapped in control descriptors, groups recursively converted, other tables kept as-is, unsupported values dropped with a warning), and `subscribe(listener)` returning an unsubscribe function.
-   - Changing a control in a live session calls every subscriber with the new values table and `{ __old, __new }` diffs; errors or yields in one listener emit a warning without blocking remaining listeners. Returned cleanup functions are not called because `rur` does not unmount.
+   - Changing a control in a live session calls every subscriber with the new values table and `{ __old, __new }` diffs; errors or yields in one listener emit a warning without blocking remaining listeners. Returned cleanup functions are not called because `r-interface` does not unmount.
 3. **Hoarcekat function:** `return function(target) ... end` (returned cleanup is not called).
 4. **Flipbook story:** see below.
 
 ### Flipbook stories and storybooks
 
-`rur` supports Flipbook 2.x stories following Storyteller 1.13 semantics (without its Iris renderer). A story table routes through a Flipbook renderer whenever it specifies `packages`, its `story` is a non-function (React/Roact element or `Instance`), or its owning storybook defines `packages`, `mapStory` or `mapDefinition`:
+`r-interface` supports Flipbook 2.x stories following Storyteller 1.13 semantics (without its Iris renderer). A story table routes through a Flipbook renderer whenever it specifies `packages`, its `story` is a non-function (React/Roact element or `Instance`), or its owning storybook defines `packages`, `mapStory` or `mapDefinition`:
 
 | `packages` | Mount behavior | On control change |
 |---|---|---|
@@ -49,7 +49,7 @@ A story module can return:
 
 Legacy lowercase keys (`react`, `reactRoblox`, `roact`, `fusion`) are also accepted (so UI Labs React stories mount the same way). A story's own `packages` overrides its storybook's. `props` includes `controls`, `container` (aliased as `target`), `story`, `theme = "Dark"`, `locale = "en-us"`, and the story's own `props` table. Multi-story `stories` tables mount their first entry.
 
-**Storybooks (`*.storybook.luau` / `.lua`):** Return `{ name, storyRoots = { ... }, packages, mapStory, mapDefinition }`. `rur` discovers storybooks inside mounted project roots (skipping Wally `_Index` internals) and assigns each story to the first storybook whose `storyRoots` contain it. A storybook that fails to load is skipped with a warning.
+**Storybooks (`*.storybook.luau` / `.lua`):** Return `{ name, storyRoots = { ... }, packages, mapStory, mapDefinition }`. `r-interface` discovers storybooks inside mounted project roots (skipping Wally `_Index` internals) and assigns each story to the first storybook whose `storyRoots` contain it. A storybook that fails to load is skipped with a warning.
 
 A storybook's `mapDefinition` and `mapStory` run for every story it owns, whatever renders it:
 
@@ -64,13 +64,13 @@ A storybook's `mapDefinition` and `mapStory` run for every story it owns, whatev
 Supported control formats include UI Labs controls (plain values, `{ default, ... }` dropdown arrays, `EntryType = "Control"`, `EntryType = "ControlGroup"`) and Flipbook typed controls (`Select`, `Radio`, `Number`, `Slider`, `Boolean`, `String`, `Color`, `MultiSelect`, `Check`).
 
 - Inspect controls: `node cli/controls.mjs`
-- Override on CLI: `--controls '{"Group.Name": 2}'` (inline JSON or file path). Paths are dot-separated; choices accept 1-based indices or option labels; colors use `[r, g, b]`. Unknown control paths fail the render. `rur compare --controls` sets the same values in Studio's mount before the story mounts, so both pictures show the same state (a UI Labs `story` table's controls; a story compared without `--controls` mounts as before).
+- Override on CLI: `--controls '{"Group.Name": 2}'` (inline JSON or file path). Paths are dot-separated; choices accept 1-based indices or option labels; colors use `[r, g, b]`. Unknown control paths fail the render. `r-interface compare --controls` sets the same values in Studio's mount before the story mounts, so both pictures show the same state (a UI Labs `story` table's controls; a story compared without `--controls` mounts as before).
 
 See [examples/project](../examples/project) for minimal examples of each story type.
 
 ## Virtual time
 
-Every render starts at `t = 0` and steps scripts, tweens, and springs at 60 Hz (`1/60 s` per frame) until `--time` (default `1`), then captures the nearest engine frame. Wall-clock APIs (`tick`, `os.time`, `DateTime`) advance from the start of the run. Use `rur sequence` to capture multiple frames from one run.
+Every render starts at `t = 0` and steps scripts, tweens, and springs at 60 Hz (`1/60 s` per frame) until `--time` (default `1`), then captures the nearest engine frame. Wall-clock APIs (`tick`, `os.time`, `DateTime`) advance from the start of the run. Use `r-interface sequence` to capture multiple frames from one run.
 
 ## Timed input (`--actions`)
 
@@ -102,7 +102,7 @@ A fixture with a sibling `<name>.actions.json` automatically replays those actio
 
 Fixtures are minimal, single-rule scenes used to measure and lock in Roblox Studio parity:
 - Build everything from scratch with `Instance.new` using only shareable content (`rbxasset://textures/...`, local `file://` files, and generic text).
-- Include a header comment stating what rule the fixture tests and the exact `rur compare` command to reproduce it:
+- Include a header comment stating what rule the fixture tests and the exact `r-interface compare` command to reproduce it:
 
 ```lua
 -- UIStroke on rounded frames at fractional sizes: where the stroke band starts and ends.

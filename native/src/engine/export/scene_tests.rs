@@ -278,12 +278,12 @@ local function Same(A, B): boolean
 end
 "#;
 
-/// Styled GUI as a client draws it (ree's styles; engine/styled.rs): a StyleSheet's class, tag and name rules give a Frame its
+/// Styled GUI as a client draws it (r-engine's styles; engine/styled.rs): a StyleSheet's class, tag and name rules give a Frame its
 /// colours (a token among them) and pseudo-instances, which lay out (::UIPadding, ::UIListLayout, ::UISizeConstraint, a real
 /// constraint winning), draw (::UICorner, ::UIStroke) and shape the hit area (the corner) as the real components do, while
 /// scripts read the own values and see no child; the retained export redraws when a rule's value, a token or a tag changes
 /// (Check compares it with a one-shot build each time), and AutoButtonColor tints a styled BackgroundColor3 as an own one
-/// (measured: ree tools/parity/probes/style_pseudo.luau, style_values.luau and style_tokens.luau, a 0.747 client)
+/// (measured: r-engine tools/parity/probes/style_pseudo.luau, style_values.luau and style_tokens.luau, a 0.747 client)
 #[test]
 fn styled_gui_draws_its_styled_values_and_pseudo_instances() {
     let mut styled = options(800.0, 600.0, 1.0);

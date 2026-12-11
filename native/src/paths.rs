@@ -440,7 +440,7 @@ pub unsafe fn initialize() -> anyhow::Result<()> {
 ///
 /// Such a profile needs its own default, apart from the `--profile-out` that [`record_arguments`]
 /// appends. When the environment enables a profile, the pinned recorder takes the output from
-/// `R_ENGINE_PROFILE_OUT` and ignores `--profile-out`, so with no variable it writes `ree-profile` into
+/// `R_ENGINE_PROFILE_OUT` and ignores `--profile-out`, so with no variable it writes `r-engine-profile` into
 /// the current directory. Setting the variable here, once, gives the engine the output the
 /// command line implies: `--profile-out`, else `profile` below the recording output, else below the
 /// default record output. A nonempty `R_ENGINE_PROFILE_OUT` is the caller's explicit choice and wins
@@ -650,12 +650,12 @@ fn record_profile_directory(argv: &[String]) -> PathBuf {
     recording_output.join("profile")
 }
 
-/// Said when an image only an open Studio could give (reading it needs the rur CLI's Studio bridge) is
+/// Said when an image only an open Studio could give (reading it needs the r-interface CLI's Studio bridge) is
 /// asked for and there is no checkout to run the CLI from.
 pub const HELPER_REQUIRED: &str =
-    "needs the rur CLI from a checkout with Node.js; set R_INTERFACE_ASSET_REPO to that checkout";
+    "needs the r-interface CLI from a checkout with Node.js; set R_INTERFACE_ASSET_REPO to that checkout";
 
-/// A script of the rur CLI (`relative`, e.g. `cli/studio-images.mjs`), or HELPER_REQUIRED when there is
+/// A script of the r-interface CLI (`relative`, e.g. `cli/studio-images.mjs`), or HELPER_REQUIRED when there is
 /// no checkout to run it from: `repo`'s in checkout mode; in standalone mode `R_INTERFACE_ASSET_REPO`'s, else
 /// `repo`'s. The file must exist. Its real path: Node resolves the links in a script's path but reports
 /// the command-line path as written, and a relative `R_INTERFACE_ASSET_REPO` must not depend on the working

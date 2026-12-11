@@ -1,5 +1,5 @@
-//! The Sky backdrop (`--background sky`): the sky a Roblox client shows behind its GUI, drawn by ror
-//! (roblox-object-renderer, linked in) from the scene header's `sky` descriptor (engine::sky).
+//! The Sky backdrop (`--background sky`): the sky a Roblox client shows behind its GUI, drawn by r-object
+//! (r-object, linked in) from the scene header's `sky` descriptor (engine::sky).
 //!
 //! One picture per descriptor and frame size, drawn on a thread of its own and kept for every renderer
 //! in the process. The renderer lays it under the GUI texel for pixel (scene_draw), so the storybook's
@@ -35,7 +35,7 @@ struct Key {
 struct Entry {
     key: Key,
     descriptor: Arc<Value>,
-    /// Where ror keeps its caches (the asking renderer's repo)
+    /// Where r-object keeps its caches (the asking renderer's repo)
     repo: PathBuf,
     state: Sky,
     /// On the worker now (never dropped then)
@@ -80,8 +80,8 @@ pub fn revision() -> u64 {
 }
 
 /// The picture of `descriptor` at `width` x `height` device pixels: drawn, being drawn (queued here the
-/// first time it is asked for), or failed. ror's caches sit beside rur's, in `repo`'s state dir
-/// (engine::state_dir); the descriptor says whether ror may download (the run's `--offline`).
+/// first time it is asked for), or failed. r-object's caches sit beside r-interface's, in `repo`'s state dir
+/// (engine::state_dir); the descriptor says whether r-object may download (the run's `--offline`).
 pub fn sky(descriptor: &Value, width: u32, height: u32, repo: &Path) -> Sky {
     let key = Key { digest: digest(descriptor), width, height };
     let shared = shared();
@@ -157,11 +157,11 @@ fn worker() {
             }
         };
         let offline = descriptor["offline"].as_bool().unwrap_or(false);
-        // (a panic in ror fails this picture, not every later one: the renderer is made again)
+        // (a panic in r-object fails this picture, not every later one: the renderer is made again)
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drawer.draw(&descriptor, key.width, key.height, &repo, offline)))
             .unwrap_or_else(|_| {
                 drawer = draw::Drawer::default();
-                Err("ror panicked drawing the sky".into())
+                Err("r-object panicked drawing the sky".into())
             });
         let mut cache = shared.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = cache.entries.iter_mut().find(|entry| entry.key == key) {
@@ -184,7 +184,7 @@ mod draw {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    /// ror's renderer, made for the first picture and kept (made again for another repo or offline mode)
+    /// r-object's renderer, made for the first picture and kept (made again for another repo or offline mode)
     #[derive(Default)]
     pub(super) struct Drawer {
         renderer: Option<(r_object::render::Renderer, PathBuf, bool)>,
@@ -194,7 +194,7 @@ mod draw {
         pub(super) fn draw(&mut self, descriptor: &Value, width: u32, height: u32, repo: &Path, offline: bool) -> Result<Arc<[u8]>, String> {
             if !self.renderer.as_ref().is_some_and(|(_, made_for, was_offline)| made_for == repo && *was_offline == offline) {
                 self.renderer = None;
-                self.renderer = Some((renderer(repo, offline).map_err(|error| format!("ror could not start: {error:#}"))?, repo.to_path_buf(), offline));
+                self.renderer = Some((renderer(repo, offline).map_err(|error| format!("r-object could not start: {error:#}"))?, repo.to_path_buf(), offline));
             }
             let (renderer, _, _) = self.renderer.as_ref().expect("made above");
             draw(renderer, descriptor, width, height)
@@ -202,14 +202,14 @@ mod draw {
     }
 
     fn renderer(repo: &Path, offline: bool) -> anyhow::Result<r_object::render::Renderer> {
-        // ror's caches beside rur's (as `rur play`'s): the content store every build shares holds the assets
+        // r-object's caches beside r-interface's (as `r-interface play`'s): the content store every build shares holds the assets
         if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
             r_object::output::set_state_dir(crate::engine::state_dir(repo).join("r-object"));
         }
         let state_dir = r_object::output::state_dir();
         let mut config = r_object::output::asset_config(state_dir.clone(), offline);
         // Roblox's built-in content (the default sky's textures, the sun and the moon) from the install
-        // rur reads Studio's fonts from; none when rur finds none (ror would otherwise look further)
+        // r-interface reads Studio's fonts from; none when r-interface finds none (r-object would otherwise look further)
         config.studio_content = Some(crate::engine::text::fonts::discover_content_root().map(PathBuf::from).unwrap_or_else(|| state_dir.join("no-studio")));
         let gpu = Arc::new(r_object::render::gpu::Gpu::new()?);
         r_object::render::Renderer::new(gpu, r_object::ror_assets::Assets::new(config))
@@ -241,11 +241,11 @@ mod draw {
         let scene = r_object::scene::Scene { environment, ..Default::default() };
         let view = r_object::render::ViewRequest { width, height, camera, ..Default::default() };
         renderer.assets.warm(&r_object::render::downloads(&scene), &r_object::render::transcode_packs);
-        let (images, stats) = renderer.render(&scene, std::slice::from_ref(&view)).map_err(|error| format!("ror could not draw the sky: {error:#}"))?;
+        let (images, stats) = renderer.render(&scene, std::slice::from_ref(&view)).map_err(|error| format!("r-object could not draw the sky: {error:#}"))?;
         if !stats.missing.is_empty() {
             return Err(format!("the sky's textures are unavailable: {}", stats.missing.join("; ")));
         }
-        let mut rgba = images.into_iter().next().ok_or("ror drew no sky")?.rgba;
+        let mut rgba = images.into_iter().next().ok_or("r-object drew no sky")?.rgba;
         // (the sky covers the frame: an edge pixel's coverage is the GUI's to blend over, never a hole)
         for pixel in rgba.chunks_exact_mut(4) {
             pixel[3] = 255;
@@ -265,7 +265,7 @@ mod draw {
 
     impl Drawer {
         pub(super) fn draw(&mut self, _descriptor: &Value, _width: u32, _height: u32, _repo: &Path, _offline: bool) -> Result<Arc<[u8]>, String> {
-            Err("this build draws no sky: ror comes with rur's desktop feature".into())
+            Err("this build draws no sky: r-object comes with r-interface's desktop feature".into())
         }
     }
 }
@@ -281,12 +281,12 @@ mod tests {
             "instances": [{"id": 1, "parent": 0, "class": "Lighting", "name": "Lighting", "properties": {}, "references": {}}]})
     }
 
-    /// ror draws Roblox's default sky from the Studio install rur reads its fonts from: an opaque, blue picture of the
+    /// r-object draws Roblox's default sky from the Studio install r-interface reads its fonts from: an opaque, blue picture of the
     /// frame's size, kept for the next frame that asks. Without the install's sky textures it fails and says why.
     #[test]
     fn the_default_sky_is_drawn_from_studio_s_content() {
         let repo = crate::engine::default_repo();
-        // (where ror looks for them: the install's PlatformContent/pc, then its content)
+        // (where r-object looks for them: the install's PlatformContent/pc, then its content)
         let textures = crate::engine::text::fonts::discover_content_root().is_some_and(|content| {
             let content = Path::new(&content);
             let platform = content.parent().unwrap_or(content).join("PlatformContent/pc");

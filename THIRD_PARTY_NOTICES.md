@@ -1,6 +1,6 @@
 # Third-party notices
 
-roblox-ui-renderer is licensed under the GNU General Public License, version 2 or (at your option) any later version
+r-interface is licensed under the GNU General Public License, version 2 or (at your option) any later version
 (see [LICENSE](LICENSE)), GPL-2.0-or-later for short. The programs it builds
 contain third-party code under the licenses below. This repository ships no fonts, textures or other
 Roblox content: fonts and `rbxasset://` textures are read at run time from the user's own Roblox Studio
@@ -21,22 +21,22 @@ source tree (<https://gitlab.freedesktop.org/freetype/freetype/-/blob/master/doc
 The FreeType build also compiles its BDF and PCF font drivers (MIT-style licenses, in `src/bdf/README`
 and `src/pcf/README` of the FreeType tree) and its bundled copy of zlib (zlib license, `src/gzip/`).
 
-### The engine: roblox-engine-emulator and what it vendors
+### The engine: r-engine and what it vendors
 
-The engine core is [roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator)
+The engine core is [r-engine](https://github.com/Anime-Vanguards/r-engine)
 (GPL-2.0-or-later), a Cargo git dependency. It brings in:
 
 | Component | License | License text |
 |---|---|---|
-| Luau (Roblox's Lua dialect and VM) 0.746, through its vendored `luau0-src` crate, patched | MIT | `vendor/luau0-src/luau/LICENSE.txt` and `lua_LICENSE.txt` in roblox-engine-emulator (Luau's and Lua 5.1's), `vendor/luau0-src/LICENSE` (the luau-src crate) |
-| `mlua-sys`, vendored with the Luau release's bytecode version range | MIT | `vendor/mlua-sys/LICENSE` in roblox-engine-emulator (mlua's) |
+| Luau (Roblox's Lua dialect and VM) 0.746, through its vendored `luau0-src` crate, patched | MIT | `vendor/luau0-src/luau/LICENSE.txt` and `lua_LICENSE.txt` in r-engine (Luau's and Lua 5.1's), `vendor/luau0-src/LICENSE` (the luau-src crate) |
+| `mlua-sys`, vendored with the Luau release's bytecode version range | MIT | `vendor/mlua-sys/LICENSE` in r-engine (mlua's) |
 | `lune-roblox` and `lune-utils` from [Lune](https://github.com/lune-org/lune), vendored and patched | MPL-2.0 | <https://www.mozilla.org/en-US/MPL/2.0/>; the vendored sources keep their headers |
 
-### The play window's world: roblox-object-renderer
+### The play window's world: r-object
 
-`rur play` (the `desktop` feature) draws the world with [roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer)
-(GPL-2.0-or-later), a Cargo git dependency without its default features: its own crates (`ror`, `ror-assets`,
-`ror-image`, `ror-mesh`, `ror-archive`) come from that repository, and the crates.io crates they use are in the list
+`r-interface play` (the `desktop` feature) draws the world with [r-object](https://github.com/Anime-Vanguards/r-object)
+(GPL-2.0-or-later), a Cargo git dependency without its default features: its own crates (`r-object`, `r-object-assets`,
+`r-object-image`, `r-object-mesh`, `r-object-archive`) come from that repository, and the crates.io crates they use are in the list
 below. Its gamepads come from `gilrs` (MIT OR Apache-2.0).
 
 ### egui's default fonts
@@ -48,7 +48,7 @@ OFL-1.1 AND Ubuntu-font-1.0`. The license files are in that crate's source packa
 ### Rust crates
 
 The crates in `native/Cargo.lock` are listed below as each crate's `Cargo.toml` declares them (generated
-from `native/Cargo.lock` on 2026-11-07, the asset downloader's crates added on 2026-11-18, `rur play`'s on 2026-12-03; the git packages
+from `native/Cargo.lock` on 2026-11-07, the asset downloader's crates added on 2026-11-18, `r-interface play`'s on 2026-12-03; the git packages
 are the engine's, above). Which of them a build links depends on the platform. A release's `THIRD_PARTY_LICENSES.txt` is made for its platform: it holds the
 license texts of the crates that platform links, the notices of the embedded fonts and the vendored C and
 C++ code, and FreeType's licenses. Each crate's license text is also in its source package on crates.io.
@@ -62,7 +62,7 @@ certificates) and MPL-2.0 (`roblox_install`, `option-ext`; used unmodified).
 
 ## Distributing a binary
 
-rur's own code is GPL-2.0-or-later. A built rur also links Rust crates that are licensed under Apache-2.0
+r-interface's own code is GPL-2.0-or-later. A built r-interface also links Rust crates that are licensed under Apache-2.0
 alone (among them winit, glutin, ab_glyph, and wgpu's codespan-reporting and spirv). The Free Software
 Foundation considers Apache-2.0 compatible with version 3 of the GPL but not version 2, so distribute a
 binary under GPL-3.0-or-later, which the "or later" allows. Include its text

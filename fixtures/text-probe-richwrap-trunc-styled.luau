@@ -1,7 +1,7 @@
 -- Wrapped rich TextTruncate with styled runs (bold, italic, a colour, a larger <font size>) in boxes 22 px tall (one
 -- line at SourceSans 16), AtEnd and SplitWord, widths 10 .. 160 local px (step 6). The ellipsis after a cut takes the
 -- run of the glyph before it, as on an unwrapped rich line (text/layout.rs truncate_wrapped_rich).
--- rur compare --fixture fixtures/text-probe-richwrap-trunc-styled.luau --viewport 1560x1048 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richwrap-trunc-styled.luau --viewport 1560x1048 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Texts = {

@@ -30,12 +30,12 @@
 //!     without a button or an unbind took the button away.
 //!   - The ContextActionGui is made once (U16): a game that destroys it gets no other, a later bind's button goes into the
 //!     destroyed frame (nothing shows) and GetButton returns it there. A respawn keeps it and every button; what moves them
-//!     then is the bindings (ree: the old character's scripts stop, the new one's start after CharacterAdded's handlers).
+//!     then is the bindings (r-engine: the old character's scripts stop, the new one's start after CharacterAdded's handlers).
 //!   - The frame shows while UserInputService.PreferredInput reads Touch as well (U14): the first keyboard key turns it
 //!     KeyboardAndMouse and hides the frame for good (later touches, and writes of the two properties above, leave it
 //!     hidden), right after LastInputTypeChanged and before the key's other events (mod.rs `keyboard_used`). Mouse
 //!     buttons, the wheel, text input and a pad's buttons leave it; a pad's connection (PreferredInput Gamepad) is not
-//!     emulated (rur connects no pad mid-run).
+//!     emulated (r-interface connects no pad mid-run).
 
 use std::rc::Rc;
 
@@ -259,7 +259,7 @@ fn module(lua: &Lua, engine: &Rc<Engine>, input: &Input) -> LuaResult<LuaTable> 
         Ok(())
     })?;
     let shared = engine.lua.borrow().shared.clone();
-    let mut chunk = lua.load(MODULE).set_name("=rur.contextactiontouch");
+    let mut chunk = lua.load(MODULE).set_name("=r-interface.contextactiontouch");
     if let Some(shared) = shared {
         chunk = chunk.set_environment(shared);
     }

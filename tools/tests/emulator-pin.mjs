@@ -92,7 +92,7 @@ assert.equal(archiveReaderWithEngine(manifest(OLD).replace(/^r-object-archive.*\
 	].join("\n"));
 }
 
-// The renderer `rur play` draws with brings the reader at a commit of its own: the engine's is still the one followed
+// The renderer `r-interface play` draws with brings the reader at a commit of its own: the engine's is still the one followed
 const third = archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD, RENDERER));
 assert.deepEqual({ from: third.from, to: third.to }, { from: OLD, to: NEW });
 assert.equal(archiveReaderWithEngine(manifest(OLD), locked(OLD, RENDERER)), null, "and agreeing with the engine is left alone");
@@ -130,7 +130,7 @@ assert.throws(() => archiveReaderWithEngine(manifest(OLD), locked(NEW, OLD).repl
 	}
 }
 
-// This checkout: the reader rur depends on is the one its pinned engine reads with. (A linked checkout is whatever
+// This checkout: the reader r-interface depends on is the one its pinned engine reads with. (A linked checkout is whatever
 // is being worked on there; the pin that ends the link settles it.)
 if (!emulatorLink()) {
 	const here = archiveReaderWithEngine(fs.readFileSync(path.join(ROOT, "native/Cargo.toml"), "utf8"), fs.readFileSync(path.join(ROOT, "native/Cargo.lock"), "utf8"));

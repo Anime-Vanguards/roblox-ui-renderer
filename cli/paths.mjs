@@ -1,4 +1,4 @@
-// Where rur keeps what it writes, so a checkout can be used without writing into it.
+// Where r-interface keeps what it writes, so a checkout can be used without writing into it.
 //
 //   state dir   R_INTERFACE_STATE_DIR (alias: R_INTERFACE_CACHE_DIR), or `--state-dir <dir>` on any cli/ or tools/ entry
 //               script; default <renderer>/.cache. Asset and font caches, hinted metrics, the native

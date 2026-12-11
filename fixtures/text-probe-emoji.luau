@@ -1,7 +1,7 @@
 -- Colour emoji (Twemoji / RobloxEmoji COLR glyphs) in text: do they keep their own colours under TextColor3,
 -- TextTransparency, a UIGradient, rich-text colour and a legacy TextStroke; what does a UIStroke outline;
 -- how wide are a variation selector (U+FE0F) and a ZWJ sequence; synthetic bold, small sizes, rotation.
--- rur compare --fixture fixtures/text-probe-emoji.luau --viewport 1318x656 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/text-probe-emoji.luau --viewport 1318x656 --time 0.2 --background 20,20,26
 return function(Target)
 	local Column, Y = 0, 2
 	local function Label(Name, Props)

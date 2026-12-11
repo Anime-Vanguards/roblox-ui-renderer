@@ -2,7 +2,7 @@
 -- and under a UIShadow of Mode = Text with the text clear: where the fallback glyph sits and how large it is,
 -- against the same glyph with Arimo as the label's own face. Rows: SourceSans (fallback), Arimo (own face).
 -- Columns: drawn text; clear text with a hard red shadow (BlurRadius 0); the same with BlurRadius 8.
--- rur compare --fixture fixtures/text-probe-fallback-block.luau --viewport 1200x900 --time 0.3 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-fallback-block.luau --viewport 1200x900 --time 0.3 --background 0,0,0
 return function(Target)
 	local Sizes = { 100, 60, 45, 30, 14 }
 	local Faces = { "rbxasset://fonts/families/SourceSansPro.json", "rbxasset://fonts/families/Arimo.json" }

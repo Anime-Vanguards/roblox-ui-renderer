@@ -28,7 +28,7 @@
 //! desktop).
 //!
 //! `--out` (alias `--dump-scene`) writes the scene JSON (else stdout) and a
-//! `rur: <status>; <n> nodes; <n> output lines; <s>s -> <out>` line on stderr.
+//! `r-interface: <status>; <n> nodes; <n> output lines; <s>s -> <out>` line on stderr.
 //!
 //!   r-interface engine-batch
 //!
@@ -44,7 +44,7 @@
 //! `record` do ([`interpret`]): interpreted, in safe script environments, its work charged on the work
 //! clock. Environment: R_INTERFACE_CAMERA / R_INTERFACE_PLACE_ID / R_INTERFACE_PLAYER* /
 //! R_INTERFACE_ROTATION_CLIPPING stand in for the flags, R_INTERFACE_CLOCK (recorded Studio clock, scheduler.rs)
-//! and R_INTERFACE_ORDER (services/order.rs) come from `rur compare`, R_INTERFACE_LUAU_PROFILE samples the Luau
+//! and R_INTERFACE_ORDER (services/order.rs) come from `r-interface compare`, R_INTERFACE_LUAU_PROFILE samples the Luau
 //! stacks (luau_profile.rs).
 
 use std::{
@@ -79,13 +79,13 @@ pub struct Args {
     pub session: bool,
     pub background: Option<[f64; 3]>,
     /// `--background transparent`: the scene has no background, so render.png keeps the UI's own
-    /// coverage as alpha (ror draws SurfaceGuis and BillboardGuis from such renders)
+    /// coverage as alpha (r-object draws SurfaceGuis and BillboardGuis from such renders)
     pub transparent: bool,
     /// `--background sky`: the sky a Roblox client shows behind its GUI (the place's Lighting and Sky,
-    /// Roblox's default sky without one), drawn by ror under the scene (engine/sky.rs, backdrop.rs)
+    /// Roblox's default sky without one), drawn by r-object under the scene (engine/sky.rs, backdrop.rs)
     pub sky: bool,
     pub dump_scene: Option<String>,
-    /// Writes the source files the run required ({"files": [...]}; `rur compare` keys Studio captures on them)
+    /// Writes the source files the run required ({"files": [...]}; `r-interface compare` keys Studio captures on them)
     pub dependencies: Option<String>,
     pub test_hooks: bool,
     pub plugin: Option<String>,
@@ -111,7 +111,7 @@ pub struct Args {
     /// texel per canvas px; notes/text.md "Text on a SurfaceGui in a client"). The scene header then carries
     /// `glyphScale` beside `scale` (export.rs viewport_json). None: everything at `--scale`
     pub glyph_scale: Option<f64>,
-    /// A play run's client (`rur play`, play/): the place's own client scripts start too, as a loopback run without a harness
+    /// A play run's client (`r-interface play`, play/): the place's own client scripts start too, as a loopback run without a harness
     /// starts them (the emulator's `begin_session`); not an option of the command line
     pub play: bool,
     /// How the engines' clock tapes start (the emulator's `ClockTapeStart`: a play window keeps its clocks, a profile's replay
@@ -883,8 +883,8 @@ pub fn prepare(args: &Args) -> Result<Prepared, String> {
     if options.profile.device.topbar_inset.is_none() && !options.edit_mode() && !options.server() {
         options.profile.device.topbar_inset = Some(TOPBAR_HEIGHT);
     }
-    // (`rur play` is a player's session: Roblox's default player scripts, the PlayerModule's camera and controls and a
-    // character's Animate, come with it as with ree's own play session, read from the Studio install, unless the client
+    // (`r-interface play` is a player's session: Roblox's default player scripts, the PlayerModule's camera and controls and a
+    // character's Animate, come with it as with r-engine's own play session, read from the Studio install, unless the client
     // profile's `playerScripts` says not; a host's loopback otherwise gets them only when asked, so stories keep theirs)
     if args.play && options.profile.player_scripts.is_none() {
         options.profile.player_scripts = Some(true);
@@ -930,7 +930,7 @@ fn source_of(args: &Args) -> Option<story::Source> {
 /// 1/60 s apart). A frame is never shortened ([`super::scheduler::run_until`] runs whole frames until
 /// it reaches its time), so `--time 0.0167` (1/60 to four places, a hair past frame 1) ran to frame 2
 /// before, and every third frame of a 1/60 s series written to a few decimals matched its neighbour. A
-/// recorded Studio clock (`rur compare`) keeps its own frames.
+/// recorded Studio clock (`r-interface compare`) keeps its own frames.
 pub fn capture_time(engine: &Engine, requested: f64) -> f64 {
     let state = engine.state.borrow();
     let frame = state.sched.frame_duration;
@@ -981,7 +981,7 @@ fn mount_and_run(
 ) -> Result<(story::Story, Instant), String> {
     let lua_error = |error: LuaError| error.to_string();
     let mut mounted = mount_story(lua, engine, project, args, source, target)?;
-    // (a profile's phase from here: the frames, apart from the mount, as `ree run` marks them)
+    // (a profile's phase from here: the frames, apart from the mount, as `r-engine run` marks them)
     crate::luau_profile::mark_frames();
 
     let run_time = capture_time(engine, args.time.unwrap_or(1.0));
@@ -1115,7 +1115,7 @@ impl Host {
         story::storybook_index(&self.lua, &self.engine, project, stories)
     }
 
-    /// A frame read as fields ([`super::session::Session::frame_typed`]): `rur play`'s window. An error without a
+    /// A frame read as fields ([`super::session::Session::frame_typed`]): `r-interface play`'s window. An error without a
     /// mounted story.
     pub fn frame_typed(&mut self, dt: f64, cadence: Option<&str>, server: Option<f64>, events: &[Json], presentation: Option<&Json>) -> Result<super::session::TypedFrame, String> {
         let lua = &self.lua;
@@ -1237,7 +1237,7 @@ impl SceneOutput {
     pub fn write(&self, args: &Args, started: Instant) -> Result<(), String> {
         self.save(args)?;
         match &args.dump_scene {
-            Some(path) => eprintln!("rur: {}; {} nodes; {} output lines; {}s -> {path}", self.status, self.nodes, self.lines, started.elapsed().as_secs_f64()),
+            Some(path) => eprintln!("r-interface: {}; {} nodes; {} output lines; {}s -> {path}", self.status, self.nodes, self.lines, started.elapsed().as_secs_f64()),
             None => println!("{}", self.text),
         }
         Ok(())
@@ -1490,7 +1490,7 @@ fn try_run_static(args: &Args, need_text: bool, model: Option<&[u8]>) -> Result<
     result.map(Some)
 }
 
-/// A one-shot run with the final layout-pass counters and live-DOM hidden-in-shown accounting (`rur cost`).
+/// A one-shot run with the final layout-pass counters and live-DOM hidden-in-shown accounting (`r-interface cost`).
 #[cfg(feature = "native")]
 pub struct CostRunOutput {
     pub scene: SceneOutput,
@@ -1500,7 +1500,7 @@ pub struct CostRunOutput {
     pub waiting_in_loop: bool,
 }
 
-/// [`run_once`] for `rur cost`: also captures the deterministic full layout-pass counters and walks
+/// [`run_once`] for `r-interface cost`: also captures the deterministic full layout-pass counters and walks
 /// the live DOM under enabled ScreenGuis to count `Visible = false` subtrees before teardown.
 #[cfg(feature = "native")]
 pub fn run_once_with_cost(args: &Args) -> Result<CostRunOutput, String> {
@@ -1553,7 +1553,7 @@ fn run_once_with(args: &Args, ready: impl FnOnce(&Engine)) -> Result<SceneOutput
     let result = (|| {
         let project = mount_story_project(&lua, &engine, args, &spec, started, server)?;
         // A profile of the run (`r-interface render --profile`, the emulator's profiler) hooks the VM once the project
-        // is mounted, as `ree record` does, and reads it after the last frame and the export; nothing without one
+        // is mounted, as `r-engine record` does, and reads it after the last frame and the export; nothing without one
         super::luau_profile::install(&lua);
         run_scene(&lua, &engine, args, &project, target, true)
     })();
@@ -1580,7 +1580,7 @@ fn interpret(lua: &Lua, engine: &Engine) {
 }
 
 /// A session of several clients renders the moment its run reaches, in a VM of its own: not a live session or sequence
-const ROSTER_ONE_MOMENT: &str = "a --client-profile roster of several clients renders one moment (r-interface engine, rur render), not a live session or a sequence";
+const ROSTER_ONE_MOMENT: &str = "a --client-profile roster of several clients renders one moment (r-interface engine, r-interface render), not a live session or a sequence";
 
 /// A loopback run's server, started before its client, and the run's options as prepared: a roster's other clients start from
 /// them (roster.rs)
@@ -1620,7 +1620,7 @@ fn loopback_server_with_prefetch(
         model_assets: spec.model_assets.clone(),
         ..Default::default()
     };
-    // (a play run's server loads what a server loads: animations and the other assets the game asks for, downloaded as `ree
+    // (a play run's server loads what a server loads: animations and the other assets the game asks for, downloaded as `r-engine
     // record`'s engines download them)
     let downloads = args.play && !args.offline;
     let server = super::loopback::start_server(&super::new_engine, &prepared.options, &core, &|engine| {
@@ -1643,7 +1643,7 @@ fn loopback_server_with_prefetch(
 /// authorization. A play run has no other place to go, and with no answer the emulator lets a teleport through and the
 /// player stays, so a game waits out its own timeout on its teleport screen; refused, it shows its failure at once. A
 /// failed teleport that names a reserved server fires `OnTeleport` and `TeleportInitFailed` too, as the emulator's
-/// request does. The place's data store, memory store and messaging requests go through as before. rur play's own handler
+/// request does. The place's data store, memory store and messaging requests go through as before. r-interface play's own handler
 /// (play/teleport.rs) takes its place and falls back on it for a teleport it does not follow.
 fn answer_teleports_as_studio(server: &super::Emulator) -> Result<(), String> {
     let Some(on_request) = super::lua::stubs::on_request(&server.lua) else { return Ok(()) };
@@ -1676,7 +1676,7 @@ return function(Request)
 	return REFUSED
 end
 "#;
-    lua.load(HANDLER).set_name("=rur play: teleports").eval().map_err(|error| error.to_string())
+    lua.load(HANDLER).set_name("=r-interface play: teleports").eval().map_err(|error| error.to_string())
 }
 
 /// `--render-client` and the actions' `client` fields checked against the run's clients before anything runs (roster.rs): with
@@ -2236,12 +2236,12 @@ fn run_on(
     Ok(Step { output, reached, refusal })
 }
 
-/// What a sequence captures (`rur sequence`, sequence.rs): `frames` frames `1 / fps` s apart, the first at
+/// What a sequence captures (`r-interface sequence`, sequence.rs): `frames` frames `1 / fps` s apart, the first at
 /// `from` s (the engine frame nearest it, as `--time`).
 ///
-/// When `client_hz` is `Some(hz)` (`rur cost`, defaulting to `60.0`), the client clock always advances
+/// When `client_hz` is `Some(hz)` (`r-interface cost`, defaulting to `60.0`), the client clock always advances
 /// in whole `1 / hz` s frames and `fps` only controls how often samples are captured. When `None`
-/// (`rur sequence`), legacy cadence applies (whole 60 Hz engine frames when `fps` divides 60, else
+/// (`r-interface sequence`), legacy cadence applies (whole 60 Hz engine frames when `fps` divides 60, else
 /// display-cadence steps of `1 / fps`).
 #[derive(Clone, Debug)]
 pub struct SequenceSpec {
@@ -2249,9 +2249,9 @@ pub struct SequenceSpec {
     pub frames: u32,
     pub fps: f64,
     pub client_hz: Option<f64>,
-    /// Collect per-frame `Layout.Stats` deltas and live-DOM hidden-in-shown counts (`rur cost`, `rur sequence --cost`)
+    /// Collect per-frame `Layout.Stats` deltas and live-DOM hidden-in-shown counts (`r-interface cost`, `r-interface sequence --cost`)
     pub collect_cost: bool,
-    /// Capture per-frame pointer position and cursor state (`rur sequence --cursor`); skipped when false so `--profile` hit counters stay untouched.
+    /// Capture per-frame pointer position and cursor state (`r-interface sequence --cursor`); skipped when false so `--profile` hit counters stay untouched.
     pub collect_cursor: bool,
 }
 
@@ -2271,7 +2271,7 @@ pub struct SequenceFrame {
     /// Actual device the engine ran with (the client profile's device kind, e.g. `"desktop"`, `"touch"`, `"gamepad"`, `"phone"`).
     pub device: String,
     pub layout_churn: Vec<super::layout::LayoutChurnEntry>,
-    /// Pointer position and cursor state at this frame (`rur sequence --cursor`).
+    /// Pointer position and cursor state at this frame (`r-interface sequence --cursor`).
     pub pointer: Option<super::input::PointerState>,
     #[cfg(feature = "native")]
     pub dom_hidden: Option<crate::cost::DomHiddenSummary>,
@@ -2321,7 +2321,7 @@ fn run_sequence(
     let layout_start = super::layout::stats_snapshot(engine);
     let source = source_of(args);
     let mut mounted = mount_story(lua, engine, &project, args, source.as_ref(), target)?;
-    // (a profile's phase from here: the frames, apart from the mount, as `ree run` marks them)
+    // (a profile's phase from here: the frames, apart from the mount, as `r-engine run` marks them)
     crate::luau_profile::mark_frames();
     let actions = match &args.actions {
         Some(actions) => story::load_actions(lua, actions)?,
@@ -3044,7 +3044,7 @@ mod device_tests {
         assert!(phone.contains("gamepad=false last=Touch gui height=242"), "{phone}");
         let pad = probe(&["--device", "gamepad"]).unwrap();
         assert!(pad.contains("gamepad=true last=Gamepad1"), "{pad}");
-        // (a phone is the engine's touch device with a phone's work-clock prices: ree --device phone)
+        // (a phone is the engine's touch device with a phone's work-clock prices: r-engine --device phone)
         let handset = probe(&["--device", "phone"]).unwrap();
         assert!(handset.contains("touch=true mouse=false keyboard=false inset="), "{handset}");
         assert!(handset.contains("gamepad=false last=Touch"), "{handset}");
@@ -3071,7 +3071,7 @@ mod device_tests {
     fn controller_and_touch_input_reach_the_scripts() {
         let pad = flow("gamepad");
         assert!(pad.contains("preferred=Gamepad glyph=rbxasset://textures/ui/Controls/XboxController/ButtonRT@2x.png"), "{pad}");
-        // (High's and Under's binds cancel Low and Sinks, the top bindings of their keys: ree's measured rule; then
+        // (High's and Under's binds cancel Low and Sinks, the top bindings of their keys: r-engine's measured rule; then
         // GuiService:Select's selection cancels Low, ButtonA's top binding, as a 0.747 client's start does: U-CAS-NAV-CANCEL)
         assert!(pad.contains("low:Cancel sinks low:Cancel selected=First"), "{pad}");
         assert!(pad.contains("high:Begin:Gamepad1 low:Begin down=true high:End:Gamepad1 low:End"), "{pad}");
@@ -3129,8 +3129,8 @@ mod background_tests {
     }
 
     /// `--background sky` carries the sky's descriptor (sky.rs): the place's Lighting with every property Studio saves
-    /// (ClockTime left out: ror reads it before TimeOfDay, and ree keeps the time in TimeOfDay) and what is under it, seen
-    /// from a new Camera; ror reads its instances as a ViewportFrame snapshot's. A Grey (colour) run's scene has no `sky`:
+    /// (ClockTime left out: r-object reads it before TimeOfDay, and r-engine keeps the time in TimeOfDay) and what is under it, seen
+    /// from a new Camera; r-object reads its instances as a ViewportFrame snapshot's. A Grey (colour) run's scene has no `sky`:
     /// it costs nothing new. The backdrop is the run's own option: both runs share a preloaded VM.
     #[test]
     fn a_sky_background_carries_the_place_s_lighting() {
@@ -3222,7 +3222,7 @@ mod layer_tests {
     }
 
     /// A live `--all-layers` session finds the screen's layers again each frame that changed: a ScreenGui parented into the
-    /// PlayerGui after the mount and one enabled after it are exported and drawn, as a client draws them (`rur play` draws a
+    /// PlayerGui after the mount and one enabled after it are exported and drawn, as a client draws them (`r-interface play` draws a
     /// client's PlayerGui as it comes: StarterGui's copies at the spawn, a game's HUD built later). Before, the layers were
     /// the mount's for the whole session.
     #[test]
@@ -3536,7 +3536,7 @@ mod font_tests {
     /// With no font file to read (no Studio fonts, no cached cloud fonts: a machine without Studio and
     /// R_INTERFACE_ROBLOX_CONTENT unset) a button's family and the Source Sans Pro fallback have no face, so its text is not
     /// drawn. The scene names the family (`diagnostics.unavailableFonts`, and a font diagnostic saying so), the summary
-    /// `rur render` writes lists it in `missingFonts` and the button's note says why it is blank, instead of a summary
+    /// `r-interface render` writes lists it in `missingFonts` and the button's note says why it is blank, instead of a summary
     /// with nothing missing. With the fallback face to read, the same button draws and nothing is unavailable.
     #[test]
     fn text_with_no_face_to_draw_with_is_a_missing_font() {
@@ -3773,7 +3773,7 @@ end
             argv.extend(extra.iter().map(|s| s.to_string()));
             let args = parse(&argv).unwrap();
             let fast = try_run_static_model(&args, true).unwrap().expect("static model fast path must activate");
-            // (the model's bytes in memory give the scene its file gives: rur play's world GUI atlases, play/guis.rs)
+            // (the model's bytes in memory give the scene its file gives: r-interface play's world GUI atlases, play/guis.rs)
             let in_memory = try_run_static_model_bytes(&args, &bytes, true).unwrap().expect("static model fast path must activate");
             assert_eq!(in_memory.nodes, fast.nodes);
             assert_eq!(in_memory.lines, fast.lines);
@@ -3801,7 +3801,7 @@ mod rojo_tests {
 
     /// A `--rojo` run mounts the project's tree as the engine reads it: what the project's globIgnorePaths match makes
     /// nothing (a folder's init file, which Rojo opens by path, stays), and the project's mounts come before the command
-    /// line's `--mount`s, as rojo build 7.6.1 and `ree run --rojo` leave them out
+    /// line's `--mount`s, as rojo build 7.6.1 and `r-engine run --rojo` leave them out
     #[test]
     fn a_rojo_runs_glob_ignore_paths_leave_out_what_they_match() {
         let dir = std::env::temp_dir().join(format!("r-interface-rojo-globs-{}", std::process::id()));

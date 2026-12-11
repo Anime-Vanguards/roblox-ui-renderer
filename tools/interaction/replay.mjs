@@ -1,5 +1,5 @@
 // Event-sequence parity: runs one scenario (recorder setup + timed posted mouse input + Luau steps) in
-// Studio and offline in rur (the same recorder, the input as an --actions timeline), then compares the
+// Studio and offline in r-interface (the same recorder, the input as an --actions timeline), then compares the
 // event logs step by step.
 //
 //   node tools/interaction/replay.mjs tools/interaction/scenarios/<name>.mjs [--offline-only]

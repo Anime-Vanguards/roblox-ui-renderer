@@ -239,7 +239,7 @@ static KEEP_BETWEEN_ENGINES: std::sync::atomic::AtomicBool = std::sync::atomic::
 
 /// This process keeps its fonts from engine to engine as a service keeps them between its runs (font directories'
 /// listings, family files, parsed fonts and their hinted metrics, each checked against its file on every use), without
-/// keeping anything else a service keeps: `rur play`'s world GUIs, a new engine for each atlas (play::guis).
+/// keeping anything else a service keeps: `r-interface play`'s world GUIs, a new engine for each atlas (play::guis).
 pub fn keep_between_engines() {
     KEEP_BETWEEN_ENGINES.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -498,7 +498,7 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
 
 /// The face of a family a Roblox client measures and draws a requested weight and style with (Studio 0.747, Roblox clients: all 18
 /// weights and styles of the 45 family files a client has, 810 of 810): the face asked for, else the family's Bold (700) from
-/// SemiBold up or its Regular (400) below, in the style asked, else in the other style. CSS's closest weight, which rur used,
+/// SemiBold up or its Regular (400) below, in the style asked, else in the other style. CSS's closest weight, which r-interface used,
 /// differs in 74 of the 810: SourceSansPro ExtraBold is Bold where the family has Black, Roboto ExtraLight is Regular where it
 /// has Thin, and a family without the style asked takes its Regular or Bold.
 fn client_face<'a>(faces: &'a [FamilyFace], requested: f64, style: &str) -> Option<&'a FamilyFace> {
@@ -724,7 +724,7 @@ impl FontRegistry {
         if family.is_none() {
             self.diagnostics.insert(
                 uri.to_string(),
-                format!("font family {uri} is not available offline (fetch it with rur fetch); using Source Sans Pro metrics"),
+                format!("font family {uri} is not available offline (fetch it with r-interface fetch); using Source Sans Pro metrics"),
             );
         }
         self.family_cache.insert(uri.to_string(), family.clone());

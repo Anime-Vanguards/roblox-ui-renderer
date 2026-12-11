@@ -1,7 +1,7 @@
 -- A label's own ClipsDescendants under a turned ancestor: narrow labels whose text overflows their box (Left, Center,
 -- Right; one wrapped, one with a UIStroke), ClipsDescendants off and on, inside frames turned 0, 15, -30 and 90 degrees,
 -- and a turned label inside a turned frame. Each label has a dim background so its rect shows; the frames are flat.
--- rur compare --fixture fixtures/text-probe-selfclip-turned.luau --viewport 1600x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-selfclip-turned.luau --viewport 1600x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Angles = { 0, 15, -30, 90 }
 	for A, Angle in Angles do

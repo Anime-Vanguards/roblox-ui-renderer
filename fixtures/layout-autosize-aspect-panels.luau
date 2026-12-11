@@ -1,4 +1,4 @@
--- The Studio probes behind rur's AutomaticSize + UIAspectRatioConstraint rule for prompt holders, rebuilt for a
+-- The Studio probes behind r-interface's AutomaticSize + UIAspectRatioConstraint rule for prompt holders, rebuilt for a
 -- client capture: tools/studio/layout-probe-autoaspect3.luau (cells o_*: an options prompt's Holder, Size (540, 0)
 -- AutoY of ratio 4 around a scale-width AutoY panel holding a wrapping row of buttons, and its variations) and
 -- layout-probe-autoaspect2.luau (cells s_*: a slider prompt's Holder, AutoXY Size (500, 158) of ratio 3.5 around a

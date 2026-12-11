@@ -10,7 +10,7 @@
 //
 // `env` is the environment a newly started service gets (R_INTERFACE_PROJECT, R_INTERFACE_COOKIE_ENV, R_INTERFACE_STATE_DIR...).
 // render() always answers: without a usable service it renders in a process of its own (the same files
-// and pixels). stories() answers null without a service (callers then run `rur stories`).
+// and pixels). stories() answers null without a service (callers then run `r-interface stories`).
 //
 // One service per renderer checkout and state dir (cli/paths.mjs): its port is derived from both
 // (servicePorts: 4180-4579, a few candidates in case one is taken), and a service is used only when
@@ -193,7 +193,7 @@ const warned = new Set();
 function notice(key, message) {
 	if (!warned.has(key)) {
 		warned.add(key);
-		process.stderr.write(`rur: ${message}\n`);
+		process.stderr.write(`r-interface: ${message}\n`);
 	}
 }
 
@@ -306,7 +306,7 @@ function absolute(args) {
 	return result;
 }
 
-// `rur render` with the same options, as an object, through the service when it can be used
+// `r-interface render` with the same options, as an object, through the service when it can be used
 export async function render(args, { env = process.env } = {}) {
 	const { render: renderStory } = await import("./r-interface.mjs");
 	try {
@@ -316,7 +316,7 @@ export async function render(args, { env = process.env } = {}) {
 	}
 }
 
-// `rur sequence` with the same options, as an object, through the service when it can be used
+// `r-interface sequence` with the same options, as an object, through the service when it can be used
 export async function sequence(args, { env = process.env } = {}) {
 	const { sequence: runSequence } = await import("./r-interface.mjs");
 	try {
@@ -326,7 +326,7 @@ export async function sequence(args, { env = process.env } = {}) {
 	}
 }
 
-// `rur stories --place all` through the service
+// `r-interface stories --place all` through the service
 export async function stories(project, options = {}) {
 	const response = await request("GET", `/stories?project=${encodeURIComponent(path.resolve(project))}`, undefined, options);
 	return response && response.status === 200 ? response.json.stories : null;

@@ -1,5 +1,5 @@
--- (the parity backlog's probe/rur-R100-LAYOUT-2 job tb_runs, as a 0.747 client ran it, its gui in CoreGui: client.json;
--- rur's layout test text_bounds_first_read_counts_the_last_lines_run replays it, its gui in the PlayerGui)
+-- (the parity backlog's probe R100-LAYOUT-2 job tb_runs, as a 0.747 client ran it, its gui in CoreGui: client.json;
+-- r-interface's layout test text_bounds_first_read_counts_the_last_lines_run replays it, its gui in the PlayerGui)
 -- TB-FIRST-READ-RUNS: the first TextBounds read after a Text write (U03's rule: stale when the float32 change of the
 -- unrounded TextBounds.X is the device-px advance of the last whitespace run of the new text's last paragraph) for texts
 -- with two separate runs of spaces or tabs. For each label kind and face: the settled bounds of every string, then every

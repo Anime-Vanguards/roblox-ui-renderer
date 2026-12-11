@@ -1,4 +1,4 @@
-# Contributing to roblox-ui-renderer
+# Contributing to r-interface
 
 Thanks for contributing. This guide explains how pull requests are merged, how to build and test locally, and what we can accept.
 
@@ -23,11 +23,11 @@ Requirements:
 - **Windows 10 or 11** (primary platform; Linux and macOS can build and render headless but are less tested).
 - **Rust 1.90+** with Visual Studio C++ Build Tools on Windows.
 - **Node 18+** (Node 22+ for browser checks) and **Git**.
-- **Roblox Studio installed locally** (`rur` reads fonts and `rbxasset://` textures from Studio and ships none).
+- **Roblox Studio installed locally** (`r-interface` reads fonts and `rbxasset://` textures from Studio and ships none).
 
 ```powershell
-git clone https://github.com/Anime-Vanguards/roblox-ui-renderer
-cd roblox-ui-renderer
+git clone https://github.com/Anime-Vanguards/r-interface
+cd r-interface
 npm install
 node tools/native-app/build.mjs          # Downloads FreeType and compiles r-interface
 npm test                                 # Selftest: engine goldens, CLI, assets, places, examples
@@ -36,7 +36,7 @@ cd native; cargo test --release; cd ..   # Rust engine, renderer, and glyph test
 
 > On Windows, run build commands from PowerShell or Command Prompt. Git Bash's GNU `tar` misparses `C:\...` archive paths.
 
-The core engine lives in [roblox-engine-emulator](https://github.com/Anime-Vanguards/roblox-engine-emulator), pinned by commit in `native/Cargo.toml`. When editing both repositories together, run `node tools/emulator.mjs link` to build against a sibling checkout.
+The core engine lives in [r-engine](https://github.com/Anime-Vanguards/r-engine), pinned by commit in `native/Cargo.toml`. When editing both repositories together, run `node tools/emulator.mjs link` to build against a sibling checkout.
 
 `npm test` checks engine output against digests in `tools/engine/golden.json`. Because text metrics depend on the exact Studio version's fonts (`fonts.studio` in `golden.json`), a few text entries may differ on another Studio build. Mention that in your PR instead of re-recording goldens. See [docs/testing.md](docs/testing.md) for per-suite requirements.
 
@@ -83,4 +83,4 @@ PRs are screened for security first, then reviewed for quality and fit. Push req
 
 ## License and conduct
 
-`roblox-ui-renderer` is licensed under GPL-2.0-or-later ([LICENSE](LICENSE)). By contributing, you confirm you have the right to submit your work under those terms. All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+`r-interface` is licensed under GPL-2.0-or-later ([LICENSE](LICENSE)). By contributing, you confirm you have the right to submit your work under those terms. All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md).

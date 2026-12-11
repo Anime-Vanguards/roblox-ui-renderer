@@ -1,7 +1,7 @@
 -- Faces sized with an hhea line gap, by size (notes/text.md "Whole-pixel text", colour emoji): a TwemojiMozilla
 -- emoji pair (the fallback face of SourceSans), Permanent Marker and Ubuntu at every even TextSize from 10 to 64,
 -- one label each, to fit the scale Studio gives such a face at each size.
--- rur compare --fixture fixtures/text-probe-gapfaces.luau --viewport 1600x980 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-gapfaces.luau --viewport 1600x980 --time 0.2 --background 0,0,0
 return function(Target)
 	local Kinds = {
 		{ "E", "rbxasset://fonts/families/SourceSansPro.json", "\u{1F600}\u{1F525}" },

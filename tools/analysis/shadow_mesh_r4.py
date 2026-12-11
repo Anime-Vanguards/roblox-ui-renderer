@@ -1,5 +1,5 @@
 # UIShadow round 4: an independent Python model of Studio's shadow mesh (native/src/render/coverage.rs shadow_mesh /
-# shadowMeshD / shadowAlpha8 / shadowVertexAlpha) scored against saved `rur compare` captures of shadow
+# shadowMeshD / shadowAlpha8 / shadowVertexAlpha) scored against saved `r-interface compare` captures of shadow
 # fixtures drawn white on black (fixtures/shadow-probe-*.luau).
 #
 #   python tools/analysis/shadow_mesh_r4.py out/compare/shadow-probe-g out/compare/shadow-probe-n ...

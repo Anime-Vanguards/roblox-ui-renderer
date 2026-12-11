@@ -3,7 +3,7 @@
 // is the engine's output recorded when it was verified identical to the Luau reference runtime
 // (2026-09-27, tools/engine/diff.mjs over every corpus below) and after each Studio-verified change
 // since. Every run of the engine must reproduce it exactly: an intended change is re-recorded with
-// --write only once Studio comparisons (rur compare) show it is right.
+// --write only once Studio comparisons (r-interface compare) show it is right.
 //
 //   node tools/engine/golden.mjs [--corpus fixtures,stories,compares,live | --all] [--fast]
 //        [--filter text] [--jobs N] [--timeout s] [--verbose] [--rerun] [--write] [--freeze] [--no-batch]
@@ -12,7 +12,7 @@
 //   --corpus   fixtures: fixtures/*.luau and tools/engine/probes/*.luau in edit and play mode (a
 //                fixture with a sibling <name>.actions.json also runs its actions);
 //              stories:  every *.story.luau of the frozen project (every place);
-//              compares: the `rur compare` replays frozen from out/compare (their options, Studio
+//              compares: the `r-interface compare` replays frozen from out/compare (their options, Studio
 //                clock R_INTERFACE_CLOCK, sibling order R_INTERFACE_ORDER, player, camera, place id, snapshots);
 //              live:     live sessions over the stdio protocol (fixtures x 60 Hz / 120 / 144 Hz display
 //                cadence x the default hover / scroll script, tools/engine/live/click.events.json,
@@ -32,7 +32,7 @@
 //              process of its own, so its message is the one that process prints; one past --timeout is
 //              stopped by the runner (the others go on), and a runner that cannot stop it is killed and
 //              its other entries run again.
-//   --no-threads  the batch workers of before: a `r-interface engine-batch` process per job slot, each
+//   --no-threads  the batch workers of before: an `r-interface engine-batch` process per job slot, each
 //              running entry after entry (also what an engine built before --threads gets)
 //   --check-digests  checks the engine's digests of its scenes against this script's: a threaded runner
 //              answers a scene entry with the digest of its normalized scene (native/src/engine/golden.rs:
@@ -413,7 +413,7 @@ function listStories(place) {
 	return files.sort();
 }
 
-// Fixtures mount beside the frozen project's default place, as `rur render` mounts them; the fast subset
+// Fixtures mount beside the frozen project's default place, as `r-interface render` mounts them; the fast subset
 // (corpus "fast") mounts them alone, so it needs no frozen project
 // The text fixtures: the ones also recorded in the quarter-pixel text mode (R_INTERFACE_TEXT_SUBPIXEL=on, docs/text.md
 // "Text modes"), as `edit/<name>@quarter`, so the mode that is not the default keeps its goldens too
@@ -1315,7 +1315,7 @@ async function runScene(entry, worker, expected = null) {
 	if (result.timedOut) return { status: "timeout" };
 	if (result.status !== 0 || !fs.existsSync(scratch)) {
 		// A failed run is recorded as such (with the engine's message): it must fail the same way
-		return { status: "failed", exit: result.status, message: normalizeText(result.stderr.trim().split(/\r?\n/).filter(line => !line.startsWith("rur: ")).slice(-3).join("\n")) };
+		return { status: "failed", exit: result.status, message: normalizeText(result.stderr.trim().split(/\r?\n/).filter(line => !line.startsWith("r-interface: ")).slice(-3).join("\n")) };
 	}
 	const scene = JSON.parse(fs.readFileSync(scratch, "utf8"));
 	fs.rmSync(scratch, { force: true });

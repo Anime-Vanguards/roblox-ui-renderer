@@ -1,6 +1,6 @@
 //! The service token: what keeps other programs and user accounts on this machine from driving the render service
 //! (`r-interface serve`, serve.rs: its renders read and write files as the account that started it). The same scheme as
-//! roblox-engine-emulator's `ree serve` and roblox-object-renderer's render service; cli/client.mjs and ror's client of
+//! r-engine's `r-engine serve` and r-object's render service; cli/client.mjs and r-object's client of
 //! this service make the proofs, and cli/sim.mjs's capture service checks its own the same way.
 //!
 //! The token is 32 random bytes as hex in `<state dir>/services/service.token`, made by the first service of the state

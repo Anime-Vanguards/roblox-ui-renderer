@@ -1,6 +1,6 @@
 # Compositing and rasterization rules
 
-How `rur`'s wgpu renderer (`native/src/render/`, `shaders/uber.*.glsl`) matches Roblox Studio pixel for pixel. All measurements target Studio at 1.5x device scale on D3D11 (`rur compare` measures `exactPercent` as the share of pixels within 2/255 on every channel).
+How `r-interface`'s wgpu renderer (`native/src/render/`, `shaders/uber.*.glsl`) matches Roblox Studio pixel for pixel. All measurements target Studio at 1.5x device scale on D3D11 (`r-interface compare` measures `exactPercent` as the share of pixels within 2/255 on every channel).
 
 ## Alpha and blending
 
@@ -40,7 +40,7 @@ Fixtures: `image-probe-*` (using built-in `rbxasset://` textures).
 - **Borders:** Drawn over the composite at normal `Frame` border pixels with opacity `(1 - BackgroundTransparency) * (1 - GroupTransparency)`, modulated by `UIGradient` (not `GroupColor3`). The group fill covers the entire rect in all `BorderMode`s.
 - **Rotated groups:** Render axis-aligned into their texture, then draw as a rotated quad (preserving child antialiasing unless rotated by a 90° multiple). The group's own background fills the texture over whole texels; text inside is placed by the rotated-text rule (unrounded pens and line top) and resampled there ([text.md](text.md)). If a rotated `CanvasGroup` has a `UIGradient`, the gradient evaluates in group coordinates and outer quad edges are not antialiased (matching rotated `Frame` + `UIGradient`).
 
-- **Texture budget:** A Roblox client keeps its CanvasGroups' textures (width x height x 4 bytes each) within a memory budget set by its graphics quality level. From level 7 up (7 to 10 and 21 measured) every group draws by the rules above while their total stays within the budget, and past it every group is left blank: at level 21 the budget is about 96 MiB (device scale 3: 46 groups of 900 x 600 px and one of 501 x 501, 100.4 MB, draw; with one of 612 x 612 instead, 100.9 MB, all of them are blank). At levels 1 to 6 groups go blank in sets that change from scene to scene, and their textures have a lower resolution. A client's Automatic setting picks the level from the frame rate, so which groups a phone leaves blank depends on the device; Studio draws every group, and so does `rur`, as a client at the top level does within the budget.
+- **Texture budget:** A Roblox client keeps its CanvasGroups' textures (width x height x 4 bytes each) within a memory budget set by its graphics quality level. From level 7 up (7 to 10 and 21 measured) every group draws by the rules above while their total stays within the budget, and past it every group is left blank: at level 21 the budget is about 96 MiB (device scale 3: 46 groups of 900 x 600 px and one of 501 x 501, 100.4 MB, draw; with one of 612 x 612 instead, 100.9 MB, all of them are blank). At levels 1 to 6 groups go blank in sets that change from scene to scene, and their textures have a lower resolution. A client's Automatic setting picks the level from the frame rate, so which groups a phone leaves blank depends on the device; Studio draws every group, and so does `r-interface`, as a client at the top level does within the budget.
 
 Fixtures: `group-resample`, `group-misc`, `group-blend`, `canvasgroup*`, `group-probe-*`.
 

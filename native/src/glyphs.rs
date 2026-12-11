@@ -835,7 +835,7 @@ impl Rasterizer {
         Ok(layers)
     }
 
-    /// The quads a client draws for one glyph (`rur cost`). Measured in RenderDoc captures of a 0.747 client: a colour emoji
+    /// The quads a client draws for one glyph (`r-interface cost`). Measured in RenderDoc captures of a 0.747 client: a colour emoji
     /// draws a quad per COLR layer (U+1F600 3, U+1F451 10, a three-person ZWJ family 21, a heart 1) and an empty glyph of a
     /// colour font none (the variation selector after a heart); any other glyph one. A font that cannot be read counts one.
     pub fn glyph_quads(&mut self, file: &str, glyph: u32) -> u32 {

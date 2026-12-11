@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report security vulnerabilities privately through GitHub's **Security** tab by selecting **Report a vulnerability** ([direct link](https://github.com/Anime-Vanguards/roblox-ui-renderer/security/advisories/new)). Only maintainers can view advisories.
+Report security vulnerabilities privately through GitHub's **Security** tab by selecting **Report a vulnerability** ([direct link](https://github.com/Anime-Vanguards/r-interface/security/advisories/new)). Only maintainers can view advisories.
 
 Do not open public issues, pull requests, or discussions for security problems.
 

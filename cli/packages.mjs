@@ -1,4 +1,4 @@
-// rur's npm packages (package.json "dependencies"): which are missing from this checkout, and what to say
+// r-interface's npm packages (package.json "dependencies"): which are missing from this checkout, and what to say
 // when a module cannot be loaded for want of them.
 
 import fs from "node:fs";
@@ -24,5 +24,5 @@ export function packageError(error, root = ROOT) {
 	if (error?.code !== "ERR_MODULE_NOT_FOUND") return error;
 	const missing = missingPackages(root);
 	if (!missing.length) return error;
-	return new Error(`rur's npm packages are not installed (${missing.join(", ")}): run \`npm install\` in ${root}`, { cause: error });
+	return new Error(`r-interface's npm packages are not installed (${missing.join(", ")}): run \`npm install\` in ${root}`, { cause: error });
 }

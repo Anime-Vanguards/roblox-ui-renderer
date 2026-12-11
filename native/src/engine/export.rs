@@ -2021,7 +2021,7 @@ pub(crate) struct Layer {
     /// Under a PlayerGui: drawn in Roblox's PlayerGui pass, below every CoreGui layer whatever their
     /// DisplayOrders (`playerGui: true`: a play run's story gui, a touch device's buttons and `--all-layers`' layers)
     player_gui: bool,
-    /// Roblox's own GUI on a playing client's screen (`roblox: true`, chrome.rs): drawn, not the game's (`rur cost` leaves
+    /// Roblox's own GUI on a playing client's screen (`roblox: true`, chrome.rs): drawn, not the game's (`r-interface cost` leaves
     /// it out)
     roblox: bool,
     /// A world GUI's content (`world`: its class, engine/world.rs)

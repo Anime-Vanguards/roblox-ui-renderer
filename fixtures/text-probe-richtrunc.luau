@@ -2,7 +2,7 @@
 -- (notes/text.md "Rich truncation"). One line in boxes of 28 widths, with AtEnd and SplitWord, left, centred
 -- and right aligned; the same with two runs (an underlined word and a coloured rest), wrapped lines cut by the
 -- box height, and plain controls.
--- rur compare --fixture fixtures/text-probe-richtrunc.luau --viewport 1500x1130 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richtrunc.luau --viewport 1500x1130 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Count = 0

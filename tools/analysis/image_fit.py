@@ -1,5 +1,5 @@
 # Reproduces the image sampling measurements behind the renderer's image drawing (native/src/render/images.rs) from Studio captures of
-# the image probes (run `rur compare` for the fixture first; out/compare/<fixture>/ must exist).
+# the image probes (run `r-interface compare` for the fixture first; out/compare/<fixture>/ must exist).
 #
 #   python tools/analysis/image_fit.py arith     fixtures/image-probe-mag    bilinear weights + result precision
 #   python tools/analysis/image_fit.py mips      fixtures/image-probe-min    mip generation, trilinear LOD

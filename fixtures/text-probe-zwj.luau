@@ -1,7 +1,7 @@
 -- A zero-width joiner (U+200D) between, after and before letters, and other default ignorables, in six faces at
 -- TextSize 14, 20 and 32: "A<ZWJ>B" against "AB", "A<ZWJ>", "<ZWJ>B", "fi" split by a ZWJ (a ligature it may block),
 -- "A<ZWNJ>B" and "A<WJ>B". Labels are left aligned on a dim background (TextBounds in studio-nodes.json).
--- rur compare --fixture fixtures/text-probe-zwj.luau --viewport 800x700 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-zwj.luau --viewport 800x700 --time 0.2 --background 0,0,0
 return function(Target)
 	local Families = { "SourceSansPro", "FredokaOne", "GothamSSm", "Arimo", "Bangers", "Ubuntu" }
 	local Texts = {

@@ -1,7 +1,7 @@
 -- Legacy TextStroke and rich text styling: TextStrokeTransparency / TextStrokeColor3 with and without
 -- TextTransparency, <stroke>, <u>, <s>, <mark>, <b> / <i> on faces that have them (SourceSans) and on
 -- one that does not (FredokaOne: synthetic bold / italic), <font color / transparency / size / weight>.
--- rur compare --fixture fixtures/text-probe-rich.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-rich.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Column, Y = 0, 4
 	local function Label(Name, Props, Height)

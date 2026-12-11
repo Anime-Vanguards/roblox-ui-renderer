@@ -670,7 +670,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--assets",
     "--assets-at",
     "--background",
-    // (`ree run --batch-stream`: a switch; `r-interface record` never reaches the recorder's batch commands)
+    // (`r-engine run --batch-stream`: a switch; `r-interface record` never reaches the recorder's batch commands)
     "--batch-stream",
     "--benchmark",
     "--boot-frames",
@@ -793,7 +793,7 @@ const NON_PATH_OPTIONS: &[&str] = &[
     "--warm-frames",
     "--warmup",
     "--worker",
-    // (`ree run --batch-stream`'s worker count)
+    // (`r-engine run --batch-stream`'s worker count)
     "--workers",
 ];
 

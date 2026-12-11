@@ -4,7 +4,7 @@
 --   - one that comes in a Heartbeat handler shows a frame later: Rank, made in the 60th, does not show yet;
 --   - a value written shows at once: Coins, 12 from the 60th Heartbeat;
 --   - teams the client's own scripts make show in the order they came: Zeta at the start, Alpha later, Lime and Mid in one
---     frame after it (a client orders teams made in one frame its own way; rur keeps the order they came in).
+--     frame after it (a client orders teams made in one frame its own way; r-interface keeps the order they came in).
 return function(Target)
 	local Players = game:GetService("Players")
 	local RunService = game:GetService("RunService")

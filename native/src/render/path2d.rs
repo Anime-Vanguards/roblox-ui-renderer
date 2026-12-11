@@ -27,7 +27,7 @@
 //! In a SurfaceGui or a BillboardGui (`samples`: 4, a world GUI's content: engine/world.rs) a client draws the same strip
 //! solid, without the texture's ramp, and its 4x MSAA samples it: a pixel is covered by the share of its four
 //! standard sample points inside the strip's triangles (their union: overlaps count once). Measured in a 0.747 client
-//! at device scales 1 and 1.5 (rur R11b, ror fixtures/world-guis.luau "labels"): lines of Thickness 1, 2 and 4 seen at
+//! at device scales 1 and 1.5 (r-interface R11b, r-object fixtures/world-guis.luau "labels"): lines of Thickness 1, 2 and 4 seen at
 //! 3 to 12 device pixels a canvas pixel are 2.0, 3.0 and 5.1 canvas px wide where a ScreenGui's are 1.0, 1.33 and 3.78.
 
 use serde_json::Value;

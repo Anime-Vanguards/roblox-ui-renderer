@@ -1,4 +1,4 @@
-//! `rur sequence`: a story run once and captured frame by frame at exact moments: numbered PNGs, a
+//! `r-interface sequence`: a story run once and captured frame by frame at exact moments: numbered PNGs, a
 //! compact layout trace, a video at real speed and one at quarter speed. The engine half (engine/cli.rs
 //! run_sequence) runs in a VM of its own thread, steps the clock from frame to frame and sends each
 //! frame's scene delta; this half applies them to a scene, draws it on the GPU, reads back the crop and
@@ -54,9 +54,9 @@ pub struct SequenceOutput {
     pub scenes: bool,
     /// video.mp4 and video-quarter.mp4 (when ffmpeg is there)
     pub video: bool,
-    /// cost.json: deterministic per-frame Roblox UI cost and layout churn (`rur sequence --cost`)
+    /// cost.json: deterministic per-frame Roblox UI cost and layout churn (`r-interface sequence --cost`)
     pub cost: bool,
-    /// Draw the platform's default cursor at the scripted pointer position (`rur sequence --cursor`)
+    /// Draw the platform's default cursor at the scripted pointer position (`r-interface sequence --cursor`)
     pub cursor: bool,
     /// No downloads: images and fonts from the caches only
     pub offline: bool,
@@ -175,7 +175,7 @@ pub fn start_fresh_profiled(args: &Args, spec: &SequenceSpec, profile: Option<pr
                         frames: u64::from(spec.frames),
                         seconds: spec.from.max(0.0) + f64::from(spec.frames.saturating_sub(1)) / spec.fps,
                         fps: spec.fps,
-                        // (rur's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
+                        // (r-interface's VMs have no script timeout: nothing installs the emulator's watchdog on them, so a run has none)
                         script_timeouts: 0,
                         host_backstop_timeouts: 0,
                     };

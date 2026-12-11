@@ -18,7 +18,7 @@
 //! Ctrl+A, Up / Down to the nearest place on the next line, Return and Escape. A wrapped line's caret places end
 //! before the whitespace it wrapped at, and an empty line's place is its own. Undo / redo (Ctrl+Z, Ctrl+Y,
 //! Ctrl+Shift+Z) keep a history of snapshots per box ("TextBox undo and redo"). Ctrl+C / X copy the selection as it
-//! is (measured with a clipboard of the probe's own). Ctrl+V pastes rur's own clipboard and the host's paste event
+//! is (measured with a clipboard of the probe's own). Ctrl+V pastes r-interface's own clipboard and the host's paste event
 //! its text; pasting was not measured (the client used for measuring never pasted).
 
 use std::{
@@ -815,7 +815,7 @@ fn insert_text(cx: &Cx, typed: &[u8], single_line_strip: bool) -> bool {
 }
 
 /// Line-relative caret moves for MultiLine boxes: the caret place on the next line nearest to the caret's x, the
-/// left one on a tie (measured, SourceSans 32 and Gotham 24: every move whose lines rur lays out as the client does; a
+/// left one on a tie (measured, SourceSans 32 and Gotham 24: every move whose lines r-interface lays out as the client does; a
 /// click uses its 2/3 threshold instead). The places are the line's characters and its end place; an empty line has
 /// its own. None on the first line going up or the last going down: a client leaves the caret where it is.
 fn vertical_move(cx: &Cx, id: InstanceId, cursor: f64, direction: i64) -> Option<(f64, bool)> {

@@ -1,4 +1,4 @@
-// `rur render --placeholders`: an image the render cannot get is drawn as a labelled checkerboard
+// `r-interface render --placeholders`: an image the render cannot get is drawn as a labelled checkerboard
 // (native/src/placeholder.rs) written into the render's own assets/, and is still listed in missingImages;
 // without the flag nothing is drawn there, as in Studio. Rendered offline (the id is never cached), in a
 // process of its own and through the render service.

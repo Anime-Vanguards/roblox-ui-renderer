@@ -3,7 +3,7 @@
 -- DPI) * DPI) != Q, drawn back over Q px. Each group holds labels of several kinds: plain whole-size text,
 -- odd TextSize (fractional quad scale 16.5 / 16), TextScaled, a UIStroke, a UIGradient, rich <i> / <b> /
 -- <font size>, the legacy TextStroke. Row 0: groups at whole logical sizes and positions (N = Q, control).
--- rur compare --fixture fixtures/text-probe-grouptext.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-grouptext.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Kinds = {
 		{ Text = "Select an emote to play...", Size = 14 },

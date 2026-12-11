@@ -1,5 +1,5 @@
 {
-	"source": "parity-backlog/probe/rur-U04-nav: Roblox 0.747.0.7471481 clients run by an internal harness (its own Studio copy), a session of deferred.rbxl with native input, an 800x600 viewport, identity 8 and server identity 2, VirtualInputManager input, two sessions agreeing on every line",
+	"source": "parity-backlog probe U04-nav: Roblox 0.747.0.7471481 clients run by an internal harness (its own Studio copy), a session of deferred.rbxl with native input, an 800x600 viewport, identity 8 and server identity 2, VirtualInputManager input, two sessions agreeing on every line",
 	"cases": {
 		"order": [
 			"warm-up | A.Gained(None) {sel=A AH BI CI DI}, GS.Selected=A {sel=A AH BI CI DI}, A.GuiState=Hover {sel=A AH BI CI DI}, A.SC(true,nil,A) {sel=A AH BI CI DI}, P.SC(false,nil,A) {sel=A AH BI CI DI}, G1.SC(false,nil,A) {sel=A AH BI CI DI}, A.Lost(None) {sel=nil AI BI CI DI}, GS.Selected=nil {sel=nil AI BI CI DI}, A.GuiState=Idle {sel=nil AI BI CI DI}, A.SC(false,A,nil) {sel=nil AI BI CI DI}, P.SC(false,A,nil) {sel=nil AI BI CI DI}, G1.SC(false,A,nil) {sel=nil AI BI CI DI}",

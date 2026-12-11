@@ -1,10 +1,10 @@
-//! `rur play`'s stats overlay, opened with Roblox's own keys (docs/play.md "Stats"):
+//! `r-interface play`'s stats overlay, opened with Roblox's own keys (docs/play.md "Stats"):
 //!
 //! | Keys | Pane |
 //! |---|---|
 //! | Ctrl+Shift+F1 | Summary: FPS, the frame time graph with its spikes (hover a bar: its breakdown), memory, instances, deferred jobs |
 //! | Ctrl+Shift+F2 | Render: each part of the frame now, at p50 and at p95, and its share |
-//! | Ctrl+Shift+F3 | Network: the loopback's server and client, and the world's stream to ror |
+//! | Ctrl+Shift+F3 | Network: the loopback's server and client, and the world's stream to r-object |
 //! | Ctrl+Shift+F4 | Physics: whether it runs, the step and its buckets |
 //! | Ctrl+F6 | The MicroProfiler: every scope of every frame on one time axis (Ctrl+P pauses it) |
 //!
@@ -23,12 +23,12 @@ pub const PARTS: [(&str, Color32); 6] = [
     ("r-engine", Color32::from_rgb(0x33, 0x8c, 0xed)),
     ("bridge", Color32::from_rgb(0xe7, 0x66, 0x24)),
     ("live scene", Color32::from_rgb(0x00, 0xa8, 0x88)),
-    ("ror draw", Color32::from_rgb(0xd2, 0x8e, 0x05)),
-    ("rur GUI", Color32::from_rgb(0xe2, 0x4d, 0x8b)),
+    ("r-object draw", Color32::from_rgb(0xd2, 0x8e, 0x05)),
+    ("r-interface GUI", Color32::from_rgb(0xe2, 0x4d, 0x8b)),
     ("present", Color32::from_rgb(0x0a, 0xac, 0x23)),
 ];
 
-/// The parts of a frame's times in [`PARTS`]' order: of the world's draw, the part the frame waited for (`ror`), the
+/// The parts of a frame's times in [`PARTS`]' order: of the world's draw, the part the frame waited for (`r-object`), the
 /// draw's end first (beside the engine's step in a window's pipelined frame the rest of it took no time of the frame's).
 pub fn parts(times: &FrameTimes) -> [f64; 6] {
     let draw = times.draw.min(times.r_object);
@@ -349,8 +349,8 @@ pub fn summary_lines(history: &VecDeque<FrameRecord>, counts: &Counts) -> Vec<Li
     lines
 }
 
-/// The Render pane's lines: each part now, at p50 and p95 over the last 10 s, and its share of the frame at p50; ree's
-/// and ror's own parts under them.
+/// The Render pane's lines: each part now, at p50 and p95 over the last 10 s, and its share of the frame at p50; r-engine's
+/// and r-object's own parts under them.
 pub fn render_lines(history: &VecDeque<FrameRecord>) -> Vec<Line> {
     let mut lines = Vec::new();
     let Some(last) = history.back() else {
@@ -373,13 +373,13 @@ pub fn render_lines(history: &VecDeque<FrameRecord>) -> Vec<Line> {
     lines.push(row("GUI layout, export", None, true, |times| times.gui));
     lines.push(row("bridge", Some(PARTS[1].1), false, |times| times.bridge));
     lines.push(row("live scene", Some(PARTS[2].1), false, |times| times.live));
-    lines.push(row("ror draw", Some(PARTS[3].1), false, |times| times.draw));
-    lines.push(row("rur GUI", Some(PARTS[4].1), false, |times| times.r_interface));
+    lines.push(row("r-object draw", Some(PARTS[3].1), false, |times| times.draw));
+    lines.push(row("r-interface GUI", Some(PARTS[4].1), false, |times| times.r_interface));
     lines.push(row("present", Some(PARTS[5].1), false, |times| times.present));
     lines
 }
 
-/// The Network pane's lines: a loopback has no network; the bridge carries the world from the engine to ror.
+/// The Network pane's lines: a loopback has no network; the bridge carries the world from the engine to r-object.
 pub fn network_lines(history: &VecDeque<FrameRecord>, counts: &Counts) -> Vec<Line> {
     let mut lines = vec![line("connection", "loopback: the server and the client in this process")];
     if let Some(last) = history.back() {
@@ -480,7 +480,7 @@ pub fn breakdown(record: &FrameRecord) -> Vec<String> {
     let times = &record.times;
     let mut lines = vec![
         format!("frame {} at {:.2} s: {:.1} ms", record.frame, record.time, record.interval),
-        format!("ree         {:>7.1} ms", times.r_engine),
+        format!("r-engine         {:>7.1} ms", times.r_engine),
         format!("  input     {:>7.1}", times.input),
         format!("  step      {:>7.1}", times.step),
     ];
@@ -491,8 +491,8 @@ pub fn breakdown(record: &FrameRecord) -> Vec<String> {
         format!("  GUI       {:>7.1}", times.gui),
         format!("bridge      {:>7.1} ms", times.bridge),
         format!("live scene  {:>7.1} ms", times.live),
-        format!("ror draw    {:>7.1} ms", times.draw),
-        format!("rur GUI     {:>7.1} ms", times.r_interface),
+        format!("r-object draw    {:>7.1} ms", times.draw),
+        format!("r-interface GUI     {:>7.1} ms", times.r_interface),
         format!("present     {:>7.1} ms", times.present),
         format!("deferred jobs {}", record.detail.deferred_jobs),
     ]);
@@ -583,7 +583,7 @@ mod tests {
         let history: VecDeque<FrameRecord> = (0..60).map(|frame| record(frame, 200.0)).collect();
         let lines = render_lines(&history);
         let labels: Vec<&str> = lines.iter().map(|line| line.label.as_str()).collect();
-        for label in ["frame", "r-engine", "input", "step (server, client)", "GUI layout, export", "bridge", "live scene", "ror draw", "rur GUI", "present"] {
+        for label in ["frame", "r-engine", "input", "step (server, client)", "GUI layout, export", "bridge", "live scene", "r-object draw", "r-interface GUI", "present"] {
             assert!(labels.contains(&label), "{label} missing from {labels:?}");
         }
         let live = lines.iter().find(|line| line.label == "live scene").unwrap();

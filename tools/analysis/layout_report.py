@@ -1,4 +1,4 @@
-"""Compact summary of `rur compare` layout results.
+"""Compact summary of `r-interface compare` layout results.
 
     python tools/analysis/layout_report.py <name> [<name> ...] [--rows N] [--all]
 

@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] I read [CONTRIBUTING.md](https://github.com/Anime-Vanguards/roblox-ui-renderer/blob/main/CONTRIBUTING.md), and this PR makes one focused change.
+- [ ] I read [CONTRIBUTING.md](https://github.com/Anime-Vanguards/r-interface/blob/main/CONTRIBUTING.md), and this PR makes one focused change.
 - [ ] The full test command passes locally, and new behavior has a test that fails without it.
 - [ ] Docs are updated where flags, outputs or behavior changed.
 - [ ] It adds no assets, models, places, fonts or text I don't have the right to share, and no code copied from Roblox.

@@ -1,5 +1,5 @@
 // Lists the nodes whose export differs between two offline scenes of one story (e.g. r-interface/ = Studio's
-// replayed clock and r-interface-ideal/ = the ideal clock of an `anim_timing.mjs` / `rur compare --ideal` run),
+// replayed clock and r-interface-ideal/ = the ideal clock of an `anim_timing.mjs` / `r-interface compare --ideal` run),
 // i.e. what the frame clock changes, with the Studio dump's values for the same paths when a compare
 // directory is given.
 //

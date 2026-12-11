@@ -1,4 +1,4 @@
-// Adds up `rur compare` reports (only those the current engine drew): pixels more than 2 levels apart per comparison and in total. Pixels a fixture
+// Adds up `r-interface compare` reports (only those the current engine drew): pixels more than 2 levels apart per comparison and in total. Pixels a fixture
 // marks unstable (a `-- compare-unstable` header line, cli/compare.mjs unstableOf) are listed with the reason
 // and left out of the total.
 //   node tools/analysis/compare_total.mjs [name ...] [--dir out/compare]
@@ -39,7 +39,7 @@ if (isMain(import.meta.url)) {
 			continue;
 		}
 		if (pixels.over2 === undefined) {
-			console.error(`${name}: its report was written before pixels were counted; run rur compare again`);
+			console.error(`${name}: its report was written before pixels were counted; run r-interface compare again`);
 			process.exitCode = 1;
 			continue;
 		}

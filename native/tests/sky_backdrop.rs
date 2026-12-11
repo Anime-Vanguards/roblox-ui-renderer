@@ -14,7 +14,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-/// How long a run may take (a cold engine and ror start under a busy machine included)
+/// How long a run may take (a cold engine and r-object start under a busy machine included)
 const PATIENCE: Duration = Duration::from_secs(240);
 
 fn repo() -> PathBuf {

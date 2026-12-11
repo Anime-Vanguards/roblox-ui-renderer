@@ -2,7 +2,7 @@
 // stored as PNG in the asset cache with a "studio" record, never read without a configured bridge, and an
 // id Studio cannot read keeps its error with Studio's reason. Many ids go in one call, compressed when
 // Node supports it, until its budget is used; the rest go in the next. The one-shot `store` command the
-// native resolver runs for a render's refused images answers what it stored. `rur assets warm` reads what
+// native resolver runs for a render's refused images answers what it stored. `r-interface assets warm` reads what
 // the place names. A pinned version (rbxassetid://N&version=V) is read and cached as its own image, N-vV. Refusals are synthetic (the engine's downloader is checked by `cargo test download::`),
 // and so is the bridge (an HTTP one, as robloxstudio-mcp --http-only serves).
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ const bridge = http.createServer((request, response) => {
 		assert.equal(`${request.method} ${request.url}`, "POST /mcp/execute_luau");
 		const { code, sessionId } = JSON.parse(body);
 		assert.equal(sessionId, "edit-1", "only edit sessions are asked");
-		// The place scan (rur assets warm): its GUI names 41 (also pinned at version 3) and 42 (both readable),
+		// The place scan (r-interface assets warm): its GUI names 41 (also pinned at version 3) and 42 (both readable),
 		// 43 (not the creator's), and 45 in a spelling a Roblox client loads nothing for
 		if (code.includes("GetDescendants")) {
 			scans++;
@@ -162,7 +162,7 @@ try {
 	assert.deepEqual(luauCalls, [["31", "33"]], "each id once");
 	assert.equal(cachedSource("31"), "studio");
 
-	// rur assets warm: needs a bridge; reads what the place names, then finds it cached; --refresh reads the
+	// r-interface assets warm: needs a bridge; reads what the place names, then finds it cached; --refresh reads the
 	// Studio images again
 	const { warmAssets } = await import(pathToFileURL(path.join(repo, "cli", "asset-warm.mjs")).href);
 	await assert.rejects(warmAssets({ env: {}, resolve: refuseUncached }), /set R_INTERFACE_STUDIO_MCP_URL or \w+ to a Studio MCP bridge/);

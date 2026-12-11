@@ -2,7 +2,7 @@
 -- (FredokaOne, RichText, TextScaled, UITextSizeConstraint MaxTextSize 17, UIStroke 0.75) draws 25 px glyphs
 -- with the "W" band a pixel wider, as if its quads were scaled by 25.5 / 25. Labels capped by odd / even
 -- MaxTextSize (roomy boxes) and raised by MinTextSize (tiny boxes), rich and plain, at UIScale 1 / 0.885 / 1.25.
--- rur compare --fixture fixtures/text-probe-richcap.luau --viewport 1900x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richcap.luau --viewport 1900x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Texts = { "VIEW", "WAVE W", "Review & craft" }
 	local Caps = {

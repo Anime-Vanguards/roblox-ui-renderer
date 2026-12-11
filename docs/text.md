@@ -1,10 +1,10 @@
 # Text measurement and rendering
 
-How `rur` shapes, measures (`native/src/engine/text/`), rasterizes (`native/src/glyphs.rs`), and composites (`native/src/render/text.rs`) text to match Roblox Studio. Constants are verified against `data/studio/` probes and `text-*` compare fixtures.
+How `r-interface` shapes, measures (`native/src/engine/text/`), rasterizes (`native/src/glyphs.rs`), and composites (`native/src/render/text.rs`) text to match Roblox Studio. Constants are verified against `data/studio/` probes and `text-*` compare fixtures.
 
 ## Text modes
 
-Roblox toggles between two text layout/rendering pipelines using the server flag `FFlagLegacyTextSubpixelRendering`. `rur` supports both:
+Roblox toggles between two text layout/rendering pipelines using the server flag `FFlagLegacyTextSubpixelRendering`. `r-interface` supports both:
 
 | Mode | Roblox flag | Behavior |
 |---|---|---|
@@ -13,8 +13,8 @@ Roblox toggles between two text layout/rendering pipelines using the server flag
 
 The default tracks production Roblox (as of 2026-11-12, whole-pixel is active on Studio, desktop, and mobile). Switching modes affects `TextBounds`, line wrapping, truncation, and `TextScaled`.
 
-- **CLI / env switch:** Pass `--text-subpixel on` (quarter-pixel) or `--text-subpixel off` (whole-pixel), or set `R_INTERFACE_TEXT_SUBPIXEL=on`. Run `rur doctor` to see the active mode. The web build sets it via its config `env`.
-- **Maintaining both modes:** Every text fixture has goldens in both modes (`edit/<name>` and `edit/<name>@quarter`), separate frozen corpora (`text-corpus.whole.json` / `text-corpus.json`), and separate Studio measurement datasets (`data/studio/whole/` / `data/studio/`). The whole-pixel datasets exist at device scales 1, 1.5, 2 and 3 (`*-1x.json` ... `*-3x.json`; phones run at 2 to 3), measured in a Roblox client with `FFlagTextBoundsRoundUpToLogicalPixels` off: production has it on, and a script then reads every `TextBounds` rounded up to a whole logical pixel, as `rur` reports it ([layout.md](layout.md#text-boxes)); the datasets keep the unrounded value that line breaks and `TextScaled` are decided on. If Roblox flips the production flag again, update `subpixel_setting` in `native/src/engine/text/mod.rs` and `textSubpixel` in `cli/paths.mjs`, swap the `@quarter` target in `tools/engine/golden.mjs`, and re-record goldens.
+- **CLI / env switch:** Pass `--text-subpixel on` (quarter-pixel) or `--text-subpixel off` (whole-pixel), or set `R_INTERFACE_TEXT_SUBPIXEL=on`. Run `r-interface doctor` to see the active mode. The web build sets it via its config `env`.
+- **Maintaining both modes:** Every text fixture has goldens in both modes (`edit/<name>` and `edit/<name>@quarter`), separate frozen corpora (`text-corpus.whole.json` / `text-corpus.json`), and separate Studio measurement datasets (`data/studio/whole/` / `data/studio/`). The whole-pixel datasets exist at device scales 1, 1.5, 2 and 3 (`*-1x.json` ... `*-3x.json`; phones run at 2 to 3), measured in a Roblox client with `FFlagTextBoundsRoundUpToLogicalPixels` off: production has it on, and a script then reads every `TextBounds` rounded up to a whole logical pixel, as `r-interface` reports it ([layout.md](layout.md#text-boxes)); the datasets keep the unrounded value that line breaks and `TextScaled` are decided on. If Roblox flips the production flag again, update `subpixel_setting` in `native/src/engine/text/mod.rs` and `textSubpixel` in `cli/paths.mjs`, swap the `@quarter` target in `tools/engine/golden.mjs`, and re-record goldens.
 
 ## Fonts and fallback
 
@@ -22,7 +22,7 @@ The default tracks production Roblox (as of 2026-11-12, whole-pixel is active on
 - `Enum.Font` maps to Studio family files (`rbxasset://fonts/families/Arial.json` measures as Arimo, matching Studio).
 - A weight or style that a family lacks is drawn with a face it has, picked as a Roblox client picks one: the family's Bold from SemiBold up, else its Regular, in the style asked, else in the other (SourceSansPro ExtraBold is its Bold though the family has Black). CSS's closest weight differs in 74 of the 810 faces of the built-in families.
 - Missing glyphs fall back through: Source Sans Pro Regular → Arimo → RobloxEmoji → Twemoji → Noto script fonts → cached cloud CJK fallback.
-- **Without Studio's fonts** (no Studio install, or `R_INTERFACE_ROBLOX_CONTENT` unset or naming a folder without `fonts/`), a built-in family and its Source Sans Pro fallback have no face, so text in it is not drawn. rur has no font of its own to stand in; a cloud font still draws once it is downloaded. Such a render says so: `summary.json`'s `missingFonts` lists the family (`scene.json`: `diagnostics.unavailableFonts`, and a `diagnostics.fonts` message), `rur inspect` notes each label that drew no text, and `rur doctor` warns about the Studio folder.
+- **Without Studio's fonts** (no Studio install, or `R_INTERFACE_ROBLOX_CONTENT` unset or naming a folder without `fonts/`), a built-in family and its Source Sans Pro fallback have no face, so text in it is not drawn. r-interface has no font of its own to stand in; a cloud font still draws once it is downloaded. Such a render says so: `summary.json`'s `missingFonts` lists the family (`scene.json`: `diagnostics.unavailableFonts`, and a `diagnostics.fonts` message), `r-interface inspect` notes each label that drew no text, and `r-interface doctor` warns about the Studio folder.
 - **Emoji sequences:** Variation selectors, ZWJ, skin-tone modifiers, keycaps, and tag characters inherit the preceding code point's face so emoji ligatures shape in a single run. Default-ignorable code points have zero advance.
 - **Joiners:** A ZWJ or ZWNJ forms one grapheme cluster with the character before it; when that character's face has no joiner glyph, both come from the first fallback face that has them (`A\u{200D}` is drawn with the fallback's `A`). A character after a joiner keeps the label's face unless the face lacks it (an emoji sequence).
 
@@ -72,7 +72,7 @@ beside the same labels in a `ScreenGui`:
 - `TextBounds` are the scaled layout's, with the whitespace that ends a paragraph hanging: fractional at device scale 1
   (37.8675 x 16.83), rounded up to whole logical px at others. `TextFits` keeps the `ScreenGui` rule's.
 - Each glyph stands at its 100 px pen times the factor, at quarter pixels, rasterized without hinting at its scaled size.
-  The client's glyphs are softer still (a distance field's edges), and rur does not match that.
+  The client's glyphs are softer still (a distance field's edges), and r-interface does not match that.
 
 A `SurfaceGui`'s `TextScaled` text keeps the whole sizes of a `ScreenGui`.
 

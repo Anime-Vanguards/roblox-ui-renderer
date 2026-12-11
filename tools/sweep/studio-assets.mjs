@@ -1,6 +1,6 @@
 // Studio asset snapshot: exports Studio-only instances the stories reach (GUI templates kept in
 // ServerStorage and similar, which offline runs only know as placeholders with default properties)
-// from the open Studio into `<Service>.rbxm` files the runtime loads with --snapshot-dir. `rur compare`
+// from the open Studio into `<Service>.rbxm` files the runtime loads with --snapshot-dir. `r-interface compare`
 // passes .cache/snapshots/<studio>/ to its offline run when that directory exists.
 //
 //   node tools/sweep/studio-assets.mjs [--studio <title part>] [--out <dir>] [--from-sweep [<sweep stories dir>]] [paths...]

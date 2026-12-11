@@ -1,4 +1,4 @@
--- UI styling as a client resolves and draws it (StyleSheet, StyleLink, StyleRule; the engine's style pass, rur's styled reads):
+-- UI styling as a client resolves and draws it (StyleSheet, StyleLink, StyleRule; the engine's style pass, r-interface's styled reads):
 -- a class rule (TextButton), a tag rule (.Primary), :Hover and :Press state rules, tokens on the sheet ($Accent, $Radius),
 -- ::UICorner, ::UIStroke, ::UIPadding and ::UIListLayout pseudo-instances, and AutoButtonColor tinting a :Hover colour (the
 -- last button). The actions hover the first button, then press the second and hold it. Styles reach GUI under the

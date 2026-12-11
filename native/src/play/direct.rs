@@ -1,5 +1,5 @@
-//! `rur play`'s window drawn straight to its swapchain (window.rs's default; `R_INTERFACE_PLAY_EFRAME=1`: eframe's window):
-//! winit's window, a wgpu surface on the device ror and rur draw with, and one render pass that copies the world and then
+//! `r-interface play`'s window drawn straight to its swapchain (window.rs's default; `R_INTERFACE_PLAY_EFRAME=1`: eframe's window):
+//! winit's window, a wgpu surface on the device r-object and r-interface draw with, and one render pass that copies the world and then
 //! the GUI into the frame's rect as eframe's painter drew them as egui images (egui-wgpu's `egui.wgsl`: each texture's
 //! values written as they are, dithered to 8 bits, premultiplied blending), with nothing made or bound again while the
 //! textures stay. egui reads the window's input every frame (egui-winit) and lays out the window's own panels; its
@@ -39,10 +39,10 @@ use super::{
 /// Opens the window `viewport` describes and plays `app` (made once the window is open) in it until it closes.
 /// `own_desktop`: the window runs on a desktop of its own (play/desktop.rs).
 pub(super) fn run(gpu: Arc<r_object::render::gpu::Gpu>, viewport: egui::ViewportBuilder, vsync: bool, own_desktop: Option<OwnDesktop>, app: impl FnOnce() -> PlayApp + 'static) -> Result<()> {
-    let event_loop = EventLoop::new().context("rur play's window")?;
+    let event_loop = EventLoop::new().context("r-interface play's window")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut window = DirectWindow { start: Some(Start { gpu, viewport, vsync, own_desktop, app: Box::new(app) }), running: None, failed: None, ended: false };
-    event_loop.run_app(&mut window).context("rur play's window")?;
+    event_loop.run_app(&mut window).context("r-interface play's window")?;
     match window.failed {
         Some(error) => Err(error),
         None => Ok(()),
@@ -184,7 +184,7 @@ impl Running {
         ctx.set_embed_viewports(false);
         ctx.options_mut(|options| options.max_passes = std::num::NonZeroUsize::new(2).expect("two"));
         let attributes = egui_winit::create_winit_window_attributes(&ctx, start.viewport.with_visible(false));
-        let window = Arc::new(event_loop.create_window(attributes).context("rur play's window")?);
+        let window = Arc::new(event_loop.create_window(attributes).context("r-interface play's window")?);
         let max_texture_side = start.gpu.device.limits().max_texture_dimension_2d as usize;
         let input = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, event_loop, Some(window.scale_factor() as f32), event_loop.system_theme(), Some(max_texture_side));
         let mut info = egui::ViewportInfo::default();
@@ -220,7 +220,7 @@ impl Running {
         for line in script.take() {
             match line.get("motion").and_then(serde_json::Value::as_array).map(|delta| delta.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<f64>>()) {
                 Some(delta) if delta.len() == 2 => self.input.on_mouse_motion((delta[0], delta[1])),
-                _ => eprintln!("rur play: R_INTERFACE_PLAY_INPUT_SCRIPT: a line it doesn't take: {line}"),
+                _ => eprintln!("r-interface play: R_INTERFACE_PLAY_INPUT_SCRIPT: a line it doesn't take: {line}"),
             }
         }
     }
@@ -341,7 +341,7 @@ struct Screen {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    /// The world's textures (ror draws into one of a few it takes turns with: [`WORLD_TEXTURES`]) and the GUI's (by its
+    /// The world's textures (r-object draws into one of a few it takes turns with: [`WORLD_TEXTURES`]) and the GUI's (by its
     /// generation: the same texture while it holds) with their bind groups, made the first time each is shown; the last
     /// world texture shown is the last entry
     world: Vec<(wgpu::Texture, wgpu::BindGroup)>,
@@ -366,7 +366,7 @@ impl InputScript {
     fn from_env() -> Option<Self> {
         let file = std::env::var_os("R_INTERFACE_PLAY_INPUT_SCRIPT").filter(|file| !file.is_empty())?;
         let file = PathBuf::from(file);
-        eprintln!("rur play: input from {} too (R_INTERFACE_PLAY_INPUT_SCRIPT)", file.display());
+        eprintln!("r-interface play: input from {} too (R_INTERFACE_PLAY_INPUT_SCRIPT)", file.display());
         Some(Self { file, taken: 0 })
     }
 
@@ -388,7 +388,7 @@ impl InputScript {
             .filter_map(|line| match serde_json::from_str(line) {
                 Ok(value) => Some(value),
                 Err(error) => {
-                    eprintln!("rur play: R_INTERFACE_PLAY_INPUT_SCRIPT: {error}: {line}");
+                    eprintln!("r-interface play: R_INTERFACE_PLAY_INPUT_SCRIPT: {error}: {line}");
                     None
                 }
             })
@@ -396,7 +396,7 @@ impl InputScript {
     }
 }
 
-/// The world textures whose bind groups are kept: ror's pool hands the same two back in turn.
+/// The world textures whose bind groups are kept: r-object's pool hands the same two back in turn.
 const WORLD_TEXTURES: usize = 3;
 
 /// The composite's shader: egui-wgpu 0.33's `egui.wgsl` for one image of white tint, its quad one triangle over the
@@ -448,7 +448,7 @@ fn fs_linear(in: Varyings) -> @location(0) vec4<f32> {
 
 impl Screen {
     fn new(gpu: Arc<r_object::render::gpu::Gpu>, window: Arc<Window>, width: u32, height: u32, vsync: bool) -> Result<Self> {
-        let surface = gpu.instance.create_surface(window).context("rur play's window surface")?;
+        let surface = gpu.instance.create_surface(window).context("r-interface play's window surface")?;
         let capabilities = surface.get_capabilities(&gpu.adapter);
         // (egui-wgpu's preferred_framebuffer_format and its surface configuration)
         let format = capabilities
@@ -457,14 +457,14 @@ impl Screen {
             .copied()
             .find(|format| matches!(format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm))
             .or_else(|| capabilities.formats.first().copied())
-            .context("rur play's window surface has no format")?;
+            .context("r-interface play's window surface has no format")?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             present_mode: if vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync },
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![format],
-            ..surface.get_default_config(&gpu.adapter, width.max(1), height.max(1)).context("rur play's window surface isn't supported by the adapter")?
+            ..surface.get_default_config(&gpu.adapter, width.max(1), height.max(1)).context("r-interface play's window surface isn't supported by the adapter")?
         };
         let empty = width == 0 || height == 0;
         if !empty {
@@ -472,7 +472,7 @@ impl Screen {
         }
         let device = &gpu.device;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("rur play frame"),
+            label: Some("r-interface play frame"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -483,15 +483,15 @@ impl Screen {
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rur play frame"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("rur play frame"), bind_group_layouts: &[&layout], push_constant_ranges: &[] });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r-interface play frame"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r-interface play frame"), bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         // (egui's blending: premultiplied colour, and the destination's alpha kept)
         let blend = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusDstAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
         };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("rur play frame"),
+            label: Some("r-interface play frame"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
             primitive: wgpu::PrimitiveState::default(),
@@ -510,7 +510,7 @@ impl Screen {
             gpu.note_pipeline_made();
         }
         // (egui-wgpu's sampler for a native texture registered with FilterMode::Linear)
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rur play frame"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r-interface play frame"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         Ok(Self { gpu, surface, config, pipeline, layout, sampler, world: Vec::new(), gui: None, egui: None, empty })
     }
 
@@ -526,7 +526,7 @@ impl Screen {
 
     fn bind(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
         self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rur play frame"),
+            label: Some("r-interface play frame"),
             layout: &self.layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) }],
         })
@@ -540,7 +540,7 @@ impl Screen {
                 self.world.push(kept);
             }
             None => {
-                // (a texture of another size: the frame was resized, and ror's pool holds the old ones no more)
+                // (a texture of another size: the frame was resized, and r-object's pool holds the old ones no more)
                 if self.world.iter().any(|(texture, _)| texture.size() != frame.world.size()) {
                     self.world.clear();
                 }
@@ -572,12 +572,12 @@ impl Screen {
                 return Ok([0.0; 4]);
             }
             Err(wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) => return Ok([0.0; 4]),
-            Err(wgpu::SurfaceError::OutOfMemory) => anyhow::bail!("rur play's window surface ran out of memory"),
+            Err(wgpu::SurfaceError::OutOfMemory) => anyhow::bail!("r-interface play's window surface ran out of memory"),
         };
         let acquired = Instant::now();
         let gpu = self.gpu.clone();
         let view = target.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.config.format), ..Default::default() });
-        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rur play frame") });
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("r-interface play frame") });
         let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point };
         let mut buffers = Vec::new();
         if !textures.set.is_empty() || !painted.is_empty() {
@@ -593,7 +593,7 @@ impl Screen {
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("rur play frame"),
+                    label: Some("r-interface play frame"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,

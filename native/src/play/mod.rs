@@ -1,19 +1,19 @@
-//! `rur play`: a place played live, as a Roblox client plays it (docs/play.md).
+//! `r-interface play`: a place played live, as a Roblox client plays it (docs/play.md).
 //!
 //! The emulated engine runs the place as a loopback server and client in this process, from the place's own scripts (the
 //! engine CLI's `--mode play --run-context loopback`, its client's scripts started as a loopback run starts them). Each
 //! frame:
 //!
-//! 1. the window's input (or a session's) goes to the client through rur's input layer, then the engine steps a frame
+//! 1. the window's input (or a session's) goes to the client through r-interface's input layer, then the engine steps a frame
 //!    (a client's Heartbeat and one render step), lays the client's PlayerGui out and exports it ([`engine::session`]);
 //! 2. the engine's recorder, streaming, hands over what the frame changed in the world (the emulator's
-//!    `Recorder::take`), and roblox-object-renderer's live scene takes it ([`r_object::scene::live::Live`]): the world is
-//!    drawn as `ror video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera`;
-//! 3. rur draws the PlayerGui and Roblox's own GUI (the top bar, the player list) over it, as `rur render --mode play`
+//!    `Recorder::take`), and r-object's live scene takes it ([`r_object::scene::live::Live`]): the world is
+//!    drawn as `r-object video` draws a recording of the same run at that moment, from `Workspace.CurrentCamera`;
+//! 3. r-interface draws the PlayerGui and Roblox's own GUI (the top bar, the player list) over it, as `r-interface render --mode play`
 //!    draws them.
 //!
-//! ror draws the world GUIs (SurfaceGuis, BillboardGuis, name tags) as it draws them for a clip, through rur in this
-//! process ([`guis`]). One GPU device draws everything: ror's ([`r_object::render::gpu::Gpu`]), which the window takes too.
+//! r-object draws the world GUIs (SurfaceGuis, BillboardGuis, name tags) as it draws them for a clip, through r-interface in this
+//! process ([`guis`]). One GPU device draws everything: r-object's ([`r_object::render::gpu::Gpu`]), which the window takes too.
 //!
 //! The world and the GUI are drawn on threads of their own, beside each other. A window's frame draws the frame stepped
 //! last while the engine steps the next one ([`Play::step_drawing`]), so it shows the engine's frame before the one just
@@ -57,13 +57,13 @@ use crate::{
 /// `--player`, `--physics`, `--offline`, the project options) and the graphics quality the world is drawn at.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// The engine's command-line options, the place's among them (`rur play`'s own taken out: [`Options::parse`])
+    /// The engine's command-line options, the place's among them (`r-interface play`'s own taken out: [`Options::parse`])
     pub engine: Vec<String>,
-    /// `--quality <1-21>`: what a Roblox client draws at that graphics quality level (ror's `--quality`); none: level 21
+    /// `--quality <1-21>`: what a Roblox client draws at that graphics quality level (r-object's `--quality`); none: level 21
     pub quality: Option<u32>,
     /// `--headless`: no window; frames step `1 / fps` of virtual time each, whatever the wall clock says
     pub headless: bool,
-    /// `--session`: rur's live-session commands on stdin, replies on stdout ([`stdio`])
+    /// `--session`: r-interface's live-session commands on stdin, replies on stdout ([`stdio`])
     pub session: bool,
     /// `--fps <n>`: a headless run's frame rate (60)
     pub fps: f64,
@@ -119,7 +119,7 @@ pub struct Options {
 const DEFAULT_VIEWPORT: &str = "1600x900";
 
 impl Options {
-    /// `rur play [<place>] [options]`: `<place>` a Rojo project file, a folder with a `default.project.json`, or a place file
+    /// `r-interface play [<place>] [options]`: `<place>` a Rojo project file, a folder with a `default.project.json`, or a place file
     /// (`.rbxl`, `.rbxlx`), and the engine's options.
     pub fn parse(argv: &[String]) -> Result<Options> {
         let mut options = Options { fps: 60.0, out: PathBuf::from("play"), vsync: true, warm_frames: 200, boot_max_frames: 300, ..Default::default() };
@@ -210,7 +210,7 @@ impl Options {
         args.extend(engine);
         let given = |args: &[String], name: &str| args.iter().any(|arg| arg == name || arg.starts_with(&format!("{name}=")));
         if let Some(name) = ["--mode", "--run-context", "--story", "--module", "--fixture", "--model", "--time", "--session", "--background", "--all-layers"].into_iter().find(|name| given(&args, name)) {
-            bail!("rur play sets {name} itself");
+            bail!("r-interface play sets {name} itself");
         }
         for (name, value) in [("--viewport", DEFAULT_VIEWPORT), ("--scale", "1"), ("--physics", "on")] {
             if !given(&args, name) {
@@ -227,7 +227,7 @@ impl Options {
 /// Refuses the command lines [`Options::parse`] refuses (a blank place, a folder without a `default.project.json`), for
 /// startup to check before the state directory is made ([`crate::paths::initialize`]).
 pub(crate) fn validate_arguments(argv: &[String]) -> Result<(), String> {
-    Options::parse(argv).map(|_| ()).map_err(|error| format!("rur play: {error:#}"))
+    Options::parse(argv).map(|_| ()).map_err(|error| format!("r-interface play: {error:#}"))
 }
 
 /// Whether an engine option takes a value (so a word after it is the value, not the place).
@@ -235,8 +235,8 @@ fn takes_value(option: &str) -> bool {
     !matches!(option, "--offline" | "--verbose" | "--no-snapshots" | "--headless" | "--session" | "--warm-assets" | "--play-profile") && option.starts_with("--") && !option.contains('=')
 }
 
-/// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts (`ree`,
-/// `bridge`, `ror`, `rur`, `present`) add up to the frame; `input`, `step` and `gui` are `ree`'s parts. `live`, `draw`
+/// Where a frame's time went, in milliseconds (the speed report's and the stats overlay's split). The five parts (`r-engine`,
+/// `bridge`, `r-object`, `r-interface`, `present`) add up to the frame; `input`, `step` and `gui` are `r-engine`'s parts. `live`, `draw`
 /// and `gui_drawn` are the world's and the GUI's threads' own times, beside the engine's step in a window's pipelined
 /// frame ([`Play::step_drawing`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -244,27 +244,27 @@ fn takes_value(option: &str) -> bool {
 pub struct FrameTimes {
     /// The engine's frame: input, the step (server and client), layout and the GUI's export
     pub r_engine: f64,
-    /// The recorder's sample and take, and ror's live scene taking it
+    /// The recorder's sample and take, and r-object's live scene taking it
     pub bridge: f64,
-    /// ror: the world's draw on its thread (`live`, `draw`), the part of it the frame waited for: past the engine's step
+    /// r-object: the world's draw on its thread (`live`, `draw`), the part of it the frame waited for: past the engine's step
     /// in a window's pipelined frame
     pub r_object: f64,
-    /// rur: the GUI's scene made ready for its draw, then the part of the draw on its thread (`gui_drawn`) the frame
+    /// r-interface: the GUI's scene made ready for its draw, then the part of the draw on its thread (`gui_drawn`) the frame
     /// waited for past the world's
     pub r_interface: f64,
     /// The window's composite and present (the window's own; 0 headless): with vsync on, the wait for the display too
     pub present: f64,
-    /// ree: the input events dispatched to the client
+    /// r-engine: the input events dispatched to the client
     pub input: f64,
-    /// ree: the step, the server's frame then the client's (their scripts, physics, deferred work)
+    /// r-engine: the step, the server's frame then the client's (their scripts, physics, deferred work)
     pub step: f64,
-    /// ree: the client's GUI laid out and exported to rur
+    /// r-engine: the client's GUI laid out and exported to r-interface
     pub gui: f64,
-    /// ror: the live scene of the frame (the recording resolved at its moment, the world extracted), on the world's thread
+    /// r-object: the live scene of the frame (the recording resolved at its moment, the world extracted), on the world's thread
     pub live: f64,
-    /// ror: the world drawn from it, on the world's thread
+    /// r-object: the world drawn from it, on the world's thread
     pub draw: f64,
-    /// rur: the GUI prepared and drawn, on its thread
+    /// r-interface: the GUI prepared and drawn, on its thread
     pub gui_drawn: f64,
 }
 
@@ -469,13 +469,13 @@ fn server_frame(gathered: &mut f64, dt: f64) -> f64 {
     if *gathered < SERVER_FRAME - 1e-9 { 0.0 } else { std::mem::take(gathered) }
 }
 
-/// ror: what draws the world.
+/// r-object: what draws the world.
 struct WorldDraw {
     live: r_object::scene::live::Live,
     renderer: r_object::render::Renderer,
-    /// What ror keeps of the world's last frame for the next ([`r_object::render::Renderer::render_kept`])
+    /// What r-object keeps of the world's last frame for the next ([`r_object::render::Renderer::render_kept`])
     kept: r_object::render::ClipKept,
-    /// The world texture last drawn, given back to ror once the next one is drawn
+    /// The world texture last drawn, given back to r-object once the next one is drawn
     texture: Option<wgpu::Texture>,
     /// What its last frame drew without: world GUIs skipped for a fault and assets that did not load ([`left_out`])
     left: Vec<(left_out::Kind, String, Option<String>)>,
@@ -487,7 +487,7 @@ impl WorldDraw {
     fn draw(&mut self, view: r_object::render::ViewRequest) -> (Result<()>, f64, f64) {
         let Self { live, renderer, kept, texture, left } = self;
         let started = Instant::now();
-        // ror's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which rur draws
+        // r-object's live scene, kept from frame to frame: without the ScreenGuis and Roblox's own GUI, which r-interface draws
         let live_scene = {
             let _scope = crate::microprofile::scope("live scene");
             live.frame()
@@ -495,10 +495,10 @@ impl WorldDraw {
         let live_ms = ms(started);
         let drawing = Instant::now();
         let drawn = live_scene.and_then(|live_scene| {
-            let _scope = crate::microprofile::scope("ror draw");
+            let _scope = crate::microprofile::scope("r-object draw");
             let (mut images, stats) = renderer.render_kept(live_scene, &[view], kept)?;
             left_of(&stats, left);
-            let drawn = images.pop().and_then(|image| image.texture).context("ror drew no texture")?;
+            let drawn = images.pop().and_then(|image| image.texture).context("r-object drew no texture")?;
             if let Some(old) = texture.replace(drawn) {
                 renderer.give_back(old);
             }
@@ -508,7 +508,7 @@ impl WorldDraw {
     }
 }
 
-/// What a world frame `stats` drew without, into `left` (its reason, and the GUI it was): the world GUIs ror skipped for a
+/// What a world frame `stats` drew without, into `left` (its reason, and the GUI it was): the world GUIs r-object skipped for a
 /// fault, not for where the camera is ([`left_out::ordinary_gui_skip`]), and the assets that did not load.
 fn left_of(stats: &r_object::render::RenderStats, left: &mut Vec<(left_out::Kind, String, Option<String>)>) {
     left.clear();
@@ -520,12 +520,12 @@ fn left_of(stats: &r_object::render::RenderStats, left: &mut Vec<(left_out::Kind
     }
 }
 
-/// rur: what draws the GUI over the world.
+/// r-interface: what draws the GUI over the world.
 struct GuiDraw {
     assets: AssetStore,
     preparer: DrawPreparer,
     renderer: GpuRenderer,
-    /// rur's frame texture as last drawn (its view, size and generation): what a frame with nothing to draw anew shows
+    /// r-interface's frame texture as last drawn (its view, size and generation): what a frame with nothing to draw anew shows
     /// again ([`GuiDraw::unchanged`])
     last: Option<(wgpu::TextureView, u32, u32, u64)>,
     /// The error of the text the last frame drew without its glyphs, if one did ([`GuiDraw::text_failed`])
@@ -566,7 +566,7 @@ fn resize_enabled() -> bool {
 }
 
 impl GuiDraw {
-    /// The GUI's scene as the frame shows it ([`present_gui`]) drawn into rur's frame texture.
+    /// The GUI's scene as the frame shows it ([`present_gui`]) drawn into r-interface's frame texture.
     fn draw(&mut self, presented: &SceneStore) -> Result<crate::render::gpu::RenderedFrame> {
         self.last = None;
         frame_glyphs(&mut self.assets, glyph_wait_enabled());
@@ -588,7 +588,7 @@ impl GuiDraw {
         let error = stats.text_error.clone().unwrap_or_default();
         self.assets.recheck_text();
         if self.text_error.as_ref() != Some(&error) {
-            eprintln!("rur play: {} text(s) drawn without their glyphs, asked for again: {error}", stats.texts_failed);
+            eprintln!("r-interface play: {} text(s) drawn without their glyphs, asked for again: {error}", stats.texts_failed);
             self.text_error = Some(error);
         }
     }
@@ -677,13 +677,13 @@ fn boot_nonblocking_assets_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("R_INTERFACE_BOOT_NONBLOCKING_ASSETS").as_deref() != Ok("0"))
 }
 
-/// Enables `KIND_SOURCE_STAT` stamp-only module loads and cross-side bytecode sharing in `rur play` (`R_INTERFACE_PLAY_STAT_CACHE=0` disables).
+/// Enables `KIND_SOURCE_STAT` stamp-only module loads and cross-side bytecode sharing in `r-interface play` (`R_INTERFACE_PLAY_STAT_CACHE=0` disables).
 fn play_stat_cache_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_STAT_CACHE").as_deref() != Ok("0"))
 }
 
-/// Overlaps boot module reads and compiles across worker threads in `rur play` (`R_INTERFACE_PLAY_PREFETCH=0` disables).
+/// Overlaps boot module reads and compiles across worker threads in `r-interface play` (`R_INTERFACE_PLAY_PREFETCH=0` disables).
 fn play_prefetch_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_PREFETCH").as_deref() != Ok("0"))
@@ -1237,7 +1237,7 @@ fn compile_boot_ready(engine: &Rc<Engine>, path: &Path) -> Result<BootReady> {
         .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
     let func = lua
         .load(&source)
-        .set_name(format!("=rur.play.boot_ready:{}", path.display()))
+        .set_name(format!("=r-interface.play.boot_ready:{}", path.display()))
         .into_function()
         .map_err(|error| anyhow!("--boot-ready {}: {error}", path.display()))?;
     Ok(BootReady { func, _lua: lua })
@@ -1287,7 +1287,7 @@ pub fn log_launch_to_main() {
 #[cfg(not(windows))]
 pub fn log_launch_to_main() {}
 
-/// Configures `ror`'s state directory beside `repo`'s cache before `Gpu::new()` so Vulkan's
+/// Configures `r-object`'s state directory beside `repo`'s cache before `Gpu::new()` so Vulkan's
 /// `gpu.json` and `pipelines/` lookup see the right directory from the start.
 fn configure_r_object_state_dir(repo: &Path) {
     if std::env::var_os("R_OBJECT_STATE_DIR").is_none() {
@@ -1342,7 +1342,7 @@ fn activate_boot_pack(options: &Options, boot_t: bool) -> Option<engine::boot_pa
         }
         Err(reason) => {
             if boot_t || !engine::boot_pack::disabled() {
-                eprintln!("rur play: boot pack skipped ({reason}), reading loose files");
+                eprintln!("r-interface play: boot pack skipped ({reason}), reading loose files");
             }
             None
         }
@@ -1379,7 +1379,7 @@ impl Play {
         let (width, height) = args.engine.viewport.context("a viewport")?;
         let scale = args.engine.scale.unwrap_or(1.0);
         let repo = args.repo.as_ref().map(PathBuf::from).unwrap_or_else(engine::default_repo);
-        // Set ror's state dir BEFORE Gpu::new() so gpu.json and pipeline cache lookup hit the right dir.
+        // Set r-object's state dir BEFORE Gpu::new() so gpu.json and pipeline cache lookup hit the right dir.
         configure_r_object_state_dir(&repo);
 
         let prefetch_path = prefetch_list_path(&repo, &options.engine);
@@ -1448,7 +1448,7 @@ impl Play {
             GpuBoot::Existing(gpu) => Err(gpu),
         };
 
-        eprintln!("rur play: starting the place (its server, the player's join, its client)");
+        eprintln!("r-interface play: starting the place (its server, the player's join, its client)");
         let started = Instant::now();
         let profile = crate::luau_profile::begin();
         // (the server's request handler goes in before its scripts start: the launcher's --requests, then the teleports)
@@ -1484,8 +1484,8 @@ impl Play {
         let mut fast_boot_frames: u64 = 0;
 
         let wants_fast_boot = fast_boot_enabled() && options.replay.is_none() && (options.boot_frames > 0 || options.boot_ready.is_some());
-        let world_thread = Worker::new("ror world")?;
-        let gui_thread = Worker::new("rur GUI")?;
+        let world_thread = Worker::new("r-object world")?;
+        let gui_thread = Worker::new("r-interface GUI")?;
 
         let join_gpu = |parallel_gpu: Result<std::thread::JoinHandle<Result<GpuInit>>, Arc<r_object::render::gpu::Gpu>>| -> Result<GpuInit> {
             let t_gpu_join = Instant::now();
@@ -1670,7 +1670,7 @@ impl Play {
             (gpu, warm.live, warm.renderer, warm.kept, gui, warm.warmup_kept, gpu_new_ms, renderer_new_ms, gui_renderer_new_ms, gpu_join_wait_ms + warm_wait, warm.warm_gpu_ms)
         } else {
             let init = join_gpu(deferred_gpu.take().expect("gpu boot"))?;
-            // (the ScreenGuis are rur's to draw: the live scene leaves them out)
+            // (the ScreenGuis are r-interface's to draw: the live scene leaves them out)
             let mut live = r_object::scene::live::Live::new().without_screen();
             live.set_aspect((width / height) as f32);
             (init.gpu, live, init.renderer, r_object::render::ClipKept::live(), init.gui, None, init.gpu_new_ms, init.renderer_new_ms, init.gui_renderer_new_ms, init.gpu_join_wait_ms, 0.0)
@@ -1752,7 +1752,7 @@ impl Play {
                 eprintln!("{tree}");
             }
         }
-        eprintln!("rur play: the place started in {:.1} s", started.elapsed().as_secs_f64());
+        eprintln!("r-interface play: the place started in {:.1} s", started.elapsed().as_secs_f64());
         play.open_ms = started.elapsed().as_secs_f64() * 1000.0;
         // (the clocks the opening read, kept with the place; a replay's checked against the run's)
         play.open_clocks = play.take_clocks();
@@ -1934,7 +1934,7 @@ impl Play {
         self.screen_clean = reply.get("unchanged") == Some(&Value::Bool(true));
         if profile_enabled() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
-            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
+            let line = format!("profile: r-engine step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, reply["frames"], self.times.gui, parts.join(", "));
             eprintln!("{line}");
         }
         self.watch_runaway();
@@ -1956,7 +1956,7 @@ impl Play {
     fn follow(&mut self, teleport: &teleport::Teleport) -> Result<()> {
         let game = self.host.engine.profile().game.clone();
         let options = self.options.teleported(teleport, game.place_id(), game.game_id());
-        eprintln!("rur play: teleporting to {} (place {})", teleport.place, teleport.place_id);
+        eprintln!("r-interface play: teleporting to {} (place {})", teleport.place, teleport.place_id);
         let mut carried = std::mem::take(&mut self.carried);
         carried.extend(self.output());
         self._profile = None;
@@ -2009,7 +2009,7 @@ impl Play {
         self.screen_clean = true;
         if profile_enabled() {
             let parts: Vec<String> = self.detail.step_parts.iter().take(10).map(|(name, ms)| format!("{name} {ms:.2}")).collect();
-            let line = format!("profile: ree step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, typed.frames, self.times.gui, parts.join(", "));
+            let line = format!("profile: r-engine step {:.2} ms dt {:.4} frames {} gui {:.2}: {}", self.times.step, dt, typed.frames, self.times.gui, parts.join(", "));
             eprintln!("{line}");
         }
         self.watch_runaway();
@@ -2137,7 +2137,7 @@ impl Play {
         }
     }
 
-    /// Draws the frame last stepped on the GPU: the world (ror) and the GUI (rur), each a texture of the frame's device
+    /// Draws the frame last stepped on the GPU: the world (r-object) and the GUI (r-interface), each a texture of the frame's device
     /// pixels holding sRGB values with straight alpha, the GUI's transparent where it draws nothing.
     pub fn draw(&mut self) -> Result<Drawn<'_>> {
         let ((), gui) = self.draw_beside(|_| ());
@@ -2194,12 +2194,12 @@ impl Play {
     }
 
     /// Draws the frame last stepped ([`Play::draw`]): the world on its thread and the GUI on its, while `beside` runs here
-    /// (what it gives back, with rur's frame).
+    /// (what it gives back, with r-interface's frame).
     fn draw_beside<T>(&mut self, beside: impl FnOnce(&mut Play) -> T) -> (T, Result<crate::render::gpu::RenderedFrame>) {
         let started = Instant::now();
         self.mark_drawn();
         let view = self.view(true);
-        // neither draw reads what the other writes (ror its world texture, rur its frame), and the window composites both
+        // neither draw reads what the other writes (r-object its world texture, r-interface its frame), and the window composites both
         // once both are drawn
         let mut world = self.world.take().expect(BACK);
         let world_drawn = self.world_thread.run(move || {
@@ -2217,7 +2217,7 @@ impl Play {
             }
             None => Ok(self.gui_thread.run(move || {
                 let started = Instant::now();
-                let _scope = crate::microprofile::scope("rur GUI");
+                let _scope = crate::microprofile::scope("r-interface GUI");
                 let frame = gui.draw(&presented);
                 (gui, frame, ms(started))
             })),
@@ -2278,7 +2278,7 @@ impl Play {
     /// The frame just drawn ([`Play::draw_beside`]) as the window shows it.
     fn drawn(&self, gui: Result<crate::render::gpu::RenderedFrame>) -> Result<Drawn<'_>> {
         let gui = gui?;
-        let world = self.world.as_ref().expect(BACK).texture.as_ref().context("ror drew no world")?;
+        let world = self.world.as_ref().expect(BACK).texture.as_ref().context("r-object drew no world")?;
         Ok(Drawn { world, gui: gui.view, gui_generation: gui.generation })
     }
 
@@ -2303,7 +2303,7 @@ impl Play {
         let mut left = Vec::new();
         left_of(&stats, &mut left);
         self.note_left(&left);
-        let world = images.pop().context("ror drew no image")?;
+        let world = images.pop().context("r-object drew no image")?;
         self.note_world_drawn();
         self.times.r_object = ms(started);
         let started = Instant::now();
@@ -2326,7 +2326,7 @@ impl Play {
         Ok((world.width, world.height, rgba))
     }
 
-    /// The GUI alone as rur draws it over the world, read back: straight-alpha RGBA rows of the frame's device pixels,
+    /// The GUI alone as r-interface draws it over the world, read back: straight-alpha RGBA rows of the frame's device pixels,
     /// transparent where it draws nothing (its images and glyphs waited for).
     pub fn gui_rgba(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         let frame = self.draw_gui(true)?;
@@ -2335,12 +2335,12 @@ impl Play {
         Ok((frame.width, frame.height, renderer.readback_png_rgba()?))
     }
 
-    /// The GUI's scene as rur's session exports it whole (`{"cmd":"scene"}`), for drawing it elsewhere.
+    /// The GUI's scene as r-interface's session exports it whole (`{"cmd":"scene"}`), for drawing it elsewhere.
     pub fn gui_scene(&mut self) -> Result<Value> {
         self.host.handle(&json!({"cmd": "scene"})).context("the session ended")
     }
 
-    /// The world alone as ror draws it, read back (straight-alpha RGBA rows of the frame's device pixels).
+    /// The world alone as r-object draws it, read back (straight-alpha RGBA rows of the frame's device pixels).
     pub fn world_rgba(&mut self) -> Result<(u32, u32, Vec<u8>)> {
         self.mark_drawn();
         let view = self.view(false);
@@ -2349,7 +2349,7 @@ impl Play {
         let mut left = Vec::new();
         left_of(&stats, &mut left);
         self.note_left(&left);
-        let world = images.pop().context("ror drew no image")?;
+        let world = images.pop().context("r-object drew no image")?;
         self.note_world_drawn();
         Ok((world.width, world.height, world.rgba))
     }
@@ -2375,8 +2375,8 @@ impl Play {
     }
 
     /// `record stop`: writes the recording into `out` (scene.rbxm, playback.json, events.json, camera.json, summary.json,
-    /// as `ree record` writes them). A streaming recorder's holds the run from its first frame: `from` is the moment
-    /// `record start` was asked at (`ror video <out>/scene.rbxm --playback <out>/playback.json --camera-track
+    /// as `r-engine record` writes them). A streaming recorder's holds the run from its first frame: `from` is the moment
+    /// `record start` was asked at (`r-object video <out>/scene.rbxm --playback <out>/playback.json --camera-track
     /// <out>/camera.json --start <from>` draws it).
     pub fn record_stop(&mut self, out: &Path) -> Result<Value> {
         let from = self.recording.take().context("record stop without record start")?;
@@ -2387,7 +2387,7 @@ impl Play {
         Ok(json!({"out": out.to_string_lossy(), "from": from, "to": self.time(), "summary": summary}))
     }
 
-    /// The output lines (print, warn, error) since the last call, each as `ree run` writes it (`kind`, `message`, `time`,
+    /// The output lines (print, warn, error) since the last call, each as `r-engine run` writes it (`kind`, `message`, `time`,
     /// `trace`, `side`), as a live session's `output` carries them.
     pub fn output(&mut self) -> Vec<Value> {
         let state = self.host.engine.state.borrow();
@@ -2398,7 +2398,7 @@ impl Play {
         lines
     }
 
-    /// The GUI drawn into rur's frame texture (waiting for its images and glyphs when `settle`).
+    /// The GUI drawn into r-interface's frame texture (waiting for its images and glyphs when `settle`).
     fn draw_gui(&mut self, settle: bool) -> Result<crate::render::gpu::RenderedFrame> {
         let gui = self.gui.as_mut().expect(BACK);
         let presented = present_gui(&mut gui.assets, &self.scene, &mut self.presentation, settle, settle);
@@ -2412,7 +2412,7 @@ fn profile_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("R_OBJECT_PROFILE").is_some())
 }
 
-/// Whether both sides of the typed delta bridge (`ree` and `ror`) are enabled.
+/// Whether both sides of the typed delta bridge (`r-engine` and `r-object`) are enabled.
 /// Kill switches: `R_ENGINE_TYPED_DELTA=0` or `R_OBJECT_LIVE_TYPED_DELTA=0` fall back to serialized `.rbxm` + JSON takes.
 fn typed_delta_active() -> bool {
     engine::record::typed_delta_enabled() && r_object::scene::typed_delta::enabled()
@@ -2433,7 +2433,7 @@ fn take_recorder_sample(recorder: &engine::record::Recorder) -> Option<TakenSamp
     }
 }
 
-/// Converts a `ree` [`engine::record::LiveDeltaFrame`] into a reusable `ror` [`r_object::scene::typed_delta::TypedDeltaFrame`],
+/// Converts an `r-engine` [`engine::record::LiveDeltaFrame`] into a reusable `r-object` [`r_object::scene::typed_delta::TypedDeltaFrame`],
 /// keeping vector allocations warm across steady-state frames.
 fn convert_typed_delta_into(frame: engine::record::LiveDeltaFrame, dst: &mut r_object::scene::typed_delta::TypedDeltaFrame) {
     use r_object::scene::typed_delta as td;
@@ -2614,11 +2614,11 @@ fn present_gui(assets: &mut AssetStore, scene: &SceneStore, presentation: &mut S
 
 /// A frame drawn on the GPU ([`Play::draw`]).
 pub struct Drawn<'a> {
-    /// The world: ror's texture (Rgba8Unorm holding sRGB values)
+    /// The world: r-object's texture (Rgba8Unorm holding sRGB values)
     pub world: &'a wgpu::Texture,
-    /// The GUI: rur's frame
+    /// The GUI: r-interface's frame
     pub gui: wgpu::TextureView,
-    /// Changes when rur's frame texture is replaced
+    /// Changes when r-interface's frame texture is replaced
     pub gui_generation: u64,
 }
 
@@ -2626,7 +2626,7 @@ pub struct Drawn<'a> {
 fn eval_on(lua: &mlua::Lua, engine: &Rc<Engine>, source: &str) -> Result<Value> {
     use mlua::prelude::*;
     let environment = engine.lua.borrow().shared.clone().context("the engine's script environment")?;
-    let function = lua.load(source).set_name("=rur.play.eval").set_environment(environment).into_function().map_err(|error| anyhow!("{error}"))?;
+    let function = lua.load(source).set_name("=r-interface.play.eval").set_environment(environment).into_function().map_err(|error| anyhow!("{error}"))?;
     let call = engine::lua::globals::call(lua, engine, function, LuaMultiValue::new()).map_err(|error| anyhow!("{error}"))?;
     match call.outcome().map_err(|error| anyhow!("{error}"))? {
         engine::lua::globals::CallOutcome::Finished(values) => {
@@ -2696,7 +2696,7 @@ fn warm_assets(options: &Options) -> Result<()> {
         assets.poll();
         std::thread::sleep(Duration::from_millis(5));
     }
-    eprintln!("rur play: warmed assets across {} frames in {:.2} s", options.warm_frames, started.elapsed().as_secs_f64());
+    eprintln!("r-interface play: warmed assets across {} frames in {:.2} s", options.warm_frames, started.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -2722,7 +2722,7 @@ fn cook_boot_pack(options: &Options) -> Result<()> {
     })
     .map_err(anyhow::Error::msg)?;
     eprintln!(
-        "rur play: cooked boot pack {} ({} dirs, {} luau [{} cached], {} bjson [{} cached], {} raw, {} engine, {:.1} MiB in {:.0} ms)",
+        "r-interface play: cooked boot pack {} ({} dirs, {} luau [{} cached], {} bjson [{} cached], {} raw, {} engine, {:.1} MiB in {:.0} ms)",
         out_path.display(),
         stats.dirs,
         stats.luau,
@@ -2744,7 +2744,7 @@ pub fn cli(argv: &[String]) -> i32 {
     let mut options = match Options::parse(argv) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("rur play: {error:#}");
+            eprintln!("r-interface play: {error:#}");
             return 2;
         }
     };
@@ -2766,7 +2766,7 @@ pub fn cli(argv: &[String]) -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("rur play: {error:#}");
+            eprintln!("r-interface play: {error:#}");
             1
         }
     }
@@ -2777,7 +2777,7 @@ fn ms(since: Instant) -> f64 {
 }
 
 /// The world drawn at `pixels` device pixels from `camera`, its world GUIs at `scale` device pixels per GUI pixel (the GUI's
-/// own, [`Play::scale`]), as a client draws a BillboardGui's offsets and name tags in its GUI pixels: ror's default, the
+/// own, [`Play::scale`]), as a client draws a BillboardGui's offsets and name tags in its GUI pixels: r-object's default, the
 /// view's height over its 744-pixel capture height, drew them 1.21 times too big in a 900-pixel view at scale 1 (1.45
 /// times full screen at 1080).
 fn world_view(pixels: [u32; 2], camera: r_object::render::camera::CameraSpec, texture: bool, quality: Option<u32>, scale: f64) -> r_object::render::ViewRequest {
@@ -2896,7 +2896,7 @@ mod tests {
     fn what_play_sets_itself_is_refused() {
         for words in [&["--mode", "edit"][..], &["--story", "x.story.luau"], &["--time", "3"]] {
             let error = parse(words).unwrap_err().to_string();
-            assert!(error.contains("rur play sets"), "{error}");
+            assert!(error.contains("r-interface play sets"), "{error}");
         }
         assert!(parse(&["--quality", "30"]).is_err());
         assert!(parse(&["notes.txt"]).is_err());
@@ -2905,7 +2905,7 @@ mod tests {
     #[test]
     fn startup_refuses_a_blank_place() {
         let error = super::validate_arguments(&[String::new()]).unwrap_err();
-        assert!(error.starts_with("rur play: "), "{error}");
+        assert!(error.starts_with("r-interface play: "), "{error}");
         assert!(super::validate_arguments(&["game.project.json".to_string(), "--device".to_string(), "touch".to_string()]).is_ok());
     }
 

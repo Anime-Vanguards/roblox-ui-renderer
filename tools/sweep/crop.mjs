@@ -1,4 +1,4 @@
-// Zoomed Studio | rur | difference crops of a `rur compare` output, for checking an attribution by eye.
+// Zoomed Studio | r-interface | difference crops of an `r-interface compare` output, for checking an attribution by eye.
 //
 //   node tools/sweep/crop.mjs <out/compare/name> <node> [--zoom 4] [--pad 6] [--out file.png]
 //

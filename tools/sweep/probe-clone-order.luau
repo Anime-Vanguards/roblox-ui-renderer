@@ -1,5 +1,5 @@
 -- Does Instance:Clone() keep the child order? GetChildren order is the draw order of equal-ZIndex siblings
--- and breaks list-layout ties, and `rur compare` dumps and captures a frozen clone of the story target.
+-- and breaks list-layout ties, and `r-interface compare` dumps and captures a frozen clone of the story target.
 --   node tools/studio-lock.mjs node tools/studio-mcp.cjs luau tools/sweep/probe-clone-order.luau
 -- Mounts a temporary ScreenGui under CoreGui and destroys it before returning.
 

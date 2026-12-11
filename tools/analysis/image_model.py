@@ -1,4 +1,4 @@
-# Image sampling model for ImageLabel parity: loads textures and Studio captures (rur compare runs)
+# Image sampling model for ImageLabel parity: loads textures and Studio captures (r-interface compare runs)
 # and predicts the pixels Studio draws for an image quad.
 #
 # Measured (image_fit_*.py on fixtures/image-probe-*.luau):

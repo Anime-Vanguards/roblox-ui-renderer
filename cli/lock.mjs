@@ -36,7 +36,7 @@ function readHolder(file) {
 
 const live = holder => !!holder && processAlive(holder.pid) && Date.now() - holder.since <= STALE_MS;
 
-// { file, pid, owner, since } of whoever holds the Studio lock, or null (rur doctor)
+// { file, pid, owner, since } of whoever holds the Studio lock, or null (r-interface doctor)
 export function studioLockHolder() {
 	for (const file of [LOCK_FILE, LEGACY_LOCK_FILE]) {
 		const holder = readHolder(file);
@@ -82,7 +82,7 @@ export async function acquireStudioLock(owner = "r-interface") {
 			: "";
 		const key = holder ? `${holder.pid}:${holder.owner}:${holder.since}` : "unknown";
 		if (key !== lastNotice) {
-			process.stderr.write(`rur: waiting for the Studio lock${detail} (${LOCK_FILE})\n`);
+			process.stderr.write(`r-interface: waiting for the Studio lock${detail} (${LOCK_FILE})\n`);
 			lastNotice = key;
 		}
 		await sleep(1000);

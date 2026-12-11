@@ -503,7 +503,7 @@ pub(crate) struct ParsedEntry {
 /// start size S0 (floor(TextSize)) and its runs' sizes, the `reference`; when it tries N unscaled px, a run of size `size`
 /// (or the label's own S0) is laid out at round(size x N / reference) whole unscaled px. Measured (sim client 0.747, U09's
 /// rich TextScaled probes at 1x, 1.5x and 3x, two captures each): "Hello<font size="40">  </font>|" in a box 82.5 tall
-/// picks a line 82 tall, its spaces drawn 82 logical px and "Hello" 49 (rur kept the runs at 40 and fitted "Hello"
+/// picks a line 82 tall, its spaces drawn 82 logical px and "Hello" 49 (r-interface kept the runs at 40 and fitted "Hello"
 /// alone). "Ab<font size=S>cd</font>" (S 12 .. 60 beside TextSize 24, boxes 30 .. 75 tall): 31 and 29 of 32 TextBounds at
 /// 1.5x and 3x, the rest one device px narrower; the share floored or not rounded fits fewer (9 / 8 of the 20 other cells).
 pub(crate) fn scaled_run(size: f64, n: f64, reference: f64) -> f64 {

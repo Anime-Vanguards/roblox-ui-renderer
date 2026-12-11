@@ -350,7 +350,7 @@ struct PlayerStat {
 /// with the place) takes the next number of a count kept for the session as it comes into Teams; one the client's own scripts
 /// made takes -1, so it shows before the server's; the neutral players' rows come last. Teams of one number keep the order
 /// they came in (the client's own: a client makes the rows of those that come in one frame in an order of its own, measured
-/// for 2, 3 and 4 teams; rur keeps the order they came in). A team that leaves Teams and comes back in another frame takes a
+/// for 2, 3 and 4 teams; r-interface keeps the order they came in). A team that leaves Teams and comes back in another frame takes a
 /// new number, one out and back in a frame keeps its own; a rename or a new TeamColor keeps it.
 #[derive(Default)]
 struct TeamOrder {
@@ -2617,7 +2617,7 @@ end
         assert!(visible(&pad, "TopBarApp.HealthBar"));
     }
 
-    /// A gamepad client's pointer (CHROME-GAMEPAD-RING, U16; parity-backlog probe/rur-U16): the install's
+    /// A gamepad client's pointer (CHROME-GAMEPAD-RING, U16; parity-backlog probe U16): the install's
     /// Cursors/Gamepad/Pointer.png twice, one over the other, 14 x 14 centred on the mouse, over the rest: from (-1, -1) (the
     /// quarter of it in the corner) until the mouse moves, then where it went; none while MouseIconEnabled is false, nor off
     /// a gamepad

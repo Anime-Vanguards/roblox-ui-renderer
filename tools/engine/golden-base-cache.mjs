@@ -5,7 +5,7 @@
 // `out/golden` into a scratch worktree, built `r-interface` pinned to the base engine, and re-recorded
 // every golden entry with `--write` before comparing against the new engine. This script caches the
 // base engine's recorded `golden.json` + `.json.gz` outputs (~25 MB) keyed by:
-//   (rur tree hash of fixtures/probes/data/golden.mjs, base engine commit/id, frozen inputs hash, corpus).
+//   (r-interface tree hash of fixtures/probes/data/golden.mjs, base engine commit/id, frozen inputs hash, corpus).
 //
 // Cache hits reuse the base recording in < 1 s (zero base build, zero base golden run, zero `out/golden`
 // copy) while still giving full field-by-field `explain()` diffs via `golden.mjs --recorded`.

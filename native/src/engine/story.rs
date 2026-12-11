@@ -1,6 +1,6 @@
 //! Mounting what `runtime/main.luau` mounts, shared by the one-shot CLI (cli.rs) and live
 //! sessions (session.rs): the project (the emulator's mount: engine start, Studio snapshots, Rojo
-//! roots, data roots, package stand-ins, the local player, the Studio hierarchy; with rur's story
+//! roots, data roots, package stand-ins, the local player, the Studio hierarchy; with r-interface's story
 //! host, `--plugin` and r-interface.json `clientGui` in between), then a story
 //! (UI Labs formats: `story` tables with controls and vide, `render` tables, functions), a module
 //! or fixture (`function(target)` / an Instance) or a model into the story gui; requires that
@@ -187,7 +187,7 @@ fn through<T>(template: Option<&mount::DomTemplate>, f: impl FnOnce() -> T) -> T
 
 /// Engine.Start plus the project mount of main.luau (the emulator's mount::begin_project /
 /// Mounting::finish: snapshots, roots, data roots, stand-ins, JoinLocalPlayer, UseStudioHierarchy,
-/// manifest bundles) with rur's part between the player joining and the Studio hierarchy: the story
+/// manifest bundles) with r-interface's part between the player joining and the Studio hierarchy: the story
 /// host (story/host.luau), `--plugin` and r-interface.json clientGui. R_INTERFACE_ENGINE_TIMINGS=1 prints phase
 /// timings; R_INTERFACE_ENGINE_DUMP=<file> writes every instance after the mount. In a batch on unchanging
 /// files the project's files come from its template ([`TEMPLATES`]).
@@ -211,7 +211,7 @@ pub fn mount_project(lua: &Lua, engine: &Rc<Engine>, spec: &ProjectSpec, started
     let host: LuaTable = lua
         .load(host_bytecode())
         .set_mode(mlua::chunk::ChunkMode::Binary)
-        .set_name("=rur.host")
+        .set_name("=r-interface.host")
         .set_environment(host_env.clone())
         .call(())
         .map_err(lua_error)?;
@@ -283,7 +283,7 @@ fn install_plugin(lua: &Lua, engine: &Rc<Engine>, shared: &LuaTable, settings: &
     let (plugin, widgets): (LuaTable, LuaTable) = lua
         .load(plugin_bytecode())
         .set_mode(mlua::chunk::ChunkMode::Binary)
-        .set_name("=rur.plugin")
+        .set_name("=r-interface.plugin")
         .set_environment(shared.clone())
         .call((new_widget, settings))?;
     shared.raw_set("plugin", plugin)?;
@@ -328,7 +328,7 @@ pub struct Story {
     pub order: Option<Json>,
     /// The story's file (a `--story` or `--module`), for a failure's hint
     pub source: Option<std::path::PathBuf>,
-    /// Where a mount that still yields waits: the first frame of its traceback outside rur's own chunks
+    /// Where a mount that still yields waits: the first frame of its traceback outside r-interface's own chunks
     pub waiting_at: Option<String>,
     /// What a yielding mount is waiting on (parsed from warnings or the suspended script line), for `hints::waiting_hint`
     pub wait_cause: Option<crate::hints::WaitCause>,
@@ -406,7 +406,7 @@ impl Story {
                             .unwrap_or_default()
                             .lines()
                             .map(str::trim)
-                            .find(|frame| !frame.is_empty() && !frame.starts_with("rur."));
+                            .find(|frame| !frame.is_empty() && !frame.starts_with("r-interface."));
                         self.waiting_at.get_or_insert_with(|| {
                             first_frame.map_or_else(|| "the story's require".to_string(), |frame| crate::hints::story_frame(frame, source.as_deref()))
                         });
@@ -581,7 +581,7 @@ fn line_is_loop_yield(text: &str, line_no: usize) -> bool {
 }
 
 /// Where the story gui goes. Play mode: the local player's PlayerGui, where a client's own code puts its GUI (a client
-/// gives a game script no CoreGui: ree's play runs answer nil for it; there the story's code finds its GUI under
+/// gives a game script no CoreGui: r-engine's play runs answer nil for it; there the story's code finds its GUI under
 /// the PlayerGui, as PlayerGui:GetGuiObjectsAtPosition and FindFirstAncestorOfClass("PlayerGui") do in a client).
 /// Edit mode: CoreGui, where UI Labs mounts a story in Studio. Reached from here, not by the story host's script, the
 /// way Roblox's core scripts reach CoreGui. A run without a PlayerGui (none made) falls back to CoreGui.
@@ -629,7 +629,7 @@ fn mount_fixture(lua: &Lua, engine: &Rc<Engine>, fixture: &str) -> Result<(), St
             let new_folder: LuaFunction = lua
                 .load(fixture_folder_bytecode())
                 .set_mode(mlua::chunk::ChunkMode::Binary)
-                .set_name("=rur.fixture")
+                .set_name("=r-interface.fixture")
                 .set_environment(engine.lua.borrow().shared.clone().unwrap())
                 .into_function()
                 .map_err(lua_error)?;
@@ -1134,7 +1134,7 @@ pub fn load_actions(lua: &Lua, spec: &str) -> Result<Vec<Json>, String> {
     let sort: LuaFunction = lua
         .load(actions_sort_bytecode())
         .set_mode(mlua::chunk::ChunkMode::Binary)
-        .set_name("=rur.actions")
+        .set_name("=r-interface.actions")
         .into_function()
         .map_err(lua_error)?;
     let sorted: LuaTable = sort.call(keys).map_err(lua_error)?;
@@ -1249,7 +1249,7 @@ impl Timeline {
     }
 }
 
-/// rur compare: Studio's sibling order for lists built in an address-dependent order
+/// r-interface compare: Studio's sibling order for lists built in an address-dependent order
 /// (R_INTERFACE_ORDER, services/order.rs), applied to the story target after the run.
 pub fn apply_order(lua: &Lua, engine: &Rc<Engine>, story: &mut Story) {
     let Some(file) = super::env::var("R_INTERFACE_ORDER") else { return };
@@ -1359,7 +1359,7 @@ pub fn diagnostics_fields(
     if let Some(order) = order {
         result.insert("order".into(), order.clone());
     }
-    // A failure that reads an instance nothing mounted (a Packages folder), or a mount that still waits: the cause rur
+    // A failure that reads an instance nothing mounted (a Packages folder), or a mount that still waits: the cause r-interface
     // finds in the project files on disk (crate::hints)
     let errors = state.output.entries.iter().filter(|entry| entry.kind == "error").map(|entry| entry.message.as_str());
     let warnings: Vec<&str> = state
@@ -1387,7 +1387,7 @@ pub fn diagnostics_fields(
 
 /// The StyleLinks under the services styles reach (the Workspace, StarterGui, Lighting, Players and CoreGui) that style
 /// nothing, a line each naming the link: one with no StyleSheet, or whose StyleSheet is not in the DataModel (a client and
-/// Studio style nothing through either: ree `styles`). What it would style then draws unstyled, which a story whose project
+/// Studio style nothing through either: r-engine `styles`). What it would style then draws unstyled, which a story whose project
 /// does not mount its sheet shows as bare frames at their own sizes. Nothing is walked while no StyleLink exists.
 pub fn style_link_problems(engine: &Rc<Engine>) -> Vec<String> {
     let reflection = &engine.reflection;

@@ -23,7 +23,7 @@ pub struct LineReveal {
     pub ellipsis_drawn: bool,
 }
 
-/// The rule of the emulator's utf8.graphemes (roblox-engine-emulator src/lua/prelude.luau): a code point
+/// The rule of the emulator's utf8.graphemes (r-engine src/lua/prelude.luau): a code point
 /// joins the previous cluster when it extends it (combining marks, variation selectors, skin tones, tags,
 /// ZWJ), follows a ZWJ, is the LF of a CRLF, or completes a regional indicator pair.
 fn extends(code: u32) -> bool {

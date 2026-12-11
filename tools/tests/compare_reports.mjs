@@ -1,5 +1,5 @@
-// A `rur compare` report is read only with the engine that drew it, and a capture in the other text state
-// than rur's text mode is refused (cli/compare.mjs readReport, checkTextState).
+// An `r-interface compare` report is read only with the engine that drew it, and a capture in the other text state
+// than r-interface's text mode is refused (cli/compare.mjs readReport, checkTextState).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -25,7 +25,7 @@ try {
 	fs.writeFileSync(engine, "another build");
 	assert.throws(() => readReport(out, engine), /another engine/);
 
-	// Text state: Studio's flag against rur's mode
+	// Text state: Studio's flag against r-interface's mode
 	assert.doesNotThrow(() => checkTextState("false", false));
 	assert.doesNotThrow(() => checkTextState("true", true));
 	assert.doesNotThrow(() => checkTextState("unknown", false));

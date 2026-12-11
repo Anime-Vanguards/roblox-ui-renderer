@@ -4,7 +4,7 @@
 -- down far more often (notes/text.md "Tied pens of 25 px glyphs"). Plain TextSize 17 (25.5 px, drawn at 25)
 -- in three faces, left, right and centred at many origins; the same under a UIScale (TextSize 19 at 0.9);
 -- rich lines with a 25 px run inside 30 px text and a 30 px run inside 25 px text.
--- rur compare --fixture fixtures/text-probe-tie-size.luau --viewport 1500x700 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-tie-size.luau --viewport 1500x700 --time 0.2 --background 0,0,0
 return function(Target)
 	local Faces = {
 		Font.new("rbxasset://fonts/families/FredokaOne.json"),

@@ -2,7 +2,7 @@
 //! leave the engine as a content-addressed snapshot (`engine/export/viewport.rs`, the image URI
 //! `r-interface-viewport://<slot>/<digest>`); this module starts the worker, asks it for each snapshot's
 //! picture and hands back the PNG, which then takes the ordinary image path. The worker is
-//! roblox-object-renderer's `ror viewport-worker`; it keeps the GPU and its caches warm between
+//! r-object's `r-object viewport-worker`; it keeps the GPU and its caches warm between
 //! requests and exits when its stdin closes.
 //!
 //! The same worker answers the model bundle requests of a project that mounts bundles lazily
@@ -28,17 +28,17 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
 const PERSISTED: usize = 512;
 
 /// How the message for a missing worker starts
-const NOT_FOUND: &str = "ViewportFrames are drawn by ror (roblox-object-renderer 0.5.0 or later), which was not found";
+const NOT_FOUND: &str = "ViewportFrames are drawn by r-object (r-object 0.5.0 or later), which was not found";
 
-/// The command that installs ror with rokit (ror's public repository coordinate)
+/// The command that installs r-object with rokit (r-object's public repository coordinate)
 const ROKIT_INSTALL: &str =
-    "rokit add --global Anime-Vanguards/roblox-object-renderer ror";
+    "rokit add --global Anime-Vanguards/r-object r-object";
 
-/// What ror's releases page is, for the message that says how to get it
-const R_OBJECT_RELEASES: &str = "https://github.com/Anime-Vanguards/roblox-object-renderer/releases";
+/// What r-object's releases page is, for the message that says how to get it
+const R_OBJECT_RELEASES: &str = "https://github.com/Anime-Vanguards/r-object/releases";
 
-/// The worker executable: `R_INTERFACE_VIEWPORT_WORKER`, else ror built in a checkout beside this one (a
-/// checkout build), else `ror` on the PATH.
+/// The worker executable: `R_INTERFACE_VIEWPORT_WORKER`, else r-object built in a checkout beside this one (a
+/// checkout build), else `r-object` on the PATH.
 pub fn executable(repo: &Path) -> Result<PathBuf, String> {
     find_worker(repo, std::env::var_os("R_INTERFACE_VIEWPORT_WORKER").map(PathBuf::from), std::env::var_os("PATH"))
 }
@@ -60,7 +60,7 @@ fn find_worker(repo: &Path, named: Option<PathBuf>, search: Option<std::ffi::OsS
     }
     let name = if cfg!(windows) { "r-object.exe" } else { "r-object" };
     if !crate::paths::is_standalone() {
-        let sibling = repo.join("..").join("roblox-object-renderer").join("target").join("release").join(name);
+        let sibling = repo.join("..").join("r-object").join("target").join("release").join(name);
         if sibling.is_file() {
             return Ok(sibling);
         }
@@ -79,7 +79,7 @@ pub fn is_unavailable(error: &str) -> bool {
     error.starts_with(NOT_FOUND) || error.starts_with("starting the viewport worker") || error.contains("exited without answering")
 }
 
-/// A `r-interface-viewport://<slot>/<digest>` URI's slot and snapshot digest
+/// An `r-interface-viewport://<slot>/<digest>` URI's slot and snapshot digest
 pub fn parse_uri(uri: &str) -> Option<(u64, &str)> {
     let (slot, digest) = uri.strip_prefix("r-interface-viewport://")?.split_once('/')?;
     let slot = slot.parse().ok()?;
@@ -308,7 +308,7 @@ impl ViewportWorker {
         }
         let mut command = Command::new(&program);
         command.args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        // It downloads meshes and textures with an account of its own, never with rur's API key
+        // It downloads meshes and textures with an account of its own, never with r-interface's API key
         crate::download::without_api_key(&mut command);
         #[cfg(windows)]
         {
@@ -391,7 +391,7 @@ impl Drop for ViewportWorker {
     }
 }
 
-/// Why a worker exited before answering: most often a ror too old to have the command
+/// Why a worker exited before answering: most often an r-object too old to have the command
 fn exit_reason(executable: &Path) -> String {
     let version = crate::download::without_account(&mut Command::new(executable))
         .arg("--version")
@@ -402,12 +402,12 @@ fn exit_reason(executable: &Path) -> String {
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .filter(|version| !version.is_empty());
     match version {
-        Some(version) => format!("the viewport worker {} ({version}) exited without answering: ViewportFrames need ror 0.5.0 or later ({R_OBJECT_RELEASES})", executable.display()),
+        Some(version) => format!("the viewport worker {} ({version}) exited without answering: ViewportFrames need r-object 0.5.0 or later ({R_OBJECT_RELEASES})", executable.display()),
         None => format!("the viewport worker {} exited without answering", executable.display()),
     }
 }
 
-/// A byte as rur writes one: floor(v * 256), clamped
+/// A byte as r-interface writes one: floor(v * 256), clamped
 fn byte(value: f64) -> u8 {
     (value * 256.0).floor().clamp(0.0, 255.0) as u8
 }
@@ -490,8 +490,8 @@ mod tests {
         assert_eq!(parse_uri(&format!("rbxassetid://17/{DIGEST}")), None);
     }
 
-    /// R_INTERFACE_VIEWPORT_WORKER first, then ror beside a checkout, then the first `ror` on the PATH;
-    /// without any, the message says how to get ror
+    /// R_INTERFACE_VIEWPORT_WORKER first, then r-object beside a checkout, then the first `r-object` on the PATH;
+    /// without any, the message says how to get r-object
     #[test]
     fn the_worker_is_named_found_beside_the_checkout_or_on_the_path() {
         let root = folder("find");
@@ -501,19 +501,19 @@ mod tests {
         std::fs::create_dir_all(&second).unwrap();
         std::fs::write(second.join(name), "").unwrap();
         let path = std::env::join_paths([root.join("missing"), first.clone(), second.clone()]).unwrap();
-        let repo = root.join("roblox-ui-renderer");
+        let repo = root.join("r-interface");
         assert_eq!(find_worker(&repo, Some(PathBuf::from("named")), Some(path.clone())).unwrap(), std::path::absolute("named").unwrap());
         // a program's bare name is looked up on the PATH
         assert_eq!(find_worker(&repo, Some(PathBuf::from("r-object")), Some(path.clone())).unwrap(), second.join(name));
         assert_eq!(find_worker(&repo, None, Some(path.clone())).unwrap(), second.join(name));
-        let sibling = root.join("roblox-object-renderer/target/release");
+        let sibling = root.join("r-object/target/release");
         std::fs::create_dir_all(&sibling).unwrap();
         std::fs::write(sibling.join(name), "").unwrap();
         let beside = find_worker(&repo, None, Some(path)).unwrap();
         if crate::paths::is_standalone() {
             assert_eq!(beside, second.join(name), "a release build has no checkout to look beside");
         } else {
-            assert_eq!(beside, repo.join("..").join("roblox-object-renderer/target/release").join(name));
+            assert_eq!(beside, repo.join("..").join("r-object/target/release").join(name));
         }
         let missing = find_worker(&root.join("nowhere/r-interface"), None, None).unwrap_err();
         assert!(missing.contains(ROKIT_INSTALL) && missing.contains("R_INTERFACE_VIEWPORT_WORKER"), "{missing}");
@@ -605,7 +605,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// A worker that answers without `background: true` has its picture laid over the fill by rur
+    /// A worker that answers without `background: true` has its picture laid over the fill by r-interface
     #[test]
     fn an_older_workers_picture_gets_the_fill_from_r_interface() {
         let root = folder("older");

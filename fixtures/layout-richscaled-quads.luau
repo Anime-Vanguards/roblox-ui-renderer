@@ -2,7 +2,7 @@
 -- box is not a whole number of pixels, or whose width limits the size? Height-limited "Cyan" and
 -- width-limited "Dark neutral" (FredokaOne) in boxes swept by fractions of a pixel, white on a dark
 -- holder, TextXAlignment Left / TextYAlignment Top so the pen sits at the box corner.
--- rur compare --fixture fixtures/layout-richscaled-quads.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/layout-richscaled-quads.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Holder = Instance.new("Frame")
 	Holder.Name = "Holder"

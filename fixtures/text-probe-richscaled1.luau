@@ -2,7 +2,7 @@
 -- FredokaOne, RichText, TextScaled, TextSize 17, 80 x 30 box, UIStroke 0.75) lays out 25 px glyphs but Studio
 -- draws its quads scaled like a 25.5 px label (the "W" band 27 -> 28 px). Labels of odd and even TextSizes in
 -- boxes from too small (the start size does not fit) to roomy, rich and plain, with a thin UIStroke.
--- rur compare --fixture fixtures/text-probe-richscaled1.luau --viewport 1200x1000 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richscaled1.luau --viewport 1200x1000 --time 0.2 --background 0,0,0
 return function(Target)
 	local Texts = { "VIEW", "PLAY", "Wow WW", "Review & craft" }
 	local Sizes = { 17, 13, 19, 21, 16, 25 }

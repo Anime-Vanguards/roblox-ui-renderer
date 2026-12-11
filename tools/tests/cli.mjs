@@ -31,10 +31,10 @@ assert.equal(luauString("\u00e9\u{1f600}"), '"\u00e9\u{1f600}"');
 assert.equal(luauString("\ud800"), '"\ufffd"');
 assert.equal(luauString(12), '"12"');
 
-// `rur record` takes the engine's summary from a run that ended: exit 0, or exit 1 with status "error" (the engine's exit
-// for a failed run, which `rur record` reports with its own exit 2); an exit 1 without that summary is a failure
+// `r-interface record` takes the engine's summary from a run that ended: exit 0, or exit 1 with status "error" (the engine's exit
+// for a failed run, which `r-interface record` reports with its own exit 2); an exit 1 without that summary is a failure
 const failed = { status: "error", failure: "boom" };
-assert.deepEqual(recordSummary(1, `rur: record error; 31 frames\n${JSON.stringify(failed)}\n`), failed);
+assert.deepEqual(recordSummary(1, `r-interface: record error; 31 frames\n${JSON.stringify(failed)}\n`), failed);
 assert.deepEqual(recordSummary(0, `${JSON.stringify({ status: "ok" })}\r\n`), { status: "ok" });
 assert.equal(recordSummary(1, `${JSON.stringify({ status: "ok" })}\n`), null);
 assert.equal(recordSummary(1, ""), null);
@@ -266,7 +266,7 @@ end
 		const args = { story };
 		const note = detectRojoProject(args, path.join(dir, "elsewhere"));
 		assert.equal(args.rojo, path.join(packageDir, "dev.project.json"));
-		assert.equal(note, `rur: Rojo project ${args.rojo} (found beside the story; default.project.json beside it is the package's own tree, not a DataModel, and this is the one DataModel project there that mounts Thing.story.lua; --rojo picks another): mounted ReplicatedStorage.Packages, ReplicatedStorage.Packages.Kit`);
+		assert.equal(note, `r-interface: Rojo project ${args.rojo} (found beside the story; default.project.json beside it is the package's own tree, not a DataModel, and this is the one DataModel project there that mounts Thing.story.lua; --rojo picks another): mounted ReplicatedStorage.Packages, ReplicatedStorage.Packages.Kit`);
 		tree("play.project.json", { name: "play", tree: dev });
 		const both = { story };
 		assert.match(detectRojoProject(both, path.join(dir, "elsewhere")), /several DataModel projects beside it mount Thing\.story\.lua \(dev\.project\.json, play\.project\.json\); --rojo picks another\): mounted ReplicatedStorage\.Kit$/);
@@ -294,7 +294,7 @@ end
 		}
 	}
 
-	// `rur render --json`: stdout is exactly one JSON document
+	// `r-interface render --json`: stdout is exactly one JSON document
 	const render = (...extra) => {
 		const result = spawnSync(process.execPath, ["cli/r-interface.mjs", "render", "--rojo", path.join(dir, "plugin.project.json"), "--viewport", "600x450@physical", "--no-png", "--offline", "--json", ...extra],
 			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
@@ -317,7 +317,7 @@ end
 	assert.equal(widget.text("Title"), "Setting Dark");
 
 	// --git-ref: the committed story and sources, not the working tree's edits
-	const git = (...args) => spawnSync("git", ["-C", dir, "-c", "user.name=rur", "-c", "user.email=rur@localhost", ...args], { encoding: "utf8", windowsHide: true });
+	const git = (...args) => spawnSync("git", ["-C", dir, "-c", "user.name=r-interface", "-c", "user.email=r-interface@localhost", ...args], { encoding: "utf8", windowsHide: true });
 	if (git("init", "-q").status === 0 && git("add", "-A").status === 0 && git("commit", "-qm", "base").status === 0) {
 		write("stories/App.story.luau", fs.readFileSync(path.join(dir, "stories/App.story.luau"), "utf8").replace('"Story"', '"Edited"'));
 		assert.equal(render("--story", path.join(dir, "stories/App.story.luau"), "--out", path.join(dir, "out/now")).text("Title"), "Edited");
@@ -328,7 +328,7 @@ end
 		// store's journal, which every run that compiles a module appends to)
 		assert.match(git("status", "--short", "--untracked-files=no", "--", ".", ":(exclude)state").stdout, /^ M stories\/App\.story\.luau\s*$/);
 
-		// `rur diff` (r-interface diff): the committed story before, the edited one after, the label's change named and its
+		// `r-interface diff` (through the Node CLI to the binary): the committed story before, the edited one after, the label's change named and its
 		// pixels counted; a folder git ignores that the project maps (an installed package) comes from the working tree
 		const cli =(...extra) => spawnSync(process.execPath, ["cli/r-interface.mjs", ...extra],
 			{ cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state"), R_INTERFACE_NO_SERVICE: "1" } });
@@ -357,7 +357,7 @@ return function(Target) local Label = Instance.new("TextLabel"); Label.Name = "T
 		assert.match(packages.stderr, /Packages does not exist at [0-9a-f]{10}; using the working tree's/);
 		assert.equal(JSON.parse(packages.stdout).before.status, "ok");
 
-		// `rur sweep` (r-interface sweep): the stories beside the Rojo project, each in a process of its own, reported (the
+		// `r-interface sweep` (through the Node CLI to the binary): the stories beside the Rojo project, each in a process of its own, reported (the
 		// filter leaves out the copy --git-ref extracted into the state dir, which is in the project's folder here); every
 		// story is clean, so it exits 0
 		const swept =cli("sweep", "--rojo", path.join(dir, "plugin.project.json"), "--filter", path.join(dir, "stories", "App.story"), "--no-png", "--offline", "--jobs", "2", "--out", path.join(dir, "out/sweep"));
@@ -369,7 +369,7 @@ return function(Target) local Label = Instance.new("TextLabel"); Label.Name = "T
 		assert.match(fs.readFileSync(path.join(dir, "out/sweep/summary.md"), "utf8"), /^# Story sweep\n/);
 
 		// A story that fails makes the sweep exit 1, with the headline on stdout and report.json, summary.md and every
-		// story's output written as for a clean sweep: the exit code agrees with the report's clean count, and `rur sweep`
+		// story's output written as for a clean sweep: the exit code agrees with the report's clean count, and `r-interface sweep`
 		// hands on r-interface's code
 		write("stories/Broken.story.luau", `return function(Target)
 	local Label = Instance.new("TextLabel")
@@ -747,11 +747,11 @@ end
 	const refused = render("bad", '[{"t":0.1,"type":"move","x":250,"y":250');
 	assert.equal(refused.status, 64, refused.stderr);
 	assert.equal(refused.stdout, "");
-	assert.match(refused.stderr, /^rur: --actions: not valid JSON: /);
+	assert.match(refused.stderr, /^r-interface: --actions: not valid JSON: /);
 	assert.equal(fs.existsSync(path.join(dir, "bad")), false);
 	const unknown = render("bad", '[{"type":"click","node":"Panel.Toggle"},{"type":"tap","x":1,"y":2}]');
 	assert.equal(unknown.status, 64, unknown.stderr);
-	assert.match(unknown.stderr, /^rur: --actions\[1\] \(tap\): unknown type "tap"/);
+	assert.match(unknown.stderr, /^r-interface: --actions\[1\] \(tap\): unknown type "tap"/);
 	assert.equal(fs.existsSync(path.join(dir, "bad")), false);
 
 	const text = out => JSON.parse(fs.readFileSync(path.join(dir, out, "scene.json"), "utf8")).nodes.find(node => node.name === "Toggle")?.props?.text;
@@ -825,7 +825,7 @@ console.log(JSON.stringify({ summary, contacted }));
 	// the profile viewer reads it: the Caches view as text lists the layout's caches; every view as a PNG
 	const viewer = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "caches", "--out", "-"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") } });
 	assert.equal(viewer.status, 0, viewer.stderr);
-	assert.match(viewer.stdout, /ree's caches/);
+	assert.match(viewer.stdout, /r-engine's caches/);
 	assert.match(viewer.stdout, /layout records/);
 	const shots = path.join(dir, "views");
 	const all = spawnSync(process.execPath, [path.join("cli", "r-interface.mjs"), "profile", "render", summary.profile, "--view", "all", "--out", shots, "--size", "100x30"], { cwd: root, encoding: "utf8", windowsHide: true, env: { ...process.env, R_INTERFACE_STATE_DIR: path.join(dir, "state") } });
@@ -861,7 +861,7 @@ console.log(JSON.stringify({ summary, contacted }));
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-	console.log("CLI through a linked folder: PASS (rur and inspect run when started by a symlinked path, and take --state-dir)");
+	console.log("CLI through a linked folder: PASS (r-interface and inspect run when started by a symlinked path, and take --state-dir)");
 }
 
 // R_INTERFACE_BIN naming a missing file (or a directory) is an error naming the path and what to do,
@@ -892,12 +892,12 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 
 		// End-to-end CLI invocation refuses and never starts a build into R_INTERFACE_STATE_DIR
 		const cliRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "cost", "--help"], { cwd: root, encoding: "utf8", windowsHide: true, env });
-		assert.notEqual(cliRes.status, 0, "rur with missing R_INTERFACE_BIN must exit non-zero");
+		assert.notEqual(cliRes.status, 0, "r-interface with missing R_INTERFACE_BIN must exit non-zero");
 		assert.ok(cliRes.stderr.includes(missingPath), `expected missing path in stderr, got: ${cliRes.stderr}`);
 		assert.match(cliRes.stderr, /unset R_INTERFACE_BIN/i);
 		assert.equal(fs.existsSync(path.join(stateDir, "native-app")), false, "missing R_INTERFACE_BIN must never trigger a native-app build");
 
-		// `rur doctor` still runs and reports the missing R_INTERFACE_BIN
+		// `r-interface doctor` still runs and reports the missing R_INTERFACE_BIN
 		const docRes = spawnSync(process.execPath, ["cli/r-interface.mjs", "doctor"], { cwd: root, encoding: "utf8", windowsHide: true, env });
 		assert.equal(docRes.status, 0, docRes.stderr);
 		const doc = JSON.parse(docRes.stdout);
@@ -908,7 +908,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 	console.log("CLI missing R_INTERFACE_BIN: PASS (errors with path and remedy, never starts a cold build)");
 }
 
-// `rur cost`, `rur cost compare`, and `rur sequence --cost`: deterministic Roblox UI cost pass, Studio CanvasGroup RT
+// `r-interface cost`, `r-interface cost compare`, and `r-interface sequence --cost`: deterministic Roblox UI cost pass, Studio CanvasGroup RT
 // bytes, calibrated/refused timings, multi-frame sequence layout churn, and A/B diff.
 {
 	const os = await import("node:os");
@@ -961,7 +961,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		assert.equal(costA.predicted["phone-mid"].gpuUiMs.status, "refused");
 		assert.equal(costA.predicted["phone-mid"].gpuUiMs.ms, null);
 
-		// `rur cost compare`: identical reports -> unchanged; equivalence gate refuses incomparable reports
+		// `r-interface cost compare`: identical reports -> unchanged; equivalence gate refuses incomparable reports
 		const sameCmp = runRInterface("cost", "compare", outA, outB, "--json");
 		assert.equal(sameCmp.status, 0, sameCmp.stderr);
 		const sameJson = JSON.parse(sameCmp.stdout);
@@ -1014,7 +1014,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		assert.equal(JSON.parse(singleVsSeq.stdout).verdict, "refused");
 		assert.match(singleVsSeq.stderr, /mode/i);
 
-		// `rur sequence --cost --no-png --no-video`: writes cost.json alongside trace.json (edit mode -> refuses per-frame layoutCpuMs and says so on screen)
+		// `r-interface sequence --cost --no-png --no-video`: writes cost.json alongside trace.json (edit mode -> refuses per-frame layoutCpuMs and says so on screen)
 		const outSeqFlag = path.join(dir, "seq-with-cost");
 		const rSeqFlag = runRInterface("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqFlag);
 		assert.equal(rSeqFlag.status, 0, rSeqFlag.stderr);
@@ -1030,7 +1030,7 @@ assert.throws(() => findEngine(), err => err.message.includes(${JSON.stringify(d
 		assert.equal(seqFlagCost.predicted["desktop-ref"].layoutCpuMs.status, "refused");
 		assert.equal(seqFlagCost.predicted["desktop-ref"].layoutCpuMs.ms, null);
 
-		// `rur sequence --cost --mode play`: no edit-mode refusal on stderr or summary.costNote
+		// `r-interface sequence --cost --mode play`: no edit-mode refusal on stderr or summary.costNote
 		const outSeqPlay = path.join(dir, "seq-with-cost-play");
 		const rSeqPlay = runRInterface("sequence", "--fixture", path.join(root, "fixtures", "corners.luau"), "--no-snapshots", "--mode", "play", "--from", "0", "--frames", "3", "--fps", "60", "--no-png", "--no-video", "--cost", "--json", "--out", outSeqPlay);
 		assert.equal(rSeqPlay.status, 0, rSeqPlay.stderr);
@@ -1105,7 +1105,7 @@ end
 		const rPlainSingle = runRInterface("cost", "--fixture", path.join(root, "fixtures", "canvasgroup.luau"), "--no-snapshots", "--out", outPlainSingle);
 		assert.equal(rPlainSingle.status, 0, rPlainSingle.stderr);
 		const plainSingleLines = rPlainSingle.stdout.split(/\r?\n/).filter(l => l.trim().length > 0);
-		assert.ok(!rPlainSingle.stdout.trimStart().startsWith("{"), "plain `rur cost` must not dump raw JSON to stdout");
+		assert.ok(!rPlainSingle.stdout.trimStart().startsWith("{"), "plain `r-interface cost` must not dump raw JSON to stdout");
 		assert.ok(plainSingleLines.length <= 40, `plain single stdout too tall (${plainSingleLines.length} lines)`);
 		assert.ok(Buffer.byteLength(rPlainSingle.stdout, "utf8") <= 4096, `plain single stdout too large (${rPlainSingle.stdout.length} bytes)`);
 		assert.match(rPlainSingle.stdout, /723600 B/);
@@ -1113,13 +1113,13 @@ end
 		assert.match(rPlainSingle.stdout, /derived 2\.77x\.\.3\.53x/);
 		assert.match(rPlainSingle.stdout, /1\.80x\.\.6\.90x/);
 		assert.match(rPlainSingle.stdout, /drawPass:  desktop-ref [0-9.]+ ms \(static frame, groups re-rendering/);
-		assert.equal(rA.stdout, rawA, "`rur cost --json` stdout must be byte-for-byte identical to cost.json");
+		assert.equal(rA.stdout, rawA, "`r-interface cost --json` stdout must be byte-for-byte identical to cost.json");
 
 		const outPlainSeq = path.join(dir, "plain-seq");
 		const rPlainSeq = runRInterface("cost", "--fixture", counterScroll, "--no-snapshots", "--viewport", "800x600", "--scale", "1", "--from", "0.5", "--frames", "6", "--fps", "60", "--out", outPlainSeq);
 		assert.equal(rPlainSeq.status, 0, rPlainSeq.stderr);
 		const plainSeqLines = rPlainSeq.stdout.split(/\r?\n/).filter(l => l.trim().length > 0);
-		assert.ok(!rPlainSeq.stdout.trimStart().startsWith("{"), "plain sequence `rur cost` must not dump raw JSON to stdout");
+		assert.ok(!rPlainSeq.stdout.trimStart().startsWith("{"), "plain sequence `r-interface cost` must not dump raw JSON to stdout");
 		assert.ok(plainSeqLines.length <= 40, `plain sequence stdout too tall (${plainSeqLines.length} lines)`);
 		assert.ok(Buffer.byteLength(rPlainSeq.stdout, "utf8") <= 4096, `plain sequence stdout too large (${rPlainSeq.stdout.length} bytes)`);
 		assert.match(rPlainSeq.stdout, /mode=play 60 Hz/);
@@ -1134,7 +1134,7 @@ end
 
 		const rPlainCmp = runRInterface("cost", "compare", outA, outB);
 		assert.equal(rPlainCmp.status, 0, rPlainCmp.stderr);
-		assert.ok(!rPlainCmp.stdout.trimStart().startsWith("{"), "plain `rur cost compare` must print a summary, not raw JSON");
+		assert.ok(!rPlainCmp.stdout.trimStart().startsWith("{"), "plain `r-interface cost compare` must print a summary, not raw JSON");
 		assert.ok(rPlainCmp.stdout.split(/\r?\n/).filter(l => l.trim().length > 0).length <= 40);
 		assert.match(rPlainCmp.stdout, /r-interface cost compare: unchanged/);
 
@@ -1276,7 +1276,7 @@ end
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-	console.log("CLI cost: PASS (rur cost, compare, sequence churn, and sequence --cost)");
+	console.log("CLI cost: PASS (r-interface cost, compare, sequence churn, and sequence --cost)");
 }
 
 // Golden suite: R_INTERFACE_STATE_DIR is preserved into engine/batch runs so cloud fonts fetched into an
@@ -1312,7 +1312,7 @@ end
 	console.log("Golden isolated state: PASS (R_INTERFACE_STATE_DIR cloud fonts pass and skips are reported)");
 }
 
-// `rur sequence --cursor`: draws the platform pointer at scripted positions (scaled by device scale)
+// `r-interface sequence --cursor`: draws the platform pointer at scripted positions (scaled by device scale)
 // with hover/click/text states, re-composites cleanly over unchanged UI frames without ghosting,
 // aligns with `--crop`, and stays off by default.
 {

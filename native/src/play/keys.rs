@@ -1,4 +1,4 @@
-//! A window's keys and gamepad buttons as the `Enum.KeyCode` names rur's input layer takes (`{"type": "key", "key": ...}`).
+//! A window's keys and gamepad buttons as the `Enum.KeyCode` names r-interface's input layer takes (`{"type": "key", "key": ...}`).
 
 /// The KeyCode of a key by egui's name for it (`egui::Key::name`, the physical key where the window knows it); None for a
 /// key Roblox has no code for.

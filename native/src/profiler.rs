@@ -872,7 +872,7 @@ impl Profiler {
 const TRACE_NOTE: &str = "One record per native display callback. Draw submission is CPU work, not GPU execution or physical display presentation. Runtime phases are accumulated duration totals attached to the next display callback; they may overlap and are not clock-synchronized spans. Export build subdivisions include layoutEnsure (already counted in Layout); traversal includes texture probe time, and encoded transports may also include serialization. Subdivisions must not be added to parent totals. Active intervals exclude idle transitions, story/session changes and pauses. GPU duration is absent unless measured using GPU timestamp queries (the desktop app samples every drawn frame; native.gpu_ms is the sample that completed during that frame, from an earlier submission; counters.gpuSubmitToCompleteMs is the wall time from a submission to the GPU finishing it, queueing behind other GPU work included). Desktop subphases 'Previous callback/...' split the interval: the previous update, eframe/egui CPU around it (eframe's cpu_usage minus the update), and the rest (egui-wgpu's surface acquire, queue submit and present, which cpu_usage leaves out, and the event loop); 'Update/glyph wait' is time this update blocked on glyph rasterization. Scene values stay in process; no browser or HTTP transport is involved.";
 
 fn process_event() -> Value {
-    json!({"name":"process_name","ph":"M","pid":1,"tid":0,"args":{"name":"rur native"}})
+    json!({"name":"process_name","ph":"M","pid":1,"tid":0,"args":{"name":"r-interface native"}})
 }
 
 /// A frame record's trace events
@@ -909,7 +909,7 @@ fn record_events(record: &FrameRecord) -> Vec<Value> {
     events
 }
 
-/// A frame record as the trace's rur.frames lists it
+/// A frame record as the trace's r-interface.frames lists it
 fn frame_json(record: &FrameRecord) -> Value {
     let frame = &record.frame;
     let phases: BTreeMap<_, _> = phase_totals(frame).into_iter().collect();

@@ -3,7 +3,7 @@
 -- whole-pixel glyph placement (a Studio viewport whose projection is stretched shows up as offsets
 -- that grow with x or y). The grid spans the compared viewport (5 columns, 12 rows): the calibration
 -- runs at 1200x780, which fits Studio's viewport on a 1080p monitor at 100% and a 4K one at 150%.
--- rur compare --fixture fixtures/text-probe-place.luau --viewport 1200x780 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-place.luau --viewport 1200x780 --time 0.2 --background 0,0,0
 return function(Target)
 	local Size = Target.AbsoluteSize
 	-- Even steps: every label on a whole device pixel at 1.5x too (an odd step puts every other row on a

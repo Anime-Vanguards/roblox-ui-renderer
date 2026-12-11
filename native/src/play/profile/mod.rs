@@ -12,12 +12,12 @@
 //! | `checkpoints.jsonl` | the state each second of the engine's clock: counts, heaps, the camera, a hash of the GUI's scene |
 //! | `shots.jsonl`, `shots/` | the frame as shown, every 60 s, after a few of the worst frames and at the end |
 //! | `pc.jsonl` | what the PC was doing ([`pc`]) |
-//! | `output.jsonl`, `unemulated.json` | the output lines and the engine members the run used that rur doesn't emulate |
-//! | `recording/` | with `R_INTERFACE_PROFILE_RECORDING=1`, the last place's recording (`ror video`), at the end (about 2 MB a second) |
+//! | `output.jsonl`, `unemulated.json` | the output lines and the engine members the run used that r-interface doesn't emulate |
+//! | `recording/` | with `R_INTERFACE_PROFILE_RECORDING=1`, the last place's recording (`r-object video`), at the end (about 2 MB a second) |
 //! | `README.txt` | the commands to read and replay it |
 //!
-//! `rur profile report <dir>` summarises one, `rur profile replay <dir>` plays it again headless from the run's first frame
-//! and checks every checkpoint and screenshot, `rur profile compare <a> <b>` sets two runs' times side by side.
+//! `r-interface profile report <dir>` summarises one, `r-interface profile replay <dir>` plays it again headless from the run's first frame
+//! and checks every checkpoint and screenshot, `r-interface profile compare <a> <b>` sets two runs' times side by side.
 //!
 //! Switches: `R_INTERFACE_PROFILE=0` (no profiles: the key and `--play-profile` do nothing), `R_INTERFACE_PROFILE_PC=0` (no PC samples),
 //! `R_INTERFACE_PROFILE_SHOTS=0` (no screenshots), `R_INTERFACE_PROFILE_SHOT_SECONDS` (60), `R_INTERFACE_PROFILE_RECORDING=1` (the recording too),
@@ -188,7 +188,7 @@ impl Play {
         Closed { segment: self.segment_info(), unemulated: self.unemulated(), log: std::mem::take(&mut self.log) }
     }
 
-    /// The engine members this place's client and server used that rur doesn't emulate (ree's `unemulated` list).
+    /// The engine members this place's client and server used that r-interface doesn't emulate (r-engine's `unemulated` list).
     pub fn unemulated(&self) -> Vec<Value> {
         let engine = &self.host.engine;
         let mut sides = vec![engine.state.borrow().output.unemulated()];
@@ -294,7 +294,7 @@ pub fn write_scene(file: &Path, scene: &SceneStore) {
     let nodes: Vec<&Value> = scene.ordered_nodes().collect();
     let value = json!({"header": scene.header(), "layers": scene.layers(), "fonts": scene.fonts(), "images": scene.images(), "nodes": nodes});
     if let Err(error) = std::fs::write(file, value.to_string()) {
-        eprintln!("rur play: the profile's scene {}: {error}", file.display());
+        eprintln!("r-interface play: the profile's scene {}: {error}", file.display());
     }
 }
 
@@ -359,7 +359,7 @@ fn write_loop(dir: PathBuf, messages: Receiver<Message>) {
             }
             Ok(Message::Shot(file, width, height, rgba)) => {
                 if let Err(error) = crate::story_render::write_png(&file, &rgba, width, height) {
-                    eprintln!("rur play: the profile's screenshot {}: {error:#}", file.display());
+                    eprintln!("r-interface play: the profile's screenshot {}: {error:#}", file.display());
                 }
             }
             Ok(Message::Finish) | Err(RecvTimeoutError::Disconnected) => break,
@@ -443,7 +443,7 @@ pub fn inputs_identity(engine: &[String]) -> Value {
     Value::Object(files)
 }
 
-/// The run's `rur play` command line (what follows `play`).
+/// The run's `r-interface play` command line (what follows `play`).
 fn play_args() -> Vec<String> {
     let args: Vec<String> = std::env::args().collect();
     match args.iter().position(|arg| arg == "play") {
@@ -487,21 +487,21 @@ pub fn frame_line(seg: u32, record: &flag::FrameRecord, wall: f64, profiler_ms: 
     })
 }
 
-const README: &str = "A profile of a `rur play` run: every frame of the span with its times, what the PC was doing, the
+const README: &str = "A profile of an `r-interface play` run: every frame of the span with its times, what the PC was doing, the
 output, checkpoints of the state each second and screenshots, and the input log from the run's first frame, which
 replays it exactly.
 
-  rur profile report <this folder>                 a short summary: frame times by stage, the worst frames, errors
-  rur profile replay <this folder>                 replay it headless from the run's first frame; checks every
+  r-interface profile report <this folder>                 a short summary: frame times by stage, the worst frames, errors
+  r-interface profile replay <this folder>                 replay it headless from the run's first frame; checks every
                                                    checkpoint and screenshot, names the first frame that differs
-  rur profile replay <this folder> --frames 1200,3400 --out <dir>    also writes those frames as PNGs
-  rur profile replay <this folder> --time --out <dir>                times each replayed frame (an A/B's arm)
-  rur profile replay <this folder> --exe <other r-interface.exe> --time --out <dir>   the same with another build
-  rur profile compare <a> <b>                      two runs' frame times by stage (a profile or a replay's --out)
+  r-interface profile replay <this folder> --frames 1200,3400 --out <dir>    also writes those frames as PNGs
+  r-interface profile replay <this folder> --time --out <dir>                times each replayed frame (an A/B's arm)
+  r-interface profile replay <this folder> --exe <other r-interface.exe> --time --out <dir>   the same with another build
+  r-interface profile compare <a> <b>                      two runs' frame times by stage (a profile or a replay's --out)
 
 Files: play-profile.json (start, end, command line, build), segments.jsonl (each place), inputs.jsonl (the input log),
 frames.jsonl (every frame's split), checkpoints.jsonl, shots.jsonl + shots/, pc.jsonl, output.jsonl, unemulated.json,
-recording/ (the last place's, for ror video). No end in play-profile.json: the run was cut short; it replays to its last
+recording/ (the last place's, for r-object video). No end in play-profile.json: the run was cut short; it replays to its last
 written frame.
 ";
 
@@ -605,7 +605,7 @@ impl Recorder {
         }
         recorder.checkpoint(play);
         let _ = std::fs::write(root.join("latest.txt"), format!("{}\n", dir.display()));
-        eprintln!("rur play: recording a profile into {}", dir.display());
+        eprintln!("r-interface play: recording a profile into {}", dir.display());
         Ok(recorder)
     }
 
@@ -676,7 +676,7 @@ impl Recorder {
                 self.shots += 1;
                 self.last_shot = Instant::now();
             }
-            Err(error) => eprintln!("rur play: the profile's screenshot: {error:#}"),
+            Err(error) => eprintln!("r-interface play: the profile's screenshot: {error:#}"),
         }
     }
 
@@ -760,7 +760,7 @@ impl Recorder {
             let mut extra = Map::new();
             extra.insert("seg".into(), json!(play.segment));
             if let Err(error) = play.recorder.write(&play.host.engine, &self.dir.join("recording"), extra) {
-                eprintln!("rur play: the profile's recording: {error}");
+                eprintln!("r-interface play: the profile's recording: {error}");
             }
         }
         if let Some(pc) = self.pc.take() {
@@ -778,7 +778,7 @@ impl Recorder {
         self.manifest["shots"] = json!(self.shots);
         self.manifest["bytes"] = json!(folder_bytes(&self.dir));
         std::fs::write(self.dir.join(MANIFEST), serde_json::to_string_pretty(&self.manifest)?)?;
-        eprintln!("rur play: the profile is saved in {}", self.dir.display());
+        eprintln!("r-interface play: the profile is saved in {}", self.dir.display());
         Ok(self.dir.clone())
     }
 }

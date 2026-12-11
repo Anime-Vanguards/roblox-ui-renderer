@@ -1,7 +1,7 @@
 -- Text UIGradient probe 2: full-block glyphs (Arimo U+2588) so every pixel of a glyph quad is covered,
 -- under rotated gradients (which diagonal splits the quad), with UIStroke (gradient on the label vs on the
 -- stroke), TextTransparency together with a transparency ramp, and multi-line text.
--- rur compare --fixture fixtures/text-probe-gradient2.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-gradient2.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Ramp = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 64)),

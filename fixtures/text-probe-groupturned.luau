@@ -1,7 +1,7 @@
 -- Text drawn into a turned CanvasGroup's texture (no gradient): where the glyphs land in the texture before it
 -- is drawn turned. Groups at angles 0, 2, 20, 45, 60 and -13, at whole and fractional positions, each holding
 -- "AB" at TextSize 60, a line at 30 and one at 17 (an odd size: a scaled quad in whole-pixel text).
--- rur compare --fixture fixtures/text-probe-groupturned.luau --viewport 1200x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-groupturned.luau --viewport 1200x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Angles = { 0, 2, 20, 45, 60, -13 }
 	local Offsets = { 0, 0.37 }

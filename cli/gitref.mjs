@@ -1,6 +1,6 @@
 // `--git-ref <ref>`: runs against the project's sources as they are at a git commit, for before/after renders
 // without a second checkout. The extraction is r-interface's (`r-interface git-ref`, native/src/gitref.rs, which
-// `rur diff` and `rur sweep --git-ref` use too): the files a run reads (the roots and the project files next to them,
+// `r-interface diff` and `r-interface sweep --git-ref` use too): the files a run reads (the roots and the project files next to them,
 // the Rojo project and its $paths, --mount sources, the story) are extracted from each repository's <ref> into
 // <state dir>/git-refs/<repo>-<hash>/<commit>/ and reused by later runs of the same commit. A file the commit does not
 // have (a story or mount added since, a folder git ignores that the project maps) is taken from the working tree.

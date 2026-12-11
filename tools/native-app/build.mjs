@@ -23,7 +23,7 @@ async function waitForBuildLock(filename, log) {
 			return await acquireBuildLock(filename);
 		} catch (error) {
 			if (!/Another native build owns|metadata .* is incomplete/.test(String(error.message)) || Date.now() > deadline) throw error;
-			if (!noted) log("rur: waiting for another native build to finish");
+			if (!noted) log("r-interface: waiting for another native build to finish");
 			noted = true;
 			await new Promise(resolve => setTimeout(resolve, 500));
 		}
@@ -50,7 +50,7 @@ export async function buildNativeApp({ debug = false, prepareOnly = false, verif
 				return await buildOnce({ profile, prepareOnly, verifyOnly, stdio, log });
 			} catch (error) {
 				if (!(error instanceof SourcesChanged) || attempt >= 3) throw error;
-				log(`rur: ${error.message}; building again`);
+				log(`r-interface: ${error.message}; building again`);
 			}
 		}
 	} finally {
@@ -166,7 +166,7 @@ function dropObjectsOfOtherFlags(env, log) {
 	}
 	if (built === flags) return;
 	if (fs.existsSync(directory)) {
-		log(`rur: the web build's C/C++ flags changed (${flags}); rebuilding its objects`);
+		log(`r-interface: the web build's C/C++ flags changed (${flags}); rebuilding its objects`);
 		fs.rmSync(directory, { recursive: true, force: true });
 	}
 	fs.mkdirSync(directory, { recursive: true });

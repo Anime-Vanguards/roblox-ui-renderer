@@ -4,7 +4,7 @@ bitmaps, placed like the renderer places them, native/src/render/text.rs) of eve
 usage: python tools/analysis/text_parity.py <out/compare/name>... [--r-interface <render dir>] [--render <png>]
          [--rerender] [--nodes N] [--grow 1]
   --r-interface       the render dir holding scene.json + glyphs.json (default <compare>/r-interface)
-  --render    our PNG (default <rur>/render.png)
+  --render    our PNG (default <r-interface>/render.png)
   --rerender  first re-render <compare>/r-interface/scene.json with the current renderer into out/text/<name>
               (renderer and rasterizer changes only; the scene is not re-run)
   --nodes N   list the N text nodes with the most differing pixels

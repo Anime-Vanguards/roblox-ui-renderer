@@ -2,7 +2,7 @@
 -- 10 .. 160 local px (step 3), 22 px free below each box. A client cuts the last visible line as truncate_wrapped_rich in
 -- text/layout.rs reads (AtEnd: the line and the ellipsis, or the line as it is; SplitWord: the line and the rest of its
 -- paragraph cut by characters) and reports the TextBounds of rich_cut_width there.
--- rur compare --fixture fixtures/text-probe-richwrap-trunc.luau --viewport 1560x1528 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richwrap-trunc.luau --viewport 1560x1528 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Texts = { "A somewhat longer label text", "Guild Halls of the Northern Reach", "aaaa bbbb cccc", "Supercalifragilistic", "Hi there friend" }

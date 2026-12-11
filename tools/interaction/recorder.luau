@@ -4,7 +4,7 @@
 local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
--- Studio-only services (the offline replay runs this recorder in rur, where they may not exist)
+-- Studio-only services (the offline replay runs this recorder in r-interface, where they may not exist)
 local _, Selection = pcall(function()
 	return game:GetService("Selection")
 end)

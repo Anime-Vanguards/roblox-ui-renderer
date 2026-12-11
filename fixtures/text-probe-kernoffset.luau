@@ -2,7 +2,7 @@
 -- the rest on the second glyph's advance and offset). Pairs of -92 ("DT", "dt", "DI"), -82 ("LT") and -20 ("ab")
 -- units at every even TextSize from 10 to 64, so the second glyph's offset runs from a fraction of a pixel to over
 -- two: where Studio draws the second glyph against its pen in each text mode.
--- rur compare --fixture fixtures/text-probe-kernoffset.luau --viewport 1600x980 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-kernoffset.luau --viewport 1600x980 --time 0.2 --background 0,0,0
 return function(Target)
 	local Index = 0
 	for Size = 10, 64, 2 do

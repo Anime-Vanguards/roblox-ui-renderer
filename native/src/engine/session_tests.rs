@@ -241,7 +241,7 @@ fn session_stepper_display_cadence() {
     };
     let due = number(&engine, "Due");
     assert!(times[0] >= due && times[0] < due + 0.005);
-    // (the second reads on by the script work charged in between: ree's work clock)
+    // (the second reads on by the script work charged in between: r-engine's work clock)
     assert!(times[1] >= times[0] && times[1] - times[0] < 1e-4 && times[2] > times[1] + 1e-4, "{times:?}");
     assert!(!engine.state.borrow().output.entries.iter().any(|e| e.kind == "error"), "{:?}", engine.state.borrow().output.entries);
 
@@ -1027,7 +1027,7 @@ return Fake
 
 /// A storybook with no packages whose mapDefinition and mapStory count their calls (mapDefinition renames the story
 /// and wraps its function, so a render shows it used the mapped definition), a storybook beside it that fails to
-/// load, and one story of each shape rur mounts: a Hoarcekat function, a UI Labs table without packages, a UI Labs
+/// load, and one story of each shape r-interface mounts: a Hoarcekat function, a UI Labs table without packages, a UI Labs
 /// Vide story, React and Fusion stories with their own packages, and a `stories` group with its own packages
 fn middleware_root(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("r-interface-flipbook-middleware-{name}-{}", std::process::id()));
@@ -1347,7 +1347,7 @@ fn a_storybooks_middleware_keeps_a_fusion_story_on_a_control_change() {
 }
 
 /// Members a game script can't call raise Roblox's own error, which Roblox's packages catch (Foundation's resolution
-/// scale, SafeFlags): the emulator raises it, as rur's own list of them did before
+/// scale, SafeFlags): the emulator raises it, as r-interface's own list of them did before
 #[test]
 fn members_a_game_script_cannot_call_raise_robloxs_error() {
     let (lua, engine) = start();
@@ -1368,7 +1368,7 @@ fn members_a_game_script_cannot_call_raise_robloxs_error() {
     );
 }
 
-/// A loopback client's display frames step its server too: the engine's display step steps one engine, and `rur play`'s
+/// A loopback client's display frames step its server too: the engine's display step steps one engine, and `r-interface play`'s
 /// window, which plays a place at the display's cadence, left its server standing once the place opened (a game's lobby
 /// spawned no character and its RemoteFunctions never answered).
 #[test]
@@ -1399,7 +1399,7 @@ fn a_loopback_clients_display_frames_step_its_server() {
     let _ = std::fs::remove_file(fixture);
 }
 
-/// A display frame's `server` step (rur play's window keeping a live server's 60 Hz): 0 leaves the loopback server standing
+/// A display frame's `server` step (r-interface play's window keeping a live server's 60 Hz): 0 leaves the loopback server standing
 /// while its client steps, a duration steps it by that, and a frame without one steps both as before.
 #[test]
 fn a_display_frames_server_step_stands_or_steps_the_loopback_server() {

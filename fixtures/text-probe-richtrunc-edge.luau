@@ -2,7 +2,7 @@
 -- 14, AtEnd, left and top aligned) under UIScale 0.7 to 2, in boxes a tenth of a local px apart around the width of the
 -- first grapheme and the ellipsis (widths through UDim scales). Shows where the client draws the ellipsis alone (at
 -- floor(TextSize x UIScale) x UIScale), the first grapheme alone, or the grapheme and the ellipsis.
--- rur compare --fixture fixtures/text-probe-richtrunc-edge.luau --viewport 1500x590 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richtrunc-edge.luau --viewport 1500x590 --time 0.2 --background 0,0,0
 return function(Target)
 	local TextService = game:GetService("TextService")
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")

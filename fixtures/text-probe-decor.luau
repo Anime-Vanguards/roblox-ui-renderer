@@ -1,7 +1,7 @@
 -- Rich text decorations: where and how thick are <u> and <s> lines and the <mark> box, over sizes and fonts,
 -- and how they combine with a run colour, TextTransparency, a UIStroke and a UIGradient. White text on the
 -- label's dark background.
--- rur compare --fixture fixtures/text-probe-decor.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-decor.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Column, Y = 0, 4
 	local function Label(Name, Props, Height)

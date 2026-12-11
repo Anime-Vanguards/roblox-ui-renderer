@@ -21,7 +21,7 @@ for (const row of fs.readFileSync(file, "utf8").split("\n")) {
 	const split = row.lastIndexOf(" ");
 	if (split < 0) continue;
 	const count = Number(row.slice(split + 1));
-	const frames = row.slice(0, split).replace(/[A-Z]:[^;]*?[\\/]roblox-ui-renderer[\\/]/g, "").replace(/\[string "([^"]*)"\]/g, "$1").split(";");
+	const frames = row.slice(0, split).replace(/[A-Z]:[^;]*?[\\/]r-interface[\\/]/g, "").replace(/\[string "([^"]*)"\]/g, "$1").split(";");
 	if (frames[0] !== root) continue;
 	if (focus && !frames.some(frame => frame.includes(focus))) continue;
 	total += count;

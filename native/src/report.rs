@@ -1,7 +1,7 @@
-//! `r-interface debug-report [<story>...]`: a report to send rur's maintainers when stories fail. It renders each story as
+//! `r-interface debug-report [<story>...]`: a report to send r-interface's maintainers when stories fail. It renders each story as
 //! `r-interface render --story <file>` would, in a child process of its own (so a crash or a hang is reported too), and
 //! writes one Markdown file: the setup, and per story its status, failure, traceback, errors and warnings, the engine
-//! members it used that rur doesn't emulate, the images and fonts that failed, drawing errors and what rur printed.
+//! members it used that r-interface doesn't emulate, the images and fonts that failed, drawing errors and what r-interface printed.
 //!
 //! It is safe to share by default: paths are made relative to the project, the user name, home folder and computer
 //! name are replaced, the project folder's own name is left out, and no source code, `print` output or credentials are
@@ -18,7 +18,7 @@ const USAGE: &str = "usage: r-interface debug-report [<story file>...] [--out <f
                                [--rojo <file>] [--project <dir>] [--roots <list>] [--place <name>] [--mount <spec>]...
 
 Renders each story (every story of the project when none is named) as `r-interface render` does, each in a process
-of its own, and writes a Markdown report to send rur's maintainers (default r-interface-report.md). Paths are made relative to
+of its own, and writes a Markdown report to send r-interface's maintainers (default r-interface-report.md). Paths are made relative to
 the project and your user name, home folder and computer name are replaced; no source code, print output or
 credentials are included unless asked:
   --source      the source line of each frame of a failure's traceback (your code)
@@ -115,7 +115,7 @@ impl Redactor {
             }
         };
         add(scratch, "<report>");
-        add(state, "<rur state>");
+        add(state, "<r-interface state>");
         add(project, "<project>");
         if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
             add(Path::new(&home), "~");
@@ -166,7 +166,7 @@ fn replace_ignoring_case(text: &str, from: &str, to: &str) -> String {
     out
 }
 
-/// A run of 200 or more hex digits, as a Roblox cookie's token is, should one ever reach a message (hashes rur prints
+/// A run of 200 or more hex digits, as a Roblox cookie's token is, should one ever reach a message (hashes r-interface prints
 /// are 64 digits)
 fn redact_tokens(text: &str) -> String {
     const LONGEST_KEPT: usize = 199;
@@ -334,7 +334,7 @@ fn with_source(trace: &str, story: &Path, mounts: &[(String, PathBuf)], roots: &
         out.push_str(frame.trim_end());
         out.push('\n');
         let Some((chunk, line)) = frame_location(frame) else { continue };
-        if chunk.starts_with("rur.") || line == 0 {
+        if chunk.starts_with("r-interface.") || line == 0 {
             continue;
         }
         let Some(file) = chunk_file(chunk, story, mounts, roots) else { continue };
@@ -371,7 +371,7 @@ fn story_section(run: &Run, name: &str, options: &Options, redact: &Redactor) ->
         out.push_str(&format!("**Failure:** `{}`\n\n", redact.apply(failure).replace('`', "'")));
     }
     if let Some(hint) = diagnostics["hint"].as_str() {
-        out.push_str(&format!("**rur's hint:** {}\n\n", redact.apply(hint)));
+        out.push_str(&format!("**r-interface's hint:** {}\n\n", redact.apply(hint)));
     }
     let entries: Vec<&Value> = diagnostics["output"].as_array().into_iter().flatten().collect();
     let shown: Vec<&&Value> = entries.iter().filter(|entry| options.prints || entry["kind"] != "print").collect();
@@ -400,7 +400,7 @@ fn story_section(run: &Run, name: &str, options: &Options, redact: &Redactor) ->
         .map(|entry| format!("`{}` x{}", entry["member"].as_str().unwrap_or("?"), entry["count"]))
         .collect();
     if !unemulated.is_empty() {
-        out.push_str(&format!("**Engine members rur doesn't emulate, as used:** {}\n\n", redact.apply(&unemulated.join(", "))));
+        out.push_str(&format!("**Engine members r-interface doesn't emulate, as used:** {}\n\n", redact.apply(&unemulated.join(", "))));
     }
     let studio = &diagnostics["studioOnly"];
     if studio["count"].as_u64().is_some_and(|count| count > 0) {
@@ -442,7 +442,7 @@ fn story_section(run: &Run, name: &str, options: &Options, redact: &Redactor) ->
     out
 }
 
-/// The setup: rur's version and build, the platform, and doctor's checks (what they found, never paths or secrets)
+/// The setup: r-interface's version and build, the platform, and doctor's checks (what they found, never paths or secrets)
 fn setup_section(redact: &Redactor, project: &Path, options: &Options) -> String {
     let mut out = String::from("## Setup\n\n");
     let build = if crate::paths::is_standalone() { "release build" } else { "checkout build" };
@@ -452,7 +452,7 @@ fn setup_section(redact: &Redactor, project: &Path, options: &Options) -> String
             continue;
         }
         let value = match name {
-            // (where Studio is installed says nothing rur needs; whether it is found does)
+            // (where Studio is installed says nothing r-interface needs; whether it is found does)
             "studio" if !problem => "found".to_string(),
             _ => redact.apply(&value),
         };
@@ -537,7 +537,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let _ = std::fs::remove_dir_all(&scratch);
 
-    let mut report = String::from("# rur debug report\n\n");
+    let mut report = String::from("# r-interface debug report\n\n");
     report.push_str(&format!(
         "Written by `r-interface debug-report`. Paths are relative to the project (`<project>`), and the user name, home folder (`~`) and computer name are replaced. It holds no source code{}, no `print` output{} and no credentials. Read it before you share it.\n\n",
         if options.source { " except the traceback lines --source asked for" } else { "" },
@@ -546,7 +546,7 @@ pub fn cli(args: &[String]) -> i32 {
     report.push_str(&setup_section(&redact, &project, &options));
     let failed = runs.iter().filter(|run| !run.ok()).count();
     report.push_str(&format!("## Stories\n\n{} run{}, {} ok, {failed} not ok.\n\n", runs.len(), if listed && total > runs.len() { format!(" (the first {} of {total}; --limit runs more)", runs.len()) } else { String::new() }, runs.len() - failed));
-    // Every unemulated member across the stories: what rur's maintainers would add first
+    // Every unemulated member across the stories: what r-interface's maintainers would add first
     let mut members: Vec<(String, u64)> = Vec::new();
     for run in &runs {
         for entry in run.scene.as_ref().and_then(|scene| scene["diagnostics"]["unemulated"].as_array()).into_iter().flatten() {
@@ -561,7 +561,7 @@ pub fn cli(args: &[String]) -> i32 {
     members.sort_by(|a, b| b.1.cmp(&a.1));
     if !members.is_empty() {
         let listed: Vec<String> = members.iter().map(|(member, count)| format!("`{member}` x{count}")).collect();
-        report.push_str(&format!("Engine members rur doesn't emulate, across the stories: {}\n\n", redact.apply(&listed.join(", "))));
+        report.push_str(&format!("Engine members r-interface doesn't emulate, across the stories: {}\n\n", redact.apply(&listed.join(", "))));
     }
     report.push_str("| Story | Status | Seconds |\n|---|---|---|\n");
     for run in &runs {
@@ -634,8 +634,8 @@ mod tests {
         let story = dir.join("Button.story.luau");
         std::fs::write(&story, "return 1\n").unwrap();
         let mounts = vec![("ReplicatedStorage/Packages".to_string(), dir.join("Packages"))];
-        let out = with_source("ReplicatedStorage.Packages.Lib:2 function f\nrur.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n", &story, &mounts, &[]);
-        assert_eq!(out, "ReplicatedStorage.Packages.Lib:2 function f\n    | return a < nil\nrur.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n    | return 1\n");
+        let out = with_source("ReplicatedStorage.Packages.Lib:2 function f\nr-interface.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n", &story, &mounts, &[]);
+        assert_eq!(out, "ReplicatedStorage.Packages.Lib:2 function f\n    | return a < nil\nr-interface.prelude:10\nReplicatedStorage.RInterfaceFixtures.Button.story:1\n    | return 1\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,4 +1,4 @@
-//! What `rur render --placeholders` draws for an image the render could not get: a magenta and black
+//! What `r-interface render --placeholders` draws for an image the render could not get: a magenta and black
 //! checkerboard (the usual "missing texture") with the asset id written across a black band, so a missing
 //! icon reads as missing rather than as a gap in the layout. Studio draws nothing there, so this is off by
 //! default. The file goes into the render directory's assets/, never the asset cache (cli/assets.mjs: no

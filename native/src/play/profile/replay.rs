@@ -1,9 +1,9 @@
-//! `rur profile replay <profile>`: the run played again, headless, from its first frame through the profile's last, as
+//! `r-interface profile replay <profile>`: the run played again, headless, from its first frame through the profile's last, as
 //! it was played: the first place opened with its options, from its folder, with the run's engine settings and each
 //! place's wall clock (`R_INTERFACE_EPOCH`), then every logged frame's Luau, input, server step and draw, teleports followed as
 //! the run followed them. Every checkpoint the profile wrote is compared field by field, and every screenshot pixel by
 //! pixel; the first frame that differs is named. `--frames` writes chosen frames as PNGs, `--time` times each frame of
-//! the profile's span into `frames.jsonl` (an A/B's arm, for `rur profile compare`), `--exe` replays with another build.
+//! the profile's span into `frames.jsonl` (an A/B's arm, for `r-interface profile compare`), `--exe` replays with another build.
 
 use std::{
     collections::HashMap,
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::{Input, MANIFEST, Segment, VERSION, frame_line, full_checkpoint, read_lines};
 use crate::play::{Options, Play, clock_tape, flag};
 
-const USAGE: &str = "usage: rur profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <r-interface.exe>]
+const USAGE: &str = "usage: r-interface profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <r-interface.exe>]
   a frame is a place's (0 the first, a teleport the next) and its number there; a bare number is in the place the profile started in";
 
 /// A frame of the run: its place (`seg`) and its number there ([`Play::frame`]).
@@ -68,13 +68,13 @@ pub fn parse_at(text: &str, seg: u32) -> Result<At> {
     parsed.with_context(|| format!("{text} is not a frame (place:frame, or frame)"))
 }
 
-/// `rur profile replay`'s exit: 0 when every checkpoint and screenshot matched, 3 when one differed, 1 when the replay
+/// `r-interface profile replay`'s exit: 0 when every checkpoint and screenshot matched, 3 when one differed, 1 when the replay
 /// failed, 2 for a usage error.
 pub fn cli(argv: &[String]) -> i32 {
     let args = match parse(argv) {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("rur profile replay: {error}\n{USAGE}");
+            eprintln!("r-interface profile replay: {error}\n{USAGE}");
             return 2;
         }
     };
@@ -86,7 +86,7 @@ pub fn cli(argv: &[String]) -> i32 {
             if summary["same"] == json!(true) { 0 } else { 3 }
         }
         Err(error) => {
-            eprintln!("rur profile replay: {error:#}");
+            eprintln!("r-interface profile replay: {error:#}");
             1
         }
     }
@@ -109,7 +109,7 @@ fn with_exe(exe: &Path, argv: &[String]) -> i32 {
     match std::process::Command::new(exe).arg("profile").arg("replay").args(&rest).status() {
         Ok(status) => status.code().unwrap_or(1),
         Err(error) => {
-            eprintln!("rur profile replay: starting {}: {error}", exe.display());
+            eprintln!("r-interface profile replay: starting {}: {error}", exe.display());
             1
         }
     }
@@ -231,7 +231,7 @@ fn clock_differs(play: &Play, segment: &Segment) -> Option<String> {
             "place {}: opened with the wall clock at {} ms and the seed {}, the run's at {} ms and {}",
             segment.seg, opened.client_epoch_ms, opened.random_seed, run.client_epoch_ms, run.random_seed
         );
-        eprintln!("rur profile replay: {what}");
+        eprintln!("r-interface profile replay: {what}");
         what
     })
 }
@@ -267,11 +267,11 @@ fn replay(args: &Args) -> Result<Value> {
     }
     let changed = apply_env(&profile.manifest["env"]);
     if !changed.is_empty() {
-        eprintln!("rur profile replay: the run's engine settings: {}", changed.join(" "));
+        eprintln!("r-interface profile replay: the run's engine settings: {}", changed.join(" "));
     }
     let mut warnings: Vec<String> = profile.segments.iter().flat_map(clock_warnings).collect();
     for warning in &warnings {
-        eprintln!("rur profile replay: {warning}");
+        eprintln!("r-interface profile replay: {warning}");
     }
     let bundle = json!({"options": first.options});
     let mut options = flag::options_from(&bundle, out.clone())?;
@@ -326,13 +326,13 @@ fn replay(args: &Args) -> Result<Value> {
     // the frames the opening stepped itself: the run's fast boot, checked to have stopped where the run's did
     warnings.extend(clock_differs(&play, first));
     if let Some(what) = play.clock_difference() {
-        eprintln!("rur profile replay: the opening: {what}");
+        eprintln!("r-interface profile replay: the opening: {what}");
         check.first_difference.get_or_insert(json!({"seg": 0, "frame": play.frame(), "what": what}));
     }
     let booted = if first.boot_frames > 0 { play.frame() } else { 0 };
     if booted != first.boot_frames {
         let what = format!("the run's fast boot stepped {} frames and the replay's {booted}", first.boot_frames);
-        eprintln!("rur profile replay: {what}");
+        eprintln!("r-interface profile replay: {what}");
         check.first_difference.get_or_insert(json!({"seg": 0, "frame": booted, "what": what}));
     }
     if booted > 0 {
@@ -364,7 +364,7 @@ fn replay(args: &Args) -> Result<Value> {
         if let Some(what) = play.clock_difference() {
             let difference = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "clocks": what});
             if check.first_difference.is_none() {
-                eprintln!("rur profile replay: place {} frame {}: {what}", play.segment, play.frame());
+                eprintln!("r-interface profile replay: place {} frame {}: {what}", play.segment, play.frame());
             }
             check.first_difference.get_or_insert(difference);
         }
@@ -389,7 +389,7 @@ fn replay(args: &Args) -> Result<Value> {
         }
         check_frame(&mut play, at, &checkpoints, &shots, &wanted, &profile.dir, &out, &mut check, &mut written)?;
         if replayed.is_multiple_of(3600) {
-            eprintln!("rur profile replay: {replayed} of {} frames ({:.0} s)", profile.inputs.len(), started.elapsed().as_secs_f64());
+            eprintln!("r-interface profile replay: {replayed} of {} frames ({:.0} s)", profile.inputs.len(), started.elapsed().as_secs_f64());
         }
         if to == Some(at) {
             break;
@@ -450,12 +450,12 @@ fn window_frame(play: &mut Play, frame: &crate::play::LoggedFrame, pipelined: bo
         stepped?;
         if let Some(error) = drawn.err() {
             // (a draw that failed changes nothing the engine holds: the window shows its last frame and goes on)
-            eprintln!("rur profile replay: frame {}: {error:#} (not drawn)", play.frame());
+            eprintln!("r-interface profile replay: frame {}: {error:#} (not drawn)", play.frame());
         }
     } else {
         play.step(frame.dt, frame.display)?;
         if let Err(error) = play.draw() {
-            eprintln!("rur profile replay: frame {}: {error:#} (not drawn)", play.frame());
+            eprintln!("r-interface profile replay: frame {}: {error:#} (not drawn)", play.frame());
         }
     }
     Ok(())
@@ -488,7 +488,7 @@ fn check_frame(
                 super::write_scene(&out.join(format!("scene-s{}-f{}.json", at.0, at.1)), play.scene());
             }
             if check.first_difference.is_none() {
-                eprintln!("rur profile replay: place {} frame {} differs from the run: {}", at.0, at.1, fields.join(", "));
+                eprintln!("r-interface profile replay: place {} frame {} differs from the run: {}", at.0, at.1, fields.join(", "));
             }
             check.first_difference.get_or_insert(difference.clone());
             check.differing_checkpoints.push(difference);
@@ -499,7 +499,7 @@ fn check_frame(
         let (width, height, rgba) = match play.screenshot() {
             Ok(taken) => taken,
             Err(error) => {
-                eprintln!("rur profile replay: place {} frame {}: no screenshot ({error:#})", at.0, at.1);
+                eprintln!("r-interface profile replay: place {} frame {}: no screenshot ({error:#})", at.0, at.1);
                 check.unshot.push(json!({"seg": at.0, "frame": at.1, "why": format!("{error:#}")}));
                 return Ok(());
             }
@@ -520,7 +520,7 @@ fn check_frame(
             }
             let difference = json!({"seg": at.0, "frame": at.1, "time": play.time(), "shot": shot["file"], "differing": differing, "maxDelta": max_delta, "missing": saved.is_none()});
             if check.first_difference.is_none() {
-                eprintln!("rur profile replay: place {} frame {}: {differing} pixels differ from the run's screenshot (up to {max_delta})", at.0, at.1);
+                eprintln!("r-interface profile replay: place {} frame {}: {differing} pixels differ from the run's screenshot (up to {max_delta})", at.0, at.1);
             }
             check.first_difference.get_or_insert(difference.clone());
             check.differing_shots.push(difference);

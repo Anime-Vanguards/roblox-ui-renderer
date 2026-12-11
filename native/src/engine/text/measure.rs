@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::TextEngine;
 use super::layout::{LayoutParams, TextLayout, Truncate, quad_size_for, rich_scaled_pixels, rich_scaled_unfloored, size_multiplier};
 use super::num::{clamp, f32r, lmax, lmin};
-// (what the engine's layout reads of a text object, and its rounding of TextBounds: roblox-engine-emulator gui::text)
+// (what the engine's layout reads of a text object, and its rounding of TextBounds: r-engine gui::text)
 pub use r_engine::gui::text::{SizeConstraint, TextObject, text_bounds};
 use r_engine::gui::text::{largest_fitting, local_bounds};
 
@@ -398,7 +398,7 @@ impl TextEngine {
     }
 
     /// A BillboardGui's TextScaled text: its layout at TextSize 100 and the factor it is drawn scaled by. Measured in a
-    /// 0.747 client at device scales 1 and 1.5 (rur R11b, 32 labels of six faces beside the same labels in a
+    /// 0.747 client at device scales 1 and 1.5 (r-interface R11b, 32 labels of six faces beside the same labels in a
     /// ScreenGui and their text at TextSize 100): the text is laid out at TextSize 100 (whole-pixel advances, as any
     /// text at that size) and scaled by the largest factor at which it fits the box, wrapped at the box's width over
     /// the factor (no word broken) and as tall as its lines at that size (`LineHeight` apart); the factor drawn is

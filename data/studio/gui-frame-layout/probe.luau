@@ -1,5 +1,5 @@
--- (the parity backlog's probe/rur-R100-LAYOUT-2 job coregui_layout, as a 0.747 client ran it at script identity 8:
--- client.json; rur's layout test new_screen_guis_lay_out_at_the_frames_layout_point replays its PlayerGui part)
+-- (the parity backlog's probe R100-LAYOUT-2 job coregui_layout, as a 0.747 client ran it at script identity 8:
+-- client.json; r-interface's layout test new_screen_guis_lay_out_at_the_frames_layout_point replays its PlayerGui part)
 -- COREGUI-FRAME-LAYOUT: does a client's frame layout lay out a ScreenGui a script makes in CoreGui (and one in the
 -- PlayerGui) with nothing reading it? Each gui holds a label (AutomaticSize X, Text "Hello"), a frame sized by scale
 -- and a label of fixed size; their AbsoluteSize / TextBounds Changed signals log when they fire (frame and phase), with no

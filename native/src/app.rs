@@ -100,7 +100,7 @@ fn run_window(
 ) -> Result<()> {
     let title = options.title.clone().unwrap_or_else(|| match (&options.story, options.app) {
         (Some(story), true) => story_name(story),
-        _ => "RUR Storybook".into(),
+        _ => "r-interface Storybook".into(),
     });
     let mut viewport = egui::ViewportBuilder::default().with_title(title);
     viewport = if options.app {
@@ -154,7 +154,7 @@ fn run_window(
         });
     }
     eframe::run_native(
-        "RUR Storybook",
+        "r-interface Storybook",
         native_options,
         Box::new(move |context| {
             let mut app = NativeApp::new(context, options, restart)?;
@@ -414,7 +414,7 @@ impl NativeApp {
             presentation: ScrollPresentation::default(),
             drawn_motion: None,
             assets,
-            // (a Sky backdrop is drawn on ror's thread while the preview goes on: the frame is drawn again once it is ready)
+            // (a Sky backdrop is drawn on r-object's thread while the preview goes on: the frame is drawn again once it is ready)
             preparer: DrawPreparer::new().without_backdrop_wait(),
             gpu,
             draw_stats: None,

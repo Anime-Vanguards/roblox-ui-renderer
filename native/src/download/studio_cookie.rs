@@ -1,6 +1,6 @@
 //! The account signed in to Roblox Studio on this machine: its `.ROBLOSECURITY` cookie, read from where Studio
 //! keeps it. The account's last source ([`super::Account`]), after a broker and the cookie's variables and files, and
-//! only when `R_OBJECT_STUDIO_COOKIE` is `1` (any other value is off; roblox-object-renderer reads the same switch).
+//! only when `R_OBJECT_STUDIO_COOKIE` is `1` (any other value is off; r-object reads the same switch).
 //!
 //! - Windows: the Credential Manager's generic credentials `https://www.roblox.com:RobloxStudioAuthuserid` (the
 //!   signed-in account's user id) and `https://www.roblox.com:RobloxStudioAuth.ROBLOSECURITY<user id>` (its
@@ -18,8 +18,8 @@
 // the Windows readers are tested everywhere, used on Windows alone
 #![cfg_attr(not(windows), allow(dead_code))]
 
-/// The switch: `1` reads Studio's account, anything else does not. Not a `R_INTERFACE_*` name: one switch serves rur and
-/// roblox-object-renderer, which draws its ViewportFrames and reads it too.
+/// The switch: `1` reads Studio's account, anything else does not. Not a `R_INTERFACE_*` name: one switch serves r-interface and
+/// r-object, which draws its ViewportFrames and reads it too.
 pub const SWITCH: &str = "R_OBJECT_STUDIO_COOKIE";
 
 /// The Credential Manager's target names Studio's start with: `<TARGET>userid` holds the signed-in account's user id,

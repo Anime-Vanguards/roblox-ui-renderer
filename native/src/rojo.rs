@@ -3,9 +3,9 @@
 //! The project becomes engine mounts: its tree as the engine reads it ([`tree_with`]), whose mounts carry the project
 //! files' `globIgnorePaths`, in front of the run's `--mount` / `--instance` ones (engine/cli.rs `prepare`).
 //!
-//! The reader is the engine's, `r_engine::rojo` (`ree run --rojo` reads projects with it too),
+//! The reader is the engine's, `r_engine::rojo` (`r-engine run --rojo` reads projects with it too),
 //! re-exported here: its rules are the Node CLI's cli/rojo.mjs, and tools/tests/cli.mjs compares the two through
-//! `r-interface rojo-mounts`. This module adds rur's name to the reader's warnings ([`mounts`]), the
+//! `r-interface rojo-mounts`. This module adds r-interface's name to the reader's warnings ([`mounts`]), the
 //! `rojo-mounts` command and the choice of a run's project ([`resolve_arguments`]).
 use std::path::{Path, PathBuf};
 
@@ -18,7 +18,7 @@ pub use r_engine::rojo::{
 /// The tree of a project file as the engine mounts it (`rojo::Tree::read_with`): its mounts in Rojo's order, each with
 /// what the project files' `globIgnorePaths` leave out of it, which [`mounts`]' text has no place for. `at` is
 /// `--rojo-at Service/Name`; each `$path` is first handed to `source` (`--git-ref`). A non-optional `$path` that is missing
-/// is skipped and reported in `warnings`, with `rur: ` in front.
+/// is skipped and reported in `warnings`, with `r-interface: ` in front.
 pub fn tree_with(
     project_file: &Path,
     at: Option<&str>,
@@ -26,7 +26,7 @@ pub fn tree_with(
     source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
 ) -> Result<Tree, String> {
     let tree = Tree::read_with(project_file, at, source)?;
-    warnings.extend(tree.missing.iter().map(|warning| format!("rur: {warning}")));
+    warnings.extend(tree.missing.iter().map(|warning| format!("r-interface: {warning}")));
     Ok(tree)
 }
 
@@ -42,7 +42,7 @@ pub fn text_mount(mount: &crate::engine::project::Mount) -> Mount {
 
 /// The mounts of a project file, in the order cli/rojo.mjs gives them (the engine's reader). `at` is
 /// `--rojo-at Service/Name` (for a tree that is not a DataModel). A non-optional `$path` that is missing is skipped
-/// and reported in `warnings`, with `rur: ` in front.
+/// and reported in `warnings`, with `r-interface: ` in front.
 pub fn mounts(project_file: &Path, at: Option<&str>, warnings: &mut Vec<String>) -> Result<Vec<Mount>, String> {
     mounts_with(project_file, at, warnings, &mut |path| Ok(path))
 }
@@ -57,7 +57,7 @@ pub fn mounts_with(
 ) -> Result<Vec<Mount>, String> {
     let mut missing = Vec::new();
     let mounts = r_engine::rojo::mounts_with(project_file, at, &mut missing, source)?;
-    warnings.extend(missing.into_iter().map(|warning| format!("rur: {warning}")));
+    warnings.extend(missing.into_iter().map(|warning| format!("r-interface: {warning}")));
     Ok(mounts)
 }
 
@@ -147,7 +147,7 @@ pub fn data_models_beside(package: &Path, source: Option<&Path>) -> Vec<PathBuf>
         .collect()
 }
 
-/// What a run mounts, as the `rur: Rojo project` line and a hint name it: the source file, or the package
+/// What a run mounts, as the `r-interface: Rojo project` line and a hint name it: the source file, or the package
 pub fn source_name(source: Option<&Path>) -> String {
     source.and_then(Path::file_name).map_or_else(|| "the package".to_string(), |name| name.to_string_lossy().into_owned())
 }
@@ -189,7 +189,7 @@ pub enum Chosen {
 pub struct Resolved {
     pub arguments: Vec<String>,
     pub project: Option<(PathBuf, Chosen, Vec<Mount>)>,
-    /// `$path`s of the project that do not exist, or the project files rur would not choose between
+    /// `$path`s of the project that do not exist, or the project files r-interface would not choose between
     pub warnings: Vec<String>,
 }
 
@@ -201,7 +201,7 @@ impl Resolved {
             Chosen::Named => String::new(),
             Chosen::Found { why } => format!(" (found beside the story; {}--rojo picks another)", why.as_ref().map(|why| format!("{why}; ")).unwrap_or_default()),
         };
-        Some(format!("rur: Rojo project {}{how}: mounted {}", file.display(), mounted_list(mounts)))
+        Some(format!("r-interface: Rojo project {}{how}: mounted {}", file.display(), mounted_list(mounts)))
     }
 }
 
@@ -218,8 +218,8 @@ const PROJECT_OPTIONS: [&str; 6] = ["--roots", "--mount", "--instance", "--proje
 /// project's folder, for content paths relative to it). Without any project option (`--roots`, `--mount`,
 /// `--instance`, `--project`, `--place`) and without R_INTERFACE_PROJECT, a run of a `--story` or `--module` mounts the
 /// project file nearest the source (its folder or a parent of it: [`project_file_in`]), else the current directory's, unless the
-/// folder rur would take as the project already describes the run: a checkout build's default project holding the
-/// source, or a `r-interface.json` that declares places in the current directory (a release build's project).
+/// folder r-interface would take as the project already describes the run: a checkout build's default project holding the
+/// source, or an `r-interface.json` that declares places in the current directory (a release build's project).
 /// The project stays `--rojo <file>` (absolute) [`--rojo-at`], after the command's own words, with no roots beside it and
 /// its folder as `--project`: the engine's options put its tree's mounts, which carry the project files'
 /// `globIgnorePaths`, before the `--mount`s of the command line (engine/cli.rs `prepare`; `r-interface record` hands it to
@@ -264,7 +264,7 @@ pub fn resolve_arguments(argv: &[String]) -> Result<Resolved, String> {
         None => match detect(&rest) {
             Ok(Some((file, why))) => (Some(file), Chosen::Found { why }),
             Ok(None) => (None, Chosen::Found { why: None }),
-            Err(several) => return Ok(Resolved { arguments: rest, project: None, warnings: vec![format!("rur: {}", several_projects(&several))] }),
+            Err(several) => return Ok(Resolved { arguments: rest, project: None, warnings: vec![format!("r-interface: {}", several_projects(&several))] }),
         },
     };
     let Some(file) = file else {
@@ -299,7 +299,7 @@ pub fn resolve_arguments(argv: &[String]) -> Result<Resolved, String> {
 
 /// The project file a run without project options mounts ([`resolve_arguments`]), and why when that needs saying
 /// ([`project_for_source`]); `Err` lists the project files of the nearest folder that has several and no
-/// default.project.json (rur mounts none of them then)
+/// default.project.json (r-interface mounts none of them then)
 fn detect(argv: &[String]) -> Result<Option<(PathBuf, Option<String>)>, Vec<PathBuf>> {
     if PROJECT_OPTIONS.iter().any(|key| argv.iter().any(|arg| arg == key)) {
         return Ok(None);
@@ -357,7 +357,7 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    /// The engine's reader warns about a missing `$path` without a name; rur's commands put theirs in front
+    /// The engine's reader warns about a missing `$path` without a name; r-interface's commands put theirs in front
     #[test]
     fn missing_paths_are_reported_with_r_interfaces_name() {
         let dir = temp_dir("missing");
@@ -366,7 +366,7 @@ mod tests {
         let mut warnings = Vec::new();
         assert!(mounts(&file, None, &mut warnings).unwrap().is_empty());
         mounts_with(&file, None, &mut warnings, &mut |path| Ok(path)).unwrap();
-        assert_eq!(warnings, ["rur: game.project.json maps ReplicatedStorage.Packages to Packages, which doesn't exist"; 2]);
+        assert_eq!(warnings, ["r-interface: game.project.json maps ReplicatedStorage.Packages to Packages, which doesn't exist"; 2]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

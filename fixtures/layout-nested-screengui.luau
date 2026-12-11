@@ -25,7 +25,7 @@ return function(Target)
 	local function Nested(Name, Parent)
 		local N = Instance.new("ScreenGui")
 		N.Name = Name
-		-- (above the harness's ScreenGui: rur's story gui has DisplayOrder 0, the client's compare gui 2000000000)
+		-- (above the harness's ScreenGui: r-interface's story gui has DisplayOrder 0, the client's compare gui 2000000000)
 		N.DisplayOrder = 2000000000 + Count
 		N.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		N.ResetOnSpawn = false

@@ -930,7 +930,7 @@ pub(crate) fn down(cx: &Cx, id: u32, x: f64, y: f64) -> LuaResult<()> {
     });
     cx.refresh_touch_hover();
     cx.flush_states();
-    // A touch the GUI did not take goes to the bindings, which may sink it (measured, ree issue 74's kit)
+    // A touch the GUI did not take goes to the bindings, which may sink it (measured, r-engine issue 74's kit)
     let processed = processed || super::context_actions::deliver(cx, object)?;
     gesture(cx, id, gestures::Phase::Begin, (x, y), frame, false);
     cx.touch_signals(n.InputBegan, object, processed);
@@ -1600,7 +1600,7 @@ mod tests {
             let mut c = *start;
             for (k, expected) in rows.iter().enumerate() {
                 c = advance_axis(c, &mut coast, 2700.0, 300.0, true, 1.0 / 60.0);
-                assert!((c - expected).abs() <= 1.25, "{label} frame {}: rur {c:.4}, client {expected:.4}", k + 1);
+                assert!((c - expected).abs() <= 1.25, "{label} frame {}: r-interface {c:.4}, client {expected:.4}", k + 1);
             }
         }
     }

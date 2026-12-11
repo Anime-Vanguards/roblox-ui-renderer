@@ -2,7 +2,7 @@
 -- vertices sweep across a rounding edge in steps of two thousandths of a grid step, at several heights and pixel
 -- phases, and upright lines doing the same across, near the left edge. One grid step moves a ramp pixel of a
 -- thickness 2 line by most of a level, so each line shows which way each of its two edges went.
--- rur compare --fixture fixtures/path2d-probe-snap.luau --viewport 800x480 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/path2d-probe-snap.luau --viewport 800x480 --time 0.2 --background 20,20,26
 return function(Target)
 	local function Line(Name, From, To)
 		local P = Instance.new("Path2D")

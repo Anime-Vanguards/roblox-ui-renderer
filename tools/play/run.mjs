@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Plays the Play scenarios (tools/play/README.md) in rur play and writes what each step read, for the parity page's
+// Plays the Play scenarios (tools/play/README.md) in r-interface play and writes what each step read, for the parity page's
 // Play category (tools/parity-page/collect.mjs compares it with the client's captures):
 //
 //   node tools/play/run.mjs --engine <r-interface> --out <records>/play.json [--only <group/name>,...]
-//       [--roblox-content <Studio's content folder>] [--r-object <ror>] [--keep <dir>] [--online]
+//       [--roblox-content <Studio's content folder>] [--r-object <r-object>] [--keep <dir>] [--online]
 //
-// Each scenario is a `r-interface play <place> --headless --session` of its own at 60 frames a second, offline unless
+// Each scenario is an `r-interface play <place> --headless --session` of its own at 60 frames a second, offline unless
 // --online. Frame 0 is the first frame after which Probe.ready() holds; then each frame's events go in with its step and
 // each step's probe is read after its frame (the session's eval on the client), as the capture's job (scenarios.mjs clientJob) reads them on a client;
 // both logs are marked read after frame 0's steps.
-// A scenario that needs what this run lacks (Roblox's player scripts without --roblox-content, ror's video without
-// --r-object, a feature rur play does not have yet) gets a note, or its first step says what is missing.
+// A scenario that needs what this run lacks (Roblox's player scripts without --roblox-content, r-object's video without
+// --r-object, a feature r-interface play does not have yet) gets a note, or its first step says what is missing.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,11 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { HERE, NEEDS, PLACES, ROOT, SAME_FRAME, id, loadScenarios, rInterfaceEvent, stepLine } from './scenarios.mjs';
 
-const USAGE = 'usage: run.mjs --engine <r-interface> --out <play.json> [--only <group/name>,...] [--roblox-content <dir>] [--r-object <ror>] [--keep <dir>] [--online]';
+const USAGE = 'usage: run.mjs --engine <r-interface> --out <play.json> [--only <group/name>,...] [--roblox-content <dir>] [--r-object <r-object>] [--keep <dir>] [--online]';
 const READY_FRAMES = 1800;
 const TIMEOUT_MS = 240_000;
 
-// One rur play session: send(command) resolves with its reply
+// One r-interface play session: send(command) resolves with its reply
 function session(engine, argv, env) {
 	const child = spawn(engine, ['play', ...argv], { cwd: ROOT, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 	let buffer = '', stderr = '';
@@ -46,7 +46,7 @@ function session(engine, argv, env) {
 	const next = () => new Promise((done, fail) => {
 		const timer = setTimeout(() => fail(new Error('no reply in time')), TIMEOUT_MS);
 		waiting.push((reply) => { clearTimeout(timer); done(reply); });
-		exited.then((code) => { clearTimeout(timer); fail(new Error(`rur play exited (${code}): ${lastLine(stderr)}`)); });
+		exited.then((code) => { clearTimeout(timer); fail(new Error(`r-interface play exited (${code}): ${lastLine(stderr)}`)); });
 	});
 	return {
 		ready: next(),
@@ -67,7 +67,7 @@ function session(engine, argv, env) {
 
 const lastLine = (text) => String(text).trim().split(/\r?\n/).filter(Boolean).at(-1)?.slice(0, 300) ?? '';
 
-// Whether this r-interface has `play` at all: rur play answers `play --help` as "rur play: ...", a build before it with
+// Whether this r-interface has `play` at all: r-interface play answers `play --help` as "r-interface play: ...", a build before it with
 // r-interface's own usage
 export function hasPlay(engine) {
 	const result = spawnSync(engine, ['play', '--help'], { cwd: ROOT, encoding: 'utf8', timeout: 60_000, windowsHide: true });
@@ -151,7 +151,7 @@ async function play(s, opts, probes) {
 	}
 }
 
-// A frame step: the world rur play drew at that frame against `ror video`'s frame of the run's recording at that moment
+// A frame step: the world r-interface play drew at that frame against `r-object video`'s frame of the run's recording at that moment
 async function compareFrames(game, shots, s, lines, out, opts) {
 	const recording = join(out, 'recording');
 	await game.send({ cmd: 'record', action: 'stop', out: recording });
@@ -164,9 +164,9 @@ async function compareFrames(game, shots, s, lines, out, opts) {
 	const frames = result.status === 0 ? listPngs(join(video, 'frames')) : [];
 	for (const [k, shot] of shots.entries()) {
 		const step = s.steps[shot.index];
-		if (!frames[k]) { lines[shot.index] = stepLine(step, `ror video drew no frame: ${short(lastLine(result.stderr || result.stdout))}`); continue; }
+		if (!frames[k]) { lines[shot.index] = stepLine(step, `r-object video drew no frame: ${short(lastLine(result.stderr || result.stdout))}`); continue; }
 		const differ = differingPixels(shot.file, frames[k]);
-		lines[shot.index] = stepLine(step, differ === 0 ? SAME_FRAME : `${differ} pixels differ from ror video's`);
+		lines[shot.index] = stepLine(step, differ === 0 ? SAME_FRAME : `${differ} pixels differ from r-object video's`);
 	}
 }
 
@@ -182,7 +182,7 @@ function differingPixels(a, b) {
 	return differ;
 }
 
-// A minimal PNG decoder for 8-bit RGB/RGBA, non-interlaced (what rur and ror write)
+// A minimal PNG decoder for 8-bit RGB/RGBA, non-interlaced (what r-interface and r-object write)
 function decodePng(bytes) {
 	let at = 8, width = 0, height = 0, type = 0;
 	const parts = [];
@@ -237,7 +237,7 @@ async function main(argv) {
 	for (const s of file.scenarios) {
 		if (only && !only.has(id(s))) continue;
 		const started = Date.now();
-		const result = built ? await play(s, opts, probes) : { error: 'rur play is not built' };
+		const result = built ? await play(s, opts, probes) : { error: 'r-interface play is not built' };
 		record.scenarios[id(s)] = result;
 		const shown = result.note ?? result.error ?? `${result.lines.filter((l) => l !== null).length} / ${s.steps.length} steps read`;
 		console.log(`${id(s)}: ${shown} (${((Date.now() - started) / 1000).toFixed(1)} s)`);

@@ -18,7 +18,7 @@ const UNSENDABLE = "line-one\nline-two";
 const PIXELS = Buffer.from([255, 0, 0, 255, 0, 255, 0, 0]);
 const IMAGE = { width: 2, height: 1, encoding: "raw", pixels: PIXELS.toString("base64") };
 
-// Every request a bridge received, and every error text rur gave (none may quote a token)
+// Every request a bridge received, and every error text r-interface gave (none may quote a token)
 const requests = [];
 const errors = [];
 const routes = () => requests.map(entry => entry.route);
@@ -177,7 +177,7 @@ try {
 	await scanFails(url("redirecting"), {}, /answered with a redirect/);
 	assert.equal(awayAsked, 0, "no redirect was followed");
 
-	// A server that quotes the token in an error: rur's error has it taken out
+	// A server that quotes the token in an error: r-interface's error has it taken out
 	result = await read(url("leakyLuau"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });
 	assert.match(result.errors.get("31"), /Studio \(Other Place\) could not read it: Studio saw <R_INTERFACE_STUDIO_MCP_TOKEN> in the code/, "the last session asked");
 	result = await read(url("leakyTool"), { R_INTERFACE_STUDIO_MCP_TOKEN: TOKEN });

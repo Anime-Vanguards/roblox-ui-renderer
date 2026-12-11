@@ -142,7 +142,7 @@ struct Mouse {
     centred: bool,
 }
 
-/// Cursor appearance for `rur sequence --cursor`, derived from the device and the UI under the pointer.
+/// Cursor appearance for `r-interface sequence --cursor`, derived from the device and the UI under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PointerKind {
     Default,
@@ -388,7 +388,7 @@ pub struct Input {
     /// A keyboard key came in: UserInputService.PreferredInput reads KeyboardAndMouse from then on (`keyboard_used`)
     keyboard_used: Cell<bool>,
     /// True if a mouse button went down since the last `clear_frame_click`, so zero-hold `click`
-    /// actions still register a pressed state on the frame they occur (`rur sequence --cursor`).
+    /// actions still register a pressed state on the frame they occur (`r-interface sequence --cursor`).
     clicked_this_frame: Cell<bool>,
     /// The thumbsticks (Thumbstick1, Thumbstick2): position, and whether a push may move the selection (`stick`)
     sticks: Cell<[(f32, f32, bool); 2]>,
@@ -736,7 +736,7 @@ impl Input {
         !state.dom.get(uis).is_some_and(|inst| matches!(inst.stored(self.n.MouseIconEnabled), Some(Value::Bool(false))))
     }
 
-    /// Snapshot of the current pointer position and cursor state (`rur sequence --cursor`).
+    /// Snapshot of the current pointer position and cursor state (`r-interface sequence --cursor`).
     pub fn pointer_state(&self, engine: &Engine) -> PointerState {
         let mouse = self.mouse.get();
         let device = engine.options.profile.device.kind().name();
@@ -927,7 +927,7 @@ impl Cx<'_> {
     /// turns KeyboardAndMouse at the first key (its changed signal right after LastInputTypeChanged, before the key's other
     /// events; on a touch device the core script's touch buttons hide with it) and stays so: later touches leave it (a
     /// touch-and-keyboard client's touch before any key turned it Touch, none after; a desktop client's never), as do mouse
-    /// buttons, the wheel, text input and a pad's buttons. A pad's connection turns it Gamepad (rur connects none mid-run).
+    /// buttons, the wheel, text input and a pad's buttons. A pad's connection turns it Gamepad (r-interface connects none mid-run).
     fn keyboard_used(&self) -> LuaResult<()> {
         if self.i.keyboard_used.replace(true) {
             return Ok(());
@@ -1254,7 +1254,7 @@ fn move_to_with(cx: &Cx, x: f64, y: f64, delta: Option<(f64, f64)>) -> LuaResult
 
     cx.set_last_input_type("MouseMovement");
     // A move the GUI did not take goes to the bindings; the legacy Mouse.Move comes before UserInputService's event, sunk or
-    // not (measured, ree issue 74's kit and U01)
+    // not (measured, r-engine issue 74's kit and U01)
     let processed = processed || context_actions::deliver(cx, movement)?;
     cx.fire_legacy("Move", Vec::new())?;
     cx.fire_uis(if first { n.InputBegan } else { n.InputChanged }, vec![Value::Instance(movement), Value::Bool(processed)]);
@@ -1713,7 +1713,7 @@ fn key_input_type(code_name: &str) -> &'static str {
     if GAMEPAD.contains(&code_name) { "Gamepad1" } else { "Keyboard" }
 }
 
-/// Hands a replayed key or mouse button going down or up to the engine's InputActions (ree's
+/// Hands a replayed key or mouse button going down or up to the engine's InputActions (r-engine's
 /// services::input_actions::deliver: the actions bound to it take it as a client delivers it, after
 /// UserInputService's own events, which the callers fire first). Mouse buttons are the KeyCode items
 /// a binding names them by.
@@ -2452,11 +2452,11 @@ fn wheel(cx: &Cx, event: &Json) -> LuaResult<()> {
     // Measured (a 0.747 client, notes/interaction.md "Mouse wheel"): processed when an Active object or a
     // ScrollingFrame with ScrollingEnabled is under the cursor, whether or not anything scrolled (a frame with
     // nothing to scroll or at the end of its range counts, Active or not; ScrollingEnabled = false does not)
-    // (the focused TextBox under the cursor does not take it: measured, U01 and ree issue 74's kit, four sessions)
+    // (the focused TextBox under the cursor does not take it: measured, U01 and r-engine issue 74's kit, four sessions)
     let focused = textbox::focused_box(cx);
     let processed = list.iter().any(|&id| sinks_mouse(cx, id) && Some(id) != focused) || cx.scroller_under(&met);
     // What the GUI did not take goes to the bindings; what neither took fires the legacy Mouse's WheelForward / Backward before
-    // UserInputService's event and turns the InputActions bound to KeyCode.MouseWheel after it (measured, U01; ree's
+    // UserInputService's event and turns the InputActions bound to KeyCode.MouseWheel after it (measured, U01; r-engine's
     // services::input_actions::deliver_wheel)
     let processed = processed || context_actions::deliver(cx, object)?;
     if !processed {
@@ -2984,7 +2984,7 @@ impl Input {
 
     /// Per frame at the engine's input phase (`Phase::Input`: after the frame's style pass, before the render-step bindings):
     /// the mouse's pending move, as a client takes the frame's input there, then the gamepad's ([`take_pad`]). Measured in a
-    /// 0.747 client with native mouse input (two sessions; ree notes/engine.md "ST4b"): MouseEnter, InputChanged and Changed
+    /// 0.747 client with native mouse input (two sessions; r-engine notes/engine.md "ST4b"): MouseEnter, InputChanged and Changed
     /// "GuiState" run before the bindings, which and RenderStepped still read the styled values of before; the state stored
     /// here restyles at the engine's state pass, after the PreRender handlers, in this frame. A touch screen's fingers stay in
     /// the PreRender step.
@@ -3040,7 +3040,7 @@ impl Input {
         // The selection's check: settled, then armed for this frame on what is selected (a client checks its selection at the
         // first change of the selected object in a frame, and at no other time: one whose ancestor is hidden or whose ScreenGui
         // is disabled stays selected; measured, U04 removal3 / validity)
-        // (moved by a change elsewhere, an ancestor's: the client's AbsolutePosition changed, which sets the check off; rur's layout
+        // (moved by a change elsewhere, an ancestor's: the client's AbsolutePosition changed, which sets the check off; r-interface's layout
         // stores it unseen unless a script listens. Measured, U04 removal3 "parent moved off screen")
         if let Some((watched, Some(armed))) = self.watch.get() {
             super::layout::update_all(engine);
@@ -3341,7 +3341,7 @@ fn install_hooks(engine: &Rc<Engine>, input: &Rc<Input>) {
             }
             return;
         }
-        // (behaviour Changed hooks: GuiObject Interactable, own or styled (the engine fires the GuiState changes of both: ree
+        // (behaviour Changed hooks: GuiObject Interactable, own or styled (the engine fires the GuiState changes of both: r-engine
         // styles/mod.rs flip_gui_state), TextBox Text; a styled Text is no edit of the box's text)
         if name == n.Interactable && input.class_is(class, input.c.GuiObject) {
             input.scroll.bump_snapshot();
@@ -3465,8 +3465,8 @@ fn visibility_changed(engine: &Engine, input: &Input, state: &mut State, id: Ins
 }
 
 /// UpdateState from inside Interactable's hook (the state is borrowed by the caller): the input state is stored without a
-/// Changed, which the core fired already for every object whose GuiState the change moved (ree styles/mod.rs before_changed:
-/// one Changed "GuiState" per object and flip, measured in a 0.747 client, ree tools/parity/probes/style_reach.luau)
+/// Changed, which the core fired already for every object whose GuiState the change moved (r-engine styles/mod.rs before_changed:
+/// one Changed "GuiState" per object and flip, measured in a 0.747 client, r-engine tools/parity/probes/style_reach.luau)
 pub(crate) fn update_state_in(engine: &Engine, input: &Input, state: &mut State, id: InstanceId) {
     let Some(instance) = state.dom.get(id) else { return };
     if instance.has(flags::DESTROYED) || !input.class_is(instance.class, input.c.GuiObject) {
@@ -3683,7 +3683,7 @@ fn settle_selection(cx: &Cx) -> LuaResult<()> {
 
 /// A script's selection of `target`: the session's first on a keyboard-and-mouse client in a play run, made before the mouse
 /// sent any input, holds and shows Idle, with no Changed "GuiState" (ST4b st4_select3n, a sim client without native input;
-/// rur's input is a real mouse's). One made after the mouse's input holds and shows Hover like every later one (R100-NAV:
+/// r-interface's input is a real mouse's). One made after the mouse's input holds and shows Hover like every later one (R100-NAV:
 /// st4_select2 and st_states again with the client's `--viewport`, two sessions; ST4b's captures, where it did not hold,
 /// came from headless clients without one, whose 1 x 1 camera dropped it, F1 / F3 / F4 sessions). Whether it was such a
 /// first one.
@@ -3900,7 +3900,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
             let location = lua.create_function(move |_, ()| {
                 Ok(weak_input.upgrade().map_or((0.0, 0.0), |input| input.mouse_location()))
             })?;
-            let factory: LuaFunction = lua.load(VIRTUAL_INPUT).set_name("=rur.input").call((dispatch, location))?;
+            let factory: LuaFunction = lua.load(VIRTUAL_INPUT).set_name("=r-interface.input").call((dispatch, location))?;
             Ok(values([factory.call::<LuaValue>(())?]))
         }));
     }
@@ -4075,7 +4075,7 @@ fn install_behaviors(engine: &Rc<Engine>, input: &Rc<Input>) {
         }
     }
 
-    // GuiState is the core's getter (ree styles/mod.rs gui_state, which the style pass's :Hover and :Press read too):
+    // GuiState is the core's getter (r-engine styles/mod.rs gui_state, which the style pass's :Hover and :Press read too):
     // NonInteractable while the object or a GuiObject above it is not Interactable, else the input state this layer
     // stores (update_state: Hover, Press, Idle). The core also fires Changed "GuiState" when Interactable flips.
 

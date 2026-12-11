@@ -1,4 +1,4 @@
-//! `rur play --session`: rur's live-session commands on stdin, one JSON object a line, and their replies on stdout, each a
+//! `r-interface play --session`: r-interface's live-session commands on stdin, one JSON object a line, and their replies on stdout, each a
 //! line starting `@@R-INTERFACE ` (docs/live-preview.md), plus play's own (docs/play.md "Programs"):
 //!
 //!   {"cmd":"frame","dt":0.0167,"events":[...]}   input, then a frame (headless: whole frames of the fixed step covering
@@ -10,7 +10,7 @@
 //!   {"cmd":"screenshot","file":"x.png"?}         the composited frame as a PNG (default `<out>/screenshot-<frame>.png`);
 //!                                                 `"layer":"world"` the world alone, `"layer":"gui"` the GUI alone
 //!   {"cmd":"eval","side":"client"|"server","source":"return ..."}   Luau at a game script's identity, its values as JSON
-//!   {"cmd":"record","action":"start"|"stop","out":"<dir>"?}   a recording `ror video` draws
+//!   {"cmd":"record","action":"start"|"stop","out":"<dir>"?}   a recording `r-object video` draws
 //!   {"cmd":"stats","reset":true?}   the frame times so far (p50, p95, p99 of each part); `reset`: then from none.
 //!                                                 `notDrawn`: what the frames left out, by reason (play::left_out)
 //!   a `step`'s `"draw":true` draws each frame as a window's frame is drawn (a failed draw counted, as the window's)
@@ -220,7 +220,7 @@ pub fn window_command(play: &mut Play, command: &Value, out: &Path, stats: &Stat
     }
 }
 
-/// `rur play --headless`: the session's commands drive the frames, `1 / --fps` of the engine's clock each.
+/// `r-interface play --headless`: the session's commands drive the frames, `1 / --fps` of the engine's clock each.
 pub fn run(options: &Options) -> Result<()> {
     let mut play = Play::open_parallel(options)?;
     serve(&mut play, options, None)

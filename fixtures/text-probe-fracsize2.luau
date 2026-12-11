@@ -1,7 +1,7 @@
 -- Fractional pixel sizes, part 2 (text-probe-fracsize.luau: base text quads scale by unfloored / floored
 -- size): rich <font size> runs of odd sizes (76.5 px, 37.5 px), runs under UIScale 0.885 / 0.625, and a
 -- UITextSizeConstraint that sets an odd size, in GothamBlack where the quad scale shows.
--- rur compare --fixture fixtures/text-probe-fracsize2.luau --viewport 1200x900 --time 0.2 --background 20,20,26
+-- r-interface compare --fixture fixtures/text-probe-fracsize2.luau --viewport 1200x900 --time 0.2 --background 20,20,26
 return function(Target)
 	local Gotham = Font.fromEnum(Enum.Font.GothamBlack)
 	local function Label(Name, Props, Parent)

@@ -1,7 +1,7 @@
 -- Overlapping glyphs: are glyph quads blended one by one (double blend where two glyphs cover the same
 -- pixel) and in which order? Lines overlapped with LineHeight 0.5, kerned / italic pairs whose bitmaps
 -- overlap, rich colour runs on overlapping lines, and UIStroke bands of neighbouring glyphs.
--- rur compare --fixture fixtures/text-probe-overlap.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-overlap.luau --viewport 2060x1150 --time 0.2 --background 0,0,0
 return function(Target)
 	local Y = 4
 	local function Label(Name, Props, Stroke)

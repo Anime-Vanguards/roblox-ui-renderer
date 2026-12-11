@@ -1,4 +1,4 @@
-// Attributes the pixels that differ between Studio and rur in `rur compare` outputs to causes.
+// Attributes the pixels that differ between Studio and r-interface in `r-interface compare` outputs to causes.
 //
 //   node tools/sweep/attribute.mjs <out/compare/name> ... [--threshold 2] [--no-runs] [--quiet] [--map]
 //

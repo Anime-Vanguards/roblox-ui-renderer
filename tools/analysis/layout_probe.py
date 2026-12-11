@@ -1,4 +1,4 @@
-"""Runs a layout probe in Roblox Studio and offline (rur runtime) and diffs the results.
+"""Runs a layout probe in Roblox Studio and offline (r-interface runtime) and diffs the results.
 
     python tools/analysis/layout_probe.py tools/studio/layout-probe-foo.luau [--viewport 1200x900]
         [--studio-only] [--offline-only] [--keep] [--tolerance 0.01] [--limit 60] [--time 0.5]
@@ -6,7 +6,7 @@
 A probe is a Luau chunk returning `function(Target) ... return Results end`: it builds UI under
 Target (a Frame sized to the viewport at (0, 0) inside a ScreenGui with IgnoreGuiInset), may yield
 (task.wait()), and returns a JSON-able table of property reads. Studio runs it under CoreGui while
-holding the Studio lock (the GUI is destroyed afterwards); offline it runs as a fixture in the rur
+holding the Studio lock (the GUI is destroyed afterwards); offline it runs as a fixture in the r-interface
 runtime at DPI 1.5. Results are written to out/probe/<name>/{studio,ours}.json and compared
 numerically (keys/paths that differ by more than the tolerance are listed).
 """
@@ -90,7 +90,7 @@ def run_offline(source, width, height, out_dir, time):
     with open(fixture, "w", encoding="utf8") as handle:
         handle.write(OFFLINE_WRAPPER % {"source": source, "marker": MARKER})
     # The Luau runtime this used to run (runtime/main.luau) is retired: the native engine runs the fixture
-    # (`rur render --fixture`, no PNG) and writes scene.json with the printed output in diagnostics.
+    # (`r-interface render --fixture`, no PNG) and writes scene.json with the printed output in diagnostics.
     render_dir = os.path.join(out_dir, "render")
     scene_path = os.path.join(render_dir, "scene.json")
     if os.path.exists(scene_path):

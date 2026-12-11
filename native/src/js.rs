@@ -406,7 +406,7 @@ fn primary(c: char) -> u32 {
     }
 }
 
-/// `a.localeCompare(b)` for the strings rur sorts (paths and story keys): letters before case, then lowercase first
+/// `a.localeCompare(b)` for the strings r-interface sorts (paths and story keys): letters before case, then lowercase first
 pub fn locale_compare(a: &str, b: &str) -> Ordering {
     let primaries = |text: &str| text.chars().map(primary).collect::<Vec<_>>();
     primaries(a).cmp(&primaries(b)).then_with(|| {

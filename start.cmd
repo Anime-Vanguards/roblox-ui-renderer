@@ -1,5 +1,5 @@
 @echo off
-rem Opens the desktop storybook (rur native). Extra arguments pass through, e.g.
+rem Opens the desktop storybook (r-interface native). Extra arguments pass through, e.g.
 rem   start.cmd --story "path\to\example.story.luau"
 rem The first launch (or one after native\ changed) builds the app, which takes a few minutes.
 setlocal

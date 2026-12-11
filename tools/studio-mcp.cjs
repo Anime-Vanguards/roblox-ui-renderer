@@ -70,7 +70,7 @@ async function session(fn) {
 	try {
 		await request("initialize", {
 			protocolVersion: "2024-11-05",
-			clientInfo: { name: "roblox-ui-renderer", version: "0.1.0" },
+			clientInfo: { name: "r-interface", version: "0.1.0" },
 			capabilities: {},
 		});
 		socket.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");

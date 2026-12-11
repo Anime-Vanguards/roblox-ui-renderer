@@ -1,5 +1,5 @@
-// The native binary every host runs: `r-interface render` (rur render without the service, the sweep,
-// rur compare), `r-interface serve` (the render service, cli/client.mjs), `r-interface engine` (the
+// The native binary every host runs: `r-interface render` (the Node CLI's render without the service, its sweep and
+// compare), `r-interface serve` (the render service, cli/client.mjs), `r-interface engine` (the
 // engine CLI, native/src/engine/cli.rs: golden checks, story controls, tests) and the desktop app.
 //
 // The binary is the native app's build (tools/native-app/build.mjs, located by findNativeApp): a
@@ -68,9 +68,9 @@ function isolatedEngine() {
 	isolatedChoice = status && (status.state === "current" || status.state === "stale") ? status.executable : null;
 	if (status && status.state === "stale") {
 		const changed = status.changed?.length ? `, changed: ${status.changed.slice(0, 3).join(", ")}${status.changed.length > 3 ? ", ..." : ""}` : "";
-		process.stderr.write(`rur: --isolated: using the engine build in ${status.directory} (built for ${String(status.built).slice(0, 12)}; the sources now fingerprint ${status.fingerprint.slice(0, 12)}${changed})\n`);
+		process.stderr.write(`r-interface: --isolated: using the engine build in ${status.directory} (built for ${String(status.built).slice(0, 12)}; the sources now fingerprint ${status.fingerprint.slice(0, 12)}${changed})\n`);
 	} else if (!isolatedChoice) {
-		process.stderr.write(`rur: --isolated: ${describeNativeApp(status)}; building it\n`);
+		process.stderr.write(`r-interface: --isolated: ${describeNativeApp(status)}; building it\n`);
 	}
 	return isolatedChoice;
 }
@@ -116,14 +116,14 @@ export async function ensureEngine() {
 			} catch {
 				// described as unknown
 			}
-			process.stderr.write(`rur: ${describeNativeApp(status)}\n`);
-			process.stderr.write(`rur: building the native engine into ${APP_DIRECTORIES[0]} (node tools/native-app/build.mjs)\n`);
+			process.stderr.write(`r-interface: ${describeNativeApp(status)}\n`);
+			process.stderr.write(`r-interface: building the native engine into ${APP_DIRECTORIES[0]} (node tools/native-app/build.mjs)\n`);
 			const { buildNativeApp } = await import("../tools/native-app/build.mjs");
 			try {
 				await buildNativeApp({ stdio: ["ignore", 2, 2] });
 			} catch (error) {
 				throw new Error(`the native engine could not be built: ${error && error.message ? error.message : error}\n`
-					+ "rur runs stories with its native engine (native/, Rust). Install the Rust toolchain (https://rustup.rs, "
+					+ "r-interface runs stories with its native engine (native/, Rust). Install the Rust toolchain (https://rustup.rs, "
 					+ "see docs/setup.md), then run `node tools/native-app/build.mjs` (from PowerShell on Windows).");
 			}
 			const executable = findEngine();

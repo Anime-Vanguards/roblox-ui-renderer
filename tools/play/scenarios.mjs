@@ -1,6 +1,6 @@
 // The Play scenarios (tools/play/README.md): loading and checking scenarios.json and causes.json, the input events in
-// rur play's session shapes, the job a Roblox client runs for a capture, and how a step's two lines compare. run.mjs
-// (rur play's side), the capture (the client's side) and the parity page's collect.mjs use these.
+// r-interface play's session shapes, the job a Roblox client runs for a capture, and how a step's two lines compare. run.mjs
+// (r-interface play's side), the capture (the client's side) and the parity page's collect.mjs use these.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +9,10 @@ import { slug } from '../parity-page/render.mjs';
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const HERE = join(ROOT, 'tools', 'play');
 export const PLACES = { playground: 'tools/play/places/playground.rbxlx', 'roblox-scripts': 'tools/play/places/roblox-scripts.rbxlx' };
-// What a scenario may need beyond rur play itself: a feature play doesn't have yet, or something public CI lacks
+// What a scenario may need beyond r-interface play itself: a feature play doesn't have yet, or something public CI lacks
 export const NEEDS = {
-	sound: 'not built: rur play plays no sound yet',
-	players: 'not built: rur play runs one client',
+	sound: 'not built: r-interface play plays no sound yet',
+	players: 'not built: r-interface play runs one client',
 	'r-object': 'needs r-object',
 	studio: 'needs Studio',
 };
@@ -59,7 +59,7 @@ export function checkScenarios(file, probes = probeNames()) {
 			if (typeof step.label !== 'string' || !step.label || labels.has(step.label)) problems.push(`${where}: a step without a label of its own`);
 			labels.add(step.label);
 			if (!Number.isInteger(step.f) || step.f < 0 || step.f > s.frames) problems.push(`${where}: step ${step.label} at a bad frame`);
-			if (step.frame === true) { if (s.needs !== 'r-object') problems.push(`${where}: a frame step needs ror`); continue; }
+			if (step.frame === true) { if (s.needs !== 'r-object') problems.push(`${where}: a frame step needs r-object`); continue; }
 			if (!probes.has(step.probe)) problems.push(`${where}: step ${step.label} has no probe ${step.probe}`);
 			if (step.tol !== undefined && !(typeof step.tol === 'number' && step.tol >= 0)) problems.push(`${where}: step ${step.label} has a bad tolerance`);
 		}
@@ -85,23 +85,23 @@ export function scenarioLine(s, text = readFileSync(join(HERE, 'scenarios.json')
 // A step's line: its label, then what its probe read (or a frame step's verdict)
 export const stepLine = (step, value) => `${step.label}: ${value}`;
 // A frame step's line when the frames are the same
-export const SAME_FRAME = 'identical to ror video';
+export const SAME_FRAME = 'identical to r-object video';
 
-// Whether rur play's line reads as the client's: the same text, and each number within the step's tolerance
-export function sameLine(roblox, rur, tol = 0) {
-	if (typeof rur !== 'string') return false;
-	if (roblox === rur) return true;
+// Whether r-interface play's line reads as the client's: the same text, and each number within the step's tolerance
+export function sameLine(roblox, ours, tol = 0) {
+	if (typeof ours !== 'string') return false;
+	if (roblox === ours) return true;
 	if (!tol) return false;
 	const NUMBER = /-?\d+(?:\.\d+)?/g;
 	const words = (line) => line.split(NUMBER);
 	const numbers = (line) => (line.match(NUMBER) ?? []).map(Number);
-	const [wa, wb] = [words(roblox), words(rur)];
-	const [na, nb] = [numbers(roblox), numbers(rur)];
+	const [wa, wb] = [words(roblox), words(ours)];
+	const [na, nb] = [numbers(roblox), numbers(ours)];
 	return wa.length === wb.length && wa.every((w, i) => w === wb[i]) && na.length === nb.length && na.every((n, i) => Math.abs(n - nb[i]) <= tol + 1e-9);
 }
 
-// A scenario event in rur play's session shapes (docs/live-preview.md), or null for one with none (a gamepad's connect:
-// rur's first gamepad event connects it) or one that is no input (an act)
+// A scenario event in r-interface play's session shapes (docs/live-preview.md), or null for one with none (a gamepad's connect:
+// r-interface's first gamepad event connects it) or one that is no input (an act)
 export function rInterfaceEvent(e) {
 	if (e.key !== undefined) return { type: 'key', key: e.key, down: e.down };
 	if (e.mouse === 'move') return { type: 'move', x: e.x, y: e.y };
@@ -169,7 +169,7 @@ end
 local GuiService = game:GetService("GuiService")
 RunService:BindToRenderStep("PlayScenario", Enum.RenderPriority.Last.Value + 1, function()
 	if Frame < 0 then
-		-- (and the top bar is built: the client's core scripts build it a second or two after it joins, where rur play
+		-- (and the top bar is built: the client's core scripts build it a second or two after it joins, where r-interface play
 		-- has it from the start; after 15 s the scenario goes on without it, and its inset reads so)
 		if not Probe.ready() or (GuiService.TopbarInset.Height == 0 and Waited < 900) then
 			return

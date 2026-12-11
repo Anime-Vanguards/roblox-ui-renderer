@@ -101,7 +101,7 @@ fn truncate_samples(engine: &mut TextEngine, file: &str) -> usize {
     total
 }
 
-/// The samples of an ellipsis dataset taken at device scale `scale` (its widths are device pixels) that rur
+/// The samples of an ellipsis dataset taken at device scale `scale` (its widths are device pixels) that r-interface
 /// lays out as the client did, all four widths and the truncation: (hits, total, first 25 misses).
 fn truncate_samples_at(engine: &mut TextEngine, file: &str, scale: f64) -> (usize, usize, Vec<String>) {
     let data = read_json(file);
@@ -261,7 +261,7 @@ fn text_bounds_sweep() {
 #[test]
 fn text_wrap() {
     // (measured again in a Roblox 0.747 client, quarter-pixel text, 2026-11-26: Studio 0.746 wrapped "a  b   c    d"
-    // at runs of spaces 14 and 11 px wide, the client as rur, 44 and 38)
+    // at runs of spaces 14 and 11 px wide, the client as r-interface, 44 and 38)
     let (hits, total, misses) = wrap_hits("data/studio/wrap-1.5x.json", true);
     assert_eq!((hits, total), (540, 540), "wrap-1.5x.json misses: {misses:#?}");
 }

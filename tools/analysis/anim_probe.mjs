@@ -1,4 +1,4 @@
-// Runs an animation/timing probe in Roblox Studio (edit mode) and offline in the rur engine.
+// Runs an animation/timing probe in Roblox Studio (edit mode) and offline in the r-interface engine.
 //
 //   node tools/analysis/anim_probe.mjs tools/studio/anim-probe-frames.luau [--studio-only]
 //        [--offline-only] [--runs N] [--time 4] [--studio <name>] [--project] [--clock <file.json>]

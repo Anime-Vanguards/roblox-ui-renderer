@@ -1,4 +1,4 @@
-// How much of each story's Studio difference is timing: `rur compare --ideal` per story, i.e. one Studio
+// How much of each story's Studio difference is timing: `r-interface compare --ideal` per story, i.e. one Studio
 // capture scored against two offline runs, one replaying Studio's recorded frame clock (the compare
 // default) and one on the ideal clock. The difference between the two is what the animation / timing
 // state at the capture accounts for.

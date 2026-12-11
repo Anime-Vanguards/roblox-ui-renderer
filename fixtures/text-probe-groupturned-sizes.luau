@@ -1,7 +1,7 @@
 -- Text in turned CanvasGroups by size (notes/text.md "Text in a turned CanvasGroup"): "Hg" at every TextSize from
 -- 14 to 70 by 2 in three groups turned 20 degrees and the same labels in three unturned groups (control), so a
 -- glyph's offset in the group's texture can be read per size. Group positions are whole device pixels.
--- rur compare --fixture fixtures/text-probe-groupturned-sizes.luau --viewport 1600x900 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-groupturned-sizes.luau --viewport 1600x900 --time 0.2 --background 0,0,0
 return function(Target)
 	local Sizes = {}
 	for Size = 14, 70, 2 do

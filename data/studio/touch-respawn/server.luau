@@ -1,4 +1,4 @@
--- U16 loopback harness for rur: the sim kit's server.luau (load, kill, remove), with automatic loads off and the
+-- U16 loopback harness for r-interface: the sim kit's server.luau (load, kill, remove), with automatic loads off and the
 -- StarterGui's ResetOnSpawn ScreenGui the sim place holds
 return {
 	Server = function(Context)

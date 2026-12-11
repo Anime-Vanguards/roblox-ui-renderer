@@ -1,5 +1,5 @@
-// Leftovers in the state dir (cli/paths.mjs) that nothing reads at run time. `rur doctor` reports them,
-// `rur doctor --fix` removes them:
+// Leftovers in the state dir (cli/paths.mjs) that nothing reads at run time. `r-interface doctor` reports them,
+// `r-interface doctor --fix` removes them:
 //
 //   native-app/r-interface-<hash>.exe      engine binaries the manifest no longer names (a build's new
 //                                         binary is kept until its manifest is written; a binary in use

@@ -1,5 +1,5 @@
 // The pinned FreeType source native/build.rs compiles into the crate (the glyph rasterizer). The Luau VM
-// and Lune's datatypes come patched with the engine (roblox-engine-emulator's vendor/, through cargo).
+// and Lune's datatypes come patched with the engine (r-engine's vendor/, through cargo).
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";

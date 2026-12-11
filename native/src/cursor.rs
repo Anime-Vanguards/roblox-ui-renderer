@@ -1,4 +1,4 @@
-//! Scripted pointer compositing for `rur sequence --cursor`.
+//! Scripted pointer compositing for `r-interface sequence --cursor`.
 //!
 //! Draws the platform's default cursor at each frame's logical pointer position scaled by the
 //! viewport's device scale, with hover, text, drag, gamepad and click states. On machines with a

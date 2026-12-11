@@ -2,7 +2,7 @@
 -- button (the eighth gets none), titled (one title wraps), with an icon (SetImage), one moved by SetPosition, as a
 -- 0.747 client's ContextActionTouch core script draws them (notes/interaction.md "Touch buttons"), and the images of a
 -- button at rest and held, drawn by the story on the left. The buttons' ScreenGui is raised above the comparison's own
--- so a client shows it over the backdrop; rur draws it in the PlayerGui pass under the story gui, where nothing of the
+-- so a client shows it over the backdrop; r-interface draws it in the PlayerGui pass under the story gui, where nothing of the
 -- story covers it. On other devices only the left part. Scores: notes/interaction.md "Touch buttons".
 -- compare: --viewport 900x620 --time 0.2 --background 20,20,26 --device touch
 return function(Target)

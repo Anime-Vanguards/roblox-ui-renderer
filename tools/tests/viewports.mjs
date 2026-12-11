@@ -1,6 +1,6 @@
 // End to end: a render of fixtures/viewport-models.luau draws its three ViewportFrames' models through the 3D
-// worker the native app starts itself (docs/viewports.md: ror on the PATH, beside the checkout or
-// R_INTERFACE_VIEWPORT_WORKER). Needs ror and local Studio content; no cloud assets or network access. The worker
+// worker the native app starts itself (docs/viewports.md: r-object on the PATH, beside the checkout or
+// R_INTERFACE_VIEWPORT_WORKER). Needs r-object and local Studio content; no cloud assets or network access. The worker
 // protocol and its edge cases are covered by native/src/viewports.rs' tests.
 import assert from "node:assert/strict";
 import fs from "node:fs";

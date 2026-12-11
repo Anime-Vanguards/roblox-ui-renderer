@@ -3,7 +3,7 @@
 -- "Hello" in boxes just below and above that width, AtEnd and SplitWord, TextYAlignment Top / Center / Bottom, and
 -- AutomaticSize Y labels whose height follows TextBounds.Y; UIScale 0.885 (TextSize 17), 1 (TextSize 17) and 1.3
 -- (TextSize 26). Each label has a background so its rect and the drawn ellipsis show.
--- rur compare --fixture fixtures/text-probe-richtrunc-scaled.luau --viewport 1300x800 --time 0.2 --background 0,0,0
+-- r-interface compare --fixture fixtures/text-probe-richtrunc-scaled.luau --viewport 1300x800 --time 0.2 --background 0,0,0
 return function(Target)
 	local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
 	local Cases = { { 17, 0.885, { 12, 16, 19, 20, 24 } }, { 17, 1, { 10, 14, 17, 18, 22 } }, { 26, 1.3, { 14, 22, 29, 30, 36 } } }

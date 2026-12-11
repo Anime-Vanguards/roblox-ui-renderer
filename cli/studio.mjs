@@ -162,20 +162,20 @@ export async function ensureWholeViewport({ studio = DEFAULT_STUDIO, minimum = n
 		({ size, name } = await read());
 	}
 	if (fractional(size[0]) || fractional(size[1])) {
-		process.stderr.write(`rur: Studio's viewport is still ${size.map(v => +v.toFixed(2)).join("x")} logical px after resizing; captures may be blurred
+		process.stderr.write(`r-interface: Studio's viewport is still ${size.map(v => +v.toFixed(2)).join("x")} logical px after resizing; captures may be blurred
 `);
 	}
 	return size;
 }
 
-// Focus: rur never takes the keyboard focus. Studio renders at 60 fps in the background and 240 in front, but
+// Focus: r-interface never takes the keyboard focus. Studio renders at 60 fps in the background and 240 in front, but
 // captures come out identical once the viewport is whole (three animated stories 100% unfocused, 2026-09-30), and
 // a Studio window brought to the front pulls the user out of what they are doing. focusStudio / restoreFocus are
 // kept for callers (--focus) and do nothing.
 export function focusStudio() {
 	if (process.env.R_INTERFACE_FOCUS === "1" && !focusStudio.warned) {
 		focusStudio.warned = true;
-		process.stderr.write("rur: --focus / R_INTERFACE_FOCUS is ignored: captures never bring Studio to the front (they render the same unfocused)\n");
+		process.stderr.write("r-interface: --focus / R_INTERFACE_FOCUS is ignored: captures never bring Studio to the front (they render the same unfocused)\n");
 	}
 	return null;
 }

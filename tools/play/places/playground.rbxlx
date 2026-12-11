@@ -536,7 +536,7 @@ Me:SetAttribute("PlayLogReady", true)
         <Properties>
           <string name="Name">PlayerModule</string>
           <string name="Source"><![CDATA[-- The Play place's own controls (tools/play/README.md), in place of Roblox's PlayerModule: a client keeps a place's own
--- PlayerModule, so these run on a Roblox client and in rur play alike, and public CI needs nothing from a Studio install.
+-- PlayerModule, so these run on a Roblox client and in r-interface play alike, and public CI needs nothing from a Studio install.
 -- They use the engine calls Roblox's ControlModule and CameraModule use: ContextActionService bindings, render-step
 -- bindings, Player:Move relative to the camera, Humanoid.Jump, MouseBehavior and the mouse's deltas, the wheel.
 --   W A S D / arrows / the left thumbstick walk; Space / ButtonA jumps;

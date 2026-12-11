@@ -1,4 +1,4 @@
-//! Whether `rur play`'s window runs on a Windows desktop of its own rather than the one on the monitors (the input
+//! Whether `r-interface play`'s window runs on a Windows desktop of its own rather than the one on the monitors (the input
 //! desktop): a check that runs while someone works at the PC starts the window there (CreateDesktop, the process started
 //! with `STARTUPINFO.lpDesktop`), where nothing of it is shown and nothing reaches it but the window messages posted to it.
 //!

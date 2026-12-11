@@ -1,4 +1,4 @@
-# Desktop storybook (`rur native`)
+# Desktop storybook (`r-interface native`)
 
 The desktop storybook runs stories interactively in-process on a live GPU window. It has searchable story browsing, live mouse/keyboard input, reactive UI Labs/Flipbook controls, resizable viewports, phone, tablet and console screens with Roblox's own top bar, an element inspector, an output panel for what the story's scripts write, and a frame-time profiler.
 
@@ -41,7 +41,7 @@ Every pane opens and closes from the strip, one icon each; hover an icon for its
 | Profiler | `Ctrl+5` | Frame times of the preview and the story's engine; `Ctrl+P` pauses it | closed |
 | MicroProfiler | `Ctrl+F6` | Roblox's MicroProfiler (its icon joins the strip while the profiler is open) | closed |
 
-The storybook remembers which panes are open, their sizes and Fit when you close it, and opens the same way next time (`storybook/layout.json` in rur's state folder).
+The storybook remembers which panes are open, their sizes and Fit when you close it, and opens the same way next time (`storybook/layout.json` in r-interface's state folder).
 
 ### The story list
 
@@ -61,9 +61,9 @@ Panes slide open and shut, popovers drop in, and buttons light up under the poin
 
 ## Devices and screen sizes
 
-The **Device** control runs the story as `rur render` does with the same options, so you can check UI at a phone's size and see what Roblox's own UI covers:
+The **Device** control runs the story as `r-interface render` does with the same options, so you can check UI at a phone's size and see what Roblox's own UI covers:
 
-| Setting | Choices | `rur render` option |
+| Setting | Choices | `r-interface render` option |
 |---|---|---|
 | Mode (**Edit** / **Play** in the top bar) | **Edit** (Studio's edit viewport, as UI Labs mounts a story) or **Play** (a playing client: the story in the local player's `PlayerGui`, Roblox's top bar and player list drawn over it, [Roblox's own GUI](render.md#robloxs-own-gui)) | `--mode edit\|play` |
 | Input | Desktop, Touch or Gamepad (`UserInputService`'s device; touch hides the player list, gamepad the menu button) | `--device` |
@@ -71,11 +71,11 @@ The **Device** control runs the story as `rur render` does with the same options
 | Backdrop | What the GUI is drawn over in Play (the setting shows only then): **Grey**, the storybook's flat fill (the default), or **Sky**, the sky a client shows behind its GUI ([the Sky backdrop](render.md#the-sky-backdrop---background-sky)) | `--background sky` |
 | Screen | Phone, portrait (390 × 844 at 3×) and landscape (844 × 390 at 3×), Tablet (1180 × 820 at 2×), Desktop (1920 × 1080 at 1×), Console (1920 × 1080 at 1×, a gamepad), or a **Custom size** and scale (it unfolds under the screens) | `--viewport`, `--scale` |
 
-The Device button opens the other settings. A choice applies at once: the story opens again with its controls as they were. Picking a screen (or Apply for a custom size) also closes the popover; Input, Top bar inset and Backdrop keep it open. A screen also picks its input (a phone or tablet is touch, the console a gamepad), which you can change after. In Play the story fills the screen with no canvas around it, as in `rur render`; in Edit the canvas keeps its margin (`--margin`, 48 px). The settings last until you close the app; there is no command-line flag for them.
+The Device button opens the other settings. A choice applies at once: the story opens again with its controls as they were. Picking a screen (or Apply for a custom size) also closes the popover; Input, Top bar inset and Backdrop keep it open. A screen also picks its input (a phone or tablet is touch, the console a gamepad), which you can change after. In Play the story fills the screen with no canvas around it, as in `r-interface render`; in Edit the canvas keeps its margin (`--margin`, 48 px). The settings last until you close the app; there is no command-line flag for them.
 
-The preview is then the picture `rur render` draws: for example, with Play, Touch and Phone, landscape the preview is what `rur render --story <file> --mode play --device touch --viewport 844x390 --scale 3` writes to `render.png`, pixel for pixel (and Edit what it writes with `--margin 48`).
+The preview is then the picture `r-interface render` draws: for example, with Play, Touch and Phone, landscape the preview is what `r-interface render --story <file> --mode play --device touch --viewport 844x390 --scale 3` writes to `render.png`, pixel for pixel (and Edit what it writes with `--margin 48`).
 
-Use **Sky** to judge what depends on what is behind the GUI: drop shadows, partly transparent frames, blur. It is the project's own `Lighting` and `Sky` when its place has them, and Roblox's default sky otherwise, seen from a new camera. The sky is drawn once per Lighting and screen size, which takes a moment the first time (the status bar says "Drawing the sky"); the story shows over grey until then. Roblox's default sky comes from your Studio install, like its fonts: without one, the status bar says the sky could not be drawn and the preview stays grey. With Play, Sky and Desktop the preview is what `rur render --story <file> --mode play --background sky --viewport 1920x1080 --scale 1` writes.
+Use **Sky** to judge what depends on what is behind the GUI: drop shadows, partly transparent frames, blur. It is the project's own `Lighting` and `Sky` when its place has them, and Roblox's default sky otherwise, seen from a new camera. The sky is drawn once per Lighting and screen size, which takes a moment the first time (the status bar says "Drawing the sky"); the story shows over grey until then. Roblox's default sky comes from your Studio install, like its fonts: without one, the status bar says the sky could not be drawn and the preview stays grey. With Play, Sky and Desktop the preview is what `r-interface render --story <file> --mode play --background sky --viewport 1920x1080 --scale 1` writes.
 
 ## Inspecting elements
 
@@ -100,7 +100,7 @@ It works the same in Edit and Play. The panel is closed by default, and closed i
 
 ## App mode
 
-`--app` shows one story as a whole window, for a desktop tool whose interface is a rur story. It needs `--story`.
+`--app` shows one story as a whole window, for a desktop tool whose interface is an r-interface story. It needs `--story`.
 
 ```powershell
 r-interface --story path/to/Tool.story.luau --app --title "My Tool" --icon tool.png --host
@@ -116,7 +116,7 @@ Three flags set up the window, with or without `--app`:
 
 | Flag | What it does |
 |---|---|
-| `--title <text>` | The window's title. Without it the title is the story's name in app mode (`Tool` for `Tool.story.luau`) and "RUR Storybook" otherwise. |
+| `--title <text>` | The window's title. Without it the title is the story's name in app mode (`Tool` for `Tool.story.luau`) and "r-interface Storybook" otherwise. |
 | `--icon <png>` | The window's icon, in the title bar and the taskbar, from a PNG file. |
 | `--maximized` | Opens the window maximized. |
 
@@ -158,7 +158,7 @@ A `control` must name one of the open story's controls with a value of its kind;
 Pass `--actions <file>` to feed timed input into the desktop preview starting from frame 0. The storybook exports a profiler trace to `--out` 1 second after the final event (set `R_INTERFACE_REPLAY_EXIT=1` to exit automatically afterward).
 
 > [!NOTE]
-> The desktop storybook's `--actions` expects raw [live-session input events](live-preview.md#live-sessions-r-interface-engine----session-1) with timestamps (`{"t": 1.2, "type": "down", "button": 1, "x": ..., "y": ...}`), **not** `rur render --actions` high-level actions (`click`, `drag`, `node`). Coordinates are relative to the canvas, which starts `--margin` px (default `48`) above and left of `StoryTarget`: either offset coordinates by 48 px or launch with `--margin 0`.
+> The desktop storybook's `--actions` expects raw [live-session input events](live-preview.md#live-sessions-r-interface-engine----session-1) with timestamps (`{"t": 1.2, "type": "down", "button": 1, "x": ..., "y": ...}`), **not** `r-interface render --actions` high-level actions (`click`, `drag`, `node`). Coordinates are relative to the canvas, which starts `--margin` px (default `48`) above and left of `StoryTarget`: either offset coordinates by 48 px or launch with `--margin 0`.
 
 ## Headless captures and benchmarks
 
@@ -178,7 +178,7 @@ npm run native -- --headless --batch captures.json --out out/batch
 Instance lifetime matches Roblox Studio:
 - `Instance:Destroy()` disconnects all connections on the instance and its descendants; unreferenced destroyed trees free on the next GC cycle.
 - Closing/switching stories, clicking Reload, or resizing starts a fresh Luau VM and engine.
-- Unparented instances are collected only if nothing references them. If a connected handler captures a reference to its own unparented instance, neither Roblox nor `rur` collects that cycle (e.g., UI code that unparents without destroying).
+- Unparented instances are collected only if nothing references them. If a connected handler captures a reference to its own unparented instance, neither Roblox nor `r-interface` collects that cycle (e.g., UI code that unparents without destroying).
 
 Tools for hunting leaks:
 - `node tools/native-app/leaks.mjs --story <file> [--control <Group.Name> --flips 10]`: flips a boolean control repeatedly in a live session and reports per-flip instance counts, Luau heap, RSS, retained unparented trees, and the handlers keeping them alive.

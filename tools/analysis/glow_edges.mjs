@@ -1,4 +1,4 @@
-// Where a text shadow's glow lies, glyph by glyph: reads a `rur compare` directory of a probe whose clear labels hold
+// Where a text shadow's glow lies, glyph by glyph: reads an `r-interface compare` directory of a probe whose clear labels hold
 // rows of stems under a red Mode = Text UIShadow on black (fixtures/shadow-probe-glow-pens.luau), and prints, for each
 // label, the x of every crossing of the glow's 50 % level along the stems' middle row and the y of the first stem's top
 // and bottom, in the capture and in the renderer's image, with their differences (capture - renderer).

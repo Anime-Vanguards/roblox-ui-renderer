@@ -1,8 +1,8 @@
 //! What a play run's frames left out, by reason: frames whose draw failed (the window kept showing its last frame, world
-//! and GUI alike), world GUIs ror drew no texture for, and assets the world drew without. Each reason is said when it
+//! and GUI alike), world GUIs r-object drew no texture for, and assets the world drew without. Each reason is said when it
 //! first comes, then with its count while it repeats (a frame's every few seconds, the others' every minute: an asset
 //! missing for good would fill the log), and the run's counts go into its frame times
-//! (`rur play: frame times`, the session's `stats`) and the overlay. A window whose frames fail on and off looks like a
+//! (`r-interface play: frame times`, the session's `stats`) and the overlay. A window whose frames fail on and off looks like a
 //! world animating at a few frames a second; without these counts nothing in the log says so.
 //!
 //! `R_INTERFACE_PLAY_LEFT_OUT=0`: none of it (a failed frame is printed once when the frames start failing, as before).
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 pub enum Kind {
     /// The frame itself: its draw failed, and the window showed the frame before
     Frame,
-    /// A world GUI (SurfaceGui, BillboardGui) ror drew without, for a reason other than where the camera is
+    /// A world GUI (SurfaceGui, BillboardGui) r-object drew without, for a reason other than where the camera is
     WorldGui,
     /// An asset the world drew without (a mesh, a texture)
     Asset,
@@ -80,7 +80,7 @@ pub fn enabled() -> bool {
 }
 
 /// A skipped world GUI's reason that only says where the camera is, or what the place asked for: Roblox leaves those out
-/// too, so they are no fault to count (ror render::guis plan_with_skips, scene::guis).
+/// too, so they are no fault to count (r-object render::guis plan_with_skips, scene::guis).
 pub fn ordinary_gui_skip(reason: &str) -> bool {
     const ORDINARY: [&str; 16] = [
         "disabled",
@@ -152,7 +152,7 @@ impl LeftOut {
         }
         tally.latest.push_str(reason);
         if tally.total == 1 {
-            return Some(format!("rur play: {}: {}", kind.noun(1), tally.latest));
+            return Some(format!("r-interface play: {}: {}", kind.noun(1), tally.latest));
         }
         tally.unsaid += 1;
         None
@@ -181,7 +181,7 @@ impl LeftOut {
                 if (*kind != Kind::Frame) != slow || tally.unsaid == 0 {
                     continue;
                 }
-                lines.push(format!("rur play: {} {} in the last {seconds:.0} s ({} in all): {}", tally.unsaid, kind.noun(tally.unsaid), tally.total, tally.latest));
+                lines.push(format!("r-interface play: {} {} in the last {seconds:.0} s ({} in all): {}", tally.unsaid, kind.noun(tally.unsaid), tally.total, tally.latest));
                 tally.unsaid = 0;
             }
         }
@@ -219,14 +219,14 @@ mod tests {
     fn a_reason_is_said_first_then_with_its_count() {
         let mut left = LeftOut::new(true);
         let start = Instant::now();
-        assert_eq!(left.note(Kind::Frame, "3980 parts: GPU memory nearly full (2292 of 2293 MB in use)", None).as_deref(), Some("rur play: frame not drawn (the window showed the one before): 3980 parts: GPU memory nearly full (2292 of 2293 MB in use)"));
+        assert_eq!(left.note(Kind::Frame, "3980 parts: GPU memory nearly full (2292 of 2293 MB in use)", None).as_deref(), Some("r-interface play: frame not drawn (the window showed the one before): 3980 parts: GPU memory nearly full (2292 of 2293 MB in use)"));
         assert!(left.due(start).is_empty(), "nothing came again yet");
         for used in 0..40 {
             assert_eq!(left.note(Kind::Frame, &format!("3980 parts: GPU memory nearly full (22{used} of 2293 MB in use)"), None), None, "the same reason with other numbers");
         }
         assert!(left.due(start + Duration::from_secs(1)).is_empty(), "said at most every few seconds");
         let lines = left.due(start + Duration::from_secs(6));
-        assert_eq!(lines, vec!["rur play: 40 frames not drawn (the window showed the one before) in the last 6 s (41 in all): 3980 parts: GPU memory nearly full (2239 of 2293 MB in use)".to_string()]);
+        assert_eq!(lines, vec!["r-interface play: 40 frames not drawn (the window showed the one before) in the last 6 s (41 in all): 3980 parts: GPU memory nearly full (2239 of 2293 MB in use)".to_string()]);
         assert!(left.due(start + Duration::from_secs(12)).is_empty(), "nothing new since");
         assert_eq!(left.frames(), 41);
         let summary = left.summary().unwrap();
@@ -238,17 +238,17 @@ mod tests {
     fn kinds_count_apart_and_off_counts_nothing() {
         let mut left = LeftOut::new(true);
         assert_eq!(
-            left.note(Kind::WorldGui, "rur failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Story.Hex")).as_deref(),
-            Some("rur play: world GUI not drawn: Workspace.Camera.Panel.Story.Hex: rur failed: GPU memory nearly full")
+            left.note(Kind::WorldGui, "r-interface failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Story.Hex")).as_deref(),
+            Some("r-interface play: world GUI not drawn: Workspace.Camera.Panel.Story.Hex: r-interface failed: GPU memory nearly full")
         );
-        assert_eq!(left.note(Kind::WorldGui, "rur failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Raid.Hex")), None, "another GUI, the same reason");
+        assert_eq!(left.note(Kind::WorldGui, "r-interface failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Raid.Hex")), None, "another GUI, the same reason");
         let start = Instant::now();
         assert!(left.due(start).is_empty(), "the first look starts the clock");
-        left.note(Kind::WorldGui, "rur failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Story.Hex"));
+        left.note(Kind::WorldGui, "r-interface failed: GPU memory nearly full", Some("Workspace.Camera.Panel.Story.Hex"));
         assert!(left.due(start + Duration::from_secs(6)).is_empty(), "a world GUI's count is said every minute, not every few seconds");
         assert_eq!(
             left.due(start + Duration::from_secs(61)),
-            vec!["rur play: 2 world GUIs not drawn in the last 61 s (3 in all): Workspace.Camera.Panel.Story.Hex: rur failed: GPU memory nearly full".to_string()]
+            vec!["r-interface play: 2 world GUIs not drawn in the last 61 s (3 in all): Workspace.Camera.Panel.Story.Hex: r-interface failed: GPU memory nearly full".to_string()]
         );
         left.note(Kind::Frame, "missing shaped glyph 2|11.57025|92|0", None);
         left.note(Kind::Frame, "missing shaped glyph 2|7.43802|20|0", None);
@@ -262,7 +262,7 @@ mod tests {
         assert!(off.summary().is_none());
     }
 
-    /// A frame whose GUI failed on a text whose glyph was stranded (as every such frame did before rur eedb11c, and does
+    /// A frame whose GUI failed on a text whose glyph was stranded (as every such frame did before r-interface eedb11c, and does
     /// under R_INTERFACE_PLAY_TEXT_SKIP=0) is counted under that reason and said with its count: the window then showed its last
     /// frame, world included, and the log said only the glyph's key, never that its frames stood still.
     #[test]
@@ -282,7 +282,7 @@ mod tests {
         }
         let lines = left.due(start + Duration::from_secs(5));
         assert_eq!(lines.len(), 1);
-        assert!(lines[0].starts_with("rur play: 89 frames not drawn") && lines[0].contains("(90 in all)"), "{}", lines[0]);
+        assert!(lines[0].starts_with("r-interface play: 89 frames not drawn") && lines[0].contains("(90 in all)"), "{}", lines[0]);
         assert_eq!(left.summary().unwrap()["framesNotDrawn"], 90);
         assert_eq!(frame_failure(None, None), None, "a frame drawn");
     }
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn where_the_camera_is_is_no_fault() {
         assert!(ordinary_gui_skip("outside view frustum"));
-        assert!(!ordinary_gui_skip("rur failed: GPU memory nearly full"));
+        assert!(!ordinary_gui_skip("r-interface failed: GPU memory nearly full"));
         assert!(!ordinary_gui_skip("texture unavailable"));
     }
 }

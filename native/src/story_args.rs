@@ -1,7 +1,7 @@
-//! The options rur's story commands take, for the commands r-interface runs on its own (`sweep`, `diff`, `git-ref`):
+//! The options r-interface's story commands take, for the commands r-interface runs on its own (`sweep`, `diff`, `git-ref`):
 //! cli/r-interface.mjs's parsing (`--key value`, a bare `--key` is a flag) and its project options (`--project`, `--place`,
 //! `--roots`, `--rojo`, `--mount`, `--load`, Studio snapshots, `--viewport WxH@physical`), turned into the engine
-//! arguments of a `r-interface render` child. A render here is what `rur render --no-service` does: the child writes
+//! arguments of an `r-interface render` child. A render here is what `node cli/r-interface.mjs render --no-service` does: the child writes
 //! the output directory, then summary.json is made from it (summary.rs).
 //!
 //! The global options of cli/paths.mjs are read too: `--state-dir <dir>` and `--text-subpixel on|off` reach the
@@ -613,7 +613,7 @@ impl Context {
             if elsewhere {
                 // (the engine reads no project then, so the `$path`s that don't exist are said here)
                 for warning in &tree.missing {
-                    crate::term::project_line(&format!("rur: {warning}"));
+                    crate::term::project_line(&format!("r-interface: {warning}"));
                 }
                 project.extend(tree.mounts.iter().map(crate::rojo::text_mount).flat_map(|mount| mount.arguments()));
             } else {
@@ -761,7 +761,7 @@ impl Context {
         outcome.unwrap_or_else(|| self.run_render(render, false, timeout))
     }
 
-    /// A render's result as `rur render` reports it: the child's result (`runtime failed` when it failed), then
+    /// A render's result as `r-interface render` reports it: the child's result (`runtime failed` when it failed), then
     /// summary.json written from the directory
     pub fn finish_render(&self, render: &Render, outcome: &Outcome) -> Result<Json, String> {
         let result = outcome.result().ok_or_else(|| {
@@ -1044,7 +1044,7 @@ fn join_within(thread: std::thread::JoinHandle<()>, limit: Duration) -> bool {
     thread.join().is_ok()
 }
 
-/// A `r-interface render --worker` child (story_render.rs `worker`) and what it has printed
+/// An `r-interface render --worker` child (story_render.rs `worker`) and what it has printed
 pub struct RenderWorker {
     child: Child,
     stdin: Option<std::process::ChildStdin>,
@@ -1210,8 +1210,8 @@ mod tests {
     #[test]
     fn a_workers_stderr_is_split_by_render() {
         let end = crate::story_render::WORKER_STDERR_END;
-        let mut kept = format!("rur: ok; 3 nodes\r\n\n{end} a1\r\nError: second").into_bytes();
-        assert_eq!(take_render_stderr(&mut kept, "a1").as_deref(), Some("rur: ok; 3 nodes\r\n"));
+        let mut kept = format!("r-interface: ok; 3 nodes\r\n\n{end} a1\r\nError: second").into_bytes();
+        assert_eq!(take_render_stderr(&mut kept, "a1").as_deref(), Some("r-interface: ok; 3 nodes\r\n"));
         // (the second render's end has not come yet)
         assert_eq!(take_render_stderr(&mut kept, "a2"), None);
         kept.extend_from_slice(format!(" line\n\n{end} a2").as_bytes());

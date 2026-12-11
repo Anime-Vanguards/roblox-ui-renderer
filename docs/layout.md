@@ -1,6 +1,6 @@
 # Layout rules
 
-How the layout engine `rur` runs (roblox-engine-emulator's `src/gui/layout/`, which `rur` reads and gives its own text layout) computes `AbsolutePosition`, `AbsoluteSize`, `TextBounds`, and `ScrollingFrame` geometry. All rules are measured in Roblox Studio via probes in `tools/studio/` and validated by `tools/analysis/layout_probes.py`.
+How the layout engine `r-interface` runs (r-engine's `src/gui/layout/`, which `r-interface` reads and gives its own text layout) computes `AbsolutePosition`, `AbsoluteSize`, `TextBounds`, and `ScrollingFrame` geometry. All rules are measured in Roblox Studio via probes in `tools/studio/` and validated by `tools/analysis/layout_probes.py`.
 
 ## Single-precision arithmetic
 
@@ -72,7 +72,7 @@ A `ScreenGui` parented to a `GuiObject` (also through `Folder`s, in a `Model`, i
 
 - A `Path2D` has no rectangle of its own; control point `Position` resolves like `GuiObject.Position` against the parent rect, and `LeftTangent`/`RightTangent` resolve like sizes. Rotates with a rotated parent.
 - `UIScale` scales the parent rect, not path offsets or `Thickness`. `UIPadding` does not offset it. Inside a `ScrollingFrame`, it resolves against the window and does not scroll.
-- `GetPositionOnCurve`, `GetTangentOnCurve`, their `ArcLength` variants, `GetLength`, and `GetBoundingRect` evaluate against the parent's laid-out rect in `f32` matching Roblox (including Roblox's arc-length approximation near sharp bends; see `ree`'s [docs/engine.md](https://github.com/Anime-Vanguards/roblox-engine-emulator/blob/main/docs/engine.md)).
+- `GetPositionOnCurve`, `GetTangentOnCurve`, their `ArcLength` variants, `GetLength`, and `GetBoundingRect` evaluate against the parent's laid-out rect in `f32` matching Roblox (including Roblox's arc-length approximation near sharp bends; see `r-engine`'s [docs/engine.md](https://github.com/Anime-Vanguards/r-engine/blob/main/docs/engine.md)).
 
 ## Text boxes
 
