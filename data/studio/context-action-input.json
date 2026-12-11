@@ -1,5 +1,5 @@
 {
-	"source": "parity-backlog/probe/u01-input-actions and u-cas-nav-cancel and parity-backlog/probe/e10-activate cases: roblox-sim 0.747.0.7471481 clients, --native-input --viewport 800x600, VirtualInputManager at identity 8, two sessions agreeing",
+	"source": "parity-backlog/probe/u01-input-actions and u-cas-nav-cancel and parity-backlog/probe/e10-activate cases: Roblox 0.747.0.7471481 clients run by an internal harness (native input, an 800x600 viewport), VirtualInputManager at identity 8, two sessions agreeing",
 	"cases": {
 		"stack": [
 			"none select | Selected Btn",

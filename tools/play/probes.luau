@@ -175,7 +175,7 @@ function Probe.button()
 end
 
 -- GuiService's insets: GetGuiInset's two corners, then where the top bar's Rect ends. Not where it starts: the
--- capture's clients (roblox-sim with core scripts on its frame clock, headless or rendered) read 0 there, where the
+-- capture's clients (Roblox clients with core scripts on a fixed frame clock, headless or rendered) read 0 there, where the
 -- rendered clients of rur's earlier measurements read 164, past the menu button and the Unibar (notes/interaction.md,
 -- "Roblox's own GUI"); which one a player's client reads is not settled here
 function Probe.inset()

@@ -496,7 +496,7 @@ fn load_parsed_font(path: &str) -> Result<Arc<Font>, String> {
     })
 }
 
-/// The face of a family a Roblox client measures and draws a requested weight and style with (Studio 0.747, roblox-sim: all 18
+/// The face of a family a Roblox client measures and draws a requested weight and style with (Studio 0.747, Roblox clients: all 18
 /// weights and styles of the 45 family files a client has, 810 of 810): the face asked for, else the family's Bold (700) from
 /// SemiBold up or its Regular (400) below, in the style asked, else in the other style. CSS's closest weight, which rur used,
 /// differs in 74 of the 810: SourceSansPro ExtraBold is Bold where the family has Black, Roboto ExtraLight is Regular where it
@@ -871,7 +871,7 @@ fn font_asset(uri: &str) -> Option<AssetRef> {
 mod tests {
     use super::*;
 
-    /// The face a Roblox client measures a weight and style with (Studio 0.747, roblox-sim, 2026-12-03: the face each of the 810
+    /// The face a Roblox client measures a weight and style with (Studio 0.747, Roblox clients, 2026-12-03: the face each of the 810
     /// weights and styles of the 45 family files a client has measures as): the one asked for, else Bold from SemiBold up and
     /// Regular below, in the style asked, else in the other. The families' own face lists (content/fonts/families).
     #[test]

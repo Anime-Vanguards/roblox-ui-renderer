@@ -6984,7 +6984,7 @@ assert(table.concat(Got, "\n") == table.concat(Expected, "\n"), table.concat(Got
 /// The ST0 input cases' helpers (the styling captures' input prelude) on rur's input: `move`, `button` and `touch` send
 /// their events in the next frame, after its Heartbeat count, as a client's VirtualInputManager events arrive; `frames` waits
 /// for Heartbeats as the captures' prelude does, while [`run_stepping`] steps the display (each frame runs the engine's style
-/// passes). A case starts between two frames. The expected logs are roblox-sim captures of the same jobs in sessions whose
+/// passes). A case starts between two frames. The expected logs are Roblox client captures of the same jobs in sessions whose
 /// job resumes from Heartbeat:Wait inside the Heartbeat, as a game script does (the probe kit's recapture, two rounds that
 /// agree line for line; each session's first job, wait_shape, logs `f2 HB` before `f3 changed1`): what a job writes after
 /// `frames` fires its events after the Heartbeat's counting handler, at the next count, as ree runs them (ree's
@@ -7106,7 +7106,7 @@ fn run_stepping(lua: &Lua, engine: &Rc<Engine>, source: &str) -> String {
 }
 
 /// GuiState and :Hover / :Press / :NonInteractable / :Idle state styles under the mouse, as a 0.747 client runs them (ST0's
-/// st_states case with injected mouse input, captured in two roblox-sim sessions that agree): every object under the
+/// st_states case with injected mouse input, captured in two Roblox sessions that agree): every object under the
 /// cursor is Hover, a press makes the hovered objects without a hovered descendant Press, leaving while held is Idle and
 /// coming back Press, a TextBox, an Active frame and a label take states as buttons do, Interactable false is
 /// NonInteractable under the cursor, a hidden object is Idle; the state styles apply in the frame the input arrives, and the
@@ -7371,7 +7371,7 @@ f55 B.MouseLeave"##;
 }
 
 
-/// A rule's Interactable false, as a 0.747 client takes it (ree's st4_interact case, two roblox-sim sessions with native mouse
+/// A rule's Interactable false, as a 0.747 client takes it (ree's st4_interact case, two Roblox sessions with native mouse
 /// input that agree): the button and its child are NonInteractable with the :NonInteractable style, the mouse neither hovers
 /// nor presses them (GetGuiObjectsAtPosition still lists the button), and with the rule gone both are Idle under the cursor
 /// until the mouse comes back
@@ -7460,7 +7460,7 @@ f20 S.GuiState=Enum.GuiState.Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// A keyboard-and-mouse client's selections (ree's st4_select2 case, roblox-sim sessions with native mouse input and the
+/// A keyboard-and-mouse client's selections (ree's st4_select2 case, Roblox sessions with native mouse input and the
 /// client's `--viewport`, R100-NAV): every one holds and shows Hover, the session's first one 20 frames after a move too, a
 /// frame or ten after a move, hovered or not. (ST4b's captures, where the first did not hold, came from headless clients
 /// without a viewport, whose 1 x 1 camera drops it.)
@@ -7587,7 +7587,7 @@ f8 X.GuiState=Idle"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), second);
 }
 
-/// A pseudo UIPageLayout, as a 0.747 client lays it out and turns it (ree's st4_page case, two roblox-sim sessions that
+/// A pseudo UIPageLayout, as a 0.747 client lays it out and turns it (ree's st4_page case, two Roblox sessions that
 /// agree): its pages from the first, horizontal or vertical with its Padding, like a real one beside it; a wheel turned backward
 /// over each shows its next page
 #[test]
@@ -7664,7 +7664,7 @@ f68 CurrentPage of the real one B"##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// Press with stacked objects, as a 0.747 client gives it (ST0's st_states2 case, two roblox-sim sessions): a label over a
+/// Press with stacked objects, as a 0.747 client gives it (ST0's st_states2 case, two Roblox sessions): a label over a
 /// button and an Active frame over a button are both Press, a higher ScreenGui's frame takes the input, a clipped-out part
 /// hovers nothing, a ScrollingFrame and its button are both Hover, each with its :Hover / :Press style.
 #[test]
@@ -7810,7 +7810,7 @@ f51 STATE away "##;
     assert_eq!(run_stepping(&lua, &engine, &format!("{STYLE_INPUT_PRELUDE}\ndo\n{case}\nend")), client);
 }
 
-/// GuiState under a finger, as a 0.747 touch client gives it (ST0's st_touch case, a --device-input touch roblox-sim client,
+/// GuiState under a finger, as a 0.747 touch client gives it (ST0's st_touch case, a Roblox touch client with device input,
 /// two sessions): Press at the touch's begin with no Hover first, Idle when it moves out and Press when it comes back, Idle
 /// at its end, with the :Press style each time.
 #[test]

@@ -1,5 +1,5 @@
 -- Roblox's player list as a game changes it (run with --mode play; the golden check draws it at 1 s, frame 60). Measured
--- on roblox-sim 0.747 clients frame by frame (rules: docs/render.md "Roblox's own GUI"):
+-- on Roblox 0.747 clients frame by frame (rules: docs/render.md "Roblox's own GUI"):
 --   - a stat that comes in a PreSimulation handler shows in the next frame: Kills, made in the 60th, shows;
 --   - one that comes in a Heartbeat handler shows a frame later: Rank, made in the 60th, does not show yet;
 --   - a value written shows at once: Coins, 12 from the 60th Heartbeat;

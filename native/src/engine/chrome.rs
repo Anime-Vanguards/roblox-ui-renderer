@@ -1,5 +1,5 @@
 //! Roblox's own GUI on a playing client's screen: the top bar's menu button and Unibar, the player list, the health bar
-//! and the flash of a hit, drawn over the game's GUI as a 0.747 client's core scripts draw them (roblox-sim clients
+//! and the flash of a hit, drawn over the game's GUI as a 0.747 client's core scripts draw them (Roblox clients
 //! running `StarterScript`: desktop at device scales 1, 1.5, 2 and 3, touch at 1 and 3, gamepad at 1, each case in two
 //! sessions; notes/interaction.md "Roblox's own GUI", docs/render.md "Roblox's own GUI").
 //!
