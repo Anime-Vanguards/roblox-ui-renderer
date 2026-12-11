@@ -3160,7 +3160,7 @@ mod background_tests {
         assert!(lighting["properties"].get("ClockTime").is_none(), "{lighting}");
         let own = instances.iter().find(|instance| instance["class"] == "Sky").expect("the place's Sky");
         assert_eq!(own["parent"], lighting["id"]);
-        // rbx-dom's database 741 migrates Sky's ContentId faces (SkyboxBk, ...) to Content ones; ror draws either name
+        // rbx-dom's database 741 migrates Sky's ContentId faces (SkyboxBk, ...) to Content ones; r-object draws either name
         assert!(own["properties"].get("SkyboxBackContent").is_some() && own["properties"].get("StarCount").is_some(), "{own}");
         #[cfg(feature = "desktop")]
         for instance in instances {

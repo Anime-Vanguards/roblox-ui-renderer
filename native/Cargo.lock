@@ -3119,51 +3119,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
-name = "r-interface"
-version = "0.24.0"
-dependencies = [
- "anstream",
- "anstyle",
- "anyhow",
- "bytemuck",
- "cc",
- "chrono",
- "clap",
- "eframe",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "flate2",
- "gilrs",
- "image",
- "libmimalloc-sys",
- "md-5",
- "mimalloc",
- "mlua",
- "mlua-sys",
- "pollster",
- "raw-window-handle",
- "rayon",
- "rbx_binary 2.0.1",
- "rbx_dom_weak",
- "ree-profile-view",
- "resvg",
- "roblox-engine-emulator",
- "roblox_install",
- "ror",
- "ror-archive 0.16.0",
- "rustc-hash 2.1.3",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "ureq",
- "wgpu",
- "windows-sys 0.61.2",
- "winit",
-]
-
-[[package]]
 name = "rand"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3699,7 +3654,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
-name = "rur-native"
+name = "r-interface"
 version = "0.25.0"
 dependencies = [
  "anstream",

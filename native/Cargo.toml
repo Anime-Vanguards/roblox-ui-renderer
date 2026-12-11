@@ -1,5 +1,5 @@
 [package]
-name = "rur-native"
+name = "r-interface"
 version = "0.25.0"
 edition = "2024"
 rust-version = "1.90"
@@ -66,20 +66,20 @@ egui-wgpu = { version = "0.33.3", default-features = false, optional = true }
 egui-winit = { version = "0.33.3", default-features = false, features = ["clipboard", "links"], optional = true }
 image = { version = "0.25.8", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # The emulated engine (instances, reflection, signals, the scheduler, services, project mounting, the
-# 3D world, the recorder) with its patched Luau VM: roblox-engine-emulator at a pinned commit. Its
-# features follow ours (native: Luau native code, manifest bundles, meshes). Building against a local checkout
-# instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: roblox-engine-emulator").
-roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", default-features = false }
-# The emulator's profile viewer (`rur-native profile view|render`, the native build): its crate in the same
+# 3D world, the recorder) with its patched Luau VM: r-engine at a pinned commit (`package` names its crate as that
+# commit does). Its features follow ours (native: Luau native code, manifest bundles, meshes). Building against a
+# local checkout instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: r-engine").
+r-engine = { package = "roblox-engine-emulator", git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", default-features = false }
+# The emulator's profile viewer (`r-interface profile view|render`, the native build): its crate in the same
 # repository, at the same commit (tools/emulator.mjs pins and links both)
-ree-profile-view = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", optional = true }
-# `rur play`'s world (src/play/): roblox-object-renderer's renderer and its live scene, drawing on the window's device
+r-engine-profile-view = { package = "ree-profile-view", git = "https://github.com/Anime-Vanguards/r-engine", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", optional = true }
+# `r-interface play`'s world (src/play/): r-object's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
-ror = { git = "https://github.com/Anime-Vanguards/r-object", rev = "862c581605adefddf36baba32e69c76447bde231", default-features = false, optional = true }
-# `rur play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
+r-object = { package = "ror", git = "https://github.com/Anime-Vanguards/r-object", rev = "862c581605adefddf36baba32e69c76447bde231", default-features = false, optional = true }
+# `r-interface play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
 gilrs = { version = "0.11.0", optional = true }
-rbx_binary = "3.0.1"
+rbx_binary = "2.0.1"
 rbx_dom_weak = "4.2.0"
 # Roblox archives (.rbx) among downloaded assets: a decal model's texture read from the model an archive holds
 # (resolve.rs model_text). r-object's reader, at the commit the emulator depends on (which reads every
