@@ -39,7 +39,7 @@ function session(engine, argv, env) {
 			buffer = buffer.slice(at + 1);
 			if (!line.startsWith('@@R-INTERFACE ')) continue;
 			let reply;
-			try { reply = JSON.parse(line.slice(6)); } catch { continue; }
+			try { reply = JSON.parse(line.slice('@@R-INTERFACE '.length)); } catch { continue; }
 			waiting.shift()?.(reply);
 		}
 	});

@@ -49,7 +49,7 @@ let stderr = "";
 child.stderr.on("data", chunk => (stderr += chunk));
 const waiters = [];
 readline.createInterface({ input: child.stdout }).on("line", line => {
-	if (line.startsWith("@@R-INTERFACE ")) waiters.shift()?.(JSON.parse(line.slice(6)));
+	if (line.startsWith("@@R-INTERFACE ")) waiters.shift()?.(JSON.parse(line.slice("@@R-INTERFACE ".length)));
 });
 child.on("exit", code => {
 	for (const waiter of waiters.splice(0)) waiter({ type: "error", message: `the engine exited (${code}): ${stderr.slice(-2000)}` });

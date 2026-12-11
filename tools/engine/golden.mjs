@@ -1374,7 +1374,7 @@ function makeLiveTracker(checked = null) {
 			if (!line.startsWith("@@R-INTERFACE ")) return;
 			let reply;
 			try {
-				reply = JSON.parse(line.slice(6));
+				reply = JSON.parse(line.slice("@@R-INTERFACE ".length));
 			} catch (error) {
 				reply = { type: "error", message: `unparsable reply line (${line.length} bytes): ${error.message}` };
 			}

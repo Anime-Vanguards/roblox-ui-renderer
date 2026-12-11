@@ -25,7 +25,7 @@ function session(argv) {
 		while ((at = buffer.indexOf("\n")) >= 0) {
 			const line = buffer.slice(0, at).trim();
 			buffer = buffer.slice(at + 1);
-			if (line.startsWith("@@R-INTERFACE ")) waiting.shift()?.resolve(JSON.parse(line.slice(6)));
+			if (line.startsWith("@@R-INTERFACE ")) waiting.shift()?.resolve(JSON.parse(line.slice("@@R-INTERFACE ".length)));
 		}
 	});
 	const exited = new Promise((done) => child.once("close", done));

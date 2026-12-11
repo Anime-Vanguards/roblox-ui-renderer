@@ -257,7 +257,7 @@ export function workloads() {
 					for (const line of fs.readFileSync(path.join(prepared.out, `worker-${worker}.log`), "utf8").split("\n")) {
 						if (!line.startsWith("@@R-INTERFACE-BATCH ")) continue;
 						total++;
-						if (JSON.parse(line.slice(12)).code === 0) passed++;
+						if (JSON.parse(line.slice("@@R-INTERFACE-BATCH ".length)).code === 0) passed++;
 					}
 				}
 				return passed === STRESS.jobs ? null : `${passed} of ${STRESS.jobs} batch jobs passed (${total} answered)`;
