@@ -69,17 +69,17 @@ image = { version = "0.25.8", default-features = false, features = ["png", "jpeg
 # 3D world, the recorder) with its patched Luau VM: roblox-engine-emulator at a pinned commit. Its
 # features follow ours (native: Luau native code, manifest bundles, meshes). Building against a local checkout
 # instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: roblox-engine-emulator").
-roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cd991d254068819e615c51a1baf77f73eb2b91e1", default-features = false }
+roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", default-features = false }
 # The emulator's profile viewer (`rur-native profile view|render`, the native build): its crate in the same
 # repository, at the same commit (tools/emulator.mjs pins and links both)
-ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cd991d254068819e615c51a1baf77f73eb2b91e1", optional = true }
+ree-profile-view = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b", optional = true }
 # `rur play`'s world (src/play/): roblox-object-renderer's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
 ror = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "862c581605adefddf36baba32e69c76447bde231", default-features = false, optional = true }
 # `rur play`'s gamepads (src/play/window.rs): buttons and sticks on Windows, macOS and Linux (MIT OR Apache-2.0)
 gilrs = { version = "0.11.0", optional = true }
-rbx_binary = "2.0.1"
+rbx_binary = "3.0.1"
 rbx_dom_weak = "4.2.0"
 # Roblox archives (.rbx) among downloaded assets: a decal model's texture read from the model an archive holds
 # (resolve.rs model_text). roblox-object-renderer's reader, at the commit the emulator depends on (which reads every
@@ -141,8 +141,8 @@ flate2 = "1.1.10"
 # (vendor/mlua-sys), at the same commit as the dependency above (only the workspace root's [patch] applies;
 # tools/emulator.mjs pin moves them all)
 [patch.crates-io]
-luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cd991d254068819e615c51a1baf77f73eb2b91e1" }
-mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cd991d254068819e615c51a1baf77f73eb2b91e1" }
+luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "cc9506e988556f97760e1e505cc98d8153bb377b" }
 
 # `--release` is the everyday build (the app, agents, tests): full optimisation, incremental, many codegen
 # units, so an edit rebuilds in seconds. `lto = false` keeps cargo's ThinLTO across each crate's own codegen
