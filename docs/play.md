@@ -262,6 +262,12 @@ checkpoint and screenshot matched, 3 with the first frame that differs (`replay.
 it took is in its `checkpoints.jsonl`, so two replays compare in full. A replay is the evaluator for a fix: replay the same profile with build A and build B (`--exe`, `--time`), `profile compare` the
 two by stage, and the pixels stay identical unless the fix should change them.
 
+The window acquires a surface image before it presents. Headless replay has no surface, so it allows
+two frames of GPU work in flight and waits for the older frame before it samples the next input.
+The wait counts toward frame time. Replay also waits for the last submitted frame before reporting
+the elapsed time. Set `R_INTERFACE_REPLAY_QUEUE=0` for the previous unlimited queue or
+`R_INTERFACE_REPLAY_QUEUE=3` to allow a third frame. Use the same setting for both arms of a timing comparison.
+
 The window's own engine calls between frames, and a warm cache, charge each engine's work clock differently from a
 replay's, so a replay reading its own clock would read `os.clock`, a step's dt and when a wait ends apart from the
 run's in their last bits. A play window keeps the work its clocks take in at each reading (the emulator's clock tape),

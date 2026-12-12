@@ -20,6 +20,76 @@ use crate::play::{Options, Play, clock_tape, flag};
 const USAGE: &str = "usage: r-interface profile replay <profile> [--out <dir>] [--frames <[place:]frame>,...] [--to <[place:]frame>] [--time] [--exe <r-interface.exe>]
   a frame is a place's (0 the first, a teleport the next) and its number there; a bare number is in the place the profile started in";
 
+/// A replay draws into textures without acquiring the window's next surface
+/// image. Bound the work on its shared queue before sampling the next input.
+/// Neither the renderer nor the simulation holds a lock here.
+struct ReplayQueue {
+    limit: usize,
+    pending: std::collections::VecDeque<std::sync::mpsc::Receiver<()>>,
+}
+
+impl ReplayQueue {
+    fn new() -> Self {
+        let limit = match std::env::var("R_INTERFACE_REPLAY_QUEUE").as_deref() {
+            Ok("0") => 0,
+            Ok("3") => 3,
+            _ => 2,
+        };
+        Self { limit, pending: Default::default() }
+    }
+
+    fn submitted(&mut self, queue: &wgpu::Queue) {
+        if self.limit != 0 {
+            self.track(|done| {
+                queue.on_submitted_work_done(move || {
+                    let _ = done.send(());
+                });
+            });
+        }
+    }
+
+    fn track(&mut self, register: impl FnOnce(std::sync::mpsc::Sender<()>)) {
+        let (done, ready) = std::sync::mpsc::channel();
+        register(done);
+        self.pending.push_back(ready);
+    }
+
+    fn wait(&mut self, play: &Play, drain: bool) -> Result<()> {
+        self.wait_until(drain, std::time::Duration::from_secs(10), || {
+            play.gpu().poll(wgpu::PollType::Poll)?;
+            Ok(())
+        })
+    }
+
+    fn wait_until(&mut self, drain: bool, timeout: std::time::Duration, mut poll: impl FnMut() -> Result<()>) -> Result<()> {
+        use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+        use std::time::Duration;
+
+        while !self.pending.is_empty() && (drain || self.pending.len() >= self.limit) {
+            let frame = self.pending.pop_front().unwrap();
+            match frame.try_recv() {
+                Ok(()) => continue,
+                Err(TryRecvError::Disconnected) => bail!("GPU dropped the replay frame callback"),
+                Err(TryRecvError::Empty) => {}
+            }
+            // The world normally polls independently. A GUI-only or empty
+            // frame may have no further submissions to run its callback.
+            let started = Instant::now();
+            loop {
+                poll()?;
+                match frame.recv_timeout(Duration::from_millis(1)) {
+                    Ok(()) => break,
+                    Err(RecvTimeoutError::Disconnected) => bail!("GPU dropped the replay frame callback"),
+                    Err(RecvTimeoutError::Timeout) if started.elapsed() >= timeout => bail!("GPU did not finish a replay frame within {timeout:?}"),
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+
 /// A frame of the run: its place (`seg`) and its number there ([`Play::frame`]).
 pub type At = (u32, usize);
 
@@ -322,6 +392,7 @@ fn replay(args: &Args) -> Result<Value> {
     // (the window drew each frame while it stepped the next, unless the run had R_INTERFACE_PLAY_PIPELINE=0)
     let pipelined = profile.manifest["window"]["pipelined"].as_bool().unwrap_or(true);
     let mut play = Play::open_parallel(&options)?;
+    let mut queue = ReplayQueue::new();
     let mut replayed = 0usize;
     // the frames the opening stepped itself: the run's fast boot, checked to have stopped where the run's did
     warnings.extend(clock_differs(&play, first));
@@ -359,8 +430,10 @@ fn replay(args: &Args) -> Result<Value> {
             play.options.prefetch = Some(next.prefetch.clone().unwrap_or_default());
         }
         let frame_started = Instant::now();
+        queue.wait(&play, false)?;
         let seg_before = play.segment;
         window_frame(&mut play, &input.frame, pipelined, feed).with_context(|| format!("place {} frame {}", input.seg, play.frame() + 1))?;
+        queue.submitted(&play.gpu().queue);
         if let Some(what) = play.clock_difference() {
             let difference = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "clocks": what});
             if check.first_difference.is_none() {
@@ -399,6 +472,7 @@ fn replay(args: &Args) -> Result<Value> {
         use std::io::Write;
         timed.flush()?;
     }
+    queue.wait(&play, true)?;
     let end = (play.segment, play.frame());
     let unreached = profile.checkpoints.iter().filter_map(at_of).filter(|at| *at > end).count();
     let summary = json!({
@@ -559,6 +633,42 @@ fn verdict(summary: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_waits_only_at_the_limit_then_drains() {
+        for limit in [2, 3] {
+            let mut queue = ReplayQueue { limit, pending: Default::default() };
+            let mut sends = std::collections::VecDeque::new();
+            for _ in 0..limit {
+                queue.wait_until(false, std::time::Duration::ZERO, || panic!("waited too early")).unwrap();
+                queue.track(|done| sends.push_back(done));
+            }
+            let mut finish = || {
+                sends.pop_front().unwrap().send(()).unwrap();
+                Ok(())
+            };
+            queue.wait_until(false, std::time::Duration::ZERO, &mut finish).unwrap();
+            assert_eq!(queue.pending.len(), limit - 1);
+            queue.wait_until(true, std::time::Duration::ZERO, finish).unwrap();
+            assert!(queue.pending.is_empty());
+            assert!(sends.is_empty());
+        }
+    }
+
+    #[test]
+    fn replay_handles_a_lost_device_and_frames_without_submissions() {
+        let mut queue = ReplayQueue { limit: 2, pending: Default::default() };
+        queue.wait_until(true, std::time::Duration::ZERO, || panic!("no frame submitted")).unwrap();
+        queue.track(drop);
+        assert!(queue.wait_until(true, std::time::Duration::ZERO, || Ok(())).is_err());
+        let mut held = None;
+        queue.track(|done| held = Some(done));
+        assert!(queue.wait_until(true, std::time::Duration::ZERO, || bail!("lost device")).is_err());
+        queue.track(|done| held = Some(done));
+        assert!(queue.wait_until(true, std::time::Duration::ZERO, || Ok(())).is_err());
+        drop(held);
+    }
+
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|arg| arg.to_string()).collect()
