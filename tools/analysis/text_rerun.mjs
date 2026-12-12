@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { render } from "../../cli/r-interface.mjs";
 import { withRecordedClock } from "../../cli/clock.mjs";
-import { withStudioPlayer } from "../../cli/compare.mjs";
+import { withCaptureQuality, withStudioPlayer } from "../../cli/compare.mjs";
 import { placeOf, placeRoots } from "../../cli/places.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -46,6 +46,6 @@ for (const dir of dirs) {
 		args.roots = placeRoots(project, options.place || placeOf(project, source)).join(";");
 	}
 	const clock = options.clock && fs.existsSync(options.clock) ? options.clock : null;
-	const summary = await withStudioPlayer(options.player || null, () => withRecordedClock(clock, () => render(args)));
+	const summary = await withStudioPlayer(options.player || null, () => withCaptureQuality(options.viewportQuality || 21, () => withRecordedClock(clock, () => render(args))));
 	console.log(`${name}: ${summary.status}, ${summary.nodes} nodes -> ${path.relative(ROOT, args.out)}`);
 }

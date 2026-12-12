@@ -54,7 +54,7 @@ use crate::{
 };
 
 /// What a play run is given: the engine's options (the place, `--device`, `--client-profile`, `--viewport` and `--scale`,
-/// `--player`, `--physics`, `--offline`, the project options) and the graphics quality the world is drawn at.
+/// `--player`, `--physics`, `--offline`, the project options) and the graphics quality the world and the GUI's ViewportFrames are drawn at.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// The engine's command-line options, the place's among them (`r-interface play`'s own taken out: [`Options::parse`])
@@ -1463,6 +1463,9 @@ impl Play {
         let host_mount_ms = ms(t_mount);
         let t_scene = Instant::now();
         let mut assets = AssetStore::new(repo.clone(), args.offline);
+        if let Some(level) = options.quality {
+            assets.set_viewport_quality(level);
+        }
         let mut scene = SceneStore::default();
         scene.apply(&ready).map_err(anyhow::Error::msg)?;
         if let Some(diagnostics) = ready.get("diagnostics") {

@@ -149,6 +149,12 @@ pub struct AssetStore {
     asset_revision: u64,
     active_images: HashSet<String>,
     viewport_last: HashMap<String, AssetId>,
+    /// The graphics quality level the scene's ViewportFrames are drawn for ([`Self::set_viewport_quality`])
+    viewport_quality: u32,
+    /// What the ViewportFrames were last asked for at; None before the first scene
+    viewports_seen: Option<ViewportSeen>,
+    /// ViewportFrames whose picture was asked for at another scale or level than the scene's: shown until the new one comes
+    stale_viewports: HashSet<String>,
     active_pages: HashSet<AssetId>,
     budget_blocked: HashSet<AssetId>,
     image_errors: HashMap<String, String>,
@@ -313,6 +319,9 @@ impl AssetStore {
             asset_revision: 0,
             active_images: HashSet::new(),
             viewport_last: HashMap::new(),
+            viewport_quality: viewport_quality(),
+            viewports_seen: None,
+            stale_viewports: HashSet::new(),
             active_pages: HashSet::new(),
             budget_blocked: HashSet::new(),
             image_errors: HashMap::new(),
@@ -405,6 +414,13 @@ impl AssetStore {
         self.files.retain(|id, _| viewport_slot(&id.0).is_none() || self.active_images.contains(&id.0) || self.viewport_last.values().any(|last| last == id));
         self.failed_images.retain(|uri| viewport_slot(uri).is_none() || self.active_images.contains(uri));
         self.image_errors.retain(|uri, _| viewport_slot(uri).is_none() || self.active_images.contains(uri));
+        // A snapshot's URI names neither the device scale nor the level its picture is for: at another one every picture
+        // had, or on its way, is asked for again
+        let viewports_seen = ViewportSeen::at(scene.viewport().scale, self.viewport_quality);
+        if self.viewports_seen.replace(viewports_seen).is_some_and(|before| before != viewports_seen) {
+            self.stale_viewports.extend(self.textures.keys().map(|id| &id.0).chain(&self.pending_images).filter(|uri| viewport_slot(uri).is_some()).cloned());
+        }
+        self.stale_viewports.retain(|uri| self.active_images.contains(uri));
         for uri in &self.active_images {
             if let Some(error) = self.image_errors.get(uri)
                 && !self.diagnostics.contains(error) && self.diagnostics.len() < 128
@@ -486,7 +502,9 @@ impl AssetStore {
             let id = AssetId(uri.clone());
             if let Some(texture) = self.textures.get_mut(&id) {
                 texture.used = self.clock;
-                continue;
+                if !self.stale_viewports.contains(uri) {
+                    continue;
+                }
             }
             if self.pending_images.contains(uri)
                 || self.budget_blocked.contains(&id)
@@ -575,7 +593,7 @@ impl AssetStore {
                 id: self.next_job,
                 images: images.clone(),
                 signatures: Vec::new(),
-                scene: json!({"viewports": viewport_requests(scene.ordered_nodes(), &images), "viewportSlots": self.active_images.iter().filter_map(|uri| viewport_slot(uri)).collect::<Vec<_>>()}),
+                scene: json!({"viewports": viewport_requests(scene.ordered_nodes(), &images, viewports_seen), "viewportSlots": self.active_images.iter().filter_map(|uri| viewport_slot(uri)).collect::<Vec<_>>()}),
                 reload: Vec::new(),
                 diagnostics: None,
                 generation: self.generation,
@@ -590,6 +608,9 @@ impl AssetStore {
                     for uri in &images {
                         self.asked.entry(uri.clone()).or_insert(now);
                     }
+                }
+                for uri in &images {
+                    self.stale_viewports.remove(uri);
                 }
                 self.pending_images.extend(images);
             }
@@ -698,6 +719,12 @@ impl AssetStore {
             self.atlases.clear();
             self.asset_revision = self.asset_revision.wrapping_add(1);
         }
+    }
+
+    /// Draws the scene's ViewportFrames for this graphics quality level (`r-interface play --quality`).
+    pub fn set_viewport_quality(&mut self, level: u32) {
+        self.viewport_quality = level;
+        self.clean_at = None;
     }
 
     /// Switch diagnostic/glyph ownership while retaining immutable decoded image pixels.
@@ -1264,7 +1291,41 @@ pub(crate) fn viewport_slot(uri: &str) -> Option<&str> {
     uri.strip_prefix("r-interface-viewport://")?.split_once('/').map(|(slot, _)| slot)
 }
 
-pub(crate) fn viewport_requests<'a>(nodes: impl Iterator<Item = &'a Value>, images: &[String]) -> Value {
+/// The graphics quality level a ViewportFrame is drawn for unless something says otherwise: the highest, which Studio
+/// and a fast client are at.
+pub const TOP_QUALITY: u32 = 21;
+
+/// The graphics quality level this run's ViewportFrames are drawn for: `R_INTERFACE_VIEWPORT_QUALITY`, the level that
+/// `r-interface compare` read from the Studio it captured (cli/compare.mjs), else [`TOP_QUALITY`].
+pub(crate) fn viewport_quality() -> u32 {
+    quality_level(crate::engine::env::var("R_INTERFACE_VIEWPORT_QUALITY").as_deref())
+}
+
+fn quality_level(value: Option<&str>) -> u32 {
+    value.and_then(|value| value.trim().parse().ok()).filter(|level| (1..=TOP_QUALITY).contains(level)).unwrap_or(TOP_QUALITY)
+}
+
+/// The graphics quality level and device scale ViewportFrames are seen at. r-object picks a picture's edge samples by
+/// them, as Roblox does (its docs/viewport-worker.md).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ViewportSeen {
+    quality: u32,
+    device_scale: f64,
+}
+
+impl ViewportSeen {
+    /// At a render's GUI scale. The worker refuses a scale outside 0..8, and the picture would be lost: one past either
+    /// end is sent as that end (every scale from 2 up draws alike), one that is no scale as 1.
+    pub(crate) fn at(scale: f64, quality: u32) -> Self {
+        let device_scale = if scale.is_finite() && scale > 0.0 { scale.clamp(0.01, 8.0) } else { 1.0 };
+        Self { quality, device_scale }
+    }
+}
+
+/// The snapshots of the ViewportFrames whose images are asked for, by URI, as the 3D worker takes them: what the engine
+/// exported (engine/export/viewport.rs), with the quality level and device scale they are seen at. Those two are the
+/// render's, not the scene's, so the exported snapshot and the URI made of it stay the same at every level.
+pub(crate) fn viewport_requests<'a>(nodes: impl Iterator<Item = &'a Value>, images: &[String], seen: ViewportSeen) -> Value {
     let mut requests = serde_json::Map::new();
     for node in nodes {
         if let Some(uri) = node["image"]["uri"].as_str()
@@ -1272,7 +1333,10 @@ pub(crate) fn viewport_requests<'a>(nodes: impl Iterator<Item = &'a Value>, imag
             && images.iter().any(|image| image == uri)
             && node["viewport"].is_object()
         {
-            requests.insert(uri.into(), node["viewport"].clone());
+            let mut snapshot = node["viewport"].clone();
+            snapshot["quality"] = json!(seen.quality);
+            snapshot["deviceScale"] = json!(seen.device_scale);
+            requests.insert(uri.into(), snapshot);
         }
     }
     Value::Object(requests)
@@ -2740,6 +2804,102 @@ pub(crate) mod tests {
     }
 
     const VIEWPORT: &str = "r-interface-viewport://1/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// A stand-in 3D worker's script: draws one pixel for every snapshot and writes the quality level and device scale it
+    /// was sent to `log`, a line each
+    fn logging_worker(directory: &Path) -> (String, PathBuf) {
+        let (png, log) = (directory.join("image.png"), directory.join("seen.log"));
+        image::RgbaImage::from_raw(1, 1, vec![1, 2, 3, 255]).unwrap().save(&png).unwrap();
+        let script = format!(
+            "const fs=require('fs');require('readline').createInterface({{input:process.stdin}}).on('line',line=>{{const r=JSON.parse(line);\
+             fs.appendFileSync({log},r.viewport.quality+' '+r.viewport.deviceScale+'\\n');fs.copyFileSync({png},r.out);\
+             process.stdout.write(JSON.stringify({{file:r.out,background:true}})+'\\n');}});",
+            log = serde_json::to_string(&log).unwrap(),
+            png = serde_json::to_string(&png).unwrap()
+        );
+        (script, log)
+    }
+
+    fn viewport_scene(scale: f64) -> Value {
+        json!({"viewport":{"width":10,"height":10,"scale":scale},"nodes":[{"id":1,"image":{"uri":VIEWPORT},"viewport":{"version":1}}],"fonts":[],"images":[VIEWPORT],"layers":[]})
+    }
+
+    #[test]
+    fn a_viewport_request_says_the_quality_level_and_device_scale_it_is_seen_at() {
+        let scene = viewport_scene(1.5);
+        let request = |scale: f64, quality: u32| viewport_requests(scene["nodes"].as_array().unwrap().iter(), &[VIEWPORT.to_owned()], ViewportSeen::at(scale, quality))[VIEWPORT].clone();
+        assert_eq!(request(1.5, 21), json!({"version": 1, "quality": 21, "deviceScale": 1.5}));
+        assert_eq!(request(1.0, 10), json!({"version": 1, "quality": 10, "deviceScale": 1.0}));
+        // A scale the worker would refuse keeps the picture: the nearest one it takes, on the same side of 2
+        for (scale, sent) in [(8.0, 8.0), (12.0, 8.0), (0.001, 0.01), (0.0, 1.0), (-2.0, 1.0), (f64::NAN, 1.0), (f64::INFINITY, 1.0)] {
+            assert_eq!(request(scale, 21)["deviceScale"], json!(sent), "scale {scale}");
+        }
+        assert_eq!(scene["nodes"][0]["viewport"], json!({"version": 1}), "the scene's own snapshot stays as exported");
+    }
+
+    #[test]
+    fn the_viewport_quality_level_is_21_unless_a_whole_level_is_named() {
+        for (value, level) in [(None, 21), (Some("10"), 10), (Some(" 1 "), 1), (Some("21"), 21), (Some("0"), 21), (Some("22"), 21), (Some("10.5"), 21), (Some("-3"), 21), (Some("Automatic"), 21), (Some(""), 21)] {
+            assert_eq!(quality_level(value), level, "{value:?}");
+        }
+    }
+
+    /// A render's level is its job's (`R_INTERFACE_VIEWPORT_QUALITY`, as `r-interface compare` sets it), its scale the scene's
+    #[test]
+    fn a_render_asks_for_its_jobs_quality_level() {
+        let directory = unique_directory("viewport-quality");
+        let (script, log) = logging_worker(&directory);
+        let registered = stand_in_worker(&directory, script);
+        let mut resolver = crate::resolve::Resolver::new(&directory, true);
+        let render = |resolver: &mut crate::resolve::Resolver, env: Value| {
+            let _scope = crate::engine::env::enter(Arc::new(crate::engine::env::JobEnv::from_job(env.as_object())));
+            resolver.resolve_scene(&viewport_scene(1.0), &[VIEWPORT.to_owned()]).remove(VIEWPORT).unwrap().unwrap()
+        };
+        let plain = render(&mut resolver, json!({}));
+        let low = render(&mut resolver, json!({"R_INTERFACE_VIEWPORT_QUALITY": "10"}));
+        assert_ne!(plain, low);
+        assert_eq!(render(&mut resolver, json!({})), plain, "kept");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "21 1\n10 1\n");
+        drop(resolver);
+        drop(registered);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// The live store's ViewportFrames: drawn again when the scene's scale or the level changes, though the snapshot's
+    /// URI stays, with the picture before shown until then; a scene that changes neither asks for nothing
+    #[test]
+    fn a_new_scale_or_level_draws_the_viewport_frames_again() {
+        let directory = unique_directory("viewport-rescale");
+        let (script, log) = logging_worker(&directory);
+        let registered = stand_in_worker(&directory, script);
+        let mut assets = AssetStore::with_timeout(&directory, true, 1024 * 1024, Duration::from_secs(30));
+        let mut scene = SceneStore::default();
+        let mut show = |assets: &mut AssetStore, scale: f64, begin: bool| {
+            scene.apply(&viewport_scene(scale)).unwrap();
+            if begin {
+                assets.begin_scene(&scene);
+            }
+            let asked = assets.request_missing(&scene);
+            assert_eq!(assets.image(VIEWPORT).is_some(), !begin, "the picture before stays shown");
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while assets.pending_count() > 0 && Instant::now() < deadline {
+                assets.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(assets.image(VIEWPORT).is_some(), "{:?}", assets.diagnostics());
+            assert_eq!(assets.request_missing(&scene), 0);
+            asked
+        };
+        assert_eq!(show(&mut assets, 1.0, true), 1);
+        assert_eq!(show(&mut assets, 1.0, false), 0);
+        assert_eq!(show(&mut assets, 2.0, false), 1);
+        assets.set_viewport_quality(10);
+        assert_eq!(show(&mut assets, 2.0, false), 1);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "21 1\n21 2\n10 2\n");
+        drop(assets);
+        drop(registered);
+        let _ = std::fs::remove_dir_all(directory);
+    }
 
     /// A 3D worker that exits, or hangs past the store's timeout, fails that request only: the next
     /// scene's request starts a new worker, which draws the frame

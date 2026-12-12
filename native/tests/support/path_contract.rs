@@ -1068,6 +1068,7 @@ fn a_render_request_sets_only_reviewed_variables() {
         "R_INTERFACE_PLAYER_ID",
         "R_INTERFACE_ROTATION_CLIPPING",
         "R_INTERFACE_VERBOSE",
+        "R_INTERFACE_VIEWPORT_QUALITY",
     ];
     let service = include_str!("../../src/serve.rs");
     assert_eq!(name_list(service, "const REQUEST_SCOPED_ENV:"), REVIEWED, "classify a request's new variable");

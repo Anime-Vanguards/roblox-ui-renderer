@@ -76,6 +76,16 @@ Helper CLI: `node tools/studio-mcp.cjs list` and `node tools/studio-mcp.cjs luau
 - **Capture reuse:** Captures are stored alongside `studio-capture.json` (mount, Studio build/DPI, source file hashes) and reused automatically when inputs match. Pass `--recapture` to force a fresh capture, or `--reuse-only` to run strictly offline.
 - **Shared lock:** Wrap any custom script that mounts UI in Studio with `node tools/studio-lock.mjs <command...>`.
 
+## Graphics quality level
+
+Studio's graphics quality level changes the edges of `ViewportFrame`s at scales below 2 ([viewports.md](viewports.md#studio-compositing-rules)). Edit mode draws at the Editor Quality Level (Studio Settings > Rendering), or at the Quality Level when the editor's is Automatic, or at the frame rate manager's level (`settings().Rendering.AutoFRMLevel`) when both are Automatic, which can move as the frame rate does. `r-interface compare` reads that level from Studio right before and right after the capture and draws its own `ViewportFrame`s for it. Below 21 it says so in one line:
+
+```
+r-interface compare: rects: Studio drew at graphics quality level 10 of 21: ViewportFrames are drawn for level 10 here too, so their edges can differ from a plain render's
+```
+
+If the level changes during the capture, the reading after it counts and the line names both. If Studio gives no level from 1 to 21, or a reused capture was made before captures recorded it, `ViewportFrame`s are drawn for level 21 and the line says why. `report.json` has the level as `capture.quality` (`"unknown"` without one). To compare at the highest level, set the Editor Quality Level to Level 21 (Studio's default) and pass `--recapture`. This needs an `r-object` newer than 0.24.0.
+
 ## Parity workflow
 
 Write a minimal single-rule fixture ([stories.md](stories.md#writing-a-fixture)) → run `r-interface compare` → inspect `diff.png`, `node tools/analysis/compare_crop.mjs`, and `tools/sweep/attribute.mjs <compare dir>` → fix layout or renderer → re-run `r-interface compare` (reuses the cached Studio capture) → re-record goldens only after Studio confirms parity.

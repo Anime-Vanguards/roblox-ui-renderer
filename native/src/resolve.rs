@@ -146,7 +146,8 @@ impl Resolver {
     }
 
     pub fn resolve_scene(&mut self, scene: &Value, uris: &[String]) -> BTreeMap<String, Resolution> {
-        self.viewports = crate::assets::viewport_requests(scene["nodes"].as_array().into_iter().flatten(), uris);
+        let seen = crate::assets::ViewportSeen::at(crate::scene::Viewport::of(scene.get("viewport")).scale, crate::assets::viewport_quality());
+        self.viewports = crate::assets::viewport_requests(scene["nodes"].as_array().into_iter().flatten(), uris, seen);
         let result = self.resolve_all(uris);
         self.viewports = Value::Null;
         result

@@ -86,6 +86,13 @@ pub fn parse_uri(uri: &str) -> Option<(u64, &str)> {
     (digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())).then_some((slot, digest))
 }
 
+/// What a picture is kept by, in memory and on disk: the snapshot's digest (the URI's, over what the engine exported)
+/// with the quality level and device scale it is seen at, which are added to it after its export
+/// ([`crate::assets::viewport_requests`]) and decide its edges too.
+fn picture_key(digest: &str, snapshot: &Value) -> String {
+    format!("{digest}\0quality {}\0deviceScale {}", snapshot["quality"], snapshot["deviceScale"])
+}
+
 /// The running worker: its stdin, and its replies as lines from a reader thread
 struct Running {
     child: Child,
@@ -102,7 +109,7 @@ pub struct ViewportWorker {
     /// The program to start instead of the found executable (tests)
     command: Option<(PathBuf, Vec<String>)>,
     running: Option<Running>,
-    /// The snapshot each slot's file holds
+    /// The picture each slot's file holds ([`picture_key`])
     snapshots: HashMap<u64, String>,
     /// This worker's folder of live pictures, one file per slot
     directory: Option<PathBuf>,
@@ -177,15 +184,16 @@ impl ViewportWorker {
     }
 
     /// The picture of `snapshot` (the `viewport` of the node whose image is `uri`). With `persist`
-    /// (one-shot renders) the picture is also kept under the snapshot's key for later processes.
+    /// (one-shot renders) the picture is also kept under its [`picture_key`] for later processes.
     pub fn render(&mut self, uri: &str, snapshot: &Value, persist: bool) -> Result<PathBuf, String> {
         let (slot, digest) = parse_uri(uri).ok_or("Missing ViewportFrame snapshot")?;
         if !snapshot.is_object() {
             return Err("Missing ViewportFrame snapshot".into());
         }
+        let key = picture_key(digest, snapshot);
         let persisted = if persist {
             let stamp = self.stamp()?;
-            let file = self.state.join("viewports-persisted").join(format!("{}.png", hex(&Sha256::digest(format!("{digest}\0{stamp}").as_bytes()))));
+            let file = self.state.join("viewports-persisted").join(format!("{}.png", hex(&Sha256::digest(format!("{key}\0{stamp}").as_bytes()))));
             if file.is_file() {
                 // the newest are kept: touching it counts as using it
                 let _ = std::fs::File::options().write(true).open(&file).and_then(|handle| handle.set_modified(std::time::SystemTime::now()));
@@ -197,7 +205,7 @@ impl ViewportWorker {
         };
         let directory = self.directory()?;
         let file = directory.join(format!("viewport-{slot}.png"));
-        if self.snapshots.get(&slot).map(String::as_str) != Some(digest) || !file.is_file() {
+        if self.snapshots.get(&slot) != Some(&key) || !file.is_file() {
             let reply = self.request(json!({"viewport": snapshot, "out": file}))?;
             // The frame's fill is part of its picture (docs/viewports.md): a worker that drew a transparent
             // picture (an older one) has it laid over the fill here
@@ -207,7 +215,7 @@ impl ViewportWorker {
                 }
             }
             self.warnings.extend(reply["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-            self.snapshots.insert(slot, digest.to_owned());
+            self.snapshots.insert(slot, key);
         }
         let Some(persisted) = persisted else {
             return Ok(file);
@@ -566,6 +574,35 @@ mod tests {
         let mut later = stand_in(&root, &picture);
         assert_eq!(later.render(&uri, &snapshot, true).unwrap().parent(), Some(root.join("viewports-persisted").as_path()));
         assert_eq!(renders(&root), 1, "the kept picture is not drawn again");
+        drop(later);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The quality level and device scale a snapshot is seen at are not in its digest, and each has a picture of its own:
+    /// in the slot's file, and among those kept for later processes
+    #[test]
+    fn a_picture_is_kept_by_its_quality_level_and_device_scale() {
+        let root = folder("seen");
+        let picture = root.join("picture.png");
+        std::fs::write(&picture, b"png").unwrap();
+        let uri = format!("r-interface-viewport://3/{DIGEST}");
+        let seen = |quality: u32, scale: f64| json!({"version": 1, "background": null, "quality": quality, "deviceScale": scale});
+        let looks = [seen(21, 1.0), seen(10, 1.0), seen(10, 2.0)];
+        let mut worker = stand_in(&root, &picture);
+        for (index, snapshot) in looks.iter().enumerate() {
+            worker.render(&uri, snapshot, false).unwrap();
+            worker.render(&uri, snapshot, false).unwrap();
+            assert_eq!(renders(&root), index + 1, "{snapshot}");
+        }
+        let kept: HashSet<PathBuf> = looks.iter().map(|snapshot| worker.render(&uri, snapshot, true).unwrap()).collect();
+        assert_eq!(kept.len(), looks.len());
+        drop(worker);
+        let drawn = renders(&root);
+        let mut later = stand_in(&root, &picture);
+        for snapshot in &looks {
+            assert!(kept.contains(&later.render(&uri, snapshot, true).unwrap()));
+        }
+        assert_eq!(renders(&root), drawn, "a later process draws none of them again");
         drop(later);
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -75,7 +75,7 @@ And:
 
 | Option | |
 |---|---|
-| `--quality <1-21>` | Draw the world as a Roblox client at that graphics quality level does (`r-object render --quality`); default 21 |
+| `--quality <1-21>` | Draw the world as a Roblox client at that graphics quality level does (`r-object render --quality`), and the screen GUI's `ViewportFrame`s for that level; default 21 |
 | `--session` | Programs drive the session over stdio (below) |
 | `--headless` | No window: the session's commands step the frames, `1 / --fps` seconds of the engine's clock each (implies `--session`) |
 | `--fps <n>` | A headless run's frame rate (60) |

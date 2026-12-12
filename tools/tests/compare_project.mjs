@@ -179,9 +179,10 @@ return function() end
 	// _G.__R_INTERFACE_RESULT): it has the modules `present` names, answers the mount script as Studio's would and captures a
 	// 200 x 100 viewport at scale 1 (cli/studio.mjs captureEngine)
 	const present = new Set([expected["src/client/Ui/Hud.story.luau"], "ReplicatedStorage.Shared.Stories.Card.story"]);
-	const seen = { mounts: [], unmounts: 0 };
+	const seen = { mounts: [], unmounts: 0, quality: "21" };
 	const answer = code => {
 		if (code.includes("GetFastFlag(Name)")) return "LegacyTextSubpixelRendering2=true";
+		if (code.includes("AutoFRMLevel")) return seen.quality;
 		if (code.includes("Input.MouseIconEnabled = false")) return "false";
 		if (code.includes("MouseIconEnabled = true")) return "ok";
 		if (code.includes('return "unmounted"')) {
@@ -246,10 +247,21 @@ return function() end
 	assert.equal(hud.status, 0, hud.stderr);
 	assert.equal(JSON.parse(fs.readFileSync(at("out/hud/report.json"), "utf8")).studio.status, "ok");
 	assert.equal(seen.unmounts, 1);
+	// Studio at the top quality level: nothing to say about it
+	assert.doesNotMatch(hud.stderr, /quality level/);
+	assert.equal(JSON.parse(fs.readFileSync(at("out/hud/report.json"), "utf8")).capture.quality, 21);
+	seen.quality = "10";
 	// No project options: the project beside the story
 	const card = await compare("card", "--story", at("auto/src/shared/Stories/Card.story.luau"));
 	assert.equal(card.status, 0, card.stderr);
 	assert.equal(seen.mounts.at(-1), "ReplicatedStorage.Shared.Stories.Card.story");
+	// Studio at a lower one: the line names it, the report and the kept capture hold it
+	assert.match(card.stderr, /^r-interface compare: Card: Studio drew at graphics quality level 10 of 21: /m);
+	assert.equal(JSON.parse(fs.readFileSync(at("out/card/report.json"), "utf8")).options.viewportQuality, 10);
+	seen.quality = "21";
+	const again = await compare("card", "--story", at("auto/src/shared/Stories/Card.story.luau"));
+	assert.match(again.stderr, /reusing the Studio capture/);
+	assert.match(again.stderr, /Studio drew at graphics quality level 10 of 21/);
 	// A module Studio doesn't have: exit 2 with Studio's reason, no capture taken and no report
 	const missing = await compare("missing", "--rojo", at("game.project.json"), "--story", at("src/shared/Absent.story.luau"));
 	assert.equal(missing.status, 2, missing.stderr);

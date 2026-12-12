@@ -172,7 +172,7 @@ impl Standby {
 
 /// Environment variables the engine reads: a render with other values than the service's own runs
 /// elsewhere, unless only [`REQUEST_SCOPED_ENV`] differ (cli/client.mjs sends them)
-pub const ENGINE_ENV: [&str; 21] = [
+pub const ENGINE_ENV: [&str; 22] = [
     "R_INTERFACE_CAMERA",
     "R_INTERFACE_CLOCK",
     "R_INTERFACE_ENGINE_DUMP",
@@ -194,12 +194,13 @@ pub const ENGINE_ENV: [&str; 21] = [
     "R_INTERFACE_ROTATION_CLIPPING",
     "R_INTERFACE_TEXT_SUBPIXEL",
     "R_INTERFACE_VERBOSE",
+    "R_INTERFACE_VIEWPORT_QUALITY",
 ];
 
 /// Engine environment variables that only affect a single engine run (not the service's shared glyph
 /// or asset caches) and that `engine::env` can apply per-thread when unset in the service's process.
 /// None names a file that is written (tests/support/path_contract.rs lists them).
-const REQUEST_SCOPED_ENV: [&str; 8] = [
+const REQUEST_SCOPED_ENV: [&str; 9] = [
     "R_INTERFACE_CLOCK",
     "R_INTERFACE_LAYOUT_STATS",
     "R_INTERFACE_ORDER",
@@ -208,6 +209,7 @@ const REQUEST_SCOPED_ENV: [&str; 8] = [
     "R_INTERFACE_PLAYER_ID",
     "R_INTERFACE_ROTATION_CLIPPING",
     "R_INTERFACE_VERBOSE",
+    "R_INTERFACE_VIEWPORT_QUALITY",
 ];
 
 /// Standby VMs kept (one per startup configuration, least recently used out): each holds an engine with

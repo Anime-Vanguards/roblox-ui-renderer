@@ -30,7 +30,7 @@ use std::{cell::RefCell, collections::BTreeMap, ffi::OsString, sync::Arc};
 use serde_json::{Value as Json, json};
 
 /// Read through [`var`] by this crate, on the job's thread, when the job's engine is made or runs.
-pub const JOB_SCOPED: &[&str] = &["R_INTERFACE_FONT_ROOT", "R_INTERFACE_LAYOUT_STATS", "R_INTERFACE_ORDER", "R_INTERFACE_ROBLOX_CONTENT", "R_INTERFACE_TEXT_SUBPIXEL"];
+pub const JOB_SCOPED: &[&str] = &["R_INTERFACE_FONT_ROOT", "R_INTERFACE_LAYOUT_STATS", "R_INTERFACE_ORDER", "R_INTERFACE_ROBLOX_CONTENT", "R_INTERFACE_TEXT_SUBPIXEL", "R_INTERFACE_VIEWPORT_QUALITY"];
 
 /// Read by the pinned engine from the process environment, and applied by this crate for a threaded job
 /// whose process has no such variable: the recorded Studio clock after the engine is made

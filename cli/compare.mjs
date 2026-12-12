@@ -549,6 +549,19 @@ export async function withStudioOrder(file, fn) {
 	}
 }
 
+// The graphics quality level of the capture, which the offline run draws its ViewportFrames for
+// (R_INTERFACE_VIEWPORT_QUALITY, native/src/assets.rs viewport_quality)
+export async function withCaptureQuality(level, fn) {
+	const previous = process.env.R_INTERFACE_VIEWPORT_QUALITY;
+	process.env.R_INTERFACE_VIEWPORT_QUALITY = String(level);
+	try {
+		return await fn();
+	} finally {
+		if (previous === undefined) delete process.env.R_INTERFACE_VIEWPORT_QUALITY;
+		else process.env.R_INTERFACE_VIEWPORT_QUALITY = previous;
+	}
+}
+
 function crop(png, x, y, w, h) {
 	const out = new PNG({ width: w, height: h });
 	for (let row = 0; row < h; row++) {
@@ -1044,6 +1057,51 @@ export function textFlagState(flag) {
 	return value ? { name, on: value === "true" } : null;
 }
 
+// The graphics quality level Studio draws at, which decides the edges of its ViewportFrames: below level 18 at a scale
+// under 2 they have fewer samples, from level 16 down one and no outline (docs/viewports.md). Edit mode draws at the
+// Editor Quality Level, or at the Quality Level when that one is Automatic (Studio 0.750, 2026-12-12: with Editor at
+// Automatic and Quality at 10 it drew level 10's edges while AutoFRMLevel read 21), and the frame rate manager's level
+// when both are Automatic. That one can move with the frame rate, so the level is read right before and right after
+// the picture is taken. A Studio that does not answer is captured all the same.
+const QUALITY_LUAU = `local Rendering = settings().Rendering
+local Level = Rendering.EditQualityLevel
+if not game:GetService("RunService"):IsEdit() or Level == Enum.QualityLevel.Automatic then
+	Level = Rendering.QualityLevel
+end
+if Level ~= Enum.QualityLevel.Automatic then
+	return tostring(Level.Value)
+end
+return tostring(Rendering.AutoFRMLevel)`;
+async function readQuality(studio) {
+	try {
+		return String((await runLuau(QUALITY_LUAU, { studio })).text).trim();
+	} catch {
+		return undefined;
+	}
+}
+
+const TOP_QUALITY = 21;
+const SIM_QUALITY_FLAG = "DFIntDebugFRMQualityLevelOverride";
+
+// The level the offline run draws a capture's ViewportFrames for, and the line compare prints about it (null at the top
+// level, which every render is drawn for). `capture` is the capture's record: the level Studio answered around the
+// picture ({ before, after }), or the flags of the sim session
+export function captureQuality(capture) {
+	const sim = capture.capture?.backend === "sim";
+	const where = sim ? "the sim" : "Studio";
+	const answers = sim ? [capture.capture.flags?.[SIM_QUALITY_FLAG]] : [capture.quality?.before, capture.quality?.after];
+	const said = answers.filter(value => value !== undefined && value !== null);
+	const known = said.filter(value => /^\d+$/.test(value)).map(Number).filter(level => level >= 1 && level <= TOP_QUALITY);
+	if (!known.length) {
+		const why = said.length ? `${where} answered ${[...new Set(said)].join(", then ")}` : sim || capture.quality ? `${where} did not answer` : "this capture has no record of it; --recapture reads it";
+		return { level: TOP_QUALITY, known: false, line: `${where}'s graphics quality level is not known (${why}): ViewportFrames are drawn for level ${TOP_QUALITY}` };
+	}
+	const level = known.at(-1);
+	const moved = known[0] === level ? "" : `, moved from ${known[0]} while it was captured`;
+	if (level === TOP_QUALITY && !moved) return { level, known: true, line: null };
+	return { level, known: true, line: `${where} drew at graphics quality level ${level} of ${TOP_QUALITY}${moved}: ViewportFrames are drawn for level ${level} here too, so their edges can differ from a plain render's` };
+}
+
 // Studio draws its mouse icon in the viewport wherever the system cursor last was over Studio's window, which
 // is wherever the user's mouse happens to be when Studio sits behind other windows (a white dot in the
 // capture: 360 px of five text fixtures on 2026-11-13). Hidden for the capture and put back after; kept out of
@@ -1170,6 +1228,7 @@ export async function compare(args) {
 				// A story that did not mount is not captured (the unmount below still runs)
 				result = checkStudioMount(mountAnswer(mounted.text), { where: "Studio", source: path.basename(String(source)) });
 				result.textFlag = textFlag;
+				const before = await readQuality(studio);
 				if (captureMethod === "engine") {
 					const shot = await captureEngine(Math.ceil(result.viewport[0] * 4), Math.ceil(result.viewport[1] * 4), { studio });
 					fs.writeFileSync(capturePath, PNG.sync.write(shot.png));
@@ -1178,6 +1237,7 @@ export async function compare(args) {
 				} else {
 					result.dpi = captureViewport(mounted.studio.name, result.viewport[0], result.viewport[1], capturePath, dpi ? [dpi] : DISPLAY_SCALES);
 				}
+				result.quality = { before, after: await readQuality(studio) };
 			} finally {
 				restoreFocus(previousFocus);
 				await runLuau(inContainer(UNMOUNT_LUAU), { studio });
@@ -1230,7 +1290,10 @@ export async function compare(args) {
 	// Players.LocalPlayer: the offline run gets Studio's (name, UserId, DisplayName); stories show it and
 	// Players:GetNameFromUserIdAsync answers it for its own id
 	const player = studioResult.localPlayer || null;
-	const summary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(clockFile, () => render(renderArgs))));
+	const quality = captureQuality(studioResult);
+	if (quality.line) process.stderr.write(`r-interface compare: ${name}: ${quality.line}\n`);
+	const asCaptured = (clock, options) => withStudioPlayer(player, () => withStudioOrder(orderFile, () => withCaptureQuality(quality.level, () => withRecordedClock(clock, () => render(options)))));
+	const summary = await asCaptured(clockFile, renderArgs);
 	// A render that drew no picture (summary.failure: a GPU limit at a high device scale, say) has nothing to compare
 	if (!summary.png) throw new Error(`r-interface drew no picture of ${name}: ${summary.failure || (summary.renderErrors || []).join("; ") || "no png"} (${path.join(outDir, "r-interface", "summary.json")})`);
 	const ours = readPng(summary.png);
@@ -1246,7 +1309,7 @@ export async function compare(args) {
 	// replayed clock changes
 	let ideal;
 	if (args.ideal && clockFile) {
-		const idealSummary = await withStudioPlayer(player, () => withStudioOrder(orderFile, () => withRecordedClock(null, () => render({ ...renderArgs, out: path.join(outDir, "r-interface-ideal") }))));
+		const idealSummary = await asCaptured(null, { ...renderArgs, out: path.join(outDir, "r-interface-ideal") });
 		const idealScene = readScene(path.join(outDir, "r-interface-ideal", "scene.json"));
 		const idealLayout = compareLayout(studioResult.nodes, idealScene, dpi, [studioResult.target[0], studioResult.target[1]]);
 		ideal = {
@@ -1263,7 +1326,7 @@ export async function compare(args) {
 			...(Object.keys(probes).length ? { probes: studioResult.probes || {}, staleState: staleProbes(probes, studioResult.probes) } : {}) },
 		"r-interface": { status: summary.status, failure: summary.failure, nodes: summary.nodes, scriptErrors: summary.scriptErrors, missingImages: summary.missingImages },
 		// The offline run's options (tools/sweep/attribute.mjs re-runs the story with them)
-		options: { viewport: `${width}x${height}`, scale: dpi, time, background, camera, placeId, place: args.place, controls: args.controls, clock: clockFile || undefined, player: player || undefined, order: orderFile || undefined, snapshotDir, rotationClipping },
+		options: { viewport: `${width}x${height}`, scale: dpi, time, background, camera, placeId, place: args.place, controls: args.controls, clock: clockFile || undefined, player: player || undefined, order: orderFile || undefined, snapshotDir, rotationClipping, viewportQuality: quality.level },
 		// The recorded frame clock (null: ideal clock) and whether Studio's target was frozen for the capture
 		clock: { ...(clockSummary(clockFile) || { replayed: false }), frozen: Boolean(studioResult.frozen), ideal },
 		pixels,
@@ -1277,7 +1340,7 @@ export async function compare(args) {
 	// The text flag the reference was drawn in: read from Studio, or the one the sim session was started with
 	const simFlag = studioResult.capture && studioResult.capture.backend === "sim" ? TEXT_FLAGS.find(name => studioResult.capture.flags[`FFlag${name}`]) : null;
 	const textFlag = textFlagState(simFlag ? `${simFlag}=${studioResult.capture.flags[`FFlag${simFlag}`].toLowerCase()}` : studioResult.textFlag);
-	report.capture = { ...report.capture, ...(studioResult.captureMethod ? { method: studioResult.captureMethod } : {}), capturedAt: reuse.record ? reuse.record.capturedAt : new Date().toISOString(), reused: Boolean(reuse.record), studioTextFlag: textFlag ? String(textFlag.on) : "unknown", ...(textFlag ? { studioTextFlagName: `FFlag${textFlag.name}` } : {}) };
+	report.capture = { ...report.capture, ...(studioResult.captureMethod ? { method: studioResult.captureMethod } : {}), capturedAt: reuse.record ? reuse.record.capturedAt : new Date().toISOString(), reused: Boolean(reuse.record), quality: quality.known ? quality.level : "unknown", studioTextFlag: textFlag ? String(textFlag.on) : "unknown", ...(textFlag ? { studioTextFlagName: `FFlag${textFlag.name}` } : {}) };
 	if (!reuse.record) {
 		// What this capture depends on, for the next compare (reusableCapture)
 		const issues = [];
