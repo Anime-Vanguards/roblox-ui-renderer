@@ -881,7 +881,8 @@ async function main() {
 	} else if (command === "profile") {
 		// The engine's profile comparison and page (`r-interface profile`): its arguments as they are
 		const executable = await ensureEngine();
-		const result = spawnSync(executable, ["profile", ...process.argv.slice(3)], { cwd: process.cwd(), stdio: "inherit", windowsHide: true });
+		const { profileArgsForReplay } = await import("./profile-replay.mjs");
+		const result = spawnSync(executable, ["profile", ...profileArgsForReplay(process.argv.slice(3))], { cwd: process.cwd(), stdio: "inherit", windowsHide: true });
 		if (result.error) throw result.error;
 		process.exitCode = result.status ?? 1;
 	} else if (command === "stories") {

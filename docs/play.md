@@ -246,8 +246,15 @@ r-interface profile report <profile>                  # p50/p95/p99 by stage, th
 r-interface profile replay <profile>                  # from boot through the span, headless; every checkpoint and screenshot checked
 r-interface profile replay <profile> --frames 0:900,1:120 --to 1:4000 --out <dir>   # PNGs of chosen frames, stop early
 r-interface profile replay <profile> --exe <other r-interface.exe> --time          # another build, timed per frame (frames.jsonl)
+r-interface profile replay <profile> --app-root <copy> --out <dir>  # Node CLI only, replay against a saved app folder
 r-interface profile compare <a> <b>                   # two profiles or replays, by stage
 ```
+
+With `--app-root` the Node CLI stages a copy of the replay inputs under `--out`, so even an older
+`--exe` reads the saved app. It redirects the recorded working directory and absolute paths beneath it,
+including the project, place and boot pack. Paths outside that directory still refer to the original files.
+The copy must have the same directory layout. Omit the option for the original paths.
+`R_INTERFACE_PROFILE_APP_ROOT=0` passes all arguments straight through to the binary as before.
 
 A replay opens the run's first place with its options and environment, pins each place's wall clock and random seed
 to the run's, and plays every logged frame as `--replay` does, the teleports included. It exits 0 when every

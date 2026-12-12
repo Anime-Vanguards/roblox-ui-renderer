@@ -37,6 +37,7 @@ export async function selftest() {
 		[process.execPath, ["tools/tests/roster.mjs"]],
 		// r-interface play's flags: a bundle saved and replayed to the same frame (draws with the GPU; not in public CI)
 		[process.execPath, ["tools/tests/play-flags.mjs"]],
+		[process.execPath, ["tools/tests/profile-replay.mjs"]],
 		// The resource-budget tools (tools/resources: the budget arithmetic, the report, a measured process tree)
 		[process.execPath, ["--test", "tools/resources/test.mjs"]],
 	];
