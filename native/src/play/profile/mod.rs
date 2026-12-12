@@ -326,17 +326,20 @@ impl Stream {
     }
 }
 
+pub(super) type ReadShot = Box<dyn FnOnce() -> Result<(u32, u32, Vec<u8>)> + Send>;
+
 enum Message {
     Line(Stream, String),
     /// A checkpoint whose GUI hash the writer adds; with a file, the GUI's scene written there too (the first
     /// [`SCENES_KEPT`] checkpoints', which a replay that differs there compares node by node)
     Checkpoint(Value, SceneStore, Option<PathBuf>),
-    Shot(PathBuf, u32, u32, Vec<u8>),
+    Shot(PathBuf, ReadShot, Value),
     Finish,
 }
 
 /// The writer's thread: each line appended to its file, the files flushed twice a second (what a killed run leaves).
-fn write_loop(dir: PathBuf, messages: Receiver<Message>) {
+fn write_loop(dir: PathBuf, messages: Receiver<Message>) -> u32 {
+    let mut shots = 0;
     let mut files: Vec<Option<BufWriter<File>>> =
         Stream::ALL.iter().map(|stream| std::fs::OpenOptions::new().create(true).append(true).open(dir.join(stream.file())).ok().map(|file| BufWriter::with_capacity(1 << 16, file))).collect();
     let index = |stream: Stream| Stream::ALL.iter().position(|each| *each == stream).expect("every stream is listed");
@@ -357,10 +360,16 @@ fn write_loop(dir: PathBuf, messages: Receiver<Message>) {
                 }
                 line(&mut files, Stream::Checkpoints, &checkpoint.to_string());
             }
-            Ok(Message::Shot(file, width, height, rgba)) => {
-                if let Err(error) = crate::story_render::write_png(&file, &rgba, width, height) {
-                    eprintln!("r-interface play: the profile's screenshot {}: {error:#}", file.display());
+            Ok(Message::Shot(file, read, mut entry)) => {
+                match read().and_then(|(width, height, rgba)| crate::story_render::write_png(&file, &rgba, width, height)) {
+                    Ok(()) => shots += 1,
+                    Err(error) => {
+                        eprintln!("r-interface play: the profile's screenshot {}: {error:#}", file.display());
+                        entry.as_object_mut().expect("shot entry").remove("file");
+                        entry["dropped"] = json!(format!("{error:#}"));
+                    }
                 }
+                line(&mut files, Stream::Shots, &entry.to_string());
             }
             Ok(Message::Finish) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
@@ -375,13 +384,14 @@ fn write_loop(dir: PathBuf, messages: Receiver<Message>) {
     for file in files.iter_mut().flatten() {
         let _ = file.flush();
     }
+    shots
 }
 
 /// A profile being recorded in a window ([`super::window`]).
 pub struct Recorder {
     dir: PathBuf,
     send: Sender<Message>,
-    writer: Option<JoinHandle<()>>,
+    writer: Option<JoinHandle<u32>>,
     started: Instant,
     manifest: Value,
     pc: Option<pc::Sampler>,
@@ -392,7 +402,6 @@ pub struct Recorder {
     checkpoints: u64,
     last_checkpoint: Option<(u32, usize)>,
     next_checkpoint: f64,
-    shots: u32,
     hitch_shots: u32,
     last_shot: Instant,
     /// A screenshot due but not taken yet, why and since when ([`deferred_shot`]; `R_INTERFACE_PROFILE_SHOT_DEFER=0`: taken in
@@ -575,7 +584,6 @@ impl Recorder {
             checkpoints: 0,
             last_checkpoint: None,
             next_checkpoint: 0.0,
-            shots: 0,
             hitch_shots: 0,
             last_shot: Instant::now(),
             due_shot: None,
@@ -665,15 +673,17 @@ impl Recorder {
         }
         let started = Instant::now();
         let times = play.times;
-        let taken = play.screenshot();
+        let taken = if switch("R_INTERFACE_PROFILE_ASYNC_SHOTS") {
+            play.begin_screenshot()
+        } else {
+            play.screenshot().map(|pixels| Box::new(move || Ok(pixels)) as ReadShot)
+        };
         play.times = times;
         match taken {
-            Ok((width, height, rgba)) => {
+            Ok(read) => {
                 let name = format!("s{}-f{}.png", play.segment, play.frame());
-                let _ = self.send.send(Message::Shot(self.dir.join("shots").join(&name), width, height, rgba));
                 let line = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "file": format!("shots/{name}"), "why": why, "ms": round2(started.elapsed().as_secs_f64() * 1000.0), "w": round2(self.started.elapsed().as_secs_f64())});
-                let _ = self.send.send(Message::Line(Stream::Shots, line.to_string()));
-                self.shots += 1;
+                let _ = self.send.send(Message::Shot(self.dir.join("shots").join(&name), read, line));
                 self.last_shot = Instant::now();
             }
             Err(error) => eprintln!("r-interface play: the profile's screenshot: {error:#}"),
@@ -768,14 +778,12 @@ impl Recorder {
         }
         self.finished = true;
         let _ = self.send.send(Message::Finish);
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
+        let shots = self.writer.take().and_then(|writer| writer.join().ok()).context("profile writer stopped")?;
         self.manifest["ended"] = json!(ended);
         self.manifest["end"] = json!({"seg": play.segment, "frame": play.frame(), "time": play.time(), "seconds": self.started.elapsed().as_secs_f64()});
         self.manifest["frames"] = json!(self.frames);
         self.manifest["checkpoints"] = json!(self.checkpoints);
-        self.manifest["shots"] = json!(self.shots);
+        self.manifest["shots"] = json!(shots);
         self.manifest["bytes"] = json!(folder_bytes(&self.dir));
         std::fs::write(self.dir.join(MANIFEST), serde_json::to_string_pretty(&self.manifest)?)?;
         eprintln!("r-interface play: the profile is saved in {}", self.dir.display());
@@ -852,8 +860,21 @@ mod tests {
         send.send(Message::Line(Stream::Inputs, r#"{"seg":0,"dt":0.016}"#.into())).unwrap();
         send.send(Message::Line(Stream::Inputs, r#"{"seg":0,"dt":0.017}"#.into())).unwrap();
         send.send(Message::Checkpoint(json!({"frame": 3}), SceneStore::default(), None)).unwrap();
+        let drawing = std::thread::current().id();
+        let read = Box::new(move || {
+            assert_ne!(drawing, std::thread::current().id());
+            Ok((1, 1, vec![120, 45, 80, 255]))
+        });
+        send.send(Message::Shot(dir.join("frame.png"), read, json!({"file": "frame.png"}))).unwrap();
+        let failed = Box::new(|| Err(anyhow::anyhow!("cancelled readback")));
+        send.send(Message::Shot(dir.join("failed.png"), failed, json!({"file": "failed.png"}))).unwrap();
         send.send(Message::Finish).unwrap();
-        writer.join().unwrap();
+        assert_eq!(writer.join().unwrap(), 1);
+        assert!(dir.join("frame.png").is_file());
+        let shots: Vec<Value> = read_lines(&dir.join("shots.jsonl"));
+        assert_eq!(shots[0]["file"], "frame.png");
+        assert!(shots[1].get("file").is_none());
+        assert_eq!(shots[1]["dropped"], "cancelled readback");
         let inputs: Vec<Input> = read_lines(&dir.join("inputs.jsonl"));
         assert_eq!(inputs.len(), 2);
         assert_eq!(inputs[1].frame.dt, 0.017);

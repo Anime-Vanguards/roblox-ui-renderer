@@ -2320,6 +2320,26 @@ impl Play {
         renderer.wait_idle()?;
         let gui = renderer.readback_png_rgba()?;
         self.times.r_interface = ms(started);
+        Self::blend_screenshot(world, gui)
+    }
+
+    /// Submit both images before either frame target can change. The profile writer
+    /// waits for just these submissions and blends the same rows as a normal capture.
+    fn begin_screenshot(&mut self) -> Result<profile::ReadShot> {
+        self.mark_drawn();
+        let view = self.view(false);
+        let world = self.world.as_mut().expect(BACK);
+        let (read_world, stats) = world.renderer.capture_kept(world.live.frame()?, view, &world.kept)?;
+        let mut left = Vec::new();
+        left_of(&stats, &mut left);
+        self.note_left(&left);
+        self.note_world_drawn();
+        self.draw_gui(true)?;
+        let gui = self.gui.as_ref().expect(BACK).renderer.begin_readback(None)?;
+        Ok(Box::new(move || Self::blend_screenshot(read_world()?, gui.finish()?)))
+    }
+
+    fn blend_screenshot(world: r_object::render::ViewImage, gui: Vec<u8>) -> Result<(u32, u32, Vec<u8>)> {
         let mut rgba = world.rgba;
         if gui.len() != rgba.len() {
             bail!("the GUI is {} bytes, the world {}", gui.len(), rgba.len());

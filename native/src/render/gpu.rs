@@ -36,6 +36,8 @@ fn unpremultiply_table() -> &'static [[u8; 256]; 256] {
 
 /// A copy of the frame target on its way to mappable memory ([`GpuRenderer::begin_readback`])
 pub struct PendingReadback {
+    device: Arc<wgpu::Device>,
+    pool: Arc<std::sync::Mutex<Vec<wgpu::Buffer>>>,
     buffer: wgpu::Buffer,
     submission: wgpu::SubmissionIndex,
     mapped: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
@@ -43,6 +45,47 @@ pub struct PendingReadback {
     padded: u32,
     width: u32,
     height: u32,
+}
+
+impl PendingReadback {
+    /// Wait for this copy on the caller's thread, even if the window has changed scenes.
+    pub fn finish(self) -> Result<Vec<u8>> {
+        let Self { device, pool, buffer, submission, mapped, size, padded, width, height } = self;
+        let mut waited = false;
+        let result = loop {
+            match mapped.try_recv() {
+                Ok(result) => break result,
+                Err(mpsc::TryRecvError::Disconnected) => bail!("Readback callback was dropped"),
+                Err(mpsc::TryRecvError::Empty) if waited => bail!("GPU readback did not map after its submission completed"),
+                Err(mpsc::TryRecvError::Empty) => {
+                    device
+                        .poll(wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: None })
+                        .context("Waiting for GPU readback")?;
+                    waited = true;
+                }
+            }
+        };
+        result.context("Mapping GPU frame")?;
+        let table = unpremultiply_table();
+        let row_bytes = (width * 4) as usize;
+        let mut rgba = vec![0u8; row_bytes * height as usize];
+        {
+            let mapped = buffer.slice(..size).get_mapped_range();
+            for (row, out) in mapped.chunks(padded as usize).zip(rgba.chunks_exact_mut(row_bytes)) {
+                out.copy_from_slice(&row[..row_bytes]);
+                // An opaque pixel is its own straight value (most of a frame over a background)
+                for pixel in out.chunks_exact_mut(4).filter(|pixel| pixel[3] != 255) {
+                    let divide = &table[pixel[3] as usize];
+                    pixel[0] = divide[pixel[0] as usize];
+                    pixel[1] = divide[pixel[1] as usize];
+                    pixel[2] = divide[pixel[2] as usize];
+                }
+            }
+        }
+        buffer.unmap();
+        pool.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(buffer);
+        Ok(rgba)
+    }
 }
 
 pub struct HeadlessGpu {
@@ -787,7 +830,7 @@ pub struct GpuRenderer {
     /// memory allocated and freed for every PNG was most of the readback's time); released when idle
     readback: std::sync::Mutex<Option<wgpu::Buffer>>,
     /// Buffers of [`Self::begin_readback`] waiting for their next frame (a sequence keeps two in flight)
-    readback_pool: std::sync::Mutex<Vec<wgpu::Buffer>>,
+    readback_pool: Arc<std::sync::Mutex<Vec<wgpu::Buffer>>>,
 }
 
 impl GpuRenderer {
@@ -1990,48 +2033,24 @@ impl GpuRenderer {
         buffer.slice(..size).map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        Ok(PendingReadback { buffer, submission, mapped, size, padded, width, height })
+        Ok(PendingReadback {
+            device: self.device.clone(),
+            pool: self.readback_pool.clone(),
+            buffer,
+            submission,
+            mapped,
+            size,
+            padded,
+            width,
+            height,
+        })
     }
 
     /// The straight-alpha RGBA rows of a readback [`Self::begin_readback`] submitted (as
     /// [`Self::readback_png_rgba_region`] returns them), waiting only for that copy, not for frames
     /// submitted after it; its buffer goes back to the pool.
     pub fn finish_readback(&self, pending: PendingReadback) -> Result<Vec<u8>> {
-        let PendingReadback { buffer, submission, mapped, size, padded, width, height } = pending;
-        let mut waited = false;
-        let result = loop {
-            match mapped.try_recv() {
-                Ok(result) => break result,
-                Err(mpsc::TryRecvError::Disconnected) => bail!("Readback callback was dropped"),
-                Err(mpsc::TryRecvError::Empty) if waited => bail!("GPU readback did not map after its submission completed"),
-                Err(mpsc::TryRecvError::Empty) => {
-                    self.device
-                        .poll(wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: None })
-                        .context("Waiting for GPU readback")?;
-                    waited = true;
-                }
-            }
-        };
-        result.context("Mapping GPU frame")?;
-        let table = unpremultiply_table();
-        let row_bytes = (width * 4) as usize;
-        let mut rgba = vec![0u8; row_bytes * height as usize];
-        {
-            let mapped = buffer.slice(..size).get_mapped_range();
-            for (row, out) in mapped.chunks(padded as usize).zip(rgba.chunks_exact_mut(row_bytes)) {
-                out.copy_from_slice(&row[..row_bytes]);
-                // An opaque pixel is its own straight value (most of a frame over a background)
-                for pixel in out.chunks_exact_mut(4).filter(|pixel| pixel[3] != 255) {
-                    let divide = &table[pixel[3] as usize];
-                    pixel[0] = divide[pixel[0] as usize];
-                    pixel[1] = divide[pixel[1] as usize];
-                    pixel[2] = divide[pixel[2] as usize];
-                }
-            }
-        }
-        buffer.unmap();
-        self.readback_pool.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(buffer);
-        Ok(rgba)
+        pending.finish()
     }
 
     /// Frees the readback buffers (the render service does when it goes idle)
