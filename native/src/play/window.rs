@@ -25,6 +25,7 @@ use super::{Options, Play, console, flag, keys, overlay, profile, stdio};
 /// Opens the window and plays `options`' place in it until the window closes.
 pub fn run(options: Options) -> Result<()> {
     let mut play = Play::open_parallel(&options)?;
+    play.stream_maps = std::env::var("R_INTERFACE_PLAY_STREAM_MAPS").as_deref() != Ok("0");
     let gpu = play.gpu().clone();
     // (the place's server keeps a live server's 60 Hz however fast the window draws; R_INTERFACE_PLAY_FIXED_SERVER=0 steps it with
     // every frame, as a headless run, a proof and a replay of an older flag do)
