@@ -207,7 +207,7 @@ fn global_options(argv: &[String]) -> Result<(Vec<String>, Vec<(&'static str, Op
                 } else {
                     match value.as_str() {
                         "on" => env.push(("R_INTERFACE_TEXT_SUBPIXEL", Some("on".into()))),
-                        "off" => env.push(("R_INTERFACE_TEXT_SUBPIXEL", None)),
+                        "off" => env.push(("R_INTERFACE_TEXT_SUBPIXEL", Some("off".into()))),
                         _ => return Err(Failure::Usage(format!("--text-subpixel takes on or off, not {value:?} (docs/text.md, Text modes)"))),
                     }
                 }
@@ -1375,6 +1375,9 @@ mod tests {
         assert_eq!(rest, ["--out", "o"]);
         assert_eq!(env[0].0, "R_INTERFACE_STATE_DIR");
         assert_eq!(env[2], ("R_INTERFACE_TEXT_SUBPIXEL", Some("on".to_string())));
+        // (off is said, not left unset: unset is the default, on)
+        let (_, env) = global_options(&strings(&["--text-subpixel=off"])).unwrap();
+        assert_eq!(env, [("R_INTERFACE_TEXT_SUBPIXEL", Some("off".to_string()))]);
         assert!(matches!(global_options(&strings(&["--text-subpixel", "maybe"])), Err(Failure::Usage(_))));
     }
 

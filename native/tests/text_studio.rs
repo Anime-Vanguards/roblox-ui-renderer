@@ -32,7 +32,7 @@ fn engine() -> TextEngine {
     engine
 }
 
-/// An engine in the mode of data/studio/whole: the flag off (production Studio 0.747 since 2026-11-12).
+/// An engine in the mode of data/studio/whole: the flag off (Studio 0.747 from 2026-11-12).
 fn whole_engine() -> TextEngine {
     let mut engine = engine();
     engine.set_subpixel(false);

@@ -1485,6 +1485,7 @@ assert(Joined == "FocusLost false Escape,began Escape true,ended Escape false", 
 /// the caret's x (SourceSans 32), staying put on the first and last lines. Needs Studio's fonts.
 #[test]
 fn textbox_multiline_keys_match_a_client() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         eprintln!("skipped: no Studio content root (the cases need Studio's fonts)");
         return;
@@ -3732,6 +3733,7 @@ assert(#Failures == 0, table.concat(Failures, "\n"))
 /// on a full line starts the next line there) are left out. Without Studio's fonts only the unwrapped box with an empty line runs, in the test font.
 #[test]
 fn textbox_wrapped_lines_place_the_caret_like_a_client() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     let fonts = crate::engine::text::fonts::discover_content_root().is_some();
     if !fonts && crate::assets::tests::test_font().is_none() {
         eprintln!("skipped: no Studio content root and no test font (set R_INTERFACE_TEST_FONT)");

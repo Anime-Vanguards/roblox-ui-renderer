@@ -165,6 +165,15 @@ pub fn enter(env: Arc<JobEnv>) -> Scope {
     Scope(CURRENT.with(|current| current.borrow_mut().replace(env)))
 }
 
+/// Whole-pixel text (`R_INTERFACE_TEXT_SUBPIXEL=off`) for this thread's engines until dropped, the process's other
+/// variables as they are: for tests against client data measured with Roblox's text flag off (2026-11-12 to 2026-12-02,
+/// docs/text.md "Text modes").
+#[cfg(test)]
+pub fn whole_pixel_text() -> Scope {
+    let off = BTreeMap::from([("R_INTERFACE_TEXT_SUBPIXEL".to_string(), "off".to_string())]);
+    enter(Arc::new(JobEnv::for_service_request(&off, &[])))
+}
+
 /// This thread's job environment, if a threaded batch job runs on it.
 pub fn current() -> Option<Arc<JobEnv>> {
     CURRENT.with(|current| current.borrow().clone())

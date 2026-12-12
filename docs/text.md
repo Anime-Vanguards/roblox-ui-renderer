@@ -4,17 +4,36 @@ How `r-interface` shapes, measures (`native/src/engine/text/`), rasterizes (`nat
 
 ## Text modes
 
-Roblox toggles between two text layout/rendering pipelines using the server flag `FFlagLegacyTextSubpixelRendering`. `r-interface` supports both:
+Roblox has two ways to lay out and draw text, and a server flag picks one. `r-interface` supports both:
 
 | Mode | Roblox flag | Behavior |
 |---|---|---|
-| **Whole-pixel** *(default)* | Off | Fully hinted glyph bitmaps. Each glyph advance (plus kerning) rounds half-up to a whole pixel independently. Non-integer pixel sizes rasterize at the floored size and scale quads up. |
-| **Quarter-pixel** | On | Lightly hinted glyphs with quarter-pixel pens up to 32 GUI px. A continuous pen accumulates exact 26.6 advances and rounds once per glyph position, so line width equals `round(pen_end) - round(pen_start)`. |
+| **Quarter-pixel** *(default)* | On | Lightly hinted glyphs with quarter-pixel pens up to 32 GUI px. A continuous pen accumulates exact 26.6 advances and rounds once per glyph position, so line width equals `round(pen_end) - round(pen_start)`. |
+| **Whole-pixel** | Off | Fully hinted glyph bitmaps. Each glyph advance (plus kerning) rounds half-up to a whole pixel independently. Non-integer pixel sizes rasterize at the floored size and scale quads up. |
 
-The default tracks production Roblox (as of 2026-11-12, whole-pixel is active on Studio, desktop, and mobile). Switching modes affects `TextBounds`, line wrapping, truncation, and `TextScaled`.
+The default is what production Roblox draws. Switching modes affects `TextBounds`, line wrapping, truncation, and `TextScaled`.
 
-- **CLI / env switch:** Pass `--text-subpixel on` (quarter-pixel) or `--text-subpixel off` (whole-pixel), or set `R_INTERFACE_TEXT_SUBPIXEL=on`. Run `r-interface doctor` to see the active mode. The web build sets it via its config `env`.
-- **Maintaining both modes:** Every text fixture has goldens in both modes (`edit/<name>` and `edit/<name>@quarter`), separate frozen corpora (`text-corpus.whole.json` / `text-corpus.json`), and separate Studio measurement datasets (`data/studio/whole/` / `data/studio/`). The whole-pixel datasets exist at device scales 1, 1.5, 2 and 3 (`*-1x.json` ... `*-3x.json`; phones run at 2 to 3), measured in a Roblox client with `FFlagTextBoundsRoundUpToLogicalPixels` off: production has it on, and a script then reads every `TextBounds` rounded up to a whole logical pixel, as `r-interface` reports it ([layout.md](layout.md#text-boxes)); the datasets keep the unrounded value that line breaks and `TextScaled` are decided on. If Roblox flips the production flag again, update `subpixel_setting` in `native/src/engine/text/mod.rs` and `textSubpixel` in `cli/paths.mjs`, swap the `@quarter` target in `tools/engine/golden.mjs`, and re-record goldens.
+- **CLI / env switch:** Pass `--text-subpixel off` (whole-pixel) or `--text-subpixel on` (quarter-pixel), or set `R_INTERFACE_TEXT_SUBPIXEL=off`. Run `r-interface doctor` to see the active mode. The web build sets it via its config `env`.
+- **Which flag decides:** from 0.749, `FFlagLegacyTextSubpixelRendering2` alone; up to 0.748, `FFlagLegacyTextSubpixelRendering`. A build from 0.749 on ignores the value served for the older name, and `game:GetFastFlag("LegacyTextSubpixelRendering")` returns the newer flag's value there. `r-interface compare` reads the one the build uses and names it when the modes don't match.
+- **What Roblox serves (2026-12-12):** `FFlagLegacyTextSubpixelRendering` is False for every platform that has it. `FFlagLegacyTextSubpixelRendering2` is True for the Windows and Mac clients, Windows and Mac Studio, and Android. The Windows client got it on 2026-12-02; from 2026-11-12 until then it drew whole-pixel text. iOS is served no value for the newer flag, so an iOS client uses the default compiled into it. In the Windows 0.749 engine that default is off (whole-pixel); whether iOS builds have the same one is not known. The UWP, Xbox and PlayStation settings name neither flag.
+
+Measured on 2026-12-12 with `fixtures/text-probe-mode.luau` (pens, `TextBounds`, wrapping, truncation and `TextScaled` in BuilderSans, Gotham and SourceSans) at device scales 1, 1.5 and 2. In every row the mode named has 0 px over 2/255 and the other mode 26,261 to 67,807 px. "Older" and "newer" are the two flags above.
+
+| Build | Where | Older flag | Newer flag | Text drawn |
+|---|---|---|---|---|
+| 0.750.0.7502041 | Studio, edit mode | as served | as served | quarter-pixel |
+| 0.750.0.7502041 | Studio, edit mode | on or off | on | quarter-pixel |
+| 0.750.0.7502041 | Studio, edit mode | on or off | off | whole-pixel |
+| 0.749.0.7491426 | game client (Studio's engine, run as a client) | as served | as served | quarter-pixel |
+| 0.749.0.7491426 | game client (Studio's engine, run as a client) | on or off | on | quarter-pixel |
+| 0.749.0.7491426 | game client (Studio's engine, run as a client) | on or off | off | whole-pixel |
+| 0.748.0.7481526 | Studio, edit mode, scale 1 only | as served | not in the build | whole-pixel |
+
+The text and automatic-size fixtures (129) were compared in quarter-pixel mode too, with Studio 0.750 and a 0.749 client: 108 have 0 px over 2/255 at 1x, 110 at 1.5x and 112 at 2x. About half of the others are as far off in whole-pixel mode. These differ in quarter-pixel mode only: color emoji (drawn up to about half a pixel further right than Roblox draws them since 0.749), text after a tab, glyphs over 100 logical px, some text sizes in a turned `CanvasGroup`, and rich lines with a run of spaces or a tab in a larger size.
+
+The Roblox player application, the Mac, Android and iOS clients, and a 0.750 client were not measured.
+
+- **Maintaining both modes:** Every text fixture has goldens in both modes (`edit/<name>` and `edit/<name>@whole`), separate frozen corpora (`text-corpus.json` / `text-corpus.whole.json`), and separate Studio measurement datasets (`data/studio/` / `data/studio/whole/`). The whole-pixel datasets exist at device scales 1, 1.5, 2 and 3 (`*-1x.json` ... `*-3x.json`; phones run at 2 to 3), the quarter-pixel ones at 1.5 (and the line-gap one at 1). They were measured in a Roblox client with `FFlagTextBoundsRoundUpToLogicalPixels` off: production has it on, and a script then reads every `TextBounds` rounded up to a whole logical pixel, as `r-interface` reports it ([layout.md](layout.md#text-boxes)); the datasets keep the unrounded value that line breaks and `TextScaled` are decided on. If Roblox flips the production flag again, update `subpixel_value` in `native/src/engine/text/mod.rs` and `textSubpixel` in `cli/paths.mjs` (and `TEXT_FLAGS` there if the flag has a new name), swap the `@whole` target in `tools/engine/golden.mjs`, and re-record goldens.
 
 ## Fonts and fallback
 

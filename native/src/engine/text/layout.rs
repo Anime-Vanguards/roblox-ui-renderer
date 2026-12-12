@@ -417,7 +417,7 @@ pub fn glyph_advance(nominal: f64, adjustment: f64, x_scale: f64, hb_scale: f64,
 /// "1<font>1</font>111" = "11111", and wrapped text after a newline (wrap-1.5x.json 538/540; restarting
 /// the pen per paragraph gives 531, per line 489). Earlier Studio versions rounded each advance.
 ///
-/// Without `subpixel` (FFlagLegacyTextSubpixelRendering off, production since 2026-11-12) each advance is
+/// Without `subpixel` (FFlagLegacyTextSubpixelRendering off, production from 2026-11-12 to 2026-12-02) each advance is
 /// rounded half up on its own again, and a glyph's pen is the sum of the whole-pixel advances before it:
 /// there is no exact pen. Measured (Studio 0.747, 1.5x): 1,280 glyphs of fixtures/text-probe-subpixel.luau
 /// ("n" x 20 at 7.76 px advances 8 px every time), and TextBounds of tools/studio/measure-text.luau

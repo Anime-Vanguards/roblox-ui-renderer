@@ -539,7 +539,7 @@ fn text_engine_matches_frozen_corpus() {
 }
 
 /// The same cases in the whole-pixel text mode (FFlagLegacyTextSubpixelRendering off, what production
-/// Roblox draws since 2026-11-12): their own frozen output, so neither mode moves unnoticed.
+/// Roblox drew from 2026-11-12 to 2026-12-02): their own frozen output, so neither mode moves unnoticed.
 #[test]
 fn text_engine_matches_frozen_whole_pixel_corpus() {
     replay_corpus(false, include_str!("text-corpus.whole.sha256").trim());

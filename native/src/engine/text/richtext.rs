@@ -774,11 +774,13 @@ mod tests {
         for on in ["on", "ON", " enabled ", "true", "1"] {
             assert!(subpixel_value(Some(on)), "{on}");
         }
-        for off in ["off", "", "0", "false", "quarter"] {
+        for off in ["off", "OFF", " disabled ", "false", "0"] {
             assert!(!subpixel_value(Some(off)), "{off}");
         }
-        // unset: what production Roblox draws (FFlagLegacyTextSubpixelRendering off)
-        assert!(!subpixel_value(None));
+        // unset (or nothing it knows): what production Roblox draws, quarter pixels
+        for default in [None, Some(""), Some("whole")] {
+            assert!(subpixel_value(default), "{default:?}");
+        }
     }
 
     #[test]

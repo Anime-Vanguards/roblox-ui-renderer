@@ -76,15 +76,18 @@ export const DEFAULT_OUT_DIR = path.join(ROOT, "out");
 			console.error(`--text-subpixel takes on or off, not ${JSON.stringify(value)} (docs/text.md, Text modes)`);
 			process.exit(2);
 		}
-		if (value === "on") process.env.R_INTERFACE_TEXT_SUBPIXEL = "on";
-		else delete process.env.R_INTERFACE_TEXT_SUBPIXEL;
+		process.env.R_INTERFACE_TEXT_SUBPIXEL = value;
 		break;
 	}
 })();
 
-// The text mode (docs/text.md, Text modes): quarter-pixel pens when R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel is on,
-// whole-pixel advances otherwise (the engine reads the same variable: native/src/engine/text/mod.rs)
-export const textSubpixel = (env = process.env) => ["on", "enabled", "true", "1"].includes(String(env.R_INTERFACE_TEXT_SUBPIXEL ?? "").trim().toLowerCase());
+// The text mode (docs/text.md, Text modes): whole-pixel advances when R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel is off,
+// quarter-pixel pens otherwise (the engine reads the same variable: native/src/engine/text/mod.rs subpixel_value)
+export const textSubpixel = (env = process.env) => !["off", "disabled", "false", "0"].includes(String(env.R_INTERFACE_TEXT_SUBPIXEL ?? "").trim().toLowerCase());
+
+// Roblox's server flags for the text drawing, the one that decides it on a build that has both first (docs/text.md
+// "Text modes")
+export const TEXT_FLAGS = ["LegacyTextSubpixelRendering2", "LegacyTextSubpixelRendering"];
 
 // R_INTERFACE_ISOLATED=1 (--isolated): no render service, and the state dir's engine build as it is
 export const isolated = (env = process.env) => env.R_INTERFACE_ISOLATED === "1" || env.R_INTERFACE_ISOLATED === "true";

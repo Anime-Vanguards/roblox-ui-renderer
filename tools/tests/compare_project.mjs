@@ -181,7 +181,7 @@ return function() end
 	const present = new Set([expected["src/client/Ui/Hud.story.luau"], "ReplicatedStorage.Shared.Stories.Card.story"]);
 	const seen = { mounts: [], unmounts: 0 };
 	const answer = code => {
-		if (code.includes('GetFastFlag("LegacyTextSubpixelRendering")')) return "false";
+		if (code.includes("GetFastFlag(Name)")) return "LegacyTextSubpixelRendering2=true";
 		if (code.includes("Input.MouseIconEnabled = false")) return "false";
 		if (code.includes("MouseIconEnabled = true")) return "ok";
 		if (code.includes('return "unmounted"')) {

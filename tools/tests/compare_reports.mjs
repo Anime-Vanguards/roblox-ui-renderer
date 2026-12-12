@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkTextState, engineIdentity, readReport } from "../../cli/compare.mjs";
+import { textSubpixel } from "../../cli/paths.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-interface-compare-reports-"));
 try {
@@ -31,6 +32,14 @@ try {
 	assert.doesNotThrow(() => checkTextState("unknown", false));
 	assert.throws(() => checkTextState("true", false), /--text-subpixel on/);
 	assert.throws(() => checkTextState("false", true), /--text-subpixel off/);
+	// The flag that decides is named: the second one on a build that has it; a value alone is an older capture's first one
+	assert.doesNotThrow(() => checkTextState("LegacyTextSubpixelRendering2=true", true));
+	assert.throws(() => checkTextState("LegacyTextSubpixelRendering2=true", false), /FFlagLegacyTextSubpixelRendering2 true .*--text-subpixel on/);
+	assert.throws(() => checkTextState("LegacyTextSubpixelRendering=false", true), /FFlagLegacyTextSubpixelRendering false .*--text-subpixel off/);
+	assert.throws(() => checkTextState("false", true), /FFlagLegacyTextSubpixelRendering false /);
+	// The mode: quarter pixels unless R_INTERFACE_TEXT_SUBPIXEL turns it off
+	for (const value of ["off", "OFF", "0", "false", " disabled "]) assert.equal(textSubpixel({ R_INTERFACE_TEXT_SUBPIXEL: value }), false, value);
+	for (const value of [undefined, "", "on", "1", "true"]) assert.equal(textSubpixel({ R_INTERFACE_TEXT_SUBPIXEL: value }), true, String(value));
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 }

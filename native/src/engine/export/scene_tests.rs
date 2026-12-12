@@ -1289,6 +1289,7 @@ assert(ByName["I180_180_0"].matrix ~= nil, "a whole turn (AbsoluteRotation 360) 
 /// keeps a grapheme draws its ellipsis at its own size.
 #[test]
 fn a_lone_ellipsis_is_drawn_at_its_size_taken_through_the_uiscale_twice() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::assets::tests::test_font().is_none() {
         eprintln!("skipped: no test font (set R_INTERFACE_TEST_FONT)");
         return;

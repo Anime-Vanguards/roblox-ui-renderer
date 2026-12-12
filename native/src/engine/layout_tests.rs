@@ -149,6 +149,7 @@ fn an_automatic_label_keeps_the_lines_its_automatic_frame_was_sized_for() {
 /// test font stands in for Source Sans, and the same lines must come out with its widths, each a whole px.
 #[test]
 fn text_bounds_round_up_to_whole_logical_pixels() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     let script = r#"
         return function(Target)
             local Face = Font.new("rbxasset://fonts/families/SourceSansPro.json")
@@ -232,6 +233,7 @@ use crate::parity_record::{fixture, record, Miss};
 /// widths are its fonts': without Studio's fonts (CI) only the cells holding no text are compared.
 #[test]
 fn automatic_size_constraints_bound_the_content_inside_the_padding() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     let fonts = crate::engine::text::fonts::discover_content_root().is_some();
     let studio: serde_json::Value = serde_json::from_str(include_str!("../../../data/studio/whole/autosize-constraint.json")).expect("measurements");
     let fixtures = [
@@ -383,6 +385,7 @@ fn automatic_frames_measure_against_their_own_size() {
 /// of (UIScale sweep). The client reports TextBounds in whole px, so every value is compared within 1 px.
 #[test]
 fn automatic_text_measures_in_the_room_it_has() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         eprintln!("skipped: no Studio content root (the cases need Studio's fonts)");
         return;
@@ -572,6 +575,7 @@ fn canvas_children_lay_out_alike_at_device_scale_2() {
 /// labels a quarter or three quarters of a device px taller than that line; 408 of 408, 352 before). Needs Studio's fonts.
 #[test]
 fn a_rich_scaled_start_is_drawn_through_the_uiscale_unfloored() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         return;
     }
@@ -614,6 +618,7 @@ fn a_rich_scaled_start_is_drawn_through_the_uiscale_unfloored() {
 /// `OPEN` names are known differences (notes/text.md "TextScaled sizes and sized runs (U09)"). Needs Studio's fonts.
 #[test]
 fn text_scaled_sizes_match_a_client() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         return;
     }
@@ -685,6 +690,7 @@ fn text_scaled_sizes_match_a_client() {
 /// The widths decide which reads are stale, so it needs Studio's fonts.
 #[test]
 fn text_bounds_first_read_matches_a_client() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         return;
     }
@@ -783,6 +789,7 @@ fn aspect_constrained_automatic_frames_fit_their_base_size_first() {
 /// is 180 wide. Rects and TextBounds within the client's whole-px TextBounds.
 #[test]
 fn aspect_constrained_automatic_frames_measure_text_against_their_base_size() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         eprintln!("skipped: no Studio content root (the cases need Studio's fonts)");
         return;
@@ -1055,6 +1062,7 @@ fn style_queries_take_the_sizes_written_before_the_frames_layout_point() {
 /// PlayerGui part is replayed.
 #[test]
 fn new_screen_guis_lay_out_at_the_frames_layout_point() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         eprintln!("skipped: needs Studio's fonts (the labels' sizes)");
         return;
@@ -1079,6 +1087,7 @@ fn new_screen_guis_lay_out_at_the_frames_layout_point() {
 /// moved from CoreGui to the PlayerGui, which r-interface's game scripts reach). Needs Studio's fonts.
 #[test]
 fn text_bounds_first_read_counts_the_last_lines_run() {
+    let _whole = crate::engine::env::whole_pixel_text(); // (the client's text flag was off)
     if crate::engine::text::fonts::discover_content_root().is_none() {
         eprintln!("skipped: needs Studio's fonts");
         return;

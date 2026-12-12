@@ -71,7 +71,7 @@ Helper CLI: `node tools/studio-mcp.cjs list` and `node tools/studio-mcp.cjs luau
 
 ## Capture details and caching
 
-- **Fresh reports:** `r-interface compare` deletes any existing `report.json` before starting so aborted runs never leave stale metrics. Reports stamp the `r-interface` binary SHA-256/build time/commit (`engine`) and Studio's `FFlagLegacyTextSubpixelRendering` flag (`capture`); mismatched text modes fail with the exact `--text-subpixel on|off` switch needed, and `readReport` rejects reports from other builds.
+- **Fresh reports:** `r-interface compare` deletes any existing `report.json` before starting so aborted runs never leave stale metrics. Reports stamp the `r-interface` binary SHA-256/build time/commit (`engine`) and the text flag Studio's build uses with its value (`capture`: `studioTextFlagName`, `studioTextFlag`); mismatched text modes fail with the exact `--text-subpixel on|off` switch needed, and `readReport` rejects reports from other builds.
 - **Deterministic replay:** Studio's frame clock and sibling iteration order are recorded and replayed offline (`--no-clock`, `--ideal` disable). The Studio mouse cursor is hidden during capture, and `tools/wincap/` nudges the viewport to whole logical pixels to prevent fractional-pixel blur.
 - **Capture reuse:** Captures are stored alongside `studio-capture.json` (mount, Studio build/DPI, source file hashes) and reused automatically when inputs match. Pass `--recapture` to force a fresh capture, or `--reuse-only` to run strictly offline.
 - **Shared lock:** Wrap any custom script that mounts UI in Studio with `node tools/studio-lock.mjs <command...>`.

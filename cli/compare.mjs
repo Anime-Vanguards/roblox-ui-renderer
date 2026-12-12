@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { runLuau, captureViewport, captureEngine, studioCaptureMethod, luauString, focusStudio, restoreFocus, ensureWholeViewport, DEFAULT_STUDIO } from "./studio.mjs";
 import { withStudioLock } from "./lock.mjs";
-import { OUT_DIR, sharedStatePath, textSubpixel } from "./paths.mjs";
+import { OUT_DIR, sharedStatePath, textSubpixel, TEXT_FLAGS } from "./paths.mjs";
 import { findEngine } from "./engine.mjs";
 import { assetKeyFromUri, withoutCookie } from "./assets.mjs";
 import { execFileSync } from "node:child_process";
@@ -1030,11 +1030,19 @@ export function readReport(dir, executable = findEngine()) {
 	return report;
 }
 
-// Studio's text drawing, FFlagLegacyTextSubpixelRendering ("true", "false", or "unknown" when Studio does not
-// tell): asked at every capture and kept with it
-const TEXT_FLAG_LUAU = `local ok, value = pcall(function() return game:GetFastFlag("LegacyTextSubpixelRendering") end)
-if ok and type(value) == "boolean" then return tostring(value) end
+// Studio's text drawing: the first of TEXT_FLAGS the build has, as "<name>=true" or "<name>=false" ("unknown" when
+// Studio does not tell; GetFastFlag raises an error for a flag the build lacks). Asked at every capture and kept with it
+const TEXT_FLAG_LUAU = `for _, Name in { ${TEXT_FLAGS.map(luauString).join(", ")} } do
+	local ok, value = pcall(function() return game:GetFastFlag(Name) end)
+	if ok and type(value) == "boolean" then return Name .. "=" .. tostring(value) end
+end
 return "unknown"`;
+
+// A kept text flag as { name, on }, null when unknown. Captures from before 2026-12-12 kept the first flag's value alone
+export function textFlagState(flag) {
+	const [, name = TEXT_FLAGS.at(-1), value] = /^(?:(\w+)=)?(true|false)$/.exec(flag) || [];
+	return value ? { name, on: value === "true" } : null;
+}
 
 // Studio draws its mouse icon in the viewport wherever the system cursor last was over Studio's window, which
 // is wherever the user's mouse happens to be when Studio sits behind other windows (a white dot in the
@@ -1049,11 +1057,10 @@ return "ok"`;
 
 // A capture in the other text state than r-interface's text mode differs in every glyph: refused, with the switch
 export function checkTextState(flag, subpixel = textSubpixel()) {
-	if (flag !== "true" && flag !== "false") return;
-	const studioOn = flag === "true";
-	if (studioOn === subpixel) return;
-	throw new Error(`Studio draws text with FFlagLegacyTextSubpixelRendering ${flag} but r-interface is in its ${subpixel ? "quarter" : "whole"}-pixel text mode: `
-		+ `pass --text-subpixel ${studioOn ? "on" : "off"} (docs/text.md, "Text modes")`);
+	const state = textFlagState(flag);
+	if (!state || state.on === subpixel) return;
+	throw new Error(`Studio draws text with FFlag${state.name} ${state.on} but r-interface is in its ${subpixel ? "quarter" : "whole"}-pixel text mode: `
+		+ `pass --text-subpixel ${state.on ? "on" : "off"} (docs/text.md, "Text modes")`);
 }
 
 export async function compare(args) {
@@ -1268,8 +1275,9 @@ export async function compare(args) {
 	// wrote it (readReport), and a capture in the other text state is refused before it gets here
 	report.engine = { ...engineIdentity(), textSubpixel: textSubpixel() };
 	// The text flag the reference was drawn in: read from Studio, or the one the sim session was started with
-	const textFlag = studioResult.capture && studioResult.capture.backend === "sim" ? studioResult.capture.flags.FFlagLegacyTextSubpixelRendering.toLowerCase() : studioResult.textFlag;
-	report.capture = { ...report.capture, ...(studioResult.captureMethod ? { method: studioResult.captureMethod } : {}), capturedAt: reuse.record ? reuse.record.capturedAt : new Date().toISOString(), reused: Boolean(reuse.record), studioTextFlag: textFlag || "unknown" };
+	const simFlag = studioResult.capture && studioResult.capture.backend === "sim" ? TEXT_FLAGS.find(name => studioResult.capture.flags[`FFlag${name}`]) : null;
+	const textFlag = textFlagState(simFlag ? `${simFlag}=${studioResult.capture.flags[`FFlag${simFlag}`].toLowerCase()}` : studioResult.textFlag);
+	report.capture = { ...report.capture, ...(studioResult.captureMethod ? { method: studioResult.captureMethod } : {}), capturedAt: reuse.record ? reuse.record.capturedAt : new Date().toISOString(), reused: Boolean(reuse.record), studioTextFlag: textFlag ? String(textFlag.on) : "unknown", ...(textFlag ? { studioTextFlagName: `FFlag${textFlag.name}` } : {}) };
 	if (!reuse.record) {
 		// What this capture depends on, for the next compare (reusableCapture)
 		const issues = [];

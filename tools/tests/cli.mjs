@@ -1288,7 +1288,7 @@ end
 	const stateDir = path.join(dir, "state");
 	const env = { ...process.env, R_INTERFACE_STATE_DIR: stateDir, R_INTERFACE_NO_SERVICE: "1" };
 	try {
-		const first = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@quarter", "--rerun"], {
+		const first = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@whole", "--rerun"], {
 			cwd: root, encoding: "utf8", windowsHide: true, env,
 		});
 		assert.equal(first.status, 0, `golden in isolated R_INTERFACE_STATE_DIR failed:\n${first.stdout}\n${first.stderr}`);
@@ -1301,7 +1301,7 @@ end
 			assert.ok(fs.existsSync(path.join(stateDir, "assets")), "cloud fonts must be cached inside R_INTERFACE_STATE_DIR/assets");
 		}
 
-		const second = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@quarter"], {
+		const second = spawnSync(process.execPath, ["tools/engine/golden.mjs", "--fast", "--filter", "fast/edit/text-probe-rich@whole"], {
 			cwd: root, encoding: "utf8", windowsHide: true, env,
 		});
 		assert.equal(second.status, 0, `golden cached rerun failed:\n${second.stdout}\n${second.stderr}`);

@@ -120,14 +120,13 @@ pub struct TextEngine {
     pub(crate) ellipsis_cache: FxHashMap<(FaceId, u64), Arc<(Vec<Glyph>, f64)>>,
     pub(crate) scratch_codepoints: Vec<utf8::Codepoint>,
     /// Which of Studio's two text drawings is laid out (`subpixel_setting`): true, pens at quarter pixels
-    /// (FFlagLegacyTextSubpixelRendering on); false, every advance a whole pixel (the flag off).
+    /// (Roblox's flag FFlagLegacyTextSubpixelRendering2 on); false, every advance a whole pixel (the flag off).
     /// `set_subpixel` changes it.
     pub(crate) subpixel: bool,
 }
 
 /// The text mode an engine starts in: `R_INTERFACE_TEXT_SUBPIXEL` (`on` / `off`), by default what production
-/// Roblox serves, FFlagLegacyTextSubpixelRendering off since 2026-11-12 (notes/text.md "Whole-pixel
-/// text").
+/// Roblox draws, quarter-pixel pens: FFlagLegacyTextSubpixelRendering2 on, Studio 0.750 (docs/text.md "Text modes").
 /// (Read when an engine is made: a batch job has its own, [`variable`].)
 pub fn subpixel_setting() -> bool {
     subpixel_value(variable("R_INTERFACE_TEXT_SUBPIXEL").as_deref())
@@ -146,9 +145,10 @@ pub(crate) fn variable(name: &str) -> Option<String> {
     }
 }
 
-/// `R_INTERFACE_TEXT_SUBPIXEL`'s meaning: on for `on`, `enabled`, `true` and `1`, off otherwise.
+/// `R_INTERFACE_TEXT_SUBPIXEL`'s meaning (cli/paths.mjs `textSubpixel` reads it the same way): off for `off`,
+/// `disabled`, `false` and `0`; on, the default, otherwise.
 pub fn subpixel_value(value: Option<&str>) -> bool {
-    matches!(value.map(|value| value.trim().to_ascii_lowercase()).as_deref(), Some("on" | "enabled" | "true" | "1"))
+    !matches!(value.map(|value| value.trim().to_ascii_lowercase()).as_deref(), Some("off" | "disabled" | "false" | "0"))
 }
 
 impl TextEngine {

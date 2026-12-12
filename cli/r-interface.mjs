@@ -776,8 +776,8 @@ async function doctor({ fix = false } = {}) {
 		engineFingerprint: engineStatus.fingerprint || null,
 		// The engine core: r-engine at the commit native/Cargo.toml pins, or a linked checkout
 		emulator: emulatorLink() ? `linked: ${emulatorLink()} (node tools/emulator.mjs unlink: back to ${pinnedCommit().slice(0, 12)})` : `${pinnedCommit().slice(0, 12)} (pinned in native/Cargo.toml; node tools/emulator.mjs status)`,
-		text: textSubpixel() ? "quarter-pixel pens (R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel on: FFlagLegacyTextSubpixelRendering on)"
-			: "whole-pixel advances (the default: FFlagLegacyTextSubpixelRendering off, what production Roblox draws; --text-subpixel on for the other)",
+		text: textSubpixel() ? "quarter-pixel pens (the default: FFlagLegacyTextSubpixelRendering2 on, what production Roblox draws; --text-subpixel off for the other)"
+			: "whole-pixel advances (R_INTERFACE_TEXT_SUBPIXEL / --text-subpixel off: FFlagLegacyTextSubpixelRendering2 off)",
 		isolated: isolated() ? "yes (R_INTERFACE_ISOLATED / --isolated): no render service; the engine is the state dir's build even when native/ changed" : "no",
 		service: serviceDisabled() ? `not used (${isolated() ? "--isolated" : "--no-service / R_INTERFACE_NO_SERVICE"}; not contacted)`
 			: service ? `running on 127.0.0.1:${service.port} (pid ${service.pid}, ${service.executable || "an older build"}) for ${service.root}, state ${service.stateDir}`
