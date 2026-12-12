@@ -69,10 +69,10 @@ image = { version = "0.25.8", default-features = false, features = ["png", "jpeg
 # 3D world, the recorder) with its patched Luau VM: r-engine at a pinned commit (`package` names its crate as that
 # commit does). Its features follow ours (native: Luau native code, manifest bundles, meshes). Building against a
 # local checkout instead: `node tools/emulator.mjs link` (docs/how-it-works.md "The engine: r-engine").
-r-engine = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "f8596e6b6969767e0122cdc83c896783ddbe1f32", default-features = false }
+r-engine = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "d13ff4567b1b4cdd261872fc72ef21f2c1e469b8", default-features = false }
 # The emulator's profile viewer (`r-interface profile view|render`, the native build): its crate in the same
 # repository, at the same commit (tools/emulator.mjs pins and links both)
-r-engine-profile-view = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "f8596e6b6969767e0122cdc83c896783ddbe1f32", optional = true }
+r-engine-profile-view = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "d13ff4567b1b4cdd261872fc72ef21f2c1e469b8", optional = true }
 # `r-interface play`'s world (src/play/): r-object's renderer and its live scene, drawing on the window's device
 # (both on wgpu 27), at a commit of its private repository that the public one holds; none of its default features (the
 # team's x264 and collision view)
@@ -141,8 +141,8 @@ flate2 = "1.1.10"
 # (vendor/mlua-sys), at the same commit as the dependency above (only the workspace root's [patch] applies;
 # tools/emulator.mjs pin moves them all)
 [patch.crates-io]
-luau0-src = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "f8596e6b6969767e0122cdc83c896783ddbe1f32" }
-mlua-sys = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "f8596e6b6969767e0122cdc83c896783ddbe1f32" }
+luau0-src = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "d13ff4567b1b4cdd261872fc72ef21f2c1e469b8" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "d13ff4567b1b4cdd261872fc72ef21f2c1e469b8" }
 
 # `--release` is the everyday build (the app, agents, tests): full optimisation, incremental, many codegen
 # units, so an edit rebuilds in seconds. `lto = false` keeps cargo's ThinLTO across each crate's own codegen
