@@ -444,8 +444,27 @@ pub struct Play {
     prefetched: Vec<String>,
 }
 
+/// The next run decodes cached bundles in the background. Save the list once,
+/// after the player has also opened menus and visited other parts of the scene.
+/// Saving at boot first would overwrite the last visit's list, even when this
+/// visit ends with exactly the same imports (the engine skips unchanged lists).
+fn remember_after_play() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("R_INTERFACE_PLAY_BUNDLE_HISTORY").as_deref() != Ok("0"))
+}
+
+fn remember_bundles(engine: &Engine) {
+    engine::project::model_assets::remember(engine);
+    if let Some((_, server)) = engine.peer_server() {
+        engine::project::model_assets::remember(&server);
+    }
+}
+
 impl Drop for Play {
     fn drop(&mut self) {
+        if remember_after_play() && !std::thread::panicking() {
+            remember_bundles(&self.host.engine);
+        }
         if self.stream_maps && warm_world_enabled()
             && let Some(world) = &self.world
         {
@@ -1672,9 +1691,8 @@ impl Play {
             }
         }
 
-        engine::project::model_assets::remember(&host.engine);
-        if let Some((_, server)) = host.engine.peer_server() {
-            engine::project::model_assets::remember(&server);
+        if !remember_after_play() {
+            remember_bundles(&host.engine);
         }
         if play_prefetch_enabled() && boot_pack_guard.is_none() && options.prefetch.is_none() {
             let boot_sources = collect_boot_sources(&host.engine);
@@ -2772,10 +2790,7 @@ fn warm_assets(options: &Options) -> Result<()> {
     {
         eprintln!("r-interface play: warming world assets: {error:#}");
     }
-    engine::project::model_assets::remember(&host.engine);
-    if let Some((_, server)) = host.engine.peer_server() {
-        engine::project::model_assets::remember(&server);
-    }
+    remember_bundles(&host.engine);
     if play_prefetch_enabled() && _boot_pack.is_none() {
         let boot_sources = collect_boot_sources(&host.engine);
         save_prefetch_list(&prefetch_path, &boot_sources);
