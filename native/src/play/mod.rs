@@ -362,6 +362,7 @@ pub struct Play {
     world: Option<WorldDraw>,
     /// Only a live window can show material maps as they arrive. A replay always resolves them.
     stream_maps: bool,
+    image_history: PathBuf,
     gui: Option<GuiDraw>,
     /// What the frames left out so far, by reason ([`left_out`])
     left_out: left_out::LeftOut,
@@ -445,6 +446,15 @@ pub struct Play {
 
 impl Drop for Play {
     fn drop(&mut self) {
+        if self.stream_maps && warm_world_enabled()
+            && let Some(world) = &self.world
+        {
+            let images = world.kept.streamed_images();
+            if !images.is_empty() {
+                let older = load_prefetch_list(&self.image_history).unwrap_or_default();
+                save_prefetch_list(&self.image_history, &recent_images(images, older));
+            }
+        }
         if let Some(handle) = self.pipeline_save.take() {
             let _ = handle.join();
         }
@@ -1690,6 +1700,7 @@ impl Play {
             recorder,
             frames,
             stream_maps: false,
+            image_history: prefetch_path.with_extension("images"),
             world: Some(WorldDraw { live, renderer, kept, texture: None, left: Vec::new() }),
             gui: Some(GuiDraw { assets, preparer: DrawPreparer::new().skipping_failed_text(text_skip_enabled()), renderer: gui, last: None, text_error: None }),
             world_thread,
@@ -2112,22 +2123,7 @@ impl Play {
     fn push_sample(&mut self, taken: TakenSample, [sampled, took]: [f64; 2]) -> Result<()> {
         let started = Instant::now();
         let world = self.world.as_mut().expect(BACK);
-        match taken {
-            TakenSample::Typed(frame) => {
-                convert_typed_delta_into(frame, &mut self.delta_scratch);
-                world.live.push_typed_reuse(&mut self.delta_scratch)?;
-            }
-            TakenSample::Serialized(taken) => {
-                let frame = r_object::scene::live::LiveFrame {
-                    scene: taken.scene.as_deref(),
-                    parents: &taken.parents,
-                    refs: &taken.refs,
-                    playback: &taken.playback,
-                    camera: &taken.camera,
-                };
-                world.live.push(frame)?;
-            }
-        }
+        taken.push(&mut world.live, &mut self.delta_scratch)?;
         if profile_enabled() {
             let pushed = ms(started);
             eprintln!("profile: bridge {:.3} ms: sample {sampled:.3}, take {took:.3}, push {pushed:.3}", sampled + took + pushed);
@@ -2436,6 +2432,28 @@ enum TakenSample {
     Serialized(engine::record::Streamed),
 }
 
+impl TakenSample {
+    fn push(self, live: &mut r_object::scene::live::Live, scratch: &mut r_object::scene::typed_delta::TypedDeltaFrame) -> Result<()> {
+        match self {
+            TakenSample::Typed(frame) => {
+                convert_typed_delta_into(frame, scratch);
+                live.push_typed_reuse(scratch)?;
+            }
+            TakenSample::Serialized(taken) => {
+                let frame = r_object::scene::live::LiveFrame {
+                    scene: taken.scene.as_deref(),
+                    parents: &taken.parents,
+                    refs: &taken.refs,
+                    playback: &taken.playback,
+                    camera: &taken.camera,
+                };
+                live.push(frame)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Takes the pending recorder sample using the active bridge mode.
 fn take_recorder_sample(recorder: &engine::record::Recorder) -> Option<TakenSample> {
     if typed_delta_active() {
@@ -2651,6 +2669,41 @@ fn eval_on(lua: &mlua::Lua, engine: &Rc<Engine>, source: &str) -> Result<Value> 
     }
 }
 
+/// Keep images from a shorter visit too. The next update can warm several places
+/// without accumulating an unbounded list of images that have left the game.
+fn recent_images(mut latest: Vec<String>, older: Vec<String>) -> Vec<String> {
+    const LIMIT: usize = 4096;
+    let seen: std::collections::HashSet<_> = latest.iter().cloned().collect();
+    latest.extend(older.into_iter().filter(|uri| !seen.contains(uri)));
+    latest.truncate(LIMIT);
+    latest
+}
+
+fn warm_world_enabled() -> bool {
+    std::env::var("R_INTERFACE_PLAY_WARM_WORLD").as_deref() != Ok("0")
+}
+
+/// Use the same scene conversion and map selection as play. An image from a model
+/// loaded later in the last window may no longer be present at the end of boot.
+fn warm_world(engine: &Rc<Engine>, fps: f64, history: &Path) -> Result<()> {
+    use r_object::r_object_assets::{Assets, Download, Transcode};
+
+    let recorder = engine::record::Recorder::install(engine, fps);
+    recorder.stream_with(engine::record::StreamOptions { skip_screen_gui: typed_delta_active() });
+    recorder.sample(engine, 0);
+    let mut live = r_object::scene::live::Live::new().without_screen();
+    let frame = take_recorder_sample(&recorder).context("no world sample to warm")?;
+    frame.push(&mut live, &mut Default::default())?;
+    let mut downloads = r_object::render::downloads(live.frame()?);
+    if let Some(images) = load_prefetch_list(history) {
+        downloads.extend(images.into_iter().map(|uri| Download::Transcode(uri, Transcode::Image)));
+    }
+    let assets = Assets::new(r_object::output::asset_config(r_object::output::state_dir(), false));
+    let report = assets.warm(&downloads, &r_object::render::transcode_packs);
+    eprintln!("r-interface play: world assets, {} cached, {} downloaded, {} unavailable", report.cached, report.downloaded, report.failed);
+    Ok(())
+}
+
 /// Pre-populates `repo/.cache` (module bytecode, animations, sounds, model bundles, fonts, GUI images)
 /// across boot frames without opening a window or initializing a GPU, for `Update.ps1` / CI warming.
 fn warm_assets(options: &Options) -> Result<()> {
@@ -2693,6 +2746,11 @@ fn warm_assets(options: &Options) -> Result<()> {
             presentation.update(&scene, reply.get("presentation"));
             assets.poll();
         }
+    }
+    if !args.offline && warm_world_enabled()
+        && let Err(error) = warm_world(&host.engine, options.fps, &prefetch_path.with_extension("images"))
+    {
+        eprintln!("r-interface play: warming world assets: {error:#}");
     }
     engine::project::model_assets::remember(&host.engine);
     if let Some((_, server)) = host.engine.peer_server() {
@@ -2919,6 +2977,13 @@ mod tests {
         let error = super::validate_arguments(&[String::new()]).unwrap_err();
         assert!(error.starts_with("r-interface play: "), "{error}");
         assert!(super::validate_arguments(&["game.project.json".to_string(), "--device".to_string(), "touch".to_string()]).is_ok());
+    }
+
+    #[test]
+    fn a_short_visit_keeps_the_recent_images_of_both_places() {
+        let older = vec!["a".into(), "b".into(), "c".into()];
+        let images = super::recent_images(vec!["b".into(), "d".into()], older);
+        assert_eq!(images, ["b", "d", "a", "c"]);
     }
 
     #[test]
