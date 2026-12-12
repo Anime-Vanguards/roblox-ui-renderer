@@ -71,7 +71,7 @@ const lastLine = (text) => String(text).trim().split(/\r?\n/).filter(Boolean).at
 // r-interface's own usage
 export function hasPlay(engine) {
 	const result = spawnSync(engine, ['play', '--help'], { cwd: ROOT, encoding: 'utf8', timeout: 60_000, windowsHide: true });
-	return !result.error && /\brur play\b/.test(`${result.stdout}\n${result.stderr}`);
+	return !result.error && /\br-interface play\b/.test(`${result.stdout}\n${result.stderr}`);
 }
 
 async function evalClient(play, source) {
