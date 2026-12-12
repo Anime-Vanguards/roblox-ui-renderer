@@ -576,6 +576,17 @@ fn pixels_summary(scene: &Value, images: &Map<String, Value>) -> Value {
     let world = scene["layers"].as_array().map_or(0, |layers| layers.iter().filter(|layer| layer["world"].is_string()).count());
     if world > 0 {
         summary["worldGuis"] = json!(world);
+        // (and how far past its canvas each marked one draws, by its DisplayOrder)
+        let reaches: Vec<Value> = scene["layers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|layer| layer["reach"].is_array())
+            .map(|layer| json!({ "displayOrder": layer["displayOrder"], "reach": layer["reach"] }))
+            .collect();
+        if !reaches.is_empty() {
+            summary["worldReach"] = Value::Array(reaches);
+        }
     }
     summary
 }

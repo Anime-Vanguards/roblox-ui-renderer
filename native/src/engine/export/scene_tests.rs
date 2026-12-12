@@ -1351,3 +1351,128 @@ fn a_line_top_keeps_the_digits_its_pixel_needs() {
     assert_eq!(super::exported_top(928.4983, false, 1.5), 928.498);
     assert_eq!(super::exported_top(660.4968, true, 3.0), 660.497, "rotated text draws its exact top");
 }
+
+/// A world GUI's marked canvas (world_canvas.rs), a 100 x 40 one in an atlas's clipping cell: what a 0.747 client leaves out
+/// past it is not drawn, and the layer says how far the rest reaches on each side, the cell's own cut aside. Without the
+/// mark everything is drawn as before and nothing is said.
+#[test]
+fn past_a_world_guis_canvas_draws_what_lies_over_it() {
+    run(
+        options(800.0, 600.0, 1.0),
+        r#"
+local function Make(Class, Parent, X, Y, W, H, Set)
+	local Object = Instance.new(Class)
+	Object.Position, Object.Size = UDim2.fromOffset(X, Y), UDim2.fromOffset(W, H)
+	Object.BorderSizePixel = 0
+	for Key, Value in Set or {} do Object[Key] = Value end
+	Object.Parent = Parent
+	return Object
+end
+local function World(Marked)
+	local Root = Instance.new("ScreenGui")
+	Root.IgnoreGuiInset = true
+	Root:SetAttribute("RInterfaceWorldGui", "BillboardGui")
+	local Cell = Make("Frame", Root, 300, 200, 120, 60, { BackgroundTransparency = 1, ClipsDescendants = true })
+	local Canvas = Make("Frame", Cell, 10, 10, 100, 40, { BackgroundTransparency = 1 })
+	if Marked then Canvas:SetAttribute("RInterfaceWorldCanvas", true) end
+	Root.Parent = game:GetService("CoreGui")
+	return Root, Canvas
+end
+local function Drawn(Layer, Object)
+	local Found = false
+	local function Walk(List)
+		for _, Entry in List do
+			if type(Entry) == "table" then
+				Found = Found or Entry.group == Id(Object)
+				Walk(Entry.draw)
+			elseif Entry == Id(Object) then
+				Found = true
+			end
+		end
+	end
+	Walk(Layer.draw)
+	return Found
+end
+local function Reach(Build)
+	local Root, Canvas = World(true)
+	local Objects = { Build(Canvas) }
+	local Layer = Fresh(Root).layers[1]
+	local Seen = {}
+	for Index, Object in Objects do Seen[Index] = Drawn(Layer, Object) end
+	Root:Destroy()
+	return Layer.reach, Seen
+end
+local function Same(Reach, Left, Top, Right, Bottom, Name)
+	for Side, Value in { Left, Top, Right, Bottom } do
+		assert(math.abs(Reach[Side] - Value) < 1e-3, `{Name}: side {Side} {Reach[Side]}, not {Value}`)
+	end
+end
+
+-- each side on its own, however far past the cell
+Same(Reach(function(C) return Make("Frame", C, -500, 0, 501, 10) end), 500, 0, 0, 0, "left")
+Same(Reach(function(C) return Make("Frame", C, 0, -300, 10, 301) end), 0, 300, 0, 0, "top")
+Same(Reach(function(C) return Make("Frame", C, 99, 0, 3001, 10) end), 0, 0, 3000, 0, "right")
+Same(Reach(function(C) return Make("Frame", C, 0, 39, 10, 101) end), 0, 0, 0, 100, "bottom")
+Same(Reach(function(C) return Make("Frame", C, 0, 0, 100, 40) end), 0, 0, 0, 0, "fits")
+
+-- touching the canvas is not over it, a pixel in is; a culled parent's child is judged by its own rect
+local R, Seen = Reach(function(C)
+	local Outside = Make("Frame", C, 120, 0, 40, 10)
+	return Make("Frame", C, 100, 0, 60, 6), Make("Frame", C, -60, 0, 60, 6), Make("Frame", C, 0, 40, 5, 5), Make("Frame", C, -59, 10, 60, 6),
+		Outside, Make("Frame", Outside, -60, 0, 50, 8)
+end)
+assert(not Seen[1] and not Seen[2] and not Seen[3] and Seen[4] and not Seen[5] and Seen[6], "which are drawn")
+Same(R, 59, 0, 10, 0, "only what is drawn counts")
+
+-- its turn does not count for being over the canvas, and does for how far it reaches
+R, Seen = Reach(function(C)
+	return Make("Frame", C, -105, 10, 110, 6, { Rotation = 90 }), Make("Frame", C, 10, 60, 100, 6, { Rotation = 90 })
+end)
+assert(Seen[1] and not Seen[2], "judged unturned")
+Same(R, 53, 42, 0, 28, "turned")
+
+-- strokes reach past their object, and do not bring one in
+R, Seen = Reach(function(C)
+	local In, Out = Make("Frame", C, 60, 10, 40, 20), Make("Frame", C, 104, 10, 40, 20)
+	for _, Frame in { In, Out } do
+		local Stroke = Instance.new("UIStroke")
+		Stroke.Thickness = 12
+		Stroke.Parent = Frame
+	end
+	return In, Out
+end)
+assert(Seen[1] and not Seen[2], "a stroke brings nothing in")
+Same(R, 0, 2, 12, 2, "stroke")
+
+-- a clipping frame cuts what it holds, left out or not; a clear holder paints nothing itself
+R = Reach(function(C)
+	local Clip = Make("Frame", C, 10, 0, 50, 20, { ClipsDescendants = true })
+	Make("Frame", Clip, -300, 0, 900, 10)
+	local Holder = Make("Frame", C, -200, 0, 900, 30, { BackgroundTransparency = 1 })
+	return Make("Frame", Holder, 210, 0, 10, 10)
+end)
+Same(R, 0, 0, 0, 0, "clipped and clear")
+R, Seen = Reach(function(C)
+	local Clip = Make("Frame", C, -80, 0, 70, 30, { ClipsDescendants = true })
+	return Clip, Make("Frame", Clip, 40, 0, 100, 10)
+end)
+assert(not Seen[1] and Seen[2], "the clipper left out, its child drawn")
+Same(R, 40, 0, -0, 0, "a frame left out still clips")
+
+-- a CanvasGroup left out is no group: its content is drawn, not cut to it
+R, Seen = Reach(function(C)
+	local Group = Make("CanvasGroup", C, 105, 0, 80, 20)
+	return Group, Make("Frame", Group, -30, 0, 60, 10)
+end)
+assert(not Seen[1] and Seen[2], "the group left out, its child drawn")
+Same(R, 0, 0, 35, 0, "not cut to the group")
+
+-- not marked: as before
+local Root, Canvas = World(false)
+local Out = Make("Frame", Canvas, 101, 0, 8, 8)
+local Layer = Fresh(Root).layers[1]
+assert(Layer.reach == nil and Drawn(Layer, Out), "nothing left out, nothing said")
+"#,
+        &[],
+    );
+}

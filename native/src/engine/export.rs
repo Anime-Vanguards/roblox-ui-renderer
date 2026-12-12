@@ -17,6 +17,7 @@
 
 pub mod retained;
 mod viewport;
+mod world_canvas;
 #[cfg(test)]
 mod scene_tests;
 
@@ -1795,6 +1796,20 @@ fn export_node(
     node
 }
 
+/// The rect a Path2D of `record` draws in (x, y, width, height).
+fn path_rect(record: &Record, curve: &path2d::Curve, thickness: f64) -> [f64; 4] {
+    // (what GetBoundingRect answers: the stroke's quads reach half a pixel past the thickness on each side,
+    // render/path2d.rs, and a path of no thickness reaches nothing)
+    let reach = path2d::margin(thickness as f32) as f64;
+    match curve.bounds() {
+        Some((least, most)) => {
+            let (x, y) = (least[0] as f64 - reach, least[1] as f64 - reach);
+            [x, y, most[0] as f64 + reach - x, most[1] as f64 + reach - y]
+        }
+        None => [record.x, record.y, 0.0, 0.0],
+    }
+}
+
 /// A Path2D's node: `rect` is what GetBoundingRect answers (GUI pixels: the box of the segments' end points
 /// grown by the stroke's reach; a curve's handles can carry the stroke past it), and `path2d` what draws: the curve's
 /// segments on the screen (a line's two points, a quadratic's three, a cubic's four, as x, y pairs; the parent's
@@ -1811,17 +1826,7 @@ fn path_json(ctx: &Ctx, id: InstanceId, record: &Record, parent: u32, clip: Opti
     let closed = matches!(ctx.get_opt(id, ctx.n.closed), Some(Value::Bool(true)));
     let curve = path2d::Curve::new(&points, closed, &frame);
     let thickness = ctx.number(id, K::Thickness as NameId).unwrap_or(1.0);
-    // (what GetBoundingRect answers: the stroke's quads reach half a pixel past the thickness on each side,
-    // render/path2d.rs, and a path of no thickness reaches nothing)
-    let reach = path2d::margin(thickness as f32) as f64;
-    let rect = match curve.bounds() {
-        Some((least, most)) => {
-            let (x, y) = (least[0] as f64 - reach, least[1] as f64 - reach);
-            [x, y, most[0] as f64 + reach - x, most[1] as f64 + reach - y]
-        }
-        None => [record.x, record.y, 0.0, 0.0],
-    };
-    let rect = rect.map(float32);
+    let rect = path_rect(record, &curve, thickness).map(float32);
     let mut node = Map::new();
     node.insert("id".into(), Json::from(instance.serial));
     node.insert("class".into(), Json::String(ctx.class_name(id).into()));
@@ -1925,7 +1930,23 @@ fn clip_rect(record: &Record) -> [f64; 4] {
 /// PaintMargins: how far outside its rect a node can paint (logical px, per axis): strokes,
 /// shadows, and text that overflows the box. Unknown text bounds cannot be culled.
 fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
-    let mut margin: f64 = 4.0;
+    let margin = decoration_reach(ctx, id, record) + 4.0;
+    let (mut x, mut y) = (margin, margin);
+    if let Some(info) = &record.text {
+        let Some(bounds) = ctx.state.dom.raw_get(id, K::TextBounds as NameId).and_then(Value::as_vector2) else {
+            return (f64::INFINITY, f64::INFINITY);
+        };
+        // Glyphs overhang their bounds by less than a text size
+        let size = info.text_size;
+        x += (bounds.x as f64 - record.w).max(0.0) + size;
+        y += (bounds.y as f64 - record.h).max(0.0) + size;
+    }
+    (x, y)
+}
+
+/// How far an object's strokes and shadows paint outside what they follow (logical px; 0 without any).
+fn decoration_reach(ctx: &Ctx, id: InstanceId, record: &Record) -> f64 {
+    let mut margin: f64 = 0.0;
     let (real, pseudo) = ctx.layout.child_and_pseudo_flags(ctx.state, id);
     if (real | pseudo) & F::MARGIN_DECORATION != 0 {
         let longest = record.w.max(record.h).max(0.0);
@@ -1941,7 +1962,7 @@ fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
                 if let Some(offset) = ctx.get(child, K::BorderOffset as NameId).and_then(Value::as_udim) {
                     extent += (offset.scale as f64).abs() * longest + (offset.offset as f64).abs() * record.scale;
                 }
-                margin = margin.max(extent + 4.0);
+                margin = margin.max(extent);
             } else if class == ctx.c.ui_shadow {
                 let blur = ctx.get(child, K::BlurRadius as NameId).and_then(Value::as_udim);
                 let spread = ctx.get(child, K::Spread as NameId).and_then(Value::as_udim2).unwrap_or_default_udim2();
@@ -1953,7 +1974,7 @@ fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
                         + (u.y.scale as f64).abs() * longest
                         + (u.y.offset as f64).abs() * record.scale;
                 }
-                margin = margin.max(extent + 4.0);
+                margin = margin.max(extent);
             }
         };
         if real & F::MARGIN_DECORATION != 0 {
@@ -1973,17 +1994,7 @@ fn paint_margins(ctx: &Ctx, id: InstanceId, record: &Record) -> (f64, f64) {
             }
         }
     }
-    let (mut x, mut y) = (margin, margin);
-    if let Some(info) = &record.text {
-        let Some(bounds) = ctx.state.dom.raw_get(id, K::TextBounds as NameId).and_then(Value::as_vector2) else {
-            return (f64::INFINITY, f64::INFINITY);
-        };
-        // Glyphs overhang their bounds by less than a text size
-        let size = info.text_size;
-        x += (bounds.x as f64 - record.w).max(0.0) + size;
-        y += (bounds.y as f64 - record.h).max(0.0) + size;
-    }
-    (x, y)
+    margin
 }
 
 /// Clipped: live sessions skip nodes their clip hides entirely (unrotated nodes only; the clip is
@@ -2026,6 +2037,8 @@ pub(crate) struct Layer {
     roblox: bool,
     /// A world GUI's content (`world`: its class, engine/world.rs)
     world: Option<WorldGui>,
+    /// How far its content draws past its marked canvas (`reach`: left, top, right, bottom in GUI pixels; world_canvas.rs)
+    reach: Option<[f64; 4]>,
 }
 
 impl Layer {
@@ -2044,6 +2057,9 @@ impl Layer {
         }
         if let Some(world) = self.world {
             layer["world"] = Json::from(world.name());
+        }
+        if let Some(reach) = self.reach {
+            layer["reach"] = numbers(&reach);
         }
         layer
     }
@@ -2178,6 +2194,8 @@ struct Walk<'w, 'c, 'e, 'k> {
     cache: Option<&'w mut Cached<'k>>,
     /// The world GUI the root's content stands for (engine/world.rs)
     world: Option<WorldGui>,
+    /// That world GUI's canvas, when its caller marks one (world_canvas.rs)
+    canvas: Option<world_canvas::Canvas>,
 }
 
 impl Walk<'_, '_, '_, '_> {
@@ -2400,7 +2418,7 @@ impl Walk<'_, '_, '_, '_> {
         // Retained, per-sibling roots: a child subtree in which nothing changed since a build
         // recorded it, visited with the same inputs, adds that build's nodes (all reused), draw
         // entries and ids again without being walked (see `Subtree`)
-        let skippable = retained && !self.global;
+        let skippable = retained && !self.global && self.canvas.is_none();
         let inputs = skippable.then(|| SubtreeInputs { parent_id, matrix, clip, cull, scrolled, owners: owners.cloned() });
         for &child in children.iter() {
             if self.ctx.is_exactly(child, self.ctx.c.path2d) {
@@ -2445,6 +2463,9 @@ impl Walk<'_, '_, '_, '_> {
         self.sequence += 1;
         let serial = ctx.state.dom.at(path).serial;
         let visible = record.visible && !matches!(ctx.get(path, K::Visible as NameId), Some(Value::Bool(false)));
+        if let Some(canvas) = self.canvas.as_mut().filter(|_| visible && !suppressed) {
+            canvas.add_path(ctx, path, record);
+        }
         let z = ZInfo { culled: suppressed, clip_owners: owners, rotation_cull: None, display_order: None, enabled: None };
         match self.cache.as_deref_mut() {
             None => {
@@ -2605,13 +2626,17 @@ impl Walk<'_, '_, '_, '_> {
         let escapes = child_rotated && !ctx.engine.options.clips_descendants_supports_rotation;
         let node_clip = if escapes { None } else { clip };
         let is_text = ctx.is_text_object(child);
-        let canvas_group = ctx.is_exactly(child, ctx.c.canvas_group);
+        let is_group = ctx.is_exactly(child, ctx.c.canvas_group);
+        // Past a world GUI's marked canvas a client draws only the objects whose own rect lies over the canvas, each
+        // whole; a CanvasGroup it leaves out is no group: its content is drawn, and not clipped to it (world_canvas.rs)
+        let off_canvas = self.canvas.as_ref().is_some_and(|canvas| canvas.leaves_out(record));
+        let canvas_group = is_group && !off_canvas;
         // A culled AutomaticSize object, turned or not, and its own children draw nothing of their own (a text object
         // culled by its centre keeps itself); a culled CanvasGroup's content draws nothing (`Cull`)
         let suppressed = cull == Cull::All;
         let own_child = matches!(cull, Cull::Own | Cull::All);
         let cull_self = !suppressed && !scrolled && auto_culled(ctx, child, record, node_clip);
-        let base_skip_self = own_child || (cull_self && !is_text);
+        let base_skip_self = own_child || (cull_self && !is_text) || off_canvas;
         let rotation_culled = child_rotated && outside(record, clip);
         let skip_self = base_skip_self || rotation_culled;
         // Presentation: the clip owners of this node (an escaping rotated node keeps only the
@@ -2652,7 +2677,13 @@ impl Walk<'_, '_, '_, '_> {
         // window only while ClipsDescendants is true; a CanvasGroup clips whatever it says.
         let mut child_clip = clip;
         let mut child_owners = owners.cloned();
-        let clips = matches!(ctx.get(child, K::ClipsDescendants as NameId), Some(Value::Bool(true))) || canvas_group;
+        let clips = if is_group { canvas_group } else { matches!(ctx.get(child, K::ClipsDescendants as NameId), Some(Value::Bool(true))) };
+        let outer_clip = self.canvas.as_mut().map(|canvas| {
+            if record.visible && !draw_skip_self {
+                canvas.add(ctx, child, record, &child_matrix, self.out.pixel_scale);
+            }
+            canvas.enter(child, (clips && !child_rotated).then(|| clip_rect(record)))
+        });
         if clips && !child_rotated {
             if presentation {
                 let mut list = node_owners.as_deref().map(<[u32]>::to_vec).unwrap_or_default();
@@ -2708,6 +2739,9 @@ impl Walk<'_, '_, '_, '_> {
                 }
             }
         }
+        if let (Some(canvas), Some(outer)) = (self.canvas.as_mut(), outer_clip) {
+            canvas.leave(outer);
+        }
     }
 }
 
@@ -2757,13 +2791,15 @@ fn traverse(ctx: &Ctx, out: &mut Export, roots: &[InstanceId], mut cache: Option
         let root_owners: Option<Rc<[u32]>> = presentation.then(|| Rc::from(Vec::new()));
         let serial = ctx.state.dom.at(root).serial;
         let world = WorldGui::of(ctx.state, root);
-        let mut walk = Walk { ctx, out, global, nodes: Vec::new(), sequence: 0, cache: cache.as_deref_mut(), world };
+        let canvas = world.and_then(|_| world_canvas::Canvas::of(ctx, root));
+        let mut walk = Walk { ctx, out, global, nodes: Vec::new(), sequence: 0, cache: cache.as_deref_mut(), world, canvas };
         let z = ZInfo { culled: false, clip_owners: root_owners.clone(), rotation_cull: None, display_order: Some(display_order), enabled: Some(enabled) };
         walk.node(root, root_record, None, &None, None, z, None);
         let mut flat = Vec::new();
         let mut tree = Vec::new();
         walk.visit(root, serial, &mut flat, &mut tree, None, None, Cull::No, false, root_owners.as_ref());
         nodes.append(&mut walk.nodes);
+        let reach = walk.canvas.map(|canvas| canvas.reach());
         let draw = if !enabled {
             Vec::new()
         } else if global {
@@ -2775,7 +2811,7 @@ fn traverse(ctx: &Ctx, out: &mut Export, roots: &[InstanceId], mut cache: Option
             std::iter::successors(ctx.state.dom.at(root).parent, |&id| ctx.state.dom.at(id).parent).any(|id| ctx.class(id) == class)
         });
         let roblox = super::chrome::is_root(ctx.engine, root);
-        layers.push(Layer { root: serial, display_order, draw, global, player_gui, roblox, world });
+        layers.push(Layer { root: serial, display_order, draw, global, player_gui, roblox, world, reach });
     }
     if let Some((index, node)) = selection_highlight(ctx, out, &layers) {
         nodes.push(node);

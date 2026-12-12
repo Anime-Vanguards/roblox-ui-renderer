@@ -114,6 +114,18 @@ Without the attribute (or with another value) a `ScreenGui` is a `ScreenGui`. Th
 names its kind (`"world": "BillboardGui"`), and the render service's summary counts them (`worldGuis`, when there are
 any), so a caller can recognize an older r-interface, which draws them as `ScreenGui`s.
 
+A GUI with `ClipsDescendants` off draws past its canvas. Mark the `Frame` that stands for the canvas (a child of the
+`ScreenGui`, or one level further down, in a clipping cell) with the attribute `RInterfaceWorldCanvas` = `true`, and its
+content is drawn as a client draws it there:
+
+- An object whose own unrotated rect lies over the canvas is drawn whole, however far it runs past it.
+- An object whose rect doesn't is left out, also when its stroke, its text or its rotation would reach the canvas. Its
+  children are judged by their own rects. A `CanvasGroup` left out this way draws its content without grouping or clipping it.
+
+The layer then says how far the content is drawn past each side of the canvas, left, top, right and bottom in GUI pixels
+(`"reach": [56, 0, 0, 0]`), whatever the cell cuts off. The render service's summary lists the same numbers by
+`DisplayOrder` (`worldReach`).
+
 ```lua
 local screen = Instance.new("ScreenGui")
 screen:SetAttribute("RInterfaceWorldGui", "BillboardGui") -- a billboard's content, laid out at the billboard's size
