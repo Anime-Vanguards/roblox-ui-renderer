@@ -203,6 +203,24 @@ impl Form {
         }
         knot_value(&self.knots, t, STEPS)
     }
+    /// The very small X slope of a vertical gradient can put the two ends of a
+    /// row on different sides of a rounding boundary. Within one interpolation
+    /// interval each component is monotone, so equal ends prove the whole row.
+    fn constant_row(&self, left: [f64; 2], right: [f64; 2]) -> bool {
+        let (a, b) = (self.parameter(left), self.parameter(right));
+        if a == b {
+            return true;
+        }
+        let same_interval = if let Some((lo, hi, entries)) = &self.table {
+            let at = |t: f64| ((t - lo) / (hi - lo) * (entries.len() - 1) as f64).floor();
+            at(a) == at(b)
+        } else {
+            let at = |t: f64| self.knots.partition_point(|knot| knot[0] < t);
+            at(a) == at(b)
+        };
+        same_interval && self.value(a).map(f64::to_bits) == self.value(b).map(f64::to_bits)
+    }
+
     /// The field's RGBA at the device pixel (`px`, `py`), whose centre is `p` relative to the rect's origin
     fn shade(&self, p: [f64; 2], px: i64, py: i64) -> [f32; 4] {
         let value = self.value(self.parameter(p));
@@ -231,6 +249,11 @@ fn knot_value(knots: &[[f64; 5]], t: f64, steps: f64) -> [f64; 4] {
         }
     }
     tail(last)
+}
+
+fn repeated_rows_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_GRADIENT_ROWS").as_deref() != Ok("0"))
 }
 
 impl GradientMesh {
@@ -288,6 +311,46 @@ impl GradientMesh {
         let mut field = vec![0.; w * h * 4];
         if w == 0 || h == 0 {
             return field;
+        }
+        if repeated_rows_enabled()
+            && self.form.kind == Kind::Linear
+            && self.form.centre.is_some()
+            && bounds.iter().all(|v| v.fract() == 0. && v.abs() < i32::MAX as f64)
+        {
+            // A horizontal field repeats every four rows, including its dither.
+            // Keep the four source rows unmasked: a later row has its own mask.
+            if self.form.slope[1] == 0. && h >= 8 {
+                let mut strip = vec![0.; w * 4 * 4];
+                self.field_rows(&mut strip, [x0, y0], w, 0, &|_| true);
+                for (i, pixel) in field.chunks_exact_mut(4).enumerate() {
+                    if keep(i) {
+                        let j = (i % (4 * w)) * 4;
+                        pixel.copy_from_slice(&strip[j..j + 4]);
+                    }
+                }
+                return field;
+            }
+            if self.form.tile == Tile::Clamp && w >= 16 && self.form.slope[0].abs() < 1e-9 {
+                let left = x0 + 0.5 - self.origin[0];
+                let right = x1 - 0.5 - self.origin[0];
+                for (y, row) in field.chunks_exact_mut(w * 4).enumerate() {
+                    let top = y0 + y as f64;
+                    let py = top + 0.5 - self.origin[1];
+                    if !self.form.constant_row([left, py], [right, py]) {
+                        self.field_rows(row, [x0, top], w, y * w, &keep);
+                        continue;
+                    }
+                    let mut strip = [0.; 16];
+                    self.field_rows(&mut strip, [x0, top], 4, 0, &|_| true);
+                    for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+                        if keep(y * w + x) {
+                            let j = (x % 4) * 4;
+                            pixel.copy_from_slice(&strip[j..j + 4]);
+                        }
+                    }
+                }
+                return field;
+            }
         }
         // Rows are independent: a large field shades bands of rows in parallel
         if super::sampling::parallel_rows(w * h) {
@@ -741,6 +804,24 @@ mod tests {
         }
         assert!(compared > 1);
     }
+    #[test]
+    fn dither_strips_match_the_scalar_field_including_crops_and_masked_pixels() {
+        for rotation in [0., 90., -90., 89.999_999, 270., 37.] {
+            for middle in [0.5, 0.37, 0.001] {
+                let g = json!({"rotation":rotation,"color":[[0,1,0,0],[middle,0,1,0],[1,0,0,1]],"transparency":[[0,0],[1,1]]});
+                for bounds in [[-13., -27., 122., 71.], [3., 11., 506., 267.], [3.25, 4.5, 93.25, 21.5]] {
+                    let mesh = gradient_mesh(&g, [0.25, -2.5, 257.5, 160.], [255., 231., 17.], 219., bounds);
+                    let width = (bounds[2] - bounds[0]) as usize;
+                    let keep = |k: usize| k % 7 != 3;
+                    let observed = mesh.field_where(bounds, keep);
+                    let mut expected = vec![0.; observed.len()];
+                    mesh.field_rows(&mut expected, [bounds[0], bounds[1]], width, 0, &keep);
+                    assert!(observed == expected, "rotation {rotation}, midpoint {middle}, bounds {bounds:?}");
+                }
+            }
+        }
+    }
+
     /// field_where leaves the pixels it is not asked for at 0, and shades the rest as field does
     #[test]
     fn field_where_shades_the_pixels_kept() {
