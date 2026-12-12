@@ -1,6 +1,6 @@
 # Renamed: roblox-ui-renderer (rur) is r-interface
 
-From version 0.25.0 this project is r-interface. The engine it runs on and the renderer that draws its 3D world were
+From version 0.26.0 this project is r-interface. The engine it runs on and the renderer that draws its 3D world were
 renamed at the same time:
 
 | Before | Now |
